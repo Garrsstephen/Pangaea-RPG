@@ -1,0 +1,758 @@
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  X,
+} from 'lucide-react';
+import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
+import type { LocalForgeEndgameSave, StygianRiftState } from '../data/forgeEndgameData';
+import {
+  ARCHETYPE_TREES,
+  ArchetypeId,
+} from '../data/classData';
+import { BiomeId, MapTileCell, WorldPort } from '../data/worldData';
+import {
+  AstralGlyphId,
+  CrownAccessoryId,
+  DuelistDeckPreset,
+  EquipmentSlot,
+  HeroBuildState,
+  HeroSpriteSkinId,
+  MonkMasteryBranchId,
+  RaidConsumableTier,
+  RaidIntensity,
+  RoamingEntity,
+  SupportRuneId,
+  SwordDancerMasteryBranchId,
+} from '../types/game';
+import { getEffectiveAscensionId } from '../data/ascensionData';
+import { SpriteManager } from '../utils/SpriteManager';
+import { ActiveWorldMapId } from '../utils/saveSystem';
+import { SpriteKey } from '../utils/pixelSprites';
+import { PixelSprite } from './PixelSprite';
+import {
+  PixelAetherMarkIcon,
+  PixelAtlasMapIcon,
+  PixelBackpackIcon,
+  PixelDeckCardsIcon,
+  PixelEncyclopaediaIcon,
+  PixelEquipmentIcon,
+  PixelFloppyIcon,
+  PixelGoldCoinIcon,
+  PixelLineageCrestIcon,
+  PixelPetIcon,
+  PixelRuneCrestIcon,
+  PixelSkillsStaffScrollIcon,
+  PixelSoulFlameIcon,
+  PixelStygianRiftIcon,
+  PixelTrophyIcon,
+  PixelWardrobeArmorIcon,
+} from './PixelUiIcons';
+import { AppearanceView } from './AppearanceView';
+import { ArtSpecView } from './ArtSpecView';
+import { AstralConstellationView } from './AstralConstellationView';
+import { AchievementsSubTab, BountyBoardView } from './BountyBoardView';
+import { ClassLineageView } from './ClassLineageView';
+import { CombatSpecView } from './CombatSpecView';
+import { BagConsumableType, ConsumablesBagView } from './ConsumablesBagView';
+import { DeckBuilderView } from './DeckBuilderView';
+import {
+  EncyclopaediaFocusTarget,
+  EncyclopaediaReturnContext,
+  EncyclopaediaView,
+} from './EncyclopaediaView';
+import { EventShopView } from './EventShopView';
+import { HeroStatusView } from './HeroStatusView';
+import { LootVaultView } from './LootVaultView';
+import { PetsTabView } from './PetsTabView';
+import { PlayerRadialMenu } from './PlayerRadialMenu';
+import { SkillLoadoutView } from './SkillLoadoutView';
+import { WorldAtlasView } from './WorldAtlasView';
+
+export type PlayerMenuTab =
+  | 'menu'
+  | 'status'
+  | 'appearance'
+  | 'loadout'
+  | 'equipment'
+  | 'item_bag'
+  | 'skills'
+  | 'pets'
+  | 'deck_builder'
+  | 'bounties'
+  | 'event_shop'
+  | 'atlas'
+  | 'art'
+  | 'combat'
+  | 'encyclopaedia'
+  | 'astral_web';
+
+interface PlayerScreenModalProps {
+  isOpen: boolean;
+  activeTab: PlayerMenuTab;
+  setActiveTab: (tab: PlayerMenuTab) => void;
+  onClose: () => void;
+  hero: HeroBuildState;
+  bloodMageUnlocked?: boolean;
+  mapGrid: MapTileCell[][];
+  fogGrid: number[][];
+  heroPos: { x: number; y: number };
+  entities: RoamingEntity[];
+  activeMapId?: ActiveWorldMapId;
+  worldMapGrid?: MapTileCell[][];
+  worldFogGrid?: number[][];
+  worldHeroPos?: { x: number; y: number };
+  greeceMapGrid?: MapTileCell[][];
+  greeceFogGrid?: number[][];
+  greeceHeroPos?: { x: number; y: number };
+  onChangeArchetype: (archetype: ArchetypeId) => void;
+  onToggleInheritedSkill: (skillId: string) => void;
+  onSetEchoSlot?: (slotIndex: 0 | 1, echoId: string | 'swap') => void;
+  onToggleActiveSkill: (skillId: string) => void;
+  onApplySkillLoadout?: (skillIds: string[], targetArchetype?: ArchetypeId) => void;
+  onAssignEquipmentSlot: (slot: EquipmentSlot, instanceId: string | null) => void;
+  onSalvageLootItem: (instanceId: string) => void;
+  forgeEndgame?: LocalForgeEndgameSave;
+  activeStygianRift?: StygianRiftState | null;
+  inventoryCapacity?: number;
+  onForgeAndSocketRune?: (slot: EquipmentSlot, runeId: string) => void;
+  onUnsocketRune?: (slot: EquipmentSlot) => void;
+  onUnlockSkillSupportSocket?: (skillId: string) => void;
+  onSocketSkillSupportRune?: (
+    skillId: string,
+    socketIndex: number,
+    runeId: SupportRuneId | null
+  ) => void;
+  onToggleConstellationNode?: (nodeId: string) => void;
+  onSocketAstralGlyph?: (socketNodeId: string, glyphId: AstralGlyphId | null) => void;
+  onUpgradeAstralGlyph?: (glyphId: AstralGlyphId) => void;
+  onResetConstellationWeb?: () => void;
+  onOpenShatteredGauntlet?: () => void;
+  onOpenDeathsLedger?: () => void;
+  onOpenPaleBastion?: () => void;
+  onOpenStygianRift?: () => void;
+  onEquipSpriteSkin: (skinId: HeroSpriteSkinId) => void;
+  onEquipCrownAccessory: (crownId: CrownAccessoryId) => void;
+  currentPort: WorldPort | undefined;
+  onSailToBiomePort: (biomeId: BiomeId) => boolean | void;
+  onTeleportToTown?: (townId: string) => void;
+  onChallengeBoss?: (bossId: string) => void;
+  onUseOverworldPotion: () => void;
+  onUseConsumable: (type: BagConsumableType) => void;
+  onActivateRaidRune?: () => void;
+  onActivateBossRune?: () => void;
+  onSummonRaid?: (
+    bossId: string,
+    targetTier: RaidConsumableTier,
+    runeTier: RaidConsumableTier
+  ) => void;
+  onResumeRaid?: (bossId: string) => void;
+  onSetRaidIntensity?: (intensity: RaidIntensity) => void;
+  onUnlockSubClass: (subClassId: string, cost: number) => void;
+  onUnlockSpecialisation: (specId: string) => void;
+  onEquipSpecialisation: (specId: string | null) => void;
+  onSelectMonkMastery?: (branchId: MonkMasteryBranchId) => void;
+  onSelectSwordDancerMastery?: (branchId: SwordDancerMasteryBranchId) => void;
+  onClaimBounty: (bountyId: string) => void;
+  onRefreshBounties: () => void;
+  onPurchaseWorldEventReward?: (offerId: string) => void;
+  encyclopaediaFocus?: EncyclopaediaFocusTarget | null;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
+  onInspectSkillInEncyclopaedia?: (skillId: string, returnTo: EncyclopaediaReturnContext) => void;
+  onReturnFromEncyclopaedia?: (returnTo: EncyclopaediaReturnContext) => void;
+  onClearEncyclopaediaFocus?: () => void;
+  onSaveDuelistDeckPreset?: (preset: DuelistDeckPreset) => void;
+  onSelectDuelistDeck?: (presetId: string) => void;
+  onChallengeDuelist?: (duelistId: string) => void;
+  bountiesSubTabFocus?: { subTab: AchievementsSubTab; key: number } | null;
+  onManualSave?: () => void;
+  onOpenOptions?: () => void;
+  onEquipPet?: (petId: string | null) => void;
+  onRenamePet?: (petId: string, customName: string) => void;
+}
+
+const TAB_TITLES: Record<Exclude<PlayerMenuTab, 'menu'>, string> = {
+  status: 'Hero Status',
+  appearance: 'Wardrobe & Appearance',
+  loadout: 'Classes & Specialisations',
+  equipment: 'Equipment & Gear',
+  item_bag: 'Inventory & Draughts',
+  skills: 'Spells & Skills',
+  pets: 'Companions & Pets',
+  deck_builder: 'Deck Builder & Duelists',
+  bounties: 'Achievements & Bounties',
+  event_shop: 'Aether Reliquary · Event Shop',
+  atlas: 'World Atlas',
+  art: 'Art & Sprite Guide',
+  combat: 'Combat Spec',
+  encyclopaedia: 'Encyclopaedia',
+  astral_web: 'Astral Constellation Web',
+};
+
+function renderTabHeaderBadge(tab: Exclude<PlayerMenuTab, 'menu'>, hero: HeroBuildState) {
+  switch (tab) {
+    case 'appearance':
+      return <PixelWardrobeArmorIcon className="w-6 h-6" />;
+    case 'equipment':
+      return <PixelEquipmentIcon className="w-6 h-6" />;
+    case 'item_bag':
+      return <PixelBackpackIcon className="w-6 h-6" />;
+    case 'skills':
+      return <PixelSkillsStaffScrollIcon className="w-6 h-6" />;
+    case 'pets':
+      return <PixelPetIcon className="w-6 h-6" />;
+    case 'deck_builder':
+      return <PixelDeckCardsIcon className="w-6 h-6" />;
+    case 'bounties':
+      return <PixelTrophyIcon className="w-6 h-6" />;
+    case 'event_shop':
+      return <PixelAetherMarkIcon className="w-6 h-6" />;
+    case 'atlas':
+      return <PixelAtlasMapIcon className="w-6 h-6" />;
+    case 'loadout':
+      return <PixelLineageCrestIcon className="w-6 h-6" />;
+    case 'encyclopaedia':
+      return <PixelEncyclopaediaIcon className="w-6 h-6" />;
+    case 'astral_web':
+      return <PixelStygianRiftIcon className="w-6 h-6" />;
+    default:
+      return (
+        <PixelSprite
+          sprite={SpriteManager.resolveActiveSprite(hero) as SpriteKey}
+          size={30}
+          crownAccessory={hero.equippedCrownAccessory}
+          ascensionId={getEffectiveAscensionId(hero)}
+          druidForm={hero.druidForm}
+          hpRatio={hero.hp / Math.max(1, hero.maxHp)}
+        />
+      );
+  }
+}
+
+export function PlayerScreenModal({
+  isOpen,
+  activeTab,
+  setActiveTab,
+  onClose,
+  hero,
+  bloodMageUnlocked,
+  mapGrid,
+  fogGrid,
+  heroPos,
+  entities,
+  activeMapId,
+  worldMapGrid,
+  worldFogGrid,
+  worldHeroPos,
+  greeceMapGrid,
+  greeceFogGrid,
+  greeceHeroPos,
+  onChangeArchetype,
+  onToggleInheritedSkill,
+  onSetEchoSlot,
+  onToggleActiveSkill,
+  onApplySkillLoadout,
+  onAssignEquipmentSlot,
+  onSalvageLootItem,
+  forgeEndgame,
+  activeStygianRift,
+  inventoryCapacity,
+  onForgeAndSocketRune,
+  onUnsocketRune,
+  onUnlockSkillSupportSocket,
+  onSocketSkillSupportRune,
+  onToggleConstellationNode,
+  onSocketAstralGlyph,
+  onUpgradeAstralGlyph,
+  onResetConstellationWeb,
+  onOpenShatteredGauntlet,
+  onOpenDeathsLedger,
+  onOpenPaleBastion,
+  onOpenStygianRift,
+  onEquipSpriteSkin,
+  onEquipCrownAccessory,
+  currentPort,
+  onSailToBiomePort,
+  onTeleportToTown,
+  onChallengeBoss,
+  onUseOverworldPotion,
+  onUseConsumable,
+  onActivateRaidRune,
+  onActivateBossRune,
+  onResumeRaid,
+  onSetRaidIntensity,
+  onUnlockSubClass,
+  onUnlockSpecialisation,
+  onEquipSpecialisation,
+  onSelectMonkMastery,
+  onSelectSwordDancerMastery,
+  onClaimBounty,
+  onRefreshBounties,
+  onPurchaseWorldEventReward,
+  encyclopaediaFocus,
+  onOpenEncyclopaedia,
+  onInspectSkillInEncyclopaedia,
+  onReturnFromEncyclopaedia,
+  onClearEncyclopaediaFocus,
+  onSaveDuelistDeckPreset,
+  onSelectDuelistDeck,
+  onChallengeDuelist,
+  bountiesSubTabFocus,
+  onManualSave,
+  onOpenOptions,
+  onEquipPet,
+  onRenamePet,
+}: PlayerScreenModalProps) {
+  const [savedFlash, setSavedFlash] = useState(false);
+  const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
+
+  useEffect(() => {
+    if (!isOpen || activeTab === 'menu') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, activeTab, onClose]);
+
+  if (!isOpen) return null;
+
+  if (activeTab === 'menu') {
+    return (
+      <PlayerRadialMenu
+        isOpen={true}
+        hero={hero}
+        forgeEndgame={forgeEndgame}
+        activeStygianRift={activeStygianRift}
+        onSelectTab={(tab) => {
+          if (tab !== 'encyclopaedia') {
+            onClearEncyclopaediaFocus?.();
+          }
+          setActiveTab(tab);
+        }}
+        onClose={onClose}
+        onManualSave={onManualSave}
+        onOpenOptions={onOpenOptions}
+        onOpenShatteredGauntlet={onOpenShatteredGauntlet}
+        onOpenDeathsLedger={onOpenDeathsLedger}
+        onOpenPaleBastion={onOpenPaleBastion}
+        onOpenStygianRift={onOpenStygianRift}
+      />
+    );
+  }
+
+  const sectionTitle = TAB_TITLES[activeTab];
+  const isOverlayInspectActive =
+    Boolean(encyclopaediaFocus?.returnTo?.closeToOverlay) && activeTab === 'encyclopaedia';
+
+  return (
+    <div
+      className={`fixed inset-0 ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center p-1.5 sm:p-5`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={sectionTitle}
+    >
+      <div className="w-full max-w-[1100px] max-h-[94dvh] sm:h-[85dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden">
+        {/* Clean Minimalist Header + Balanced Currency Strip */}
+        <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 bg-[#1E191B] border-b border-white/10">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearEncyclopaediaFocus?.();
+                  setActiveTab('menu');
+                }}
+                className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg rpg-btn-stone text-xs font-semibold text-[#F6E2B3] flex items-center gap-1 transition-colors shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4 shrink-0" />
+                <span>Menu</span>
+              </button>
+
+              <div className="hidden xs:flex w-9 h-9 rounded-lg rpg-panel-recessed border-[#D4A24C]/45 items-center justify-center shrink-0">
+                {renderTabHeaderBadge(activeTab, hero)}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm sm:text-lg font-display font-bold text-[#F6E2B3] leading-tight break-words">
+                  {sectionTitle}
+                </h2>
+                <p className="text-[11px] font-mono tabular-nums text-[#9AA4B2] flex flex-wrap items-center gap-1 leading-tight">
+                  <span className="break-words">
+                    {hero.name} · {archetypeInfo.title} · Tier {hero.tier}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onManualSave && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onManualSave();
+                    setSavedFlash(true);
+                    window.setTimeout(() => setSavedFlash(false), 1600);
+                  }}
+                  aria-label="Save Game Now"
+                  title="Manual Save (Floppy Disk)"
+                  className={`min-h-[38px] px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    savedFlash
+                      ? 'bg-emerald-500/20 border-2 border-emerald-400 text-emerald-200'
+                      : 'rpg-btn-stone text-[#F6E2B3]'
+                  }`}
+                >
+                  {savedFlash ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <PixelFloppyIcon className="w-4 h-4" />
+                  )}
+                  <span className="hidden sm:inline">{savedFlash ? 'Saved' : 'Save'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={`Close ${sectionTitle}`}
+                className="w-10 h-10 rounded-full rpg-close-circle flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Balanced Real-Time Gold, Souls, Aether Marks, Runes & Reaped Souls Strip */}
+          <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] sm:text-xs font-mono tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold">
+              <PixelGoldCoinIcon className="w-4 h-4 shrink-0" />
+              <span>{hero.gold.toLocaleString()}</span>
+              <span className="text-[10px] uppercase tracking-wider text-[#D4A24C]/85 font-semibold">
+                Gold
+              </span>
+            </span>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5 text-[#E9D5FF] font-bold">
+              <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
+              <span>{(hero.souls ?? 150).toLocaleString()}</span>
+              <span className="text-[10px] uppercase tracking-wider text-[#C084FC]/85 font-semibold">
+                Souls
+              </span>
+            </span>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('event_shop')}
+              title="Open Aether Reliquary Event Currency Shop"
+              className={`inline-flex items-center gap-1.5 font-bold hover:underline cursor-pointer ${
+                activeTab === 'event_shop' ? 'text-rose-300 underline' : 'text-rose-200'
+              }`}
+            >
+              <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />
+              <span>{(hero.eventCurrency ?? 0).toLocaleString()}</span>
+              <span className="text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold">
+                {WORLD_EVENT_CURRENCY_NAME}
+              </span>
+            </button>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('item_bag')}
+              title="Open Item Bag (Boss & Raid Runes)"
+              className="inline-flex items-center gap-1.5 text-amber-200 hover:underline font-bold cursor-pointer"
+            >
+              <PixelRuneCrestIcon className="w-4 h-4 shrink-0" />
+              <span>{hero.bossRunes ?? 0}/{hero.raidRunes ?? 0}</span>
+              <span className="text-[10px] uppercase tracking-wider text-amber-300/85 font-semibold">
+                Runes
+              </span>
+            </button>
+            {hero.tier >= 10 && (
+              <>
+                <span className="text-white/20" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenDeathsLedger?.();
+                  }}
+                  title="Open Death's Soul-Reaping Ledger"
+                  className="inline-flex items-center gap-1.5 text-slate-200 hover:underline font-bold cursor-pointer"
+                >
+                  <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
+                  <span>{(forgeEndgame?.reapedSouls ?? 0).toLocaleString()}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-300/90 font-semibold">
+                    Reaped
+                  </span>
+                </button>
+                <span className="text-white/20" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('astral_web')}
+                  title="Open Astral Constellation Web (Stygian Shards)"
+                  className={`inline-flex items-center gap-1.5 font-bold hover:underline cursor-pointer ${
+                    activeTab === 'astral_web' ? 'text-fuchsia-300 underline' : 'text-fuchsia-200'
+                  }`}
+                >
+                  <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
+                  <span>{(forgeEndgame?.stygianShards ?? 0).toLocaleString()}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-fuchsia-300/90 font-semibold">
+                    Shards
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Focused Section Content Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 bg-[#141112]">
+          {activeTab === 'status' && (
+            <HeroStatusView
+              hero={hero}
+              forgeEndgame={forgeEndgame}
+              onUseOverworldPotion={onUseOverworldPotion}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              onOpenDeathsLedger={
+                onOpenDeathsLedger
+                  ? () => {
+                      onClose();
+                      onOpenDeathsLedger();
+                    }
+                  : undefined
+              }
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Hero Status', playerTab: 'status' },
+                      })
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'appearance' && (
+            <AppearanceView
+              hero={hero}
+              onEquipSpriteSkin={onEquipSpriteSkin}
+              onEquipCrownAccessory={onEquipCrownAccessory}
+            />
+          )}
+
+          {activeTab === 'loadout' && (
+            <ClassLineageView
+              hero={hero}
+              bloodMageUnlocked={bloodMageUnlocked}
+              onChangeArchetype={onChangeArchetype}
+              onUnlockSubClass={onUnlockSubClass}
+              onUnlockSpecialisation={onUnlockSpecialisation}
+              onEquipSpecialisation={onEquipSpecialisation}
+              onSelectMonkMastery={onSelectMonkMastery}
+              onSelectSwordDancerMastery={onSelectSwordDancerMastery}
+              onEquipSpriteSkin={onEquipSpriteSkin}
+              onOpenSkillsTab={() => setActiveTab('skills')}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Classes & Specialisations', playerTab: 'loadout' },
+                      })
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'equipment' && (
+            <LootVaultView
+              hero={hero}
+              forgeEndgame={forgeEndgame}
+              inventoryCapacity={inventoryCapacity}
+              onAssignEquipmentSlot={onAssignEquipmentSlot}
+              onSalvageLootItem={onSalvageLootItem}
+              onForgeAndSocketRune={onForgeAndSocketRune}
+              onUnsocketRune={onUnsocketRune}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Equipment & Gear', playerTab: 'equipment' },
+                      })
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'item_bag' && (
+            <ConsumablesBagView
+              hero={hero}
+              forgeEndgame={forgeEndgame}
+              onUseConsumable={onUseConsumable}
+              onActivateRaidRune={onActivateRaidRune}
+              onActivateBossRune={onActivateBossRune}
+              onResumeRaid={onResumeRaid}
+              onSetRaidIntensity={onSetRaidIntensity}
+            />
+          )}
+
+          {activeTab === 'skills' && (
+            <SkillLoadoutView
+              hero={hero}
+              forgeEndgame={forgeEndgame}
+              onChangeArchetype={onChangeArchetype}
+              onToggleActiveSkill={onToggleActiveSkill}
+              onApplySkillLoadout={onApplySkillLoadout}
+              onToggleInheritedSkill={onToggleInheritedSkill}
+              onSetEchoSlot={onSetEchoSlot}
+              onUnlockSkillSupportSocket={onUnlockSkillSupportSocket}
+              onSocketSkillSupportRune={onSocketSkillSupportRune}
+              onInspectSkill={
+                onInspectSkillInEncyclopaedia
+                  ? (skillOrEchoId) =>
+                      onInspectSkillInEncyclopaedia(skillOrEchoId, {
+                        label: 'Spells & Skills',
+                        playerTab: 'skills',
+                      })
+                  : undefined
+              }
+              onInspectClass={
+                onOpenEncyclopaedia
+                  ? (classArchetype) =>
+                      onOpenEncyclopaedia({
+                        tab: 'classes',
+                        classArchetype,
+                        returnTo: { label: 'Spells & Skills', playerTab: 'skills' },
+                      })
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'pets' && (
+            <PetsTabView
+              hero={hero}
+              onEquipPet={(petId) => onEquipPet?.(petId)}
+              onRenamePet={onRenamePet}
+            />
+          )}
+
+          {activeTab === 'deck_builder' && onSaveDuelistDeckPreset && onSelectDuelistDeck && (
+            <DeckBuilderView
+              hero={hero}
+              heroPos={heroPos}
+              onSavePreset={onSaveDuelistDeckPreset}
+              onSelectActivePreset={onSelectDuelistDeck}
+              onChallengeDuelist={(duelistId) => {
+                onClose();
+                onChallengeDuelist?.(duelistId);
+              }}
+            />
+          )}
+
+          {activeTab === 'bounties' && (
+            <BountyBoardView
+              hero={hero}
+              entities={entities}
+              defaultSubTab={bountiesSubTabFocus?.subTab}
+              focusKey={bountiesSubTabFocus?.key}
+              onClaimBounty={onClaimBounty}
+              onRefreshBounties={onRefreshBounties}
+              onPurchaseWorldEventReward={onPurchaseWorldEventReward}
+              onOpenAppearance={() => setActiveTab('appearance')}
+              onOpenEventShop={() => setActiveTab('event_shop')}
+            />
+          )}
+
+          {activeTab === 'event_shop' && (
+            <EventShopView
+              hero={hero}
+              onPurchaseWorldEventReward={onPurchaseWorldEventReward}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Event Shop', playerTab: 'event_shop' },
+                      })
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'atlas' && (
+            <WorldAtlasView
+              heroTier={hero.tier}
+              mapGrid={mapGrid}
+              fogGrid={fogGrid}
+              heroPos={heroPos}
+              entities={entities}
+              activatedObeliskIds={hero.activatedObeliskIds}
+              currentPort={currentPort}
+              activeMapId={activeMapId}
+              worldMapGrid={worldMapGrid}
+              worldFogGrid={worldFogGrid}
+              worldHeroPos={worldHeroPos}
+              greeceMapGrid={greeceMapGrid}
+              greeceFogGrid={greeceFogGrid}
+              greeceHeroPos={greeceHeroPos}
+              discoveredTownIds={hero.discoveredTownIds}
+              onTeleportToTown={
+                onTeleportToTown
+                  ? (townId) => {
+                      onClose();
+                      onTeleportToTown(townId);
+                    }
+                  : undefined
+              }
+              onSailToBiomePort={(bId) => {
+                const sailed = onSailToBiomePort(bId);
+                if (sailed !== false) {
+                  onClose();
+                }
+              }}
+            />
+          )}
+
+          {activeTab === 'art' && <ArtSpecView />}
+
+          {activeTab === 'combat' && (
+            <CombatSpecView
+              onChallengeBoss={(bossId) => {
+                onChallengeBoss?.(bossId);
+                onClose();
+              }}
+            />
+          )}
+
+          {activeTab === 'encyclopaedia' && (
+            <EncyclopaediaView
+              hero={hero}
+              forgeEndgame={forgeEndgame}
+              focusTarget={encyclopaediaFocus}
+              onReturnFromFocus={onReturnFromEncyclopaedia}
+              onClearReturnFocus={onClearEncyclopaediaFocus}
+            />
+          )}
+
+          {activeTab === 'astral_web' && (
+            <AstralConstellationView
+              hero={hero}
+              forgeEndgame={forgeEndgame}
+              onToggleConstellationNode={onToggleConstellationNode}
+              onSocketAstralGlyph={onSocketAstralGlyph}
+              onUpgradeAstralGlyph={onUpgradeAstralGlyph}
+              onResetConstellationWeb={onResetConstellationWeb}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,486 @@
+import { useState } from 'react';
+import { ChevronDown, Wrench, X } from 'lucide-react';
+import {
+  BiomeDefinition,
+  BIOMES,
+  WORLD_PORTS,
+  WorldPort,
+  checkMaritimeTierGate,
+} from '../../data/worldData';
+import type { LocalForgeEndgameSave, StygianRiftState } from '../../data/forgeEndgameData';
+import { WeatherDefinition, rollWeatherForBiome } from '../../data/combatData';
+import { Direction4 } from '../../data/artSpecData';
+import { HeroBuildState, RoamingEntity } from '../../types/game';
+import {
+  PixelAstralSpireIcon,
+  PixelBossSkullIcon,
+  PixelBuffAuraIcon,
+  PixelChronicleLogIcon,
+  PixelExitGateIcon,
+  PixelLockPadlockIcon,
+  PixelPaleBastionIcon,
+  PixelPortAnchorIcon,
+  PixelSoulFlameIcon,
+  PixelStygianRiftIcon,
+} from '../PixelUiIcons';
+import { ActiveEventsWidget } from './ActiveEventsWidget';
+import { MovementPad } from './MovementPad';
+import { PlayerDock } from './PlayerDock';
+import { TopActionsBar } from './TopActionsBar';
+import { CompactBuffsPill, TopVitalsPanel } from './TopVitalsPanel';
+import type { PlayerMenuTab } from '../PlayerScreenModal';
+
+interface GameHudProps {
+  currentBiome: BiomeDefinition;
+  subLocationLabel?: string;
+  timeOfDay?: 'day' | 'night';
+  dayNightRemainingSec?: number;
+  activeWeather?: WeatherDefinition;
+  weatherCycleSecLeft?: number;
+  entities?: RoamingEntity[];
+  heroPos: { x: number; y: number };
+  exploredPct: number;
+  hero: HeroBuildState;
+  heroDir: Direction4;
+  onOpenLogOverlay: (tab?: 'feed' | 'battle') => void;
+  liveFeedCount: number;
+  currentPort: WorldPort | undefined;
+  currentRegionPort: WorldPort;
+  showCollisionOverlay: boolean;
+  muted: boolean;
+  showPortsDirectory: boolean;
+  setShowPortsDirectory: React.Dispatch<React.SetStateAction<boolean>>;
+  cameraZoom: number;
+  isPannedAway: boolean;
+  isQuestLogOpen: boolean;
+  focusedQuestId: string | null;
+  onToggleQuestLog: () => void;
+  onCloseQuestLog: () => void;
+  onCompleteOnboarding?: () => void;
+  onOpenTaweretMechanics?: () => void;
+  onOpenZoneQuest?: (questId: string) => void;
+  onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onChangeZoom: (nextZoom: number) => void;
+  onReturnToPlayer: () => void;
+  onStep: (dx: number, dy: number) => void;
+  onHoldDirection?: (dx: number, dy: number) => void;
+  onOpenPlayerTab: (tab: PlayerMenuTab) => void;
+  onOpenWorldEvents?: () => void;
+  onOpenShatteredGauntlet?: () => void;
+  forgeEndgame?: LocalForgeEndgameSave;
+  activeStygianRift?: StygianRiftState | null;
+  onOpenDeathsLedger?: () => void;
+  onOpenPaleBastion?: () => void;
+  onOpenStygianRift?: () => void;
+  onOpenPortModal: (port: WorldPort) => void;
+  onToggleCollision: () => void;
+  onToggleMute: () => void;
+  onResetWorld: () => void;
+  onHoldItemsRefill: () => void;
+  onOpenOptions: () => void;
+  onManualSave?: () => void;
+  onExitToTitle?: () => void;
+  activeTownName?: string | null;
+  onExitTown?: () => void;
+  onOpenTownWaystone?: () => void;
+  devModeActive?: boolean;
+  onOpenDevMode?: () => void;
+}
+
+export function GameHud({
+  currentBiome,
+  subLocationLabel,
+  timeOfDay = 'day',
+  dayNightRemainingSec,
+  activeWeather: propWeather,
+  weatherCycleSecLeft,
+  entities,
+  heroPos,
+  exploredPct,
+  hero,
+  heroDir,
+  onOpenLogOverlay,
+  liveFeedCount,
+  currentPort,
+  currentRegionPort,
+  showCollisionOverlay,
+  muted,
+  showPortsDirectory,
+  setShowPortsDirectory,
+  cameraZoom,
+  isPannedAway,
+  isQuestLogOpen,
+  focusedQuestId,
+  onToggleQuestLog,
+  onCloseQuestLog,
+  onCompleteOnboarding,
+  onOpenTaweretMechanics,
+  onOpenZoneQuest,
+  onOpenBuildGuide,
+  onChangeZoom,
+  onReturnToPlayer,
+  onStep,
+  onHoldDirection,
+  onOpenPlayerTab,
+  onOpenWorldEvents,
+  onOpenShatteredGauntlet,
+  forgeEndgame,
+  activeStygianRift,
+  onOpenDeathsLedger,
+  onOpenPaleBastion,
+  onOpenStygianRift,
+  onOpenPortModal,
+  onToggleCollision,
+  onToggleMute,
+  onResetWorld,
+  onHoldItemsRefill,
+  onOpenOptions,
+  onManualSave,
+  onExitToTitle,
+  activeTownName,
+  onExitTown,
+  onOpenTownWaystone,
+  devModeActive = false,
+  onOpenDevMode,
+}: GameHudProps) {
+  const [endgameMenuOpen, setEndgameMenuOpen] = useState(false);
+  const hudScale = hero.hudScale ?? 1.0;
+
+  const activeWeather = propWeather ?? rollWeatherForBiome(currentBiome.id);
+  const isTier10EndgameUnlocked = hero.tier >= 10;
+  const hasLiveRift = Boolean(
+    isTier10EndgameUnlocked && activeStygianRift && !activeStygianRift.completed
+  );
+
+  const handlePortAction = () => {
+    if (currentPort) {
+      onOpenPortModal(currentPort);
+    } else {
+      setShowPortsDirectory((prev) => !prev);
+    }
+  };
+
+  return (
+    <div
+      style={
+        hudScale !== 1
+          ? {
+              transform: `scale(${hudScale})`,
+              transformOrigin: 'center center',
+              width: `${100 / hudScale}%`,
+              height: `${100 / hudScale}%`,
+              left: `${(100 - 100 / hudScale) / 2}%`,
+              top: `${(100 - 100 / hudScale) / 2}%`,
+            }
+          : undefined
+      }
+      className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 overflow-hidden"
+    >
+      {/* TOP BAR: Compact 2-Row Region & Utility Strip + Right Weather Circle & Actions */}
+      <header className="relative flex items-start justify-between gap-2 sm:gap-4 w-full min-w-0">
+        <div className="flex flex-col items-start gap-1.5 min-w-0 max-w-[calc(100%-134px)] sm:max-w-md">
+          <TopVitalsPanel
+            currentBiome={currentBiome}
+            subLocationLabel={subLocationLabel}
+            timeOfDay={timeOfDay}
+            dayNightRemainingSec={dayNightRemainingSec}
+            heroPos={heroPos}
+            exploredPct={exploredPct}
+            hero={hero}
+          />
+
+          {/* Single slim utility row: Event status + Consolidated Buffs pill + Tier 10 Endgame drawer */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ActiveEventsWidget
+              currentBiome={currentBiome}
+              activeWeather={activeWeather}
+              weatherCycleSecLeft={weatherCycleSecLeft}
+              entities={entities ?? []}
+              heroPos={heroPos}
+              eventMarks={hero.eventCurrency ?? 0}
+              onOpenWorldEvents={
+                onOpenWorldEvents ?? (() => onOpenPlayerTab('bounties'))
+              }
+              onOpenEventShop={() => onOpenPlayerTab('event_shop')}
+            />
+
+            <CompactBuffsPill hero={hero} />
+
+            {activeTownName && onExitTown && (
+              <>
+                {onOpenTownWaystone && (
+                  <button
+                    type="button"
+                    onClick={onOpenTownWaystone}
+                    title={`Open ${activeTownName} Astral Waystone Teleport Network`}
+                    className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone outline-cyan-400/65 text-[10px] font-mono font-bold text-cyan-200 transition-colors cursor-pointer"
+                  >
+                    <PixelStygianRiftIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Waystone</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onExitTown}
+                  title={`Exit ${activeTownName} back to the Overworld`}
+                  className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone outline-teal-400/65 text-[10px] font-mono font-bold text-teal-200 transition-colors cursor-pointer"
+                >
+                  <PixelExitGateIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Exit Town</span>
+                </button>
+              </>
+            )}
+
+            {devModeActive && onOpenDevMode && (
+              <button
+                type="button"
+                onClick={onOpenDevMode}
+                title="Open Developer Playtest Toolkit"
+                className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone outline-emerald-400/65 text-[10px] font-mono font-bold text-emerald-200 transition-colors cursor-pointer"
+              >
+                <Wrench className="w-3 h-3 shrink-0 text-[#D4A24C]" />
+                <span>DEV</span>
+              </button>
+            )}
+
+            {isTier10EndgameUnlocked &&
+              (onOpenShatteredGauntlet || onOpenDeathsLedger || onOpenPaleBastion || hasLiveRift) && (
+                <div className="relative pointer-events-auto">
+                  <button
+                    type="button"
+                    onClick={() => setEndgameMenuOpen((v) => !v)}
+                    aria-expanded={endgameMenuOpen}
+                    title="Tier 10 Endgame Hubs (Astral Spire, Death's Ledger, Pale Bastion & Soul-Rifts)"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                      hasLiveRift
+                        ? 'outline-fuchsia-400/80 text-fuchsia-200 animate-pulse motion-reduce:animate-none'
+                        : 'outline-purple-400/60 hover:outline-purple-300 text-[#E9D5FF]'
+                    }`}
+                  >
+                    <PixelBuffAuraIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {hero.gauntletActiveRun?.active
+                        ? `Endgame · F${hero.gauntletActiveRun.floor}`
+                        : hasLiveRift
+                          ? 'Endgame · Rift'
+                          : 'Endgame'}
+                    </span>
+                    <ChevronDown
+                      className={`w-3 h-3 transition-transform shrink-0 ${
+                        endgameMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {endgameMenuOpen && (
+                    <div className="absolute left-0 top-full mt-1.5 z-30 min-w-[210px] rpg-frame-bronze rounded-[6px] p-1.5 space-y-1 shadow-2xl">
+                      {onOpenShatteredGauntlet && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndgameMenuOpen(false);
+                            onOpenShatteredGauntlet();
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-purple-500/20 text-[11px] font-mono font-bold text-[#E9D5FF] cursor-pointer text-left"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <PixelAstralSpireIcon className="w-4 h-4 shrink-0" />
+                            <span>Astral Spire</span>
+                          </span>
+                          <span className="text-[10px] text-purple-300/85 tabular-nums">
+                            {hero.gauntletActiveRun?.active
+                              ? `F${hero.gauntletActiveRun.floor}`
+                              : hero.gauntletHighestFloor
+                                ? `Best F${hero.gauntletHighestFloor}`
+                                : 'T10'}
+                          </span>
+                        </button>
+                      )}
+                      {onOpenDeathsLedger && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndgameMenuOpen(false);
+                            onOpenDeathsLedger();
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-500/20 text-[11px] font-mono font-bold text-slate-200 cursor-pointer text-left"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <PixelBossSkullIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>Death&apos;s Ledger</span>
+                          </span>
+                          <span className="text-[10px] text-amber-300 tabular-nums inline-flex items-center gap-1">
+                            <PixelSoulFlameIcon className="w-3 h-3 shrink-0" />
+                            {forgeEndgame?.reapedSouls ?? 0}
+                          </span>
+                        </button>
+                      )}
+                      {onOpenPaleBastion && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndgameMenuOpen(false);
+                            onOpenPaleBastion();
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-cyan-500/20 text-[11px] font-mono font-bold text-cyan-200 cursor-pointer text-left"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <PixelPaleBastionIcon className="w-4 h-4 shrink-0" />
+                            <span>Pale Bastion</span>
+                          </span>
+                          <span className="text-[10px] text-cyan-300/85">Stronghold</span>
+                        </button>
+                      )}
+                      {onOpenStygianRift && hasLiveRift && activeStygianRift && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndgameMenuOpen(false);
+                            onOpenStygianRift();
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-fuchsia-950/75 hover:bg-fuchsia-900/80 border border-fuchsia-400/50 text-[11px] font-mono font-bold text-fuchsia-200 cursor-pointer text-left"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
+                            <span>Stygian Soul-Rift</span>
+                          </span>
+                          <span className="text-[10px] tabular-nums">
+                            ({activeStygianRift.x},{activeStygianRift.y})
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+          </div>
+        </div>
+
+        <TopActionsBar
+          hero={hero}
+          currentBiome={currentBiome}
+          exploredPct={exploredPct}
+          currentPort={currentPort}
+          currentRegionPort={currentRegionPort}
+          showCollisionOverlay={showCollisionOverlay}
+          muted={muted}
+          activeWeather={activeWeather}
+          weatherCycleSecLeft={weatherCycleSecLeft}
+          entities={entities}
+          cameraZoom={cameraZoom}
+          isPannedAway={isPannedAway}
+          isQuestLogOpen={isQuestLogOpen}
+          focusedQuestId={focusedQuestId}
+          onToggleQuestLog={onToggleQuestLog}
+          onCloseQuestLog={onCloseQuestLog}
+          onCompleteOnboarding={onCompleteOnboarding}
+          onOpenTaweretMechanics={onOpenTaweretMechanics}
+          onOpenZoneQuest={onOpenZoneQuest}
+          onOpenBuildGuide={onOpenBuildGuide}
+          onChangeZoom={onChangeZoom}
+          onReturnToPlayer={onReturnToPlayer}
+          onOpenAtlas={() => onOpenPlayerTab('atlas')}
+          onPortAction={handlePortAction}
+          onToggleCollision={onToggleCollision}
+          onToggleMute={onToggleMute}
+          onResetWorld={onResetWorld}
+          onOpenOptions={onOpenOptions}
+          onManualSave={onManualSave}
+          onExitToTitle={onExitToTitle}
+        />
+      </header>
+
+      {/* MIDDLE ROW: Optional Ports Directory Drawer */}
+      <div className="flex flex-col items-end justify-center my-auto w-full gap-2 min-h-0">
+        {showPortsDirectory && (
+          <section
+            aria-label="Global Harbor Directory"
+            className="pointer-events-auto w-full max-w-[330px] max-h-[min(58dvh,380px)] flex flex-col rpg-frame-bronze rounded-xl p-3 space-y-2.5 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <PixelPortAnchorIcon className="w-4 h-4 shrink-0" />
+                <h3 className="text-xs font-display font-bold text-[#F6E2B3] leading-tight">
+                  Maritime Harbors
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPortsDirectory(false)}
+                aria-label="Close Ports Directory"
+                className="w-7 h-7 rounded rpg-btn-stone flex items-center justify-center text-[#C8D0DC] hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[11px] font-mono text-[#9AA4B2]">
+              Click any coastal port within range to board galleons between realms:
+            </p>
+            <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+              {WORLD_PORTS.map((port) => {
+                const isHere = port.biome === currentBiome.id;
+                const biomeInfo = BIOMES[port.biome];
+                const gate = checkMaritimeTierGate(hero.tier, port.biome);
+                return (
+                  <div
+                    key={port.id}
+                    className={`rpg-panel-recessed rounded px-2.5 py-2 flex items-center justify-between gap-2 border ${
+                      !gate.allowed
+                        ? 'opacity-55 grayscale-[45%] border-white/10'
+                        : isHere
+                          ? 'border-[#22D3EE]/50'
+                          : 'border-white/10'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#F3F4F6] leading-snug flex items-start gap-1.5">
+                        {!gate.allowed && <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
+                        <span className="break-words">{port.name}</span>
+                      </p>
+                      <p className="text-[10px] font-mono text-[#9AA4B2] leading-snug break-words mt-0.5">
+                        {port.countryLabel} · {biomeInfo?.tierRange.split('(')[0].trim()}
+                        {!gate.allowed ? ` · Helm Locked (Need T${gate.requiredHeroTierToUnlock})` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono tabular-nums text-[#7DD3FC] shrink-0">
+                      ({port.x},{port.y})
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* BOTTOM BAR: Left Collapsible D-Pad + Center Player Dock */}
+      <footer className="flex items-end justify-between gap-2 sm:gap-4 w-full">
+        <div className="shrink-0">
+          <MovementPad onStep={onStep} onHoldDirection={onHoldDirection} />
+        </div>
+
+        <div className="flex-1 flex justify-center min-w-0">
+          <PlayerDock
+            hero={hero}
+            heroDir={heroDir}
+            forgeEndgame={forgeEndgame}
+            onOpenPlayerTab={onOpenPlayerTab}
+            onHoldItemsRefill={onHoldItemsRefill}
+          />
+        </div>
+
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenLogOverlay('feed')}
+            aria-label="Open Chronicle Log & Battle History Overlay"
+            title={`Open Action Feed & Battle Archive (${liveFeedCount} events)`}
+            className="pointer-events-auto w-12 h-12 rounded-[6px] rpg-frame-stone hover:outline-[#D4A24C]/80 flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+          >
+            <PixelChronicleLogIcon className="w-6 h-6" />
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}

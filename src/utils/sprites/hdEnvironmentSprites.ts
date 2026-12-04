@@ -1,0 +1,921 @@
+// Client-side 3x3 sprite sheet slicer, chroma-key processor & world-locked terrain pattern cache
+// for all 64-bit retro pixel art structures, trees, mountains, ships, chests, flora bits & ground textures.
+// Never imports binary image files directly so Node/tsx tooling remains unaffected.
+
+import { TileType } from '../../data/worldData';
+import {
+  createCoalescedNotifier,
+  disposeCanvas,
+  enqueueImageLoad,
+} from './hdSpriteQueue';
+
+export type HdEnvPropKey =
+  | 'struct_port_house'
+  | 'struct_spell_shop'
+  | 'struct_obelisk'
+  | 'struct_shrine_fountain'
+  | 'struct_stone_circle'
+  | 'struct_clay_ruin'
+  | 'struct_ziggurat'
+  | 'struct_sun_temple'
+  | 'struct_stepwell'
+  | 'struct_pagoda'
+  | 'struct_labyrinth'
+  | 'struct_forum'
+  | 'prop_ship_galleon'
+  | 'prop_chest_closed'
+  | 'prop_chest_open'
+  | 'prop_mountain_peak'
+  | 'prop_mesa_cliff'
+  | 'prop_volcanic_crag'
+  | 'tree_pine'
+  | 'tree_oak'
+  | 'tree_cherry'
+  | 'tree_jungle'
+  | 'tree_acacia'
+  | 'prop_cactus'
+  | 'prop_wildflowers'
+  | 'prop_reeds_marsh'
+  | 'prop_boulder_snow';
+
+export type HdTerrainSwatchKey =
+  | 'terrain_meadow'
+  | 'terrain_water'
+  | 'terrain_sand'
+  | 'terrain_tundra'
+  | 'terrain_savanna'
+  | 'terrain_jungle_floor'
+  | 'terrain_red_outback'
+  | 'terrain_road_cobble'
+  | 'terrain_prairie'
+  | 'terrain_ruin_stone'
+  | 'terrain_mountain_rock'
+  | 'terrain_arcane_slate';
+
+interface EnvPropSheetSpec {
+  url: string;
+  slots: readonly HdEnvPropKey[];
+}
+
+const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
+  {
+    url: '/src/assets/images/env_sheet_structures_1_1795795316338.jpg',
+    slots: [
+      'struct_port_house',
+      'struct_spell_shop',
+      'struct_obelisk',
+      'struct_shrine_fountain',
+      'struct_stone_circle',
+      'struct_clay_ruin',
+      'struct_ziggurat',
+      'struct_sun_temple',
+      'struct_stepwell',
+    ],
+  },
+  {
+    url: '/src/assets/images/env_sheet_structures_2_1795795317959.jpg',
+    slots: [
+      'struct_pagoda',
+      'struct_labyrinth',
+      'struct_forum',
+      'prop_ship_galleon',
+      'prop_chest_closed',
+      'prop_chest_open',
+      'prop_mountain_peak',
+      'prop_mesa_cliff',
+      'prop_volcanic_crag',
+    ],
+  },
+  {
+    url: '/src/assets/images/env_sheet_trees_flora_1795795319425.jpg',
+    slots: [
+      'tree_pine',
+      'tree_oak',
+      'tree_cherry',
+      'tree_jungle',
+      'tree_acacia',
+      'prop_cactus',
+      'prop_wildflowers',
+      'prop_reeds_marsh',
+      'prop_boulder_snow',
+    ],
+  },
+];
+
+const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
+  'terrain_meadow',
+  'terrain_water',
+  'terrain_sand',
+  'terrain_tundra',
+  'terrain_savanna',
+  'terrain_jungle_floor',
+  'terrain_red_outback',
+  'terrain_road_cobble',
+  'terrain_prairie',
+  'terrain_ruin_stone',
+  'terrain_mountain_rock',
+  'terrain_arcane_slate',
+];
+
+export const ALL_HD_ENV_SHEET_URLS: readonly string[] = [
+  ...ENV_PROP_SHEETS.map((s) => s.url),
+];
+
+interface PropSlotRef {
+  sheet: EnvPropSheetSpec;
+  slotIdx: number;
+}
+
+const PROP_KEY_TO_SLOT = new Map<HdEnvPropKey, PropSlotRef>();
+for (const sheet of ENV_PROP_SHEETS) {
+  sheet.slots.forEach((key, slotIdx) => {
+    PROP_KEY_TO_SLOT.set(key, { sheet, slotIdx });
+  });
+}
+
+const TERRAIN_KEY_TO_SLOT = new Map<HdTerrainSwatchKey, number>();
+GROUND_TILE_SLOTS.forEach((key, idx) => {
+  TERRAIN_KEY_TO_SLOT.set(key, idx);
+});
+
+const slicedPropSheetCache = new Map<string, HTMLCanvasElement[]>();
+const slicedGroundTilesCache = new Map<HdTerrainSwatchKey, HTMLCanvasElement>();
+const terrainPatternWeakCache = new WeakMap<
+  CanvasRenderingContext2D,
+  Map<HdTerrainSwatchKey, CanvasPattern | null>
+>();
+const loadingUrls = new Set<string>();
+const loadListeners = new Set<() => void>();
+
+const notifyLoadListeners = createCoalescedNotifier(loadListeners);
+
+export function subscribeHdEnvLoad(cb: () => void): () => void {
+  loadListeners.add(cb);
+  return () => {
+    loadListeners.delete(cb);
+  };
+}
+
+// Strict neutral pure-white detector so pale ice-blue snow crystals & white marble roofs stay intact
+function isLightNeutralBg(r: number, g: number, b: number): boolean {
+  const maxC = Math.max(r, g, b);
+  const minC = Math.min(r, g, b);
+  return r >= 238 && g >= 238 && b >= 238 && maxC - minC <= 14;
+}
+
+function isPureWhitePocket(r: number, g: number, b: number): boolean {
+  const maxC = Math.max(r, g, b);
+  const minC = Math.min(r, g, b);
+  return r >= 244 && g >= 244 && b >= 244 && maxC - minC <= 10;
+}
+
+function findValleySplit(density: Int32Array, minIdx: number, maxIdx: number, fallbackIdx: number): number {
+  let bestIdx = fallbackIdx;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (let i = minIdx; i <= maxIdx; i++) {
+    const distBias = Math.abs(i - fallbackIdx) * 0.04;
+    const score = density[i] + distBias;
+    if (score < bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function processEnvCellCutout(
+  srcData: Uint8ClampedArray,
+  sheetW: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): HTMLCanvasElement {
+  const cw = Math.max(1, x1 - x0);
+  const ch = Math.max(1, y1 - y0);
+  const total = cw * ch;
+
+  const cellCanvas = document.createElement('canvas');
+  cellCanvas.width = cw;
+  cellCanvas.height = ch;
+  const cctx = cellCanvas.getContext('2d', { willReadFrequently: true });
+  if (!cctx) return cellCanvas;
+
+  const imgData = cctx.createImageData(cw, ch);
+  const data = imgData.data;
+
+  for (let y = 0; y < ch; y++) {
+    const srcRow = (y0 + y) * sheetW;
+    const dstRow = y * cw;
+    for (let x = 0; x < cw; x++) {
+      const sp = (srcRow + (x0 + x)) * 4;
+      const dp = (dstRow + x) * 4;
+      data[dp] = srcData[sp];
+      data[dp + 1] = srcData[sp + 1];
+      data[dp + 2] = srcData[sp + 2];
+      data[dp + 3] = 255;
+    }
+  }
+
+  // 1. Exterior BFS flood-fill from cell border through pure-white backdrop
+  const isBg = new Uint8Array(total);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const trySeed = (idx: number) => {
+    if (visited[idx]) return;
+    visited[idx] = 1;
+    const p = idx * 4;
+    if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+      isBg[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < cw; x++) {
+    trySeed(x);
+    trySeed((ch - 1) * cw + x);
+  }
+  for (let y = 1; y < ch - 1; y++) {
+    trySeed(y * cw);
+    trySeed(y * cw + (cw - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % cw;
+    const y = (idx - x) / cw;
+
+    if (x > 0) {
+      const n = idx - 1;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+    if (x < cw - 1) {
+      const n = idx + 1;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+    if (y > 0) {
+      const n = idx - cw;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+    if (y < ch - 1) {
+      const n = idx + cw;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+  }
+
+  // 2. Enclosed pure-white pockets (e.g. gaps between tree branches, arches, pillars)
+  const pocketAreaThreshold = Math.max(16, Math.floor((total / (1024 * 1024)) * 280));
+  const pocketVisited = new Uint8Array(total);
+  const compIndices = new Int32Array(total);
+
+  for (let i = 0; i < total; i++) {
+    if (isBg[i] || pocketVisited[i]) continue;
+    const p = i * 4;
+    if (!isPureWhitePocket(data[p], data[p + 1], data[p + 2])) continue;
+
+    let cHead = 0;
+    let cTail = 0;
+    pocketVisited[i] = 1;
+    compIndices[cTail++] = i;
+
+    while (cHead < cTail) {
+      const cur = compIndices[cHead++];
+      const cx = cur % cw;
+      const cy = (cur - cx) / cw;
+      const neighbors = [
+        cx > 0 ? cur - 1 : -1,
+        cx < cw - 1 ? cur + 1 : -1,
+        cy > 0 ? cur - cw : -1,
+        cy < ch - 1 ? cur + cw : -1,
+      ];
+      for (const n of neighbors) {
+        if (n < 0 || isBg[n] || pocketVisited[n]) continue;
+        const np = n * 4;
+        if (isPureWhitePocket(data[np], data[np + 1], data[np + 2])) {
+          pocketVisited[n] = 1;
+          compIndices[cTail++] = n;
+        }
+      }
+    }
+
+    if (cTail >= pocketAreaThreshold) {
+      for (let k = 0; k < cTail; k++) {
+        isBg[compIndices[k]] = 1;
+      }
+    }
+  }
+
+  // 3. Anti-halo fringe pass
+  const fringe = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    if (isBg[i]) continue;
+    const p = i * 4;
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    const mean = (r + g + b) / 3;
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+    if (mean < 205 || sat > 24) continue;
+
+    const x = i % cw;
+    const y = (i - x) / cw;
+    if (
+      (x > 0 && isBg[i - 1]) ||
+      (x < cw - 1 && isBg[i + 1]) ||
+      (y > 0 && isBg[i - cw]) ||
+      (y < ch - 1 && isBg[i + cw])
+    ) {
+      fringe[i] = 1;
+    }
+  }
+
+  let minX = cw;
+  let minY = ch;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let i = 0; i < total; i++) {
+    if (isBg[i] || fringe[i]) {
+      data[i * 4 + 3] = 0;
+    } else {
+      const x = i % cw;
+      const y = (i - x) / cw;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  cctx.putImageData(imgData, 0, 0);
+
+  if (maxX < minX || maxY < minY) {
+    return cellCanvas;
+  }
+
+  // Tightly crop & center into a 256x256 square offscreen canvas anchored slightly toward bottom
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const side = Math.max(bw, bh);
+  const pad = Math.round(side * 0.03);
+  const cropSide = side + pad * 2;
+  const outSize = 256;
+
+  const out = document.createElement('canvas');
+  out.width = outSize;
+  out.height = outSize;
+  const octx = out.getContext('2d');
+  if (!octx) return cellCanvas;
+
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
+  const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
+  const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
+  const dh = Math.max(1, Math.round((bh / cropSide) * outSize));
+  octx.drawImage(cellCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
+  disposeCanvas(cellCanvas);
+  return out;
+}
+
+function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  if (!wctx) return [];
+
+  wctx.drawImage(img, 0, 0, w, h);
+  const sheetData = wctx.getImageData(0, 0, w, h).data;
+
+  const rowDensity = new Int32Array(h);
+  for (let y = 0; y < h; y++) {
+    let cnt = 0;
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const p = (rowOff + x) * 4;
+      if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+        cnt++;
+      }
+    }
+    rowDensity[y] = cnt;
+  }
+
+  const splitY1 = findValleySplit(rowDensity, Math.floor(h * 0.24), Math.floor(h * 0.42), Math.round(h / 3));
+  const splitY2 = findValleySplit(rowDensity, Math.floor(h * 0.58), Math.floor(h * 0.76), Math.round((h * 2) / 3));
+  const rowBounds = [0, splitY1, splitY2, h];
+
+  const cells: HTMLCanvasElement[] = [];
+
+  for (let r = 0; r < 3; r++) {
+    const ry0 = rowBounds[r];
+    const ry1 = rowBounds[r + 1];
+    const colDensity = new Int32Array(w);
+    for (let x = 0; x < w; x++) {
+      let cnt = 0;
+      for (let y = ry0; y < ry1; y++) {
+        const p = (y * w + x) * 4;
+        if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+          cnt++;
+        }
+      }
+      colDensity[x] = cnt;
+    }
+
+    const splitX1 = findValleySplit(colDensity, Math.floor(w * 0.24), Math.floor(w * 0.42), Math.round(w / 3));
+    const splitX2 = findValleySplit(colDensity, Math.floor(w * 0.58), Math.floor(w * 0.76), Math.round((w * 2) / 3));
+    const colBounds = [0, splitX1, splitX2, w];
+
+    for (let c = 0; c < 3; c++) {
+      cells.push(processEnvCellCutout(sheetData, w, colBounds[c], ry0, colBounds[c + 1], ry1));
+    }
+  }
+
+  disposeCanvas(work);
+  return cells;
+}
+
+export const HD_TERRAIN_PATTERN_SCALE = 0.45;
+
+const TERRAIN_TEX_SIZE = 256;
+const TAU = Math.PI * 2;
+
+function clampByte(n: number): number {
+  return n < 0 ? 0 : n > 255 ? 255 : Math.round(n);
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function smoothStep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function quinticEase(t: number): number {
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+function hashLattice2D(ix: number, iy: number, seed: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
+// Toroidally periodic 2D value noise (zero seams across u=0..1 and v=0..1)
+function periodicNoise2D(u: number, v: number, period: number, seed: number): number {
+  const x = ((u % 1) + 1) % 1 * period;
+  const y = ((v % 1) + 1) % 1 * period;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = (x0 + 1) % period;
+  const y1 = (y0 + 1) % period;
+  const fx = quinticEase(x - x0);
+  const fy = quinticEase(y - y0);
+
+  const n00 = hashLattice2D(x0, y0, seed);
+  const n10 = hashLattice2D(x1, y0, seed);
+  const n01 = hashLattice2D(x0, y1, seed);
+  const n11 = hashLattice2D(x1, y1, seed);
+
+  const nx0 = n00 + (n10 - n00) * fx;
+  const nx1 = n01 + (n11 - n01) * fx;
+  return nx0 + (nx1 - nx0) * fy;
+}
+
+function periodicFbm(
+  u: number,
+  v: number,
+  basePeriod: number,
+  octaves: number,
+  seed: number
+): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let period = basePeriod;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * periodicNoise2D(u, v, period, seed + o * 101);
+    norm += amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return sum / norm;
+}
+
+interface WorleySample {
+  d1: number;
+  edgeDist: number;
+  cellHash: number;
+  bevel: number;
+}
+
+// Periodic organic cellular flagstones with rounded beveled joints (zero mirror seams)
+function periodicStoneWorley(
+  u: number,
+  v: number,
+  gridX: number,
+  gridY: number,
+  jitter: number,
+  seed: number
+): WorleySample {
+  const px = (((u % 1) + 1) % 1) * gridX;
+  const py = (((v % 1) + 1) % 1) * gridY;
+  const ix = Math.floor(px);
+  const iy = Math.floor(py);
+
+  let d1 = 999;
+  let d2 = 999;
+  let bestHash = 0.5;
+  let bestDx = 0;
+  let bestDy = 0;
+
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cx = ((ix + dx) % gridX + gridX) % gridX;
+      const cy = ((iy + dy) % gridY + gridY) % gridY;
+      const ox = 0.5 + (hashLattice2D(cx, cy, seed) - 0.5) * jitter;
+      const oy = 0.5 + (hashLattice2D(cx, cy, seed + 53) - 0.5) * jitter;
+      const fx = ix + dx + ox - px;
+      const fy = iy + dy + oy - py;
+      const dist = Math.hypot(fx, fy);
+      if (dist < d1) {
+        d2 = d1;
+        d1 = dist;
+        bestHash = hashLattice2D(cx, cy, seed + 131);
+        bestDx = fx;
+        bestDy = fy;
+      } else if (dist < d2) {
+        d2 = dist;
+      }
+    }
+  }
+
+  // Directional top-left highlight bevel inside each flagstone
+  const bevel = Math.max(-1, Math.min(1, (-bestDx - bestDy) * 1.45));
+  return {
+    d1,
+    edgeDist: d2 - d1,
+    cellHash: bestHash,
+    bevel,
+  };
+}
+
+function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement {
+  const size = TERRAIN_TEX_SIZE;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const imgData = ctx.createImageData(size, size);
+  const data = imgData.data;
+
+  for (let py = 0; py < size; py++) {
+    const v = py / size;
+    const rowOff = py * size;
+    for (let px = 0; px < size; px++) {
+      const u = px / size;
+      const idx = (rowOff + px) * 4;
+
+      // Smooth organic domain warp shared seamlessly across edges
+      const warpX = (periodicFbm(u, v, 4, 3, 17) - 0.5) * 0.095;
+      const warpY = (periodicFbm(u + 0.37, v + 0.61, 4, 3, 79) - 0.5) * 0.095;
+      const wu = u + warpX;
+      const wv = v + warpY;
+
+      const broad = periodicFbm(wu, wv, 4, 4, 211);
+      const mid = periodicFbm(u + warpY * 0.6, v + warpX * 0.6, 8, 3, 439);
+      // Soft isotropic micro-grain (subtle ±4 luminance so there are no crunchy pixels or vertical streaks)
+      const grain = (periodicNoise2D(u, v, 64, 907) - 0.5) * 0.6 + (hashLattice2D(px, py, 1301) - 0.5) * 0.4;
+
+      let r = 64;
+      let g = 100;
+      let b = 64;
+
+      switch (key) {
+        case 'terrain_meadow': {
+          // Layered calm sage-emerald turf with soft warm moss drifts (muted midtone contrast)
+          const mossMix = smoothStep(0.32, 0.72, broad * 0.65 + mid * 0.35);
+          const cloverPatch = smoothStep(0.56, 0.84, mid);
+          r = lerpNum(50, 74, mossMix) + cloverPatch * 8 + grain * 7;
+          g = lerpNum(84, 114, mossMix) + cloverPatch * 10 + grain * 8;
+          b = lerpNum(52, 66, mossMix) + cloverPatch * 4 + grain * 5;
+          break;
+        }
+        case 'terrain_prairie': {
+          // Soft sun-warmed olive meadow with gentle dry-grass clouds
+          const turfMix = smoothStep(0.28, 0.74, broad * 0.7 + mid * 0.3);
+          const goldDrift = smoothStep(0.58, 0.86, periodicFbm(wu + 0.2, wv, 6, 3, 307));
+          r = lerpNum(76, 102, turfMix) + goldDrift * 12 + grain * 7;
+          g = lerpNum(92, 115, turfMix) + goldDrift * 8 + grain * 7;
+          b = lerpNum(49, 63, turfMix) - goldDrift * 3 + grain * 5;
+          break;
+        }
+        case 'terrain_jungle_floor': {
+          // Rich shaded woodland moss & soft humus hollows
+          const canopyShade = smoothStep(0.26, 0.76, broad * 0.6 + mid * 0.4);
+          const fernGlow = smoothStep(0.62, 0.88, mid);
+          r = lerpNum(32, 50, canopyShade) + fernGlow * 7 + grain * 6;
+          g = lerpNum(68, 95, canopyShade) + fernGlow * 10 + grain * 7;
+          b = lerpNum(46, 62, canopyShade) + fernGlow * 4 + grain * 5;
+          break;
+        }
+        case 'terrain_savanna': {
+          // Warm golden-ochre earth & soft sunlit scrub grass
+          const dryWave = smoothStep(0.30, 0.74, broad * 0.65 + mid * 0.35);
+          const ochrePatch = smoothStep(0.54, 0.85, periodicFbm(u + warpX, v, 7, 3, 521));
+          r = lerpNum(104, 132, dryWave) + ochrePatch * 11 + grain * 8;
+          g = lerpNum(86, 109, dryWave) + ochrePatch * 7 + grain * 7;
+          b = lerpNum(45, 58, dryWave) + grain * 5;
+          break;
+        }
+        case 'terrain_sand': {
+          // Smooth wind-rippled desert dunes with soft gradient crests
+          const ripplePhase = (u * 3 + v * 1.5 + (broad - 0.5) * 0.65) * TAU;
+          const duneWave = Math.sin(ripplePhase) * 0.5 + 0.5;
+          const fineRipple = Math.sin((u * 9 + v * 4 + (mid - 0.5) * 0.5) * TAU) * 0.5 + 0.5;
+          const sandTone = smoothStep(0.18, 0.84, duneWave * 0.56 + broad * 0.3 + fineRipple * 0.14);
+          r = lerpNum(136, 168, sandTone) + grain * 7;
+          g = lerpNum(108, 136, sandTone) + grain * 6;
+          b = lerpNum(75, 98, sandTone) + grain * 5;
+          break;
+        }
+        case 'terrain_red_outback': {
+          // Smooth iron-oxide sandstone & soft wind-swept ochre dust
+          const strata = Math.sin((u * 2 + v * 3 + (broad - 0.5) * 0.85) * TAU) * 0.5 + 0.5;
+          const tone = smoothStep(0.24, 0.80, broad * 0.52 + strata * 0.3 + mid * 0.18);
+          const mineral = smoothStep(0.68, 0.90, mid);
+          r = lerpNum(118, 152, tone) + mineral * 9 + grain * 7;
+          g = lerpNum(60, 82, tone) + mineral * 5 + grain * 5;
+          b = lerpNum(44, 59, tone) + grain * 4;
+          break;
+        }
+        case 'terrain_tundra': {
+          // Soft drifted snowbanks & frosted slate hollows (restrained luminance so badges stay crisp)
+          const driftWave = Math.sin((u * 2 - v * 2 + (broad - 0.5) * 0.9) * TAU) * 0.5 + 0.5;
+          const snowMix = smoothStep(0.25, 0.82, broad * 0.45 + driftWave * 0.35 + mid * 0.2);
+          r = lerpNum(104, 148, snowMix) + grain * 5;
+          g = lerpNum(128, 168, snowMix) + grain * 5;
+          b = lerpNum(148, 184, snowMix) + grain * 6;
+          break;
+        }
+        case 'terrain_water': {
+          // Calm layered currents & soft undulating caustic shimmer clouds
+          const flowA = periodicFbm(u + 0.08 * Math.sin(v * TAU), v + 0.04 * Math.cos(u * TAU), 5, 3, 601);
+          const flowB = periodicFbm(wu * 1.0, wv * 1.0, 9, 2, 733);
+          const caustic = Math.pow(1 - Math.abs(flowB * 2 - 1), 2.4);
+          const depth = smoothStep(0.24, 0.78, broad * 0.6 + flowA * 0.4);
+          r = lerpNum(24, 38, depth) + caustic * 18 + grain * 3;
+          g = lerpNum(66, 95, depth) + caustic * 28 + grain * 4;
+          b = lerpNum(98, 134, depth) + caustic * 32 + grain * 5;
+          break;
+        }
+        case 'terrain_road_cobble': {
+          // Smooth compacted earth roadbed with softly embedded weathered river-cobbles
+          const cell = periodicStoneWorley(u + warpX * 0.42, v + warpY * 0.42, 7, 7, 0.78, 811);
+          const stoneMask = smoothStep(0.055, 0.165, cell.edgeDist);
+          const embedMask = smoothStep(0.32, 0.74, broad) * 0.45 + 0.55;
+          const rockFactor = stoneMask * embedMask;
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6;
+          const earthR = 96 + (broad - 0.5) * 16;
+          const earthG = 81 + (broad - 0.5) * 14;
+          const earthB = 62 + (broad - 0.5) * 10;
+          const stoneR = 114 + shade + (mid - 0.5) * 12;
+          const stoneG = 104 + shade + (mid - 0.5) * 10;
+          const stoneB = 89 + shade + (mid - 0.5) * 9;
+          r = lerpNum(earthR, stoneR, rockFactor) + grain * 6;
+          g = lerpNum(earthG, stoneG, rockFactor) + grain * 5;
+          b = lerpNum(earthB, stoneB, rockFactor) + grain * 5;
+          break;
+        }
+        case 'terrain_ruin_stone': {
+          // Smooth weathered limestone/slate flagstones with soft mortar AO & gentle moss encroachment
+          const cell = periodicStoneWorley(u + warpX * 0.25, v + warpY * 0.25, 6, 6, 0.58, 941);
+          const slabMask = smoothStep(0.035, 0.125, cell.edgeDist);
+          const mossPocket = smoothStep(0.58, 0.85, periodicFbm(wu + 0.15, wv + 0.45, 7, 3, 991)) * (1 - slabMask * 0.72);
+          const slabVar = (cell.cellHash - 0.5) * 18 + cell.bevel * 7 + (mid - 0.5) * 14;
+          const mortarR = 54 + (broad - 0.5) * 10;
+          const mortarG = 60 + (broad - 0.5) * 10;
+          const mortarB = 65 + (broad - 0.5) * 10;
+          const slabR = 94 + slabVar;
+          const slabG = 99 + slabVar;
+          const slabB = 104 + slabVar;
+          r = lerpNum(lerpNum(mortarR, slabR, slabMask), 62, mossPocket * 0.58) + grain * 5;
+          g = lerpNum(lerpNum(mortarG, slabG, slabMask), 88, mossPocket * 0.58) + grain * 5;
+          b = lerpNum(lerpNum(mortarB, slabB, slabMask), 58, mossPocket * 0.58) + grain * 5;
+          break;
+        }
+        case 'terrain_mountain_rock': {
+          // Layered highland basalt/granite strata with smooth crag AO
+          const cell = periodicStoneWorley(u + warpX * 0.48, v + warpY * 0.28, 5, 7, 0.72, 1087);
+          const ridgeMask = smoothStep(0.04, 0.17, cell.edgeDist);
+          const strataWave = smoothStep(0.28, 0.76, broad * 0.65 + mid * 0.35);
+          const shade = (cell.cellHash - 0.5) * 16 + cell.bevel * 7;
+          r = lerpNum(52, 82, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 6;
+          g = lerpNum(66, 94, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 6;
+          b = lerpNum(76, 106, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 6;
+          break;
+        }
+        case 'terrain_arcane_slate': {
+          // Calm dark obsidian-indigo flagstones for endgame spires & portals
+          const cell = periodicStoneWorley(u + warpX * 0.2, v + warpY * 0.2, 6, 6, 0.45, 1181);
+          const slabMask = smoothStep(0.032, 0.11, cell.edgeDist);
+          const shimmer = smoothStep(0.68, 0.92, mid) * (1 - slabMask * 0.8);
+          const shade = (cell.cellHash - 0.5) * 12 + cell.bevel * 5;
+          r = lerpNum(34, 58, slabMask) + shade + shimmer * 22 + grain * 4;
+          g = lerpNum(31, 52, slabMask) + shade + shimmer * 12 + grain * 4;
+          b = lerpNum(56, 86, slabMask) + shade + shimmer * 34 + grain * 5;
+          break;
+        }
+      }
+
+      data[idx] = clampByte(r);
+      data[idx + 1] = clampByte(g);
+      data[idx + 2] = clampByte(b);
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
+function ensurePropSheetLoaded(url: string): void {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  if (slicedPropSheetCache.has(url) || loadingUrls.has(url)) return;
+
+  loadingUrls.add(url);
+  enqueueImageLoad(
+    url,
+    (img) => {
+      try {
+        const sliced = slicePropSheet3x3(img);
+        if (sliced.length === 9) {
+          slicedPropSheetCache.set(url, sliced);
+        }
+      } catch {
+        // ignore read failure, procedural fallback renders cleanly
+      } finally {
+        loadingUrls.delete(url);
+        notifyLoadListeners();
+      }
+    },
+    () => {
+      loadingUrls.delete(url);
+    }
+  );
+}
+
+function ensureSeamlessTerrainBaked(key: HdTerrainSwatchKey): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = slicedGroundTilesCache.get(key);
+  if (cached) return cached;
+  const canvas = buildSeamlessTerrainCanvas(key);
+  slicedGroundTilesCache.set(key, canvas);
+  return canvas;
+}
+
+const envDataUrlCache = new Map<HdEnvPropKey, string>();
+
+export function getHdEnvCanvas(key: HdEnvPropKey): HTMLCanvasElement | null {
+  const ref = PROP_KEY_TO_SLOT.get(key);
+  if (!ref) return null;
+
+  const cells = slicedPropSheetCache.get(ref.sheet.url);
+  if (cells && cells[ref.slotIdx]) {
+    return cells[ref.slotIdx];
+  }
+
+  ensurePropSheetLoaded(ref.sheet.url);
+  return null;
+}
+
+export function getHdEnvDataUrl(key: HdEnvPropKey): string | null {
+  const cached = envDataUrlCache.get(key);
+  if (cached) return cached;
+  const canvas = getHdEnvCanvas(key);
+  if (!canvas) return null;
+  try {
+    const url = canvas.toDataURL('image/png');
+    envDataUrlCache.set(key, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function mapTileTypeToTerrainSwatch(tile: TileType): HdTerrainSwatchKey {
+  switch (tile) {
+    case 'water':
+    case 'port':
+      return 'terrain_water';
+    case 'meadow':
+      return 'terrain_meadow';
+    case 'sand':
+      return 'terrain_sand';
+    case 'tundra':
+      return 'terrain_tundra';
+    case 'savanna':
+      return 'terrain_savanna';
+    case 'jungle':
+    case 'pine':
+    case 'cherry_grove':
+    case 'dense_forest':
+      return 'terrain_jungle_floor';
+    case 'red_outback':
+      return 'terrain_red_outback';
+    case 'road':
+    case 'town':
+      return 'terrain_road_cobble';
+    case 'forum':
+    case 'labyrinth':
+    case 'obelisk':
+    case 'shrine':
+    case 'spell_shop':
+    case 'stone_circle':
+    case 'clay_ruin':
+    case 'ziggurat':
+    case 'sun_temple':
+    case 'stepwell':
+    case 'pagoda':
+    case 'building':
+    case 'colosseum':
+      return 'terrain_ruin_stone';
+    case 'mountain':
+    case 'plateau':
+      return 'terrain_mountain_rock';
+    case 'astral_spire':
+    case 'pale_bastion':
+    case 'gates_tartarus':
+    case 'portal':
+      return 'terrain_arcane_slate';
+    case 'prairie':
+    case 'reed':
+    default:
+      return 'terrain_prairie';
+  }
+}
+
+export function getHdTerrainPattern(
+  tile: TileType,
+  ctx: CanvasRenderingContext2D
+): CanvasPattern | null {
+  const key = mapTileTypeToTerrainSwatch(tile);
+  if (!TERRAIN_KEY_TO_SLOT.has(key)) return null;
+
+  let ctxMap = terrainPatternWeakCache.get(ctx);
+  if (ctxMap && ctxMap.has(key)) {
+    return ctxMap.get(key) ?? null;
+  }
+
+  const tileCanvas = ensureSeamlessTerrainBaked(key);
+  if (!tileCanvas) {
+    return null;
+  }
+
+  const pat = ctx.createPattern(tileCanvas, 'repeat');
+  if (!ctxMap) {
+    ctxMap = new Map();
+    terrainPatternWeakCache.set(ctx, ctxMap);
+  }
+  ctxMap.set(key, pat);
+  return pat;
+}

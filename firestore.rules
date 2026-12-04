@@ -1,0 +1,319 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStateId(stateId) {
+      return stateId in ['slot_1', 'slot_2', 'slot_3'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isOwner(userId) && request.auth.token.email_verified == true;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'hudScale',
+          'autoEquip',
+          'salvageBelowRarity',
+          'muted',
+          'showCollisionOverlay',
+          'bgmVolume',
+          'sfxVolume',
+          'vfxQuality',
+          'reduceCameraShake',
+          'reduceAnimations',
+          'disableWeatherOverlays'
+        ])
+        && s.keys().hasOnly([
+          'hudScale',
+          'autoEquip',
+          'salvageBelowRarity',
+          'muted',
+          'showCollisionOverlay',
+          'bgmVolume',
+          'sfxVolume',
+          'vfxQuality',
+          'reduceCameraShake',
+          'reduceAnimations',
+          'disableWeatherOverlays'
+        ])
+        && s.hudScale is number && s.hudScale >= 0.7 && s.hudScale <= 1.5
+        && s.autoEquip is bool
+        && (s.salvageBelowRarity == null || (s.salvageBelowRarity is string && s.salvageBelowRarity.size() <= 24 && s.salvageBelowRarity in ['Basic', 'Standard', 'Advanced', 'Legendary', 'Ornate', 'Mythic']))
+        && s.muted is bool
+        && s.showCollisionOverlay is bool
+        && s.bgmVolume is number && s.bgmVolume >= 0 && s.bgmVolume <= 100
+        && s.sfxVolume is number && s.sfxVolume >= 0 && s.sfxVolume <= 100
+        && s.vfxQuality is string && s.vfxQuality.size() <= 16 && s.vfxQuality in ['high', 'balanced', 'minimal']
+        && s.reduceCameraShake is bool
+        && s.reduceAnimations is bool
+        && s.disableWeatherOverlays is bool;
+    }
+
+    function isValidInventory(inv) {
+      return inv is map
+        && inv.keys().hasAll(['equippedSlots', 'lootInventory', 'consumables', 'ownedPetIds', 'equippedPetId'])
+        && inv.keys().hasOnly(['equippedSlots', 'lootInventory', 'consumables', 'ownedPetIds', 'equippedPetId'])
+        && inv.equippedSlots is map && inv.equippedSlots.keys().size() <= 10
+        && inv.lootInventory is list && inv.lootInventory.size() <= 500
+        && (inv.lootInventory.size() == 0 || inv.lootInventory[0] is map)
+        && inv.consumables is map
+        && inv.consumables.keys().hasAll([
+          'potions',
+          'manaPotions',
+          'energyPotions',
+          'cleansingPotions',
+          'torches',
+          'viewDistancePotions',
+          'bossRunes',
+          'raidRunes'
+        ])
+        && inv.consumables.keys().hasOnly([
+          'potions',
+          'manaPotions',
+          'energyPotions',
+          'cleansingPotions',
+          'torches',
+          'viewDistancePotions',
+          'bossRunes',
+          'raidRunes'
+        ])
+        && inv.consumables.potions is int && inv.consumables.potions >= 0
+        && inv.consumables.manaPotions is int && inv.consumables.manaPotions >= 0
+        && inv.consumables.energyPotions is int && inv.consumables.energyPotions >= 0
+        && inv.consumables.cleansingPotions is int && inv.consumables.cleansingPotions >= 0
+        && inv.consumables.torches is int && inv.consumables.torches >= 0
+        && inv.consumables.viewDistancePotions is int && inv.consumables.viewDistancePotions >= 0
+        && inv.consumables.bossRunes is int && inv.consumables.bossRunes >= 0
+        && inv.consumables.raidRunes is int && inv.consumables.raidRunes >= 0
+        && inv.ownedPetIds is list && inv.ownedPetIds.size() <= 200
+        && (inv.ownedPetIds.size() == 0 || (inv.ownedPetIds[0] is string && inv.ownedPetIds[0].size() <= 64))
+        && (inv.equippedPetId == null || (inv.equippedPetId is string && inv.equippedPetId.size() <= 64));
+    }
+
+    function isValidCoord(pos) {
+      return pos is map
+        && pos.keys().hasAll(['x', 'y'])
+        && pos.keys().hasOnly(['x', 'y'])
+        && pos.x is int && pos.x >= 0 && pos.x <= 2000
+        && pos.y is int && pos.y >= 0 && pos.y <= 2000;
+    }
+
+    function isValidMapData(m) {
+      return m is map
+        && m.keys().hasAll([
+          'activeMapId',
+          'biomeId',
+          'biomeName',
+          'countryLabel',
+          'heroPos',
+          'fogRleWorld',
+          'permanentRevealCenters',
+          'greeceHeroPos',
+          'fogRleGreece',
+          'greeceRevealCenters',
+          'worldRaids'
+        ])
+        && m.keys().hasOnly([
+          'activeMapId',
+          'biomeId',
+          'biomeName',
+          'countryLabel',
+          'heroPos',
+          'fogRleWorld',
+          'permanentRevealCenters',
+          'greeceHeroPos',
+          'fogRleGreece',
+          'greeceRevealCenters',
+          'worldRaids'
+        ])
+        && m.activeMapId is string && m.activeMapId.size() <= 32 && m.activeMapId in ['world', 'ancient_greece']
+        && m.biomeId is string && m.biomeId.size() >= 1 && m.biomeId.size() <= 48
+        && m.biomeName is string && m.biomeName.size() <= 80
+        && m.countryLabel is string && m.countryLabel.size() <= 80
+        && isValidCoord(m.heroPos)
+        && m.fogRleWorld is list && m.fogRleWorld.size() <= 400
+        && (m.fogRleWorld.size() == 0 || (m.fogRleWorld[0] is string && m.fogRleWorld[0].size() <= 2400))
+        && m.permanentRevealCenters is list && m.permanentRevealCenters.size() <= 1000
+        && (m.permanentRevealCenters.size() == 0 || m.permanentRevealCenters[0] is map)
+        && isValidCoord(m.greeceHeroPos)
+        && m.fogRleGreece is list && m.fogRleGreece.size() <= 400
+        && (m.fogRleGreece.size() == 0 || (m.fogRleGreece[0] is string && m.fogRleGreece[0].size() <= 2400))
+        && m.greeceRevealCenters is list && m.greeceRevealCenters.size() <= 1000
+        && (m.greeceRevealCenters.size() == 0 || m.greeceRevealCenters[0] is map)
+        && m.worldRaids is list && m.worldRaids.size() <= 100
+        && (m.worldRaids.size() == 0 || m.worldRaids[0] is map);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'activeSaveSlot', 'settings', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'activeSaveSlot', 'settings', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 256
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.activeSaveSlot is int && data.activeSaveSlot in [1, 2, 3]
+        && isValidSettings(data.settings)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerGameState(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'slot',
+          'level',
+          'score',
+          'tier',
+          'heroName',
+          'archetype',
+          'inventory',
+          'settings',
+          'heroData',
+          'mapData',
+          'savedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'slot',
+          'level',
+          'score',
+          'tier',
+          'heroName',
+          'archetype',
+          'inventory',
+          'settings',
+          'heroData',
+          'mapData',
+          'savedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.slot is int && data.slot in [1, 2, 3]
+        && data.level is int && data.level >= 1 && data.level <= 10000
+        && data.score is int && data.score >= 0
+        && data.tier is int && data.tier >= 1 && data.tier <= 10
+        && data.heroName is string && data.heroName.size() >= 1 && data.heroName.size() <= 64
+        && data.archetype is string && data.archetype.size() >= 1 && data.archetype.size() <= 32
+        && isValidInventory(data.inventory)
+        && isValidSettings(data.settings)
+        && data.heroData is map && data.heroData.keys().size() <= 200
+        && data.heroData.name is string && data.heroData.name.size() >= 1 && data.heroData.name.size() <= 64
+        && data.heroData.level is int && data.heroData.level >= 1 && data.heroData.level <= 10000
+        && data.heroData.tier is int && data.heroData.tier >= 1 && data.heroData.tier <= 10
+        && data.heroData.archetype is string && data.heroData.archetype.size() >= 1 && data.heroData.archetype.size() <= 32
+        && isValidMapData(data.mapData)
+        && data.savedAt is int && data.savedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'photoURL',
+          'activeSaveSlot',
+          'settings',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      match /gameState/{stateId} {
+        allow get: if isValidId(userId)
+          && isValidStateId(stateId)
+          && isOwner(userId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidStateId(stateId)
+          && isVerifiedOwner(userId)
+          && isValidPlayerGameState(incoming())
+          && (
+            (stateId == 'slot_1' && incoming().slot == 1) ||
+            (stateId == 'slot_2' && incoming().slot == 2) ||
+            (stateId == 'slot_3' && incoming().slot == 3)
+          )
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId)
+          && isValidStateId(stateId)
+          && isVerifiedOwner(userId)
+          && isValidPlayerGameState(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().slot == existing().slot
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'level',
+            'score',
+            'tier',
+            'heroName',
+            'archetype',
+            'inventory',
+            'settings',
+            'heroData',
+            'mapData',
+            'savedAt',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidStateId(stateId)
+          && isVerifiedOwner(userId)
+          && parentUserExists(userId);
+      }
+    }
+  }
+}

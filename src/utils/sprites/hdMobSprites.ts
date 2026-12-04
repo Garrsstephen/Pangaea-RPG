@@ -1,0 +1,1636 @@
+// Client-side 3x3 sprite sheet slicer, caption stripper, chroma-key processor & variant palette shifter
+// for all 64-bit retro pixel art mobs, bosses, raids, minions, summons, and NPCs.
+// Never imports binary image files directly so Node/tsx tooling remains unaffected.
+
+import { EXPANDED_MOBS, ExpandedMobSeed } from '../../data/expandedBestiary';
+import type { ArchetypeId } from '../../data/classData';
+import {
+  type AscensionSpriteKey,
+  getAscensionsForArchetype,
+  getAscensionSpriteKey,
+} from '../../data/ascensionData';
+import { enhanceAscensionCanvas } from './ascensionSpriteEnhancer';
+import { recolorShadowmancerHighlightsToGrey } from './hdHeroSprites';
+import {
+  createCoalescedNotifier,
+  disposeCanvas,
+  enqueueImageLoad,
+} from './hdSpriteQueue';
+
+interface SheetSpec {
+  url: string;
+  hasCaptions: boolean;
+  slots: readonly (string | null)[];
+}
+
+const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
+  {
+    url: '/src/assets/images/mob_sheet_uk_arctic_1795793583666.jpg',
+    hasCaptions: true,
+    slots: [
+      'celtic_woad_raider',
+      'iceni_chariot_spearmaiden',
+      'standing_stone_warden',
+      'pictish_boar_skirmisher',
+      'druidic_wicker_stalker',
+      'kelpie_loch_kelpfiend',
+      'skraeling_narwhal_hunter',
+      'thule_frost_stalker',
+      'inuit_qivittoq_wanderer',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_norse_1795793586213.jpg',
+    hasCaptions: false,
+    slots: [
+      'glacier_wight',
+      'tupilaq_bone_chimera',
+      'norse_draugr_mariner',
+      'viking_ulfhednar',
+      'jomsviking_shieldbreaker',
+      'nordic_runestone_troll',
+      'varangian_silver_guard',
+      'valkyrie_shieldmaiden',
+      'nidhogg_root_wyrmling',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_europe_na_1795793588212.jpg',
+    hasCaptions: true,
+    slots: [
+      'gaul_iron_chieftain',
+      'iberic_falcata_rebel',
+      'roman_legion_automaton',
+      'thracian_falx_duelist',
+      'alpine_glacial_griffin',
+      'leshy_hercynian_stalker',
+      'iroquois_warclub_scout',
+      'cahokia_falcon_warrior',
+      'jaguar_stalker',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_americas_1795793590575.jpg',
+    hasCaptions: false,
+    slots: [
+      'purepecha_copper_axeman',
+      'aztec_eagle_champion',
+      'wendigo_frost_hunger',
+      'inca_sinchi_maceman',
+      'moche_condor_lancer',
+      'andean_inti_golem',
+      'mapuche_toqui_lancer',
+      'nazca_geoglyph_wisp',
+      'amaru_cloud_serpent',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_med_africa_1795793593360.jpg',
+    hasCaptions: false,
+    slots: [
+      'spartan_bronze_hoplite',
+      'minotaur_raider',
+      'assyrian_siege_immortal',
+      'clay_golem',
+      'anubis_duat_jackal',
+      'gorgon_aegean_petrifier',
+      'mali_savanna_lancer',
+      'kandake_royal_spear',
+      'nubian_kushite_archer',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_africa_asia_1795793595481.jpg',
+    hasCaptions: true,
+    slots: [
+      'songhai_sofa_shieldman',
+      'zimbabwe_stone_guardian',
+      'impundulu_storm_bird',
+      'kshatriya_urumi_duelist',
+      'astral_naga',
+      'scythian_gilded_cataphract',
+      'terracotta_sentinel',
+      'vedic_yaksha_monk',
+      'garuda_solar_raptor',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_japan_aus_1795793597947.jpg',
+    hasCaptions: true,
+    slots: [
+      'jomon_clay_dogu',
+      'emishi_warabite_rider',
+      'yamato_tengu_duelist',
+      'sohei_naginata_monk',
+      'kitsune_shrine_spirit',
+      'oni_iron_kanabo',
+      'kalkadoon_boomerang_tracker',
+      'wandjina_spirit',
+      'mimi_rock_art_shadow',
+    ],
+  },
+  {
+    url: '/src/assets/images/boss_sheet_aus_myth_1795793600669.jpg',
+    hasCaptions: true,
+    slots: [
+      'billabong_bunyip',
+      'uluru_dreamtime_dingo',
+      'yowie_red_ridge_titan',
+      'chimera_boss',
+      'talos_boss',
+      'apep_boss',
+      'yurlunggur_boss',
+      'cernunnos_boss',
+      'balor_boss',
+    ],
+  },
+  {
+    url: '/src/assets/images/boss_sheet_world_1_1795793602964.jpg',
+    hasCaptions: true,
+    slots: [
+      'torngarsuk_boss',
+      'fenrir_boss',
+      'jormungandr_boss',
+      'hercynian_boar_boss',
+      'piasa_thunderbird_boss',
+      'camazotz_boss',
+      'inti_sentinel_boss',
+      'amaru_sovereign_boss',
+      'tiamat_abzu_boss',
+    ],
+  },
+  {
+    url: '/src/assets/images/boss_sheet_world_2_1795793606202.jpg',
+    hasCaptions: false,
+    slots: [
+      'apedemak_boss',
+      'nyaminyami_boss',
+      'vrtra_boss',
+      'jiuding_general_boss',
+      'shuten_doji_boss',
+      'yamata_orochi_boss',
+      'baiame_avatar_boss',
+      'unsinkable_juggler_boss',
+      'caer_bannog_rabbit',
+    ],
+  },
+  {
+    url: '/src/assets/images/boss_sheet_raids_specials_1795793608492.jpg',
+    hasCaptions: false,
+    slots: [
+      'raid_knucker_lyminster',
+      'raid_wilmington_longman',
+      'raid_st_leonards_wyrm',
+      'raid_wealden_furnace_wraith',
+      'raid_chanctonbury_hart',
+      'raid_pendragon_twin_wyrms',
+      'hippocampus_boss',
+      'summon_world_tree_stag',
+      'hades_raid_boss',
+    ],
+  },
+  {
+    url: '/src/assets/images/npc_and_minion_sheet_1795793609599.jpg',
+    hasCaptions: true,
+    slots: [
+      'raid_minion_knucker_eft',
+      'raid_minion_chalk_ward',
+      'raid_minion_horsham_adder',
+      'raid_minion_slag_hound',
+      'raid_minion_ring_witch',
+      'raid_minion_albion_drake',
+      'taweret_hippo_goddess',
+      'death_fourth_horseman',
+      null,
+    ],
+  },
+  {
+    url: '/src/assets/images/boss_sheet_tier_avatars_1795793611064.jpg',
+    hasCaptions: true,
+    slots: [
+      'gilgamesh',
+      'vajra_ascendant',
+      'duat_herald',
+      'jade_general',
+      'bronze_colossus',
+      'jaguar_avatar',
+      'frost_wolf_beast',
+      'war_boar_beast',
+      'root_drake_beast',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_hounds_beasts_1795811540084.jpg',
+    hasCaptions: false,
+    slots: [
+      'cairn_hound_beast',
+      'shuck_phantom_hound',
+      'polar_spirit_bear',
+      'savanna_crowned_lion',
+      'bronze_spotted_lynx',
+      'wild_briar_boar',
+      'iron_muskox_beast',
+      'skeleton_barrow_wight',
+      'shadow_death_bat',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_aquatic_dragons_1795811541459.jpg',
+    hasCaptions: false,
+    slots: [
+      'triton_merfolk_warrior',
+      'abyssal_sea_siren',
+      'abyssal_trench_kraken',
+      'river_kappa_grappler',
+      'giant_flood_toad',
+      'abyssal_sea_serpent',
+      'crimson_adder_wyvern',
+      'golden_weaver_arachnid',
+      'moon_drum_tanuki',
+    ],
+  },
+  {
+    url: '/src/assets/images/mob_sheet_avian_mystic_1795811541388.jpg',
+    hasCaptions: false,
+    slots: [
+      'storm_raven_raptor',
+      'cassowary_jungle_bird',
+      'will_o_wisp_spirit',
+      'hooded_grove_druid',
+      'jade_long_dragon',
+      'mountain_snow_yeti',
+      'wind_gale_spirit',
+      'steppe_mounted_outrider',
+      'ancient_temple_oracle',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_warrior_tiers_1795794519505.jpg',
+    hasCaptions: false,
+    slots: [
+      'warrior_t2_hoplite',
+      'warrior_t3_vanguard',
+      'warrior_t4_centurion',
+      'warrior_t5_mandate',
+      'warrior_t6_spartan',
+      'warrior_t7_berserker',
+      'warrior_t8_paladin',
+      'warrior_t9_conqueror',
+      'warrior_t10_deicide',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_mage_tiers_1795794521853.jpg',
+    hasCaptions: false,
+    slots: [
+      'mage_t2_starreader',
+      'mage_t3_hierophant',
+      'mage_t4_invoker',
+      'mage_t5_archon',
+      'mage_t6_chronomancer',
+      'mage_t7_astral_weaver',
+      'mage_t8_calamity',
+      'mage_t9_celestial',
+      'mage_t10_pangaean',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_rogue_tiers_1795794524269.jpg',
+    hasCaptions: false,
+    slots: [
+      'rogue_t2_jaguar',
+      'rogue_t3_hashashin',
+      'rogue_t4_runner',
+      'rogue_t5_nightblade',
+      'rogue_t6_shinobi',
+      'rogue_t7_corsair',
+      'rogue_t8_phantom',
+      'rogue_t9_reaper',
+      'rogue_t10_eclipse',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_warden_tiers_1795794527412.jpg',
+    hasCaptions: true,
+    slots: [
+      'warden_t2_beastcaller',
+      'warden_t3_spiritbinder',
+      'warden_t4_packlord',
+      'warden_t5_worldtree',
+      'warden_t6_hydra_tamer',
+      'warden_t7_dragon_bonded',
+      'warden_t8_titan_caller',
+      'warden_t9_primordial_druid',
+      'warden_t10_gaia_avatar',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_regalia_tiers_1795794528180.jpg',
+    hasCaptions: true,
+    slots: [
+      'regalia_t6_starforged_diadem',
+      'regalia_t7_wyrmscale_sovereign',
+      'regalia_t8_forge_lord',
+      'regalia_t9_chancton_stag',
+      'regalia_t10_pendragon_aureole',
+      'regalia_t10_pangaea_ascendant',
+      null,
+      null,
+      null,
+    ],
+  },
+  {
+    url: '/src/assets/images/blood_mage_revenant_sheet_1795813389608.jpg',
+    hasCaptions: false,
+    slots: [
+      'blood_mage_t7_sanguimancer',
+      'blood_mage_t8_hemomancer',
+      'blood_mage_t9_revenant_lord',
+      'blood_mage_t10_nosferatu_archon',
+      'npc_van_helsing',
+      'carpathian_vampire_stalker',
+      'wallachian_strigoi_knight',
+      'koschei_deathless_lich',
+      'baba_yaga_crone',
+    ],
+  },
+  {
+    url: '/src/assets/images/eastern_europe_russia_sheet_1795813390789.jpg',
+    hasCaptions: true,
+    slots: [
+      'dracul_sovereign_boss',
+      'chernobog_boss',
+      'boyar_iron_halberdier',
+      'varangian_rus_guard',
+      'cossack_sabre_duelist',
+      'nosferatu_crypt_fiend',
+      'vodyanoi_swamp_demon',
+      'alkonost_bird_maiden',
+      'frost_rusalka_maiden',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_shadowmancer_tiers_1795874282986.jpg',
+    hasCaptions: true,
+    slots: [
+      'shadowmancer_t2_spectral_adept',
+      'shadowmancer_t3_wraithblade',
+      'shadowmancer_t4_umbral_conjurer',
+      'shadowmancer_t5_duskweaver',
+      'shadowmancer_t6_phantom_reaver',
+      'shadowmancer_t7_voidcaller',
+      'shadowmancer_t8_nether_sovereign',
+      'shadowmancer_t9_abyssal_archon',
+      'shadowmancer_t10_astral_shadowlord',
+    ],
+  },
+  {
+    url: '/src/assets/images/sheet_shadowmancer_ghosts_1795874284729.jpg',
+    hasCaptions: true,
+    slots: [
+      'ghost_lantern_wisp',
+      'ghost_spectral_knight',
+      'ghost_banshee_cantor',
+      'ghost_umbral_phantom',
+      'ghost_void_oracle',
+      'ghost_astral_sovereign',
+      'ghost_shadow_hound',
+      'ghost_eclipse_seraph',
+      'ghost_phantom_wyrm',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_monk_tiers_1795940213846.jpg',
+    hasCaptions: false,
+    slots: [
+      'monk_t2_iron_palm',
+      'monk_t3_jade_acolyte',
+      'monk_t4_tempest_disciple',
+      'monk_t5_storm_arhat',
+      'monk_t6_thunder_fist',
+      'monk_t7_vajra_mystic',
+      'monk_t8_celestial_sifu',
+      'monk_t9_astral_bodhisattva',
+      'monk_t10_nirvana_sovereign',
+    ],
+  },
+  {
+    url: '/src/assets/images/class_sheet_sword_dancer_tiers_1796151031462.jpg',
+    hasCaptions: true,
+    slots: [
+      'sword_dancer_t2_sand_blade',
+      'sword_dancer_t3_cantor',
+      'sword_dancer_t4_blade_dancer',
+      'sword_dancer_t5_star_fencer',
+      'sword_dancer_t6_eclipse',
+      'sword_dancer_t7_duelist',
+      'sword_dancer_t8_astral',
+      'sword_dancer_t9_star_forged',
+      'sword_dancer_t10_ansei',
+    ],
+  },
+  {
+    url: '/src/assets/images/greece_rome_heroes_sheet_1795973296645.jpg',
+    hasCaptions: false,
+    slots: [
+      'greece_spartan_hoplite',
+      'greece_athenian_strategos',
+      'greece_delphic_oracle',
+      'greece_nemean_champion',
+      'mars_champion_boss',
+      'vulcan_titan_boss',
+      'greek_boss_t1_antinous',
+      'greek_boss_t2_marsyas',
+      'greek_boss_t3_palladium',
+    ],
+  },
+  {
+    url: '/src/assets/images/greece_bosses_monsters_sheet_1795973296162.jpg',
+    hasCaptions: false,
+    slots: [
+      'greek_boss_t4_python',
+      'greek_boss_t5_leonidas',
+      'greek_boss_t6_nemean_lion',
+      'greek_boss_t7_asterion',
+      'greek_boss_t8_circe',
+      'greek_boss_t9_krios',
+      'greek_boss_t10_typhon',
+      'chiron_centaur_sage',
+      'event_abyssal_morrigan',
+    ],
+  },
+];
+
+interface SheetSlotRef {
+  sheet: SheetSpec;
+  slotIdx: number;
+}
+
+const BASE_KEY_TO_SLOT = new Map<string, SheetSlotRef>();
+for (const sheet of MOB_BOSS_SHEETS) {
+  sheet.slots.forEach((slotKey, slotIdx) => {
+    if (slotKey) {
+      BASE_KEY_TO_SLOT.set(slotKey, { sheet, slotIdx });
+    }
+  });
+}
+const bmT7 = BASE_KEY_TO_SLOT.get('blood_mage_t7_sanguimancer');
+if (bmT7) {
+  BASE_KEY_TO_SLOT.set('blood_mage', bmT7);
+}
+
+interface HdVariantSeed {
+  id: string;
+  baseSprite: string;
+  palette: Readonly<Record<string, string>>;
+}
+
+const EXPANDED_MOB_BY_ID = new Map<string, ExpandedMobSeed>();
+for (const mob of EXPANDED_MOBS) {
+  EXPANDED_MOB_BY_ID.set(mob.id, mob);
+}
+
+const DUELIST_HD_VARIANTS = new Map<string, HdVariantSeed>([
+  [
+    'npc_card_duelist',
+    {
+      id: 'npc_card_duelist',
+      baseSprite: 'mage_t6_chronomancer',
+      palette: { B: '#065F46', C: '#10B981', G: '#FBBF24' },
+    },
+  ],
+  [
+    'duelist_avalon_herald',
+    {
+      id: 'duelist_avalon_herald',
+      baseSprite: 'warden_t6_hydra_tamer',
+      palette: { E: '#059669', T: '#10B981', G: '#FBBF24' },
+    },
+  ],
+  [
+    'duelist_imperial_tactician',
+    {
+      id: 'duelist_imperial_tactician',
+      baseSprite: 'warrior_t8_paladin',
+      palette: { B: '#B91C1C', C: '#EF4444', G: '#F59E0B' },
+    },
+  ],
+  [
+    'duelist_obsidian_oracle',
+    {
+      id: 'duelist_obsidian_oracle',
+      baseSprite: 'mage_t7_astral_weaver',
+      palette: { P: '#0F766E', V: '#14B8A6', C: '#2DD4BF' },
+    },
+  ],
+  [
+    'duelist_duat_croupier',
+    {
+      id: 'duelist_duat_croupier',
+      baseSprite: 'mage_t6_chronomancer',
+      palette: { B: '#1D4ED8', C: '#60A5FA', G: '#F59E0B' },
+    },
+  ],
+  [
+    'duelist_celestial_master',
+    {
+      id: 'duelist_celestial_master',
+      baseSprite: 'rogue_t6_shinobi',
+      palette: { R: '#DB2777', P: '#F472B6', G: '#FDE047' },
+    },
+  ],
+  [
+    'duelist_dreamtime_sovereign',
+    {
+      id: 'duelist_dreamtime_sovereign',
+      baseSprite: 'warden_t9_primordial_druid',
+      palette: { E: '#EA580C', T: '#F97316', B: '#38BDF8' },
+    },
+  ],
+  [
+    'duelist_aurora_seer',
+    {
+      id: 'duelist_aurora_seer',
+      baseSprite: 'mage_t9_celestial',
+      palette: { B: '#0284C7', C: '#38BDF8', V: '#6EE7B7' },
+    },
+  ],
+  [
+    'duelist_skald_champion',
+    {
+      id: 'duelist_skald_champion',
+      baseSprite: 'warden_t7_dragon_bonded',
+      palette: { R: '#1E40AF', F: '#38BDF8', T: '#5EEAD4' },
+    },
+  ],
+  [
+    'duelist_legion_tactician',
+    {
+      id: 'duelist_legion_tactician',
+      baseSprite: 'warrior_t6_spartan',
+      palette: { R: '#DC2626', P: '#F87171', G: '#F59E0B' },
+    },
+  ],
+  [
+    'duelist_mound_watcher',
+    {
+      id: 'duelist_mound_watcher',
+      baseSprite: 'mage_t10_pangaean',
+      palette: { E: '#059669', T: '#2DD4BF', G: '#D4A24C' },
+    },
+  ],
+  [
+    'duelist_serapeum_scholar',
+    {
+      id: 'duelist_serapeum_scholar',
+      baseSprite: 'mage_t9_celestial',
+      palette: { B: '#1D4ED8', C: '#60A5FA', G: '#F59E0B' },
+    },
+  ],
+  [
+    'duelist_kurama_onmyo',
+    {
+      id: 'duelist_kurama_onmyo',
+      baseSprite: 'mage_t7_astral_weaver',
+      palette: { P: '#991B1B', V: '#EF4444', C: '#F59E0B' },
+    },
+  ],
+]);
+
+const SPECIAL_BOSS_HD_VARIANTS = new Map<string, HdVariantSeed>([
+  // 15 Megalithic Dungeon Archons
+  ['stonehenge_trilithon_boss', { id: 'stonehenge_trilithon_boss', baseSprite: 'standing_stone_warden', palette: { G: '#4ADE80', C: '#2DD4BF', B: '#38BDF8' } }],
+  ['avebury_solstice_boss', { id: 'avebury_solstice_boss', baseSprite: 'cernunnos_boss', palette: { G: '#5EEAD4', C: '#2DD4BF', H: '#FDE68A' } }],
+  ['thule_glacier_boss', { id: 'thule_glacier_boss', baseSprite: 'tupilaq_bone_chimera', palette: { B: '#38BDF8', C: '#7DD3FC', W: '#E0F2FE' } }],
+  ['jelling_runestone_boss', { id: 'jelling_runestone_boss', baseSprite: 'nordic_runestone_troll', palette: { B: '#0EA5E9', C: '#38BDF8', G: '#22D3EE' } }],
+  ['pantheon_forum_boss', { id: 'pantheon_forum_boss', baseSprite: 'mars_champion_boss', palette: { R: '#EA580C', G: '#FBBF24', C: '#FB923C' } }],
+  ['carpathian_megalith_boss', { id: 'carpathian_megalith_boss', baseSprite: 'koschei_deathless_lich', palette: { R: '#FB7185', P: '#BE123C', V: '#A855F7' } }],
+  ['giza_pyramid_boss', { id: 'giza_pyramid_boss', baseSprite: 'anubis_duat_jackal', palette: { G: '#FBBF24', Y: '#FDE68A', B: '#D97706' } }],
+  ['ur_ziggurat_boss', { id: 'ur_ziggurat_boss', baseSprite: 'clay_golem', palette: { G: '#F59E0B', C: '#38BDF8', Y: '#FEF08A' } }],
+  ['zimbabwe_monolith_boss', { id: 'zimbabwe_monolith_boss', baseSprite: 'zimbabwe_stone_guardian', palette: { G: '#F59E0B', E: '#4ADE80', Y: '#FCD34D' } }],
+  ['xibalba_pyramid_boss', { id: 'xibalba_pyramid_boss', baseSprite: 'aztec_eagle_champion', palette: { E: '#34D399', T: '#10B981', G: '#FBBF24' } }],
+  ['inti_pyramid_boss', { id: 'inti_pyramid_boss', baseSprite: 'andean_inti_golem', palette: { G: '#FACC15', Y: '#FEF08A', R: '#FB923C' } }],
+  ['saraswati_stepwell_boss', { id: 'saraswati_stepwell_boss', baseSprite: 'astral_naga', palette: { B: '#38BDF8', T: '#2DD4BF', G: '#FBBF24' } }],
+  ['haojing_pagoda_boss', { id: 'haojing_pagoda_boss', baseSprite: 'jade_general', palette: { P: '#C084FC', V: '#7E22CE', G: '#FBBF24' } }],
+  ['kurama_pagoda_boss', { id: 'kurama_pagoda_boss', baseSprite: 'yamato_tengu_duelist', palette: { P: '#F472B6', R: '#EC4899', Y: '#FBCFE8' } }],
+  ['uluru_pyramid_boss', { id: 'uluru_pyramid_boss', baseSprite: 'baiame_avatar_boss', palette: { R: '#FB923C', G: '#F59E0B', Y: '#FEF08A' } }],
+  // Weather World Event Bosses
+  ['event_crimson_archvampire', { id: 'event_crimson_archvampire', baseSprite: 'dracul_sovereign_boss', palette: { R: '#E11D48', P: '#FB7185', G: '#F59E0B' } }],
+  ['event_astral_valkyrie', { id: 'event_astral_valkyrie', baseSprite: 'valkyrie_shieldmaiden', palette: { B: '#38BDF8', C: '#818CF8', G: '#FBBF24' } }],
+  ['event_thunderbird_sovereign', { id: 'event_thunderbird_sovereign', baseSprite: 'piasa_thunderbird_boss', palette: { B: '#0EA5E9', C: '#22D3EE', G: '#FACC15' } }],
+  ['event_solar_ra_phoenix', { id: 'event_solar_ra_phoenix', baseSprite: 'garuda_solar_raptor', palette: { R: '#F97316', G: '#FBBF24', Y: '#FEF08A' } }],
+  ['event_sun_serpent_yurlung', { id: 'event_sun_serpent_yurlung', baseSprite: 'yurlunggur_boss', palette: { G: '#F59E0B', R: '#EA580C', Y: '#FEF08A' } }],
+  // Nocturnal Regional Bosses (Spawn at Night, Despawn at Day)
+  ['wendigo_boss', { id: 'wendigo_boss', baseSprite: 'wendigo_frost_hunger', palette: { W: '#E0F2FE', C: '#38BDF8', R: '#EF4444' } }],
+  ['black_shuck_boss', { id: 'black_shuck_boss', baseSprite: 'shuck_phantom_hound', palette: { D: '#090D16', R: '#EF4444', C: '#7DD3FC' } }],
+  ['qivittoq_wraith_boss', { id: 'qivittoq_wraith_boss', baseSprite: 'inuit_qivittoq_wanderer', palette: { C: '#38BDF8', G: '#4ADE80', P: '#9333EA' } }],
+  ['nattmara_boss', { id: 'nattmara_boss', baseSprite: 'glacier_wight', palette: { P: '#9333EA', C: '#38BDF8', D: '#090D16' } }],
+  ['leshy_nightmare_boss', { id: 'leshy_nightmare_boss', baseSprite: 'leshy_hercynian_stalker', palette: { G: '#15803D', P: '#9333EA', D: '#090D16' } }],
+  ['striga_noctis_boss', { id: 'striga_noctis_boss', baseSprite: 'gorgon_aegean_petrifier', palette: { R: '#E11D48', P: '#7E22CE', D: '#090D16' } }],
+  ['soucouyant_boss', { id: 'soucouyant_boss', baseSprite: 'shadow_death_bat', palette: { R: '#EA580C', G: '#FBBF24', D: '#090D16' } }],
+  ['popobawa_boss', { id: 'popobawa_boss', baseSprite: 'impundulu_storm_bird', palette: { P: '#9333EA', R: '#EF4444', D: '#090D16' } }],
+  ['vetala_boss', { id: 'vetala_boss', baseSprite: 'vedic_yaksha_monk', palette: { P: '#7E22CE', R: '#DC2626', D: '#090D16' } }],
+  ['nurarihyon_boss', { id: 'nurarihyon_boss', baseSprite: 'yamato_tengu_duelist', palette: { P: '#A855F7', G: '#F59E0B', D: '#090D16' } }],
+  ['min_min_wraith_boss', { id: 'min_min_wraith_boss', baseSprite: 'will_o_wisp_spirit', palette: { G: '#4ADE80', C: '#38BDF8', D: '#090D16' } }],
+  ['nyx_erebus_boss', { id: 'nyx_erebus_boss', baseSprite: 'ghost_astral_sovereign', palette: { P: '#A855F7', C: '#38BDF8', D: '#090D16' } }],
+  // Hades Final Story Arc & Post-Hades Stygian Soul-Rift Bosses / Adds
+  ['hades_underworld_boss', { id: 'hades_underworld_boss', baseSprite: 'hades_raid_boss', palette: { P: '#A855F7', R: '#E11D48', G: '#FBBF24' } }],
+  ['charon_ferryman_boss', { id: 'charon_ferryman_boss', baseSprite: 'koschei_deathless_lich', palette: { C: '#22D3EE', B: '#0F766E', G: '#D4A24C' } }],
+  ['cerberus_hound_boss', { id: 'cerberus_hound_boss', baseSprite: 'fenrir_boss', palette: { R: '#EA580C', P: '#E11D48', G: '#FBBF24' } }],
+  ['fury_megaera_boss', { id: 'fury_megaera_boss', baseSprite: 'event_abyssal_morrigan', palette: { R: '#DC2626', P: '#F43F5E', G: '#FBBF24' } }],
+  ['echo_of_hades_boss', { id: 'echo_of_hades_boss', baseSprite: 'hades_raid_boss', palette: { C: '#38BDF8', P: '#C084FC', D: '#0F172A' } }],
+  ['stygian_rift_add', { id: 'stygian_rift_add', baseSprite: 'ghost_spectral_knight', palette: { P: '#D946EF', C: '#818CF8', D: '#0F172A' } }],
+  // Endgame & Wandering Peddler Player Skins / Town Provisioner NPC
+  ['hades_pale_reaper', { id: 'hades_pale_reaper', baseSprite: 'rogue_t9_reaper', palette: { C: '#38BDF8', B: '#94A3B8', G: '#E2E8F0' } }],
+  ['rift_stygian_harbinger', { id: 'rift_stygian_harbinger', baseSprite: 'blood_mage_t10_nosferatu_archon', palette: { P: '#C026D3', V: '#E879F9', G: '#F59E0B' } }],
+  ['peddler_highland_ranger', { id: 'peddler_highland_ranger', baseSprite: 'warden_t4_packlord', palette: { G: '#10B981', E: '#047857', H: '#D4A24C' } }],
+  ['peddler_valkyrie_skald', { id: 'peddler_valkyrie_skald', baseSprite: 'valkyrie_shieldmaiden', palette: { B: '#38BDF8', W: '#E0F2FE', G: '#FACC15' } }],
+  ['peddler_alpine_templar', { id: 'peddler_alpine_templar', baseSprite: 'warrior_t8_paladin', palette: { R: '#DC2626', W: '#E2E8F0', G: '#FBBF24' } }],
+  ['peddler_venetian_masquerade', { id: 'peddler_venetian_masquerade', baseSprite: 'sword_dancer_t7_duelist', palette: { R: '#BE123C', G: '#FBBF24', P: '#7E22CE' } }],
+  ['peddler_wallachian_voivode', { id: 'peddler_wallachian_voivode', baseSprite: 'dracul_sovereign_boss', palette: { R: '#991B1B', P: '#E11D48', G: '#D4A24C' } }],
+  // Regional Named Overworld / Quest Mobs
+  ['cotswold_barrow_wight', { id: 'cotswold_barrow_wight', baseSprite: 'skeleton_barrow_wight', palette: { C: '#5EEAD4', G: '#34D399', B: '#94A3B8' } }],
+  ['caerleon_cairn_hound', { id: 'caerleon_cairn_hound', baseSprite: 'cairn_hound_beast', palette: { G: '#64748B', R: '#F59E0B', B: '#475569' } }],
+  ['dartmoor_bog_wisp', { id: 'dartmoor_bog_wisp', baseSprite: 'will_o_wisp_spirit', palette: { G: '#34D399', C: '#2DD4BF', P: '#0F766E' } }],
+  ['disko_pack_ice_bear', { id: 'disko_pack_ice_bear', baseSprite: 'polar_spirit_bear', palette: { W: '#E0F2FE', C: '#38BDF8', B: '#0284C7' } }],
+  ['anansi_golden_weaver', { id: 'anansi_golden_weaver', baseSprite: 'golden_weaver_arachnid', palette: { G: '#FACC15', Y: '#FEF08A', D: '#1C1917' } }],
+  ['black_shuck_phantom', { id: 'black_shuck_phantom', baseSprite: 'shuck_phantom_hound', palette: { D: '#111827', R: '#EF4444', P: '#7E22CE' } }],
+]);
+
+const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>([
+  // Warden
+  ['asc_warden_spirit', { id: 'asc_warden_spirit', baseSprite: 'warden_t10_gaia_avatar', palette: { G: '#10B981', C: '#22D3EE', L: '#A7F3D0' } }],
+  ['asc_warden_druid', { id: 'asc_warden_druid', baseSprite: 'warden_t9_primordial_druid', palette: { P: '#D97706', G: '#10B981', Y: '#FDE68A' } }],
+  ['asc_warden_druid_bear', { id: 'asc_warden_druid_bear', baseSprite: 'polar_spirit_bear', palette: { P: '#D97706', S: '#92400E', G: '#4ADE80' } }],
+  ['asc_warden_druid_dire_wolf', { id: 'asc_warden_druid_dire_wolf', baseSprite: 'fenrir_boss', palette: { R: '#EF4444', O: '#F97316', S: '#E2E8F0' } }],
+  ['asc_warden_druid_storm_eagle', { id: 'asc_warden_druid_storm_eagle', baseSprite: 'piasa_thunderbird_boss', palette: { B: '#38BDF8', C: '#0284C7', Y: '#E0F2FE' } }],
+  // Warrior
+  ['asc_warrior_dreadnought', { id: 'asc_warrior_dreadnought', baseSprite: 'warrior_t8_paladin', palette: { G: '#F59E0B', Y: '#FDE047', D: '#334155' } }],
+  ['asc_warrior_berserker', { id: 'asc_warrior_berserker', baseSprite: 'warrior_t7_berserker', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
+  // Mage / Omnimancer
+  ['asc_mage_astral_omnimancer', { id: 'asc_mage_astral_omnimancer', baseSprite: 'mage_t10_pangaean', palette: { V: '#A855F7', G: '#FBBF24', C: '#C084FC' } }],
+  ['asc_mage_shadow_weaver', { id: 'asc_mage_shadow_weaver', baseSprite: 'mage_t7_astral_weaver', palette: { I: '#6366F1', T: '#2DD4BF', C: '#A5B4FC' } }],
+  // Rogue
+  ['asc_rogue_nightblade', { id: 'asc_rogue_nightblade', baseSprite: 'rogue_t6_shinobi', palette: { V: '#8B5CF6', L: '#84CC16', C: '#A78BFA' } }],
+  ['asc_rogue_crimson_duelist', { id: 'asc_rogue_crimson_duelist', baseSprite: 'rogue_t7_corsair', palette: { R: '#E11D48', P: '#FB7185', G: '#FDE047' } }],
+  // Shadowmancer
+  ['asc_shadowmancer_necro_sovereign', { id: 'asc_shadowmancer_necro_sovereign', baseSprite: 'shadowmancer_t8_nether_sovereign', palette: { C: '#67E8F9', S: '#CBD5E1', D: '#1E293B' } }],
+  ['asc_shadowmancer_void_channeler', { id: 'asc_shadowmancer_void_channeler', baseSprite: 'shadowmancer_t10_astral_shadowlord', palette: { I: '#6366F1', C: '#818CF8', D: '#1E1B4B' } }],
+  // Monk
+  ['asc_monk_eight_limb', { id: 'asc_monk_eight_limb', baseSprite: 'monk_t10_nirvana_sovereign', palette: { G: '#F59E0B', Y: '#FEF08A', J: '#10B981' } }],
+  ['asc_monk_astral', { id: 'asc_monk_astral', baseSprite: 'monk_t9_astral_bodhisattva', palette: { C: '#22D3EE', B: '#38BDF8', W: '#E0F2FE' } }],
+  // Sword-Dancer
+  ['asc_sword_dancer_master_ansei', { id: 'asc_sword_dancer_master_ansei', baseSprite: 'sword_dancer_t10_ansei', palette: { B: '#38BDF8', G: '#FDE047', W: '#E0F2FE' } }],
+  ['asc_sword_dancer_astral', { id: 'asc_sword_dancer_astral', baseSprite: 'sword_dancer_t8_astral', palette: { I: '#818CF8', C: '#67E8F9', P: '#C084FC' } }],
+  // Blood Mage
+  ['asc_blood_mage_crimson_lord', { id: 'asc_blood_mage_crimson_lord', baseSprite: 'blood_mage_t10_nosferatu_archon', palette: { R: '#DC2626', G: '#FBBF24', P: '#F43F5E' } }],
+  ['asc_blood_mage_reaver', { id: 'asc_blood_mage_reaver', baseSprite: 'blood_mage_t9_revenant_lord', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
+]);
+
+const slicedSheetCache = new Map<string, HTMLCanvasElement[]>();
+const variantCanvasCache = new Map<string, HTMLCanvasElement>();
+const loadingSheetUrls = new Set<string>();
+const loadListeners = new Set<() => void>();
+
+export function isHdMobOrBossKey(key: string): boolean {
+  if (BASE_KEY_TO_SLOT.has(key)) return true;
+  const exp =
+    EXPANDED_MOB_BY_ID.get(key) ??
+    DUELIST_HD_VARIANTS.get(key) ??
+    SPECIAL_BOSS_HD_VARIANTS.get(key) ??
+    ASCENSION_HD_VARIANTS.get(key);
+  return exp ? BASE_KEY_TO_SLOT.has(exp.baseSprite) : false;
+}
+
+export function subscribeHdMobSpriteLoad(cb: () => void): () => void {
+  loadListeners.add(cb);
+  return () => {
+    loadListeners.delete(cb);
+  };
+}
+
+const notifyLoadListeners = createCoalescedNotifier(loadListeners);
+
+function isLightNeutralBg(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const mean = (r + g + b) / 3;
+  return mean >= 228 && min >= 210 && max - min <= 28;
+}
+
+function isPureWhitePocket(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return min >= 242 && max - min <= 15;
+}
+
+/**
+ * Finds the best split coordinate within [lo..hi] at the midpoint of a minimal-density whitespace valley.
+ * When `preferLast` is enabled (captioned 3x3 sheets), prefers the lowest valid valley so row cuts
+ * fall beneath the prior row's caption rather than placing it atop the next row's cell.
+ */
+function findValleySplit(
+  densities: Int32Array,
+  lo: number,
+  hi: number,
+  fallback: number,
+  preferLast = false
+): number {
+  const safeLo = Math.max(1, lo);
+  const safeHi = Math.min(densities.length - 2, hi);
+  if (safeHi <= safeLo) return fallback;
+
+  let minVal = Infinity;
+  for (let i = safeLo; i <= safeHi; i++) {
+    if (densities[i] < minVal) minVal = densities[i];
+  }
+
+  const tol = minVal + (preferLast ? 3 : 2);
+  let bestStart = -1;
+  let bestLen = 0;
+  let lastValidStart = -1;
+  let lastValidLen = 0;
+  let runStart = -1;
+
+  for (let i = safeLo; i <= safeHi; i++) {
+    if (densities[i] <= tol) {
+      if (runStart < 0) runStart = i;
+      const len = i - runStart + 1;
+      if (len > bestLen) {
+        bestLen = len;
+        bestStart = runStart;
+      }
+      if (preferLast && len >= 3) {
+        lastValidStart = runStart;
+        lastValidLen = len;
+      }
+    } else {
+      runStart = -1;
+    }
+  }
+
+  if (preferLast && lastValidStart >= 0 && lastValidLen >= 3) {
+    return lastValidStart + Math.floor(lastValidLen / 2);
+  }
+  if (bestStart >= 0 && bestLen > 0) {
+    return bestStart + Math.floor(bestLen / 2);
+  }
+  return fallback;
+}
+
+function stripCaptionsInCell(
+  isBg: Uint8Array,
+  data: Uint8ClampedArray,
+  cw: number,
+  ch: number
+): void {
+  const total = cw * ch;
+  const labels = new Int32Array(total);
+  const queue = new Int32Array(total);
+  let nextLabel = 1;
+
+  interface CompStats {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    area: number;
+    neutralInkCount: number;
+  }
+  const comps: CompStats[] = [
+    { minX: cw, maxX: -1, minY: ch, maxY: -1, area: 0, neutralInkCount: 0 },
+  ]; // 1-indexed
+
+  for (let i = 0; i < total; i++) {
+    if (isBg[i] || labels[i] !== 0) continue;
+    const label = nextLabel++;
+    let minX = cw;
+    let maxX = -1;
+    let minY = ch;
+    let maxY = -1;
+    let neutralInkCount = 0;
+    let head = 0;
+    let tail = 0;
+    labels[i] = label;
+    queue[tail++] = i;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const x = cur % cw;
+      const y = (cur - x) / cw;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+
+      const p = cur * 4;
+      const r = data[p];
+      const g = data[p + 1];
+      const b = data[p + 2];
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      const mean = (r + g + b) / 3;
+      if (sat <= 52 && mean <= 224) {
+        neutralInkCount++;
+      }
+
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= ch) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= cw) continue;
+          const n = ny * cw + nx;
+          if (!isBg[n] && labels[n] === 0) {
+            labels[n] = label;
+            queue[tail++] = n;
+          }
+        }
+      }
+    }
+
+    comps.push({ minX, maxX, minY, maxY, area: tail, neutralInkCount });
+  }
+
+  // Only genuine large silhouettes count as primary sprite parts so wide caption words cannot promote themselves
+  const minBodyH = Math.max(48, Math.round(ch * 0.15));
+  const minBodyArea = Math.max(2600, Math.round(total * 0.025));
+  const isBodyComp = new Uint8Array(comps.length);
+  let mainMinY = ch;
+  let mainMaxY = -1;
+
+  for (let c = 1; c < comps.length; c++) {
+    const st = comps[c];
+    const h = st.maxY - st.minY + 1;
+    const w = st.maxX - st.minX + 1;
+    const neutralRatio = st.neutralInkCount / Math.max(1, st.area);
+    // Guard against merged 2-line wide neutral text banners masquerading as short wide bodies
+    const looksLikeWideMergedText =
+      st.minY >= Math.round(ch * 0.7) &&
+      h <= Math.round(ch * 0.18) &&
+      w > h * 2.2 &&
+      st.area < minBodyArea * 1.3 &&
+      neutralRatio >= 0.58;
+
+    if (!looksLikeWideMergedText && (h >= minBodyH || st.area >= minBodyArea)) {
+      isBodyComp[c] = 1;
+      if (st.minY < mainMinY) mainMinY = st.minY;
+      if (st.maxY > mainMaxY) mainMaxY = st.maxY;
+    }
+  }
+
+  if (mainMaxY < 0) return;
+
+  const shouldErase = new Uint8Array(comps.length);
+  const maxGlyphH = Math.max(36, Math.round(ch * 0.15));
+  const maxGlyphArea = Math.max(2400, Math.round(total * 0.032));
+
+  for (let c = 1; c < comps.length; c++) {
+    if (isBodyComp[c]) continue;
+    const st = comps[c];
+    const h = st.maxY - st.minY + 1;
+    if (h > maxGlyphH || st.area > maxGlyphArea) continue;
+
+    const neutralRatio = st.neutralInkCount / Math.max(1, st.area);
+
+    // 1. Leaked caption at top of cell above primary sprite head/crown
+    if (
+      st.maxY < mainMinY - 1 &&
+      st.maxY <= Math.round(ch * 0.26) &&
+      h <= Math.round(ch * 0.11) &&
+      neutralRatio >= 0.48
+    ) {
+      shouldErase[c] = 1;
+      continue;
+    }
+
+    // 2. Caption cleanly below lowest primary silhouette edge
+    if (
+      st.minY > mainMaxY + 1 &&
+      h <= Math.max(34, Math.round(ch * 0.13)) &&
+      st.area <= Math.max(2400, Math.round(total * 0.028))
+    ) {
+      shouldErase[c] = 1;
+      continue;
+    }
+
+    // 3. Bottom-band caption/2-line label/corner letter leak alongside low flanking capes, waves, or lightning
+    if (
+      st.minY >= Math.round(ch * 0.65) &&
+      h <= Math.max(38, Math.round(ch * 0.14)) &&
+      neutralRatio >= 0.5
+    ) {
+      let lowestBodyYAbove = -1;
+      const scanTop = Math.max(0, st.minY - Math.round(ch * 0.22));
+      for (let y = st.minY - 1; y >= scanTop; y--) {
+        const rowOff = y * cw;
+        let hitBody = false;
+        for (let x = st.minX; x <= st.maxX; x++) {
+          const lbl = labels[rowOff + x];
+          if (lbl > 0 && isBodyComp[lbl]) {
+            lowestBodyYAbove = y;
+            hitBody = true;
+            break;
+          }
+        }
+        if (hitBody) break;
+      }
+
+      if (lowestBodyYAbove < 0 || st.minY - lowestBodyYAbove >= 3) {
+        shouldErase[c] = 1;
+      }
+    }
+  }
+
+  for (let i = 0; i < total; i++) {
+    const lbl = labels[i];
+    if (lbl > 0 && shouldErase[lbl]) {
+      isBg[i] = 1;
+    }
+  }
+}
+
+function processCellCutout(
+  srcData: Uint8ClampedArray,
+  sheetW: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  hasCaptions: boolean
+): HTMLCanvasElement {
+  const cw = Math.max(1, x1 - x0);
+  const ch = Math.max(1, y1 - y0);
+  const total = cw * ch;
+
+  const cellCanvas = document.createElement('canvas');
+  cellCanvas.width = cw;
+  cellCanvas.height = ch;
+  const cctx = cellCanvas.getContext('2d', { willReadFrequently: true });
+  if (!cctx) return cellCanvas;
+
+  const imgData = cctx.createImageData(cw, ch);
+  const data = imgData.data;
+
+  for (let y = 0; y < ch; y++) {
+    const srcRow = (y0 + y) * sheetW;
+    const dstRow = y * cw;
+    for (let x = 0; x < cw; x++) {
+      const sp = (srcRow + (x0 + x)) * 4;
+      const dp = (dstRow + x) * 4;
+      data[dp] = srcData[sp];
+      data[dp + 1] = srcData[sp + 1];
+      data[dp + 2] = srcData[sp + 2];
+      data[dp + 3] = 255;
+    }
+  }
+
+  // 1. Exterior BFS flood-fill from cell edges through light neutral background
+  const isBg = new Uint8Array(total);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const trySeed = (idx: number) => {
+    if (visited[idx]) return;
+    visited[idx] = 1;
+    const p = idx * 4;
+    if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+      isBg[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < cw; x++) {
+    trySeed(x);
+    trySeed((ch - 1) * cw + x);
+  }
+  for (let y = 1; y < ch - 1; y++) {
+    trySeed(y * cw);
+    trySeed(y * cw + (cw - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % cw;
+    const y = (idx - x) / cw;
+
+    if (x > 0) {
+      const n = idx - 1;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+    if (x < cw - 1) {
+      const n = idx + 1;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+    if (y > 0) {
+      const n = idx - cw;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+    if (y < ch - 1) {
+      const n = idx + cw;
+      if (!visited[n]) {
+        visited[n] = 1;
+        const p = n * 4;
+        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+          isBg[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+  }
+
+  // 2. Enclosed pure-white pockets (only true backdrop cutouts, preserving silver/white armor glints & eyes)
+  const pocketAreaThreshold = Math.max(42, Math.floor((total / (1024 * 1024)) * 380));
+  const pocketVisited = new Uint8Array(total);
+  const compIndices = new Int32Array(total);
+
+  for (let i = 0; i < total; i++) {
+    if (isBg[i] || pocketVisited[i]) continue;
+    const p = i * 4;
+    if (!isPureWhitePocket(data[p], data[p + 1], data[p + 2])) continue;
+
+    let cHead = 0;
+    let cTail = 0;
+    pocketVisited[i] = 1;
+    compIndices[cTail++] = i;
+
+    while (cHead < cTail) {
+      const cur = compIndices[cHead++];
+      const cx = cur % cw;
+      const cy = (cur - cx) / cw;
+      const neighbors = [
+        cx > 0 ? cur - 1 : -1,
+        cx < cw - 1 ? cur + 1 : -1,
+        cy > 0 ? cur - cw : -1,
+        cy < ch - 1 ? cur + cw : -1,
+      ];
+      for (const n of neighbors) {
+        if (n < 0 || isBg[n] || pocketVisited[n]) continue;
+        const np = n * 4;
+        if (isPureWhitePocket(data[np], data[np + 1], data[np + 2])) {
+          pocketVisited[n] = 1;
+          compIndices[cTail++] = n;
+        }
+      }
+    }
+
+    if (cTail >= pocketAreaThreshold) {
+      for (let k = 0; k < cTail; k++) {
+        isBg[compIndices[k]] = 1;
+      }
+    }
+  }
+
+  // 3. Strip caption text (top leaks, bottom captions, 2-line titles, corner overflows) on labeled sheets
+  if (hasCaptions) {
+    stripCaptionsInCell(isBg, data, cw, ch);
+  }
+
+  // 4. Smooth anti-halo alpha feathering along exterior border (eliminates jagged cutout edges)
+  const borderAlpha = new Uint8Array(total);
+  borderAlpha.fill(255);
+  for (let i = 0; i < total; i++) {
+    if (isBg[i]) {
+      borderAlpha[i] = 0;
+      continue;
+    }
+    const x = i % cw;
+    const y = (i - x) / cw;
+    let bgNeighbors = 0;
+    if (x > 0 && isBg[i - 1]) bgNeighbors++;
+    if (x < cw - 1 && isBg[i + 1]) bgNeighbors++;
+    if (y > 0 && isBg[i - cw]) bgNeighbors++;
+    if (y < ch - 1 && isBg[i + cw]) bgNeighbors++;
+    if (bgNeighbors === 0) continue;
+
+    const p = i * 4;
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    const mean = (r + g + b) / 3;
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+
+    if (mean >= 220 && sat <= 24) {
+      // Softly feather washed-out white fringe & blend edge brightness down
+      borderAlpha[i] = Math.max(0, Math.min(140, Math.round((242 - mean) * 5)));
+      data[p] = Math.max(0, Math.round(r * 0.78));
+      data[p + 1] = Math.max(0, Math.round(g * 0.78));
+      data[p + 2] = Math.max(0, Math.round(b * 0.78));
+    } else if (bgNeighbors >= 2 && mean >= 190 && sat <= 28) {
+      borderAlpha[i] = 175;
+    } else {
+      borderAlpha[i] = bgNeighbors >= 2 ? 215 : 235;
+    }
+  }
+
+  let minX = cw;
+  let minY = ch;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let i = 0; i < total; i++) {
+    const a = borderAlpha[i];
+    data[i * 4 + 3] = a;
+    if (a > 24) {
+      const x = i % cw;
+      const y = (i - x) / cw;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  cctx.putImageData(imgData, 0, 0);
+
+  if (maxX < minX || maxY < minY) {
+    return cellCanvas;
+  }
+
+  // 5. Tightly crop & center into a smooth, crisp 256x256 offscreen canvas
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const side = Math.max(bw, bh);
+  const pad = Math.round(side * 0.05);
+  const cropSide = side + pad * 2;
+  const outSize = 256;
+
+  const out = document.createElement('canvas');
+  out.width = outSize;
+  out.height = outSize;
+  const octx = out.getContext('2d');
+  if (!octx) return cellCanvas;
+
+  octx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in octx) {
+    octx.imageSmoothingQuality = 'high';
+  }
+  const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
+  const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
+  const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
+  const dh = Math.max(1, Math.round((bh / cropSide) * outSize));
+  octx.drawImage(cellCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
+  disposeCanvas(cellCanvas);
+  return out;
+}
+
+function sliceGridSheet3x3(img: HTMLImageElement, hasCaptions: boolean): HTMLCanvasElement[] {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  if (!wctx) return [];
+
+  wctx.drawImage(img, 0, 0, w, h);
+  const sheetData = wctx.getImageData(0, 0, w, h).data;
+
+  // Row foreground pixel density
+  const rowDensity = new Int32Array(h);
+  for (let y = 0; y < h; y++) {
+    let cnt = 0;
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const p = (rowOff + x) * 4;
+      if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+        cnt++;
+      }
+    }
+    rowDensity[y] = cnt;
+  }
+
+  const splitY1 = findValleySplit(
+    rowDensity,
+    Math.floor(h * 0.24),
+    Math.floor(h * 0.42),
+    Math.round(h / 3),
+    hasCaptions
+  );
+  const splitY2 = findValleySplit(
+    rowDensity,
+    Math.floor(h * 0.58),
+    Math.floor(h * 0.76),
+    Math.round((h * 2) / 3),
+    hasCaptions
+  );
+  const rowBounds = [0, splitY1, splitY2, h];
+
+  const cells: HTMLCanvasElement[] = [];
+
+  for (let r = 0; r < 3; r++) {
+    const ry0 = rowBounds[r];
+    const ry1 = rowBounds[r + 1];
+    // Scan only upper 72% of row band on captioned sheets so wide or 2-line text labels do not pollute column gaps
+    const colScanY1 = hasCaptions ? ry0 + Math.floor((ry1 - ry0) * 0.72) : ry1;
+    const colDensity = new Int32Array(w);
+    for (let x = 0; x < w; x++) {
+      let cnt = 0;
+      for (let y = ry0; y < colScanY1; y++) {
+        const p = (y * w + x) * 4;
+        if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+          cnt++;
+        }
+      }
+      colDensity[x] = cnt;
+    }
+
+    const splitX1 = findValleySplit(colDensity, Math.floor(w * 0.24), Math.floor(w * 0.42), Math.round(w / 3));
+    const splitX2 = findValleySplit(colDensity, Math.floor(w * 0.58), Math.floor(w * 0.76), Math.round((w * 2) / 3));
+    const colBounds = [0, splitX1, splitX2, w];
+
+    for (let c = 0; c < 3; c++) {
+      const cx0 = colBounds[c];
+      const cx1 = colBounds[c + 1];
+      cells.push(processCellCutout(sheetData, w, cx0, ry0, cx1, ry1, hasCaptions));
+    }
+  }
+
+  disposeCanvas(work);
+  return cells;
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hn = ((h % 360) + 360) % 360 / 360;
+  if (s <= 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, hn + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, hn) * 255),
+    Math.round(hue2rgb(p, q, hn - 1 / 3) * 255),
+  ];
+}
+
+function extractTargetAccentHsl(palette: Readonly<Record<string, string>>): [number, number] | null {
+  let bestScore = -1;
+  let bestH = 0;
+  let bestS = 0;
+  for (const hex of Object.values(palette)) {
+    if (!hex || hex[0] !== '#' || hex.length !== 7) continue;
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) continue;
+    const [h, s, l] = rgbToHsl(r, g, b);
+    if (l < 0.16 || l > 0.88 || s < 0.2) continue;
+    const score = s * (1 - Math.abs(l - 0.5) * 0.7);
+    if (score > bestScore) {
+      bestScore = score;
+      bestH = h;
+      bestS = s;
+    }
+  }
+  return bestScore > 0 ? [bestH, bestS] : null;
+}
+
+function shortestHueDelta(from: number, to: number): number {
+  let d = ((to - from + 540) % 360) - 180;
+  if (d < -180) d += 360;
+  return d;
+}
+
+function buildVariantCanvas(baseCanvas: HTMLCanvasElement, mob: HdVariantSeed): HTMLCanvasElement {
+  const accent = extractTargetAccentHsl(mob.palette);
+  if (!accent) return baseCanvas;
+
+  const [targetHue, targetSat] = accent;
+  const w = baseCanvas.width;
+  const h = baseCanvas.height;
+
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const octx = out.getContext('2d', { willReadFrequently: true });
+  if (!octx) return baseCanvas;
+
+  octx.drawImage(baseCanvas, 0, 0);
+  const imgData = octx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  // Determine the base sprite's dominant vibrant hue (among pixels with s >= 0.26 & mid lightness)
+  const hueBins = new Float32Array(24); // 15-degree buckets
+  for (let p = 0; p < data.length; p += 4) {
+    if (data[p + 3] < 128) continue;
+    const [ph, ps, pl] = rgbToHsl(data[p], data[p + 1], data[p + 2]);
+    if (ps < 0.26 || pl < 0.18 || pl > 0.85) continue;
+    const bin = Math.floor(((ph % 360) + 360) % 360 / 15) % 24;
+    hueBins[bin] += ps;
+  }
+
+  let bestBin = -1;
+  let bestWeight = 0;
+  for (let b = 0; b < 24; b++) {
+    if (hueBins[b] > bestWeight) {
+      bestWeight = hueBins[b];
+      bestBin = b;
+    }
+  }
+
+  // Subtle deterministic lightness shift per mob ID so variants sharing a base hue remain distinguishable
+  let idHash = 0;
+  for (let i = 0; i < mob.id.length; i++) {
+    idHash = (idHash * 31 + mob.id.charCodeAt(i)) | 0;
+  }
+  const lumNudge = ((Math.abs(idHash) % 5) - 2) * 0.015; // -0.03..+0.03
+
+  // Neutral / dark / stone / white-fur sprites lack a strong dominant chromatic hue:
+  // apply a gentle surface tint wash across midtones while preserving charcoal outlines & bright highlights.
+  if (bestBin < 0 || bestWeight < 4) {
+    for (let p = 0; p < data.length; p += 4) {
+      if (data[p + 3] < 128) continue;
+      const [ph, ps, pl] = rgbToHsl(data[p], data[p + 1], data[p + 2]);
+      if (pl < 0.16 || pl > 0.86) continue;
+
+      const midWeight = 1 - Math.abs(pl - 0.5) * 1.4;
+      if (midWeight <= 0.1) continue;
+
+      const newHue = ps > 0.12 ? ph + shortestHueDelta(ph, targetHue) * 0.65 : targetHue;
+      const newSat = Math.min(0.55, ps * 0.45 + targetSat * 0.38 * midWeight);
+      const newLum = Math.max(0.14, Math.min(0.86, pl + lumNudge));
+      const [nr, ng, nb] = hslToRgb(newHue, newSat, newLum);
+      data[p] = nr;
+      data[p + 1] = ng;
+      data[p + 2] = nb;
+    }
+    octx.putImageData(imgData, 0, 0);
+    return out;
+  }
+
+  const domHue = bestBin * 15 + 7.5;
+
+  // Recolor pixels aligned with the base sprite's dominant accent hue toward the variant's signature hue
+  // while leaving dark charcoal outlines, white highlights, neutral steels, and off-hue skin intact.
+  for (let p = 0; p < data.length; p += 4) {
+    if (data[p + 3] < 128) continue;
+    const [ph, ps, pl] = rgbToHsl(data[p], data[p + 1], data[p + 2]);
+    if (ps < 0.16 || pl < 0.14 || pl > 0.88) continue;
+
+    const distToDom = Math.abs(shortestHueDelta(ph, domHue));
+    const weight = distToDom <= 60 ? 0.88 * (1 - (distToDom / 68) * 0.42) : ps >= 0.36 ? 0.3 : 0;
+    if (weight <= 0.05) continue;
+
+    const newHue = ph + shortestHueDelta(ph, targetHue) * weight;
+    const newSat = Math.min(0.95, Math.max(0.16, ps * (1 - weight * 0.35) + targetSat * (weight * 0.35)));
+    const newLum = Math.max(0.14, Math.min(0.88, pl + lumNudge * 0.7));
+    const [nr, ng, nb] = hslToRgb(newHue, newSat, newLum);
+    data[p] = nr;
+    data[p + 1] = ng;
+    data[p + 2] = nb;
+  }
+
+  octx.putImageData(imgData, 0, 0);
+  return out;
+}
+
+function getBaseCellCanvas(slotRef: SheetSlotRef): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return null;
+  }
+
+  const { sheet, slotIdx } = slotRef;
+  const cells = slicedSheetCache.get(sheet.url);
+  if (cells && cells[slotIdx]) {
+    return cells[slotIdx];
+  }
+
+  if (!loadingSheetUrls.has(sheet.url)) {
+    loadingSheetUrls.add(sheet.url);
+    enqueueImageLoad(
+      sheet.url,
+      (img) => {
+        try {
+          const sliced = sliceGridSheet3x3(img, sheet.hasCaptions);
+          if (sliced.length === 9) {
+            slicedSheetCache.set(sheet.url, sliced);
+          }
+        } catch {
+          // fallback cleanly to 24x24 pixel matrix sprite if canvas read fails
+        } finally {
+          loadingSheetUrls.delete(sheet.url);
+          notifyLoadListeners();
+        }
+      },
+      () => {
+        loadingSheetUrls.delete(sheet.url);
+      }
+    );
+  }
+
+  return null;
+}
+
+const shadowmancerGreyCache = new Map<string, HTMLCanvasElement>();
+
+function tintSpectralCompanion(src: HTMLCanvasElement, tintRgb: [number, number, number]): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return src;
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, out.width, out.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 24) continue;
+    const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+    d[i] = Math.min(255, Math.round(tintRgb[0] * (0.45 + lum * 0.72)));
+    d[i + 1] = Math.min(255, Math.round(tintRgb[1] * (0.45 + lum * 0.72)));
+    d[i + 2] = Math.min(255, Math.round(tintRgb[2] * (0.45 + lum * 0.72)));
+    d[i + 3] = Math.round(d[i + 3] * 0.84);
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+function buildCompositeAscensionCanvas(
+  primaryCanvas: HTMLCanvasElement,
+  companionCanvas: HTMLCanvasElement,
+  companionTint: [number, number, number]
+): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = 256;
+  out.height = 256;
+  const ctx = out.getContext('2d');
+  if (!ctx) return primaryCanvas;
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) {
+    ctx.imageSmoothingQuality = 'high';
+  }
+  const spectral = tintSpectralCompanion(companionCanvas, companionTint);
+  // Draw luminous spectral companion behind-left, primary Ascendant hero cleanly centered-right
+  ctx.drawImage(spectral, 2, 34, 146, 146);
+  ctx.drawImage(primaryCanvas, 52, 16, 200, 200);
+  if (spectral !== companionCanvas) {
+    disposeCanvas(spectral);
+  }
+  return out;
+}
+
+export function getHdMobOrBossCanvas(key: string): HTMLCanvasElement | null {
+  const directSlot = BASE_KEY_TO_SLOT.get(key);
+  if (directSlot) {
+    const baseCell = getBaseCellCanvas(directSlot);
+    if (!baseCell) return null;
+    if (key.startsWith('shadowmancer')) {
+      const cacheKey = `${key}::hl-grey-v2`;
+      const cachedGrey = shadowmancerGreyCache.get(cacheKey);
+      if (cachedGrey) return cachedGrey;
+      const converted = recolorShadowmancerHighlightsToGrey(baseCell);
+      shadowmancerGreyCache.set(cacheKey, converted);
+      return converted;
+    }
+    return baseCell;
+  }
+
+  const cachedVariant = variantCanvasCache.get(key);
+  if (cachedVariant) return cachedVariant;
+
+  if (key === 'asc_warden_spirit') {
+    const heroSlot = BASE_KEY_TO_SLOT.get('warden_t10_gaia_avatar');
+    const stagSlot = BASE_KEY_TO_SLOT.get('summon_world_tree_stag');
+    if (!heroSlot || !stagSlot) return null;
+    const heroCanvas = getBaseCellCanvas(heroSlot);
+    const stagCanvas = getBaseCellCanvas(stagSlot);
+    if (!heroCanvas || !stagCanvas) return null;
+    const ascDef = ASCENSION_HD_VARIANTS.get(key)!;
+    const recoloredHero = buildVariantCanvas(heroCanvas, ascDef);
+    const composite = buildCompositeAscensionCanvas(recoloredHero, stagCanvas, [52, 235, 200]);
+    const enhanced = enhanceAscensionCanvas(composite, key);
+    if (recoloredHero !== heroCanvas) disposeCanvas(recoloredHero);
+    if (composite !== enhanced) disposeCanvas(composite);
+    variantCanvasCache.set(key, enhanced);
+    return enhanced;
+  }
+
+  if (key === 'asc_shadowmancer_necro_sovereign') {
+    const heroSlot = BASE_KEY_TO_SLOT.get('shadowmancer_t8_nether_sovereign');
+    const ghostSlot = BASE_KEY_TO_SLOT.get('ghost_spectral_knight');
+    if (!heroSlot || !ghostSlot) return null;
+    const heroCanvas = getBaseCellCanvas(heroSlot);
+    const ghostCanvas = getBaseCellCanvas(ghostSlot);
+    if (!heroCanvas || !ghostCanvas) return null;
+    const greyHero = recolorShadowmancerHighlightsToGrey(heroCanvas);
+    const composite = buildCompositeAscensionCanvas(greyHero, ghostCanvas, [148, 226, 235]);
+    const enhanced = enhanceAscensionCanvas(composite, key);
+    if (greyHero !== heroCanvas) disposeCanvas(greyHero);
+    if (composite !== enhanced) disposeCanvas(composite);
+    variantCanvasCache.set(key, enhanced);
+    return enhanced;
+  }
+
+  const expanded: HdVariantSeed | undefined =
+    EXPANDED_MOB_BY_ID.get(key) ??
+    DUELIST_HD_VARIANTS.get(key) ??
+    SPECIAL_BOSS_HD_VARIANTS.get(key) ??
+    ASCENSION_HD_VARIANTS.get(key);
+  if (!expanded) return null;
+
+  const baseSlot = BASE_KEY_TO_SLOT.get(expanded.baseSprite);
+  if (!baseSlot) return null;
+
+  const baseCanvas = getBaseCellCanvas(baseSlot);
+  if (!baseCanvas) return null;
+
+  const workingBase =
+    key === 'asc_shadowmancer_void_channeler'
+      ? recolorShadowmancerHighlightsToGrey(baseCanvas)
+      : baseCanvas;
+  const variant = buildVariantCanvas(workingBase, expanded);
+  const finalCanvas = ASCENSION_HD_VARIANTS.has(key)
+    ? enhanceAscensionCanvas(variant, key as AscensionSpriteKey)
+    : variant;
+  if (workingBase !== baseCanvas && workingBase !== variant) {
+    disposeCanvas(workingBase);
+  }
+  if (variant !== finalCanvas && variant !== baseCanvas) {
+    disposeCanvas(variant);
+  }
+  variantCanvasCache.set(key, finalCanvas);
+  return finalCanvas;
+}
+
+export function preloadAscensionPairForArchetype(archetype: ArchetypeId): void {
+  const pair = getAscensionsForArchetype(archetype);
+  for (const asc of pair) {
+    const key = getAscensionSpriteKey(asc.id, null);
+    getHdMobOrBossCanvas(key);
+    if (asc.id === 'warden_druid') {
+      getHdMobOrBossCanvas('asc_warden_druid_bear');
+      getHdMobOrBossCanvas('asc_warden_druid_dire_wolf');
+      getHdMobOrBossCanvas('asc_warden_druid_storm_eagle');
+    }
+  }
+}
+
+export function preloadCoreMobAndClassSheets(): void {
+  const coreKeys = [
+    'warrior_t10_deicide',
+    'mage_t10_pangaean',
+    'rogue_t10_eclipse',
+    'warden_t10_gaia_avatar',
+    'warden_t9_primordial_druid',
+    'shadowmancer_t10_astral_shadowlord',
+    'monk_t10_nirvana_sovereign',
+    'sword_dancer_t10_ansei',
+    'blood_mage_t7_sanguimancer',
+    'summon_world_tree_stag',
+    'ghost_spectral_knight',
+  ];
+  for (const k of coreKeys) {
+    getHdMobOrBossCanvas(k);
+  }
+}

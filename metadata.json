@@ -1,0 +1,8 @@
+{
+  "name": "Remix Pangaea Aeterna RPG - Closed Beta",
+  "description": "Dive into Pangaea - Offline RPG, a meticulously crafted, high-definition 64-bit retro adventure built for true RPG enthusiasts. Designed for deep strategy, immersive exploration, and true offline freedom, Pangaea delivers a classic tabletop-inspired experience with modern tactical mechanics. Explore vast regional biomes, battle tier-anchored wildlife and shoreline aquatic terrors, and command your summoned vanguards entirely offline—anytime, anywhere.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

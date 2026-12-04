@@ -1,0 +1,5742 @@
+import { useEffect, useRef, useState } from 'react';
+import { Direction4 } from '../data/artSpecData';
+import {
+  BIOMES,
+  BiomeId,
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  MapTileCell,
+  TileType,
+  WORLD_NODES,
+  WORLD_PORTS,
+  WorldNode,
+  WorldPort,
+  getPortAt,
+  getWorldBlockedRectAt,
+  isZoneAboveHeroTier,
+} from '../data/worldData';
+import { BIOME_SPELL_SHOPS } from '../data/shopSkillsData';
+import { scaleRoamingEntity, WeatherDefinition } from '../data/combatData';
+import { computeHeroViewDistanceBreakdown } from '../data/lootData';
+import {
+  TIER_HORSEMAN_LOCATIONS,
+  ZONE_QUEST_NPCS_BY_ID,
+  getZoneQuestState,
+} from '../data/questData';
+import { findDungeonAt, getDungeonThemeMeta, isDungeonEntranceTile } from '../data/dungeonData';
+import { NPC_DUELISTS_BY_ID } from '../data/duelistCardData';
+import {
+  FOUNTAIN_COOLDOWN_MS,
+  HeroBuildState,
+  RoamingEntity,
+  WanderingMerchantState,
+  CaravanAmbushState,
+} from '../types/game';
+import {
+  SHRINE_NODE_COOLDOWN_MS,
+  getActiveShrineRemainingSec,
+  getSafeTownAt,
+} from '../data/explorationGauntletData';
+import {
+  ColosseumArenaDef,
+  EUROPEAN_COLOSSEUMS,
+  StygianRiftState,
+} from '../data/forgeEndgameData';
+import { drawPixelSprite, SpriteKey } from '../utils/pixelSprites';
+import { isHdHeroSpriteKey } from '../utils/sprites/hdHeroSprites';
+import {
+  getHdEnvCanvas,
+  getHdTerrainPattern,
+  HD_TERRAIN_PATTERN_SCALE,
+  HdEnvPropKey,
+} from '../utils/sprites/hdEnvironmentSprites';
+import { SpriteManager } from '../utils/SpriteManager';
+import {
+  CanvasPixelBadgeKind,
+  TownBuildingKind,
+  WallOrientation,
+  WorldBuildingKind,
+  drawBakedSpecialLandmark,
+  drawBakedTownInteriorBuilding,
+  drawBakedTownStructure,
+  drawBakedWorldBuilding,
+  drawFloatingPixelBadgeWithIcon,
+  getBiomeArchPalette64,
+} from '../utils/sprites/pixelBuildingEngine';
+import { auditEntityAtCoordinate } from '../utils/spawnEngine';
+import { soundFx } from '../utils/soundFx';
+import { usePerformanceSettings } from '../utils/performanceSettings';
+import {
+  GP_BUTTON,
+  getActiveGamepads,
+  isGamepadButtonPressed,
+  readStickVector,
+} from '../utils/gamepad';
+import {
+  findPolygonAtWorldPoint,
+  getCellCentroid,
+  getEdgeMidPoint,
+  getMobAsyncMotion,
+  getMobWorldPos,
+  getVertexPoint,
+  Point2D,
+  traceCellPolygon,
+  unitHash2D,
+} from '../utils/polygonGrid';
+
+interface OverworldCanvasProps {
+  mapGrid: MapTileCell[][];
+  hero: HeroBuildState;
+  heroPos: { x: number; y: number };
+  setHeroPos: (pos: { x: number; y: number }) => void;
+  fogGrid: number[][];
+  entities: RoamingEntity[];
+  showCollisionOverlay: boolean;
+  isModalOpen: boolean;
+  onTriggerCombat: (entity: RoamingEntity) => void;
+  onActivateObelisk: (obeliskId: string, x: number, y: number, label: string) => void;
+  onUseShrine: (shrineId: string, label: string) => void;
+  onEnterPort: (port: WorldPort) => void;
+  onEnterShop: (biome: BiomeId) => void;
+  heroDir: Direction4;
+  setHeroDir: (dir: Direction4) => void;
+  onStepMoveRef?: React.MutableRefObject<((dx: number, dy: number) => void) | null>;
+  onHoldMoveRef?: React.MutableRefObject<((dx: number, dy: number) => void) | null>;
+  timeOfDay: 'day' | 'night';
+  cameraZoom: number;
+  onChangeCameraZoom: React.Dispatch<React.SetStateAction<number>>;
+  cameraPan: { x: number; y: number };
+  onChangeCameraPan: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
+  onOpenTaweretGuide?: () => void;
+  onOpenHorsemanModal?: () => void;
+  onOpenVanHelsingModal?: () => void;
+  onOpenDuelistModal?: (duelistId: string) => void;
+  activeWeather?: WeatherDefinition;
+  onOpenChest?: (chestId: string, label: string, biome: BiomeId) => void;
+  onEnterDungeon?: (x: number, y: number, biome: BiomeId, tile: TileType) => void;
+  onGamepadInteractRef?: React.MutableRefObject<(() => void) | null>;
+  activeNodes?: WorldNode[];
+  activePorts?: WorldPort[];
+  isGreeceMap?: boolean;
+  isTownMap?: boolean;
+  onEnterPortal?: (node: WorldNode) => void;
+  onOpenZoneQuestModal?: (zoneQuestId: string) => void;
+  shrineCooldowns?: Record<string, number>;
+  wanderingMerchant?: WanderingMerchantState | null;
+  caravanAmbush?: CaravanAmbushState | null;
+  onInteractTown?: (townId: string) => void;
+  onInteractTownNpc?: (node: WorldNode) => void;
+  onInteractAstralSpire?: () => void;
+  onInteractMerchant?: () => void;
+  onInteractCaravanAmbush?: () => void;
+  stygianRift?: StygianRiftState | null;
+  strongholdMountSpeedBonusPct?: number;
+  onInteractPaleBastion?: () => void;
+  onInteractGatesTartarus?: () => void;
+  onInteractColosseum?: (arenaId: ColosseumArenaDef['id']) => void;
+  onInteractStygianRift?: () => void;
+}
+
+export const TILE_PX = 28;
+export const BASE_OVERWORLD_ZOOM = 1.95;
+export const DEFAULT_OVERWORLD_ZOOM = Number((BASE_OVERWORLD_ZOOM * 1.5).toFixed(3));
+export const MIN_OVERWORLD_ZOOM = 0.9;
+export const MAX_OVERWORLD_ZOOM = 3.2;
+
+const HERO_MAX_SPEED_TILES_PER_SEC = 2.85;
+const HERO_ACCEL = 16.0;
+const HERO_FRICTION = 18.0;
+const HERO_COLLISION_RADIUS = 0.24;
+const PROXIMITY_INTERACT_RADIUS = 3.85;
+const getMaxViewRadius = (archetype: HeroBuildState['archetype']): number =>
+  archetype === 'rogue' || archetype === 'warden' ? 8.2 : 7.2;
+
+export function clampCameraPan(
+  pan: { x: number; y: number },
+  heroPos: { x: number; y: number },
+  mapCols: number = MAP_WIDTH,
+  mapRows: number = MAP_HEIGHT
+): { x: number; y: number } {
+  const hCenter = getCellCentroid(heroPos.x, heroPos.y, TILE_PX);
+  const minWorldX = -TILE_PX * 2;
+  const maxWorldX = (mapCols + 2) * TILE_PX;
+  const minWorldY = -TILE_PX * 2;
+  const maxWorldY = (mapRows + 2) * TILE_PX;
+  const clampedCenterX = Math.max(minWorldX, Math.min(maxWorldX, hCenter.x + pan.x));
+  const clampedCenterY = Math.max(minWorldY, Math.min(maxWorldY, hCenter.y + pan.y));
+  return {
+    x: Math.round(clampedCenterX - hCenter.x),
+    y: Math.round(clampedCenterY - hCenter.y),
+  };
+}
+
+// Bilinearly maps continuous tile-space coords (fx, fy) onto exact organic polygon centroids
+function getContinuousWorldPos(fx: number, fy: number, tilePx: number): Point2D {
+  const baseX = fx - 0.5;
+  const baseY = fy - 0.5;
+  const tx = Math.floor(baseX);
+  const ty = Math.floor(baseY);
+  const u = baseX - tx;
+  const v = baseY - ty;
+
+  const c00 = getCellCentroid(tx, ty, tilePx);
+  if (Math.abs(u) < 1e-4 && Math.abs(v) < 1e-4) {
+    return c00;
+  }
+  const c10 = getCellCentroid(tx + 1, ty, tilePx);
+  const c01 = getCellCentroid(tx, ty + 1, tilePx);
+  const c11 = getCellCentroid(tx + 1, ty + 1, tilePx);
+
+  const w00 = (1 - u) * (1 - v);
+  const w10 = u * (1 - v);
+  const w01 = (1 - u) * v;
+  const w11 = u * v;
+  return {
+    x: c00.x * w00 + c10.x * w10 + c01.x * w01 + c11.x * w11,
+    y: c00.y * w00 + c10.y * w10 + c01.y * w01 + c11.y * w11,
+  };
+}
+
+const K = (n: number) => (n * TILE_PX) / 48;
+
+const TAWERET_LOC = WORLD_NODES.find((n) => n.id === 'taweret-onboarding') ?? {
+  x: 212,
+  y: 70,
+};
+
+const VAN_HELSING_LOC = WORLD_NODES.find((n) => n.id === 'van-helsing-quest') ?? {
+  x: 288,
+  y: 59,
+};
+
+function getEntityOverworldSpriteSize(
+  ent: Pick<RoamingEntity, 'isRaid' | 'isBoss' | 'sprite'>
+): number {
+  if (ent.isRaid) return 48;
+  if (ent.isBoss) return isHdHeroSpriteKey(ent.sprite) ? 34 : 24;
+  return isHdHeroSpriteKey(ent.sprite) ? 16 : 14;
+}
+
+function getNpcOverworldSpriteSize(sprite: SpriteKey): number {
+  return isHdHeroSpriteKey(sprite) ? 18 : 15;
+}
+
+const STRUCTURE_TILES = new Set<TileType>([
+  'stone_circle',
+  'obelisk',
+  'shrine',
+  'spell_shop',
+  'port',
+  'ziggurat',
+  'pagoda',
+  'sun_temple',
+  'stepwell',
+  'labyrinth',
+  'clay_ruin',
+  'portal',
+  'town',
+  'building',
+  'astral_spire',
+  'pale_bastion',
+  'gates_tartarus',
+  'colosseum',
+]);
+
+function isWoodedTile(tile: TileType): boolean {
+  return tile === 'pine' || tile === 'cherry_grove' || tile === 'jungle' || tile === 'dense_forest';
+}
+
+interface TreeInstance {
+  wx: number;
+  wy: number;
+  scale: number;
+  kind: 'pine' | 'cherry' | 'jungle' | 'oak' | 'acacia';
+  shade: number;
+  flipX: boolean;
+}
+
+function drawHdEnvSprite(
+  ctx: CanvasRenderingContext2D,
+  key: HdEnvPropKey,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number = dw,
+  flipX: boolean = false
+): boolean {
+  const spriteCanvas = getHdEnvCanvas(key);
+  if (!spriteCanvas) return false;
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = dw < 120 || dh < 120;
+  if (ctx.imageSmoothingEnabled && 'imageSmoothingQuality' in ctx) {
+    ctx.imageSmoothingQuality = 'high';
+  }
+  const rx = Math.round(dx);
+  const ry = Math.round(dy);
+  const rw = Math.round(dw);
+  const rh = Math.round(dh);
+  if (flipX) {
+    ctx.save();
+    ctx.translate(rx + rw, ry);
+    ctx.scale(-1, 1);
+    ctx.drawImage(spriteCanvas, 0, 0, rw, rh);
+    ctx.restore();
+  } else {
+    ctx.drawImage(spriteCanvas, rx, ry, rw, rh);
+  }
+  ctx.imageSmoothingEnabled = prevSmoothing;
+  return true;
+}
+
+function hasNearbyStructure(x: number, y: number, mapGrid: MapTileCell[][]): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nb = mapGrid[y + dy]?.[x + dx];
+      if (nb && (STRUCTURE_TILES.has(nb.tile) || nb.tile === 'road')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function getCellTreeClump(cell: MapTileCell, mapGrid: MapTileCell[][]): TreeInstance[] {
+  const trees: TreeInstance[] = [];
+  if (STRUCTURE_TILES.has(cell.tile) || cell.tile === 'road') return trees;
+
+  const nearStructure = hasNearbyStructure(cell.x, cell.y, mapGrid);
+  const center = getCellCentroid(cell.x, cell.y, TILE_PX);
+
+  if (cell.tile === 'meadow' || cell.tile === 'prairie') {
+    if (nearStructure) return trees;
+    const copseRoll = unitHash2D(cell.x, cell.y, 71);
+    if (copseRoll < 0.945) return trees;
+    const count = 1 + Math.floor(unitHash2D(cell.x, cell.y, 73) * 3);
+    for (let i = 0; i < count; i++) {
+      const ang = unitHash2D(cell.x, cell.y, 101 + i * 13) * Math.PI * 2;
+      const rad = (0.12 + unitHash2D(cell.x, cell.y, 149 + i * 17) * 0.25) * TILE_PX;
+      trees.push({
+        wx: center.x + Math.cos(ang) * rad,
+        wy: center.y + Math.sin(ang) * rad,
+        scale: 0.50 + unitHash2D(cell.x, cell.y, 211 + i * 19) * 0.44,
+        kind: 'oak',
+        shade: i % 2,
+        flipX: unitHash2D(cell.x, cell.y, 251 + i * 11) > 0.5,
+      });
+    }
+    return trees;
+  }
+
+  if (cell.tile === 'savanna') {
+    if (nearStructure) return trees;
+    const acaciaRoll = unitHash2D(cell.x, cell.y, 79);
+    if (acaciaRoll < 0.93) return trees;
+    const count = 1 + Math.floor(unitHash2D(cell.x, cell.y, 89) * 2);
+    for (let i = 0; i < count; i++) {
+      const ang = unitHash2D(cell.x, cell.y, 113 + i * 13) * Math.PI * 2;
+      const rad = (0.09 + unitHash2D(cell.x, cell.y, 157 + i * 17) * 0.22) * TILE_PX;
+      trees.push({
+        wx: center.x + Math.cos(ang) * rad,
+        wy: center.y + Math.sin(ang) * rad,
+        scale: 0.54 + unitHash2D(cell.x, cell.y, 223 + i * 19) * 0.40,
+        kind: 'acacia',
+        shade: i % 2,
+        flipX: unitHash2D(cell.x, cell.y, 263 + i * 17) > 0.5,
+      });
+    }
+    return trees;
+  }
+
+  if (!isWoodedTile(cell.tile)) return trees;
+
+  const kind: TreeInstance['kind'] =
+    cell.tile === 'cherry_grove'
+      ? 'cherry'
+      : cell.tile === 'jungle'
+        ? 'jungle'
+        : cell.tile === 'dense_forest'
+          ? 'oak'
+          : 'pine';
+
+  // Occasional sunny glade clearings keep forests organic; dense_forest stays tightly packed
+  const clearingRoll = unitHash2D(cell.x, cell.y, 293);
+  const count =
+    cell.tile === 'dense_forest'
+      ? 4 + Math.floor(unitHash2D(cell.x, cell.y, 307) * 2)
+      : nearStructure
+        ? 1
+        : clearingRoll < 0.14
+          ? 1
+          : 2 + Math.floor(unitHash2D(cell.x, cell.y, 307) * 3);
+  for (let i = 0; i < count; i++) {
+    const ang =
+      unitHash2D(cell.x, cell.y, 331 + i * 23) * Math.PI * 2;
+    const rad = (0.06 + unitHash2D(cell.x, cell.y, 379 + i * 29) * 0.30) * TILE_PX;
+    trees.push({
+      wx: center.x + Math.cos(ang) * rad,
+      wy: center.y + Math.sin(ang) * rad,
+      scale: 0.50 + unitHash2D(cell.x, cell.y, 409 + i * 31) * 0.48,
+      kind,
+      shade: Math.floor(unitHash2D(cell.x, cell.y, 443 + i * 37) * 3),
+      flipX: unitHash2D(cell.x, cell.y, 467 + i * 19) > 0.5,
+    });
+  }
+
+  if (!nearStructure) {
+    const east = mapGrid[cell.y]?.[cell.x + 1];
+    if (east && isWoodedTile(east.tile) && unitHash2D(cell.x, cell.y, 503) > 0.58) {
+      const eMid = getEdgeMidPoint(cell.x + 1, cell.y, false, TILE_PX);
+      trees.push({
+        wx: eMid.x + (unitHash2D(cell.x, cell.y, 509) - 0.5) * 6,
+        wy: eMid.y + (unitHash2D(cell.x, cell.y, 521) - 0.5) * 6,
+        scale: 0.56 + unitHash2D(cell.x, cell.y, 541) * 0.38,
+        kind,
+        shade: 1,
+        flipX: unitHash2D(cell.x, cell.y, 557) > 0.5,
+      });
+    }
+    const south = mapGrid[cell.y + 1]?.[cell.x];
+    if (south && isWoodedTile(south.tile) && unitHash2D(cell.x, cell.y, 601) > 0.58) {
+      const sMid = getEdgeMidPoint(cell.x, cell.y + 1, true, TILE_PX);
+      trees.push({
+        wx: sMid.x + (unitHash2D(cell.x, cell.y, 607) - 0.5) * 6,
+        wy: sMid.y + (unitHash2D(cell.x, cell.y, 613) - 0.5) * 6,
+        scale: 0.58 + unitHash2D(cell.x, cell.y, 619) * 0.38,
+        kind,
+        shade: 2,
+        flipX: unitHash2D(cell.x, cell.y, 631) > 0.5,
+      });
+    }
+  }
+
+  trees.sort((a, b) => a.wy - b.wy);
+  return trees;
+}
+
+function getTreeHdKey(kind: TreeInstance['kind']): HdEnvPropKey {
+  switch (kind) {
+    case 'pine':
+      return 'tree_pine';
+    case 'cherry':
+      return 'tree_cherry';
+    case 'jungle':
+      return 'tree_jungle';
+    case 'acacia':
+      return 'tree_acacia';
+    default:
+      return 'tree_oak';
+  }
+}
+
+function drawTreeBase(
+  ctx: CanvasRenderingContext2D,
+  tree: TreeInstance,
+  sx: number,
+  sy: number
+): void {
+  const s = tree.scale;
+  // Soft directional foliage drop shadow
+  ctx.fillStyle = 'rgba(6, 9, 14, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(sx + 1.4 * s, sy + 2.8 * s, 7.2 * s, 2.8 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (getHdEnvCanvas(getTreeHdKey(tree.kind))) {
+    return;
+  }
+
+  const tx = Math.round(sx - 2.2 * s);
+  const ty = Math.round(sy - 6 * s);
+  const tw = Math.max(2, Math.round(4.4 * s));
+  const th = Math.round(8.5 * s);
+  ctx.fillStyle = '#0A0D12';
+  ctx.fillRect(tx - 1, ty, tw + 2, th + 1);
+  ctx.fillRect(tx - 2, ty + th - 2, tw + 4, 2);
+  ctx.fillStyle = tree.kind === 'cherry' ? '#4B2E1E' : '#3B2414';
+  ctx.fillRect(tx, ty, tw, th);
+  ctx.fillStyle = tree.kind === 'cherry' ? '#7D4E35' : '#6D4527';
+  ctx.fillRect(tx, ty, Math.max(1, Math.floor(tw * 0.55)), th);
+  ctx.fillStyle = '#9C6B3E';
+  ctx.fillRect(tx, ty + 1, 1, Math.max(2, Math.floor(th * 0.5)));
+}
+
+function drawTreeCrown(
+  ctx: CanvasRenderingContext2D,
+  tree: TreeInstance,
+  sx: number,
+  sy: number,
+  alpha: number
+): void {
+  const s = tree.scale;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  const size = Math.round(28 * s);
+  if (
+    drawHdEnvSprite(
+      ctx,
+      getTreeHdKey(tree.kind),
+      sx - size / 2,
+      sy - size + 4.5 * s,
+      size,
+      size,
+      tree.flipX
+    )
+  ) {
+    ctx.restore();
+    return;
+  }
+
+  const cx = Math.round(sx);
+  const cy = Math.round(sy);
+  const pxRect = (dx: number, dy: number, w: number, h: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(
+      Math.round(cx + dx * s),
+      Math.round(cy + dy * s),
+      Math.max(1, Math.round(w * s)),
+      Math.max(1, Math.round(h * s))
+    );
+  };
+
+  if (tree.kind === 'pine') {
+    const darkPalette = ['#0F3D22', '#14382A', '#113A28'];
+    const midPalette = ['#1C5D3D', '#235B44', '#1E543A'];
+    const hiPalette = ['#348C5E', '#3E9D70', '#2E8357'];
+    const rimPalette = ['#86EFAC', '#6EE7B7', '#A7F3D0'];
+
+    for (let tier = 0; tier < 18; tier++) {
+      const halfW = Math.max(1, Math.round((tier / 17) * 8.5));
+      pxRect(-halfW - 1, -22 + tier, halfW * 2 + 2, 1, '#09120D');
+    }
+    for (let tier = 0; tier < 16; tier++) {
+      const halfW = Math.max(1, Math.round((tier / 15) * 7.5));
+      const col =
+        tier < 5
+          ? hiPalette[tree.shade % 3]
+          : tier < 11
+            ? midPalette[tree.shade % 3]
+            : darkPalette[tree.shade % 3];
+      pxRect(-halfW, -20 + tier, halfW * 2, 1, col);
+      if (tier % 3 === 1 && halfW >= 2) {
+        pxRect(-halfW, -20 + tier, Math.max(1, halfW - 1), 1, rimPalette[tree.shade % 3]);
+      }
+    }
+  } else if (tree.kind === 'cherry') {
+    pxRect(-8, -16, 16, 13, '#160D17');
+    pxRect(-9, -13, 18, 8, '#160D17');
+    pxRect(-7, -15, 14, 11, tree.shade === 0 ? '#831843' : '#9D174D');
+    pxRect(-8, -12, 16, 6, tree.shade === 0 ? '#831843' : '#9D174D');
+    pxRect(-6, -15, 11, 8, '#DB2777');
+    pxRect(1, -13, 6, 5, '#DB2777');
+    pxRect(-5, -14, 7, 5, '#F472B6');
+    pxRect(-4, -14, 4, 3, '#FBCFE8');
+    pxRect(2, -11, 2, 2, '#FBCFE8');
+  } else if (tree.kind === 'jungle') {
+    pxRect(-9, -16, 18, 13, '#08140E');
+    pxRect(-10, -13, 20, 8, '#08140E');
+    pxRect(-8, -15, 16, 11, '#114426');
+    pxRect(-9, -12, 18, 6, '#114426');
+    pxRect(-7, -15, 12, 8, tree.shade === 1 ? '#15803D' : '#166534');
+    pxRect(2, -12, 5, 5, '#15803D');
+    pxRect(-6, -14, 7, 5, '#22C55E');
+    pxRect(-5, -14, 3, 2, '#86EFAC');
+    pxRect(3, -11, 2, 2, '#4ADE80');
+  } else if (tree.kind === 'acacia') {
+    pxRect(-1, -10, 2, 10, '#5C3A21');
+    pxRect(-9, -14, 18, 5, '#654F1C');
+    pxRect(-7, -15, 14, 3, '#A18229');
+  } else {
+    pxRect(-8, -16, 16, 13, '#09140E');
+    pxRect(-9, -13, 18, 8, '#09140E');
+    pxRect(-7, -15, 14, 11, '#14532D');
+    pxRect(-8, -12, 16, 6, '#14532D');
+    pxRect(-6, -15, 11, 7, '#16A34A');
+    pxRect(1, -12, 5, 4, '#16A34A');
+    pxRect(-5, -14, 6, 4, '#4ADE80');
+    pxRect(-4, -14, 3, 2, '#BBF7D0');
+  }
+  ctx.restore();
+}
+
+function getTileElevated(tile: TileType): number {
+  if (
+    tile === 'mountain' ||
+    tile === 'building' ||
+    tile === 'astral_spire' ||
+    tile === 'pale_bastion' ||
+    tile === 'gates_tartarus' ||
+    tile === 'colosseum'
+  ) {
+    return 2;
+  }
+  if (tile === 'plateau' || tile === 'dense_forest' || STRUCTURE_TILES.has(tile)) return 1;
+  return 0;
+}
+
+type GroundSurfaceGroup = 'water' | 'grass' | 'stone' | 'road' | 'arid' | 'tundra' | 'rock' | 'arcane';
+
+function getEffectiveGroundTile(tile: TileType, heroTier: number): TileType {
+  if (
+    heroTier < 10 &&
+    (tile === 'astral_spire' || tile === 'pale_bastion' || tile === 'gates_tartarus')
+  ) {
+    return 'meadow';
+  }
+  return tile;
+}
+
+function getGroundSurfaceGroup(tile: TileType): GroundSurfaceGroup {
+  switch (tile) {
+    case 'water':
+      return 'water';
+    case 'meadow':
+    case 'prairie':
+    case 'reed':
+    case 'pine':
+    case 'cherry_grove':
+    case 'jungle':
+    case 'dense_forest':
+    case 'savanna':
+      return 'grass';
+    case 'road':
+    case 'port':
+    case 'town':
+      return 'road';
+    case 'sand':
+    case 'red_outback':
+      return 'arid';
+    case 'tundra':
+      return 'tundra';
+    case 'mountain':
+    case 'plateau':
+      return 'rock';
+    case 'astral_spire':
+    case 'pale_bastion':
+    case 'gates_tartarus':
+    case 'portal':
+      return 'arcane';
+    default:
+      return 'stone';
+  }
+}
+
+function getGroundBlendRgb(tile: TileType): string {
+  switch (tile) {
+    case 'meadow':
+      return '62,102,65';
+    case 'prairie':
+    case 'reed':
+      return '86,102,57';
+    case 'pine':
+    case 'jungle':
+    case 'dense_forest':
+    case 'cherry_grove':
+      return '44,86,58';
+    case 'savanna':
+      return '114,96,52';
+    case 'sand':
+      return '152,122,86';
+    case 'red_outback':
+      return '134,70,50';
+    case 'tundra':
+      return '142,166,184';
+    case 'road':
+    case 'port':
+    case 'town':
+      return '108,94,74';
+    case 'mountain':
+    case 'plateau':
+      return '70,86,96';
+    case 'astral_spire':
+    case 'pale_bastion':
+    case 'gates_tartarus':
+    case 'portal':
+      return '50,45,78';
+    case 'water':
+      return '36,92,130';
+    default:
+      return '92,98,104';
+  }
+}
+
+const softTerrainStampCache = new Map<string, HTMLCanvasElement>();
+const SOFT_STAMP_SIZE = 48;
+
+function getSoftTerrainStamp(rgb: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = softTerrainStampCache.get(rgb);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = SOFT_STAMP_SIZE;
+  canvas.height = SOFT_STAMP_SIZE;
+  const sctx = canvas.getContext('2d');
+  if (!sctx) return null;
+
+  const [rStr, gStr, bStr] = rgb.split(',');
+  const r = Number(rStr) || 0;
+  const g = Number(gStr) || 0;
+  const b = Number(bStr) || 0;
+  const half = SOFT_STAMP_SIZE / 2;
+  const imgData = sctx.createImageData(SOFT_STAMP_SIZE, SOFT_STAMP_SIZE);
+  const data = imgData.data;
+
+  for (let y = 0; y < SOFT_STAMP_SIZE; y++) {
+    const dy = (y + 0.5 - half) / half;
+    for (let x = 0; x < SOFT_STAMP_SIZE; x++) {
+      const dx = (x + 0.5 - half) / half;
+      const d = Math.hypot(dx, dy);
+      const idx = (y * SOFT_STAMP_SIZE + x) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      if (d >= 1) {
+        data[idx + 3] = 0;
+      } else {
+        const falloff = Math.pow(1 - d, 1.85);
+        data[idx + 3] = Math.round(falloff * 255);
+      }
+    }
+  }
+  sctx.putImageData(imgData, 0, 0);
+  softTerrainStampCache.set(rgb, canvas);
+  return canvas;
+}
+
+function drawSoftStamp(
+  ctx: CanvasRenderingContext2D,
+  rgb: string,
+  sx: number,
+  sy: number,
+  rx: number,
+  ry: number,
+  alpha: number,
+  angle: number = 0
+): void {
+  const stamp = getSoftTerrainStamp(rgb);
+  if (!stamp || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.translate(sx, sy);
+  if (angle !== 0) ctx.rotate(angle);
+  ctx.drawImage(stamp, -rx, -ry, rx * 2, ry * 2);
+  ctx.restore();
+}
+
+function renderSharedEdgeTransition(
+  ctx: CanvasRenderingContext2D,
+  tileA: TileType,
+  tileB: TileType,
+  v0: Point2D,
+  mid: Point2D,
+  v1: Point2D,
+  cA: Point2D,
+  cB: Point2D,
+  camX: number,
+  camY: number,
+  seedX: number,
+  seedY: number,
+  isSouthEdge: boolean,
+  waterPhase: boolean
+): void {
+  if (tileA === tileB) return;
+  const grpA = getGroundSurfaceGroup(tileA);
+  const grpB = getGroundSurfaceGroup(tileB);
+  if (grpA === grpB && tileA !== 'savanna' && tileB !== 'savanna' && tileA !== 'prairie' && tileB !== 'prairie' && tileA !== 'meadow' && tileB !== 'meadow') {
+    return;
+  }
+
+  const p0x = v0.x - camX;
+  const p0y = v0.y - camY;
+  const pmx = mid.x - camX;
+  const pmy = mid.y - camY;
+  const p1x = v1.x - camX;
+  const p1y = v1.y - camY;
+
+  // Normal pointing from cellA toward cellB
+  const nxRaw = cB.x - cA.x;
+  const nyRaw = cB.y - cA.y;
+  const nLen = Math.hypot(nxRaw, nyRaw) || 1;
+  const nx = nxRaw / nLen;
+  const ny = nyRaw / nLen;
+  const baseAngle = Math.atan2(p1y - p0y, p1x - p0x);
+
+  const edgePts: Point2D[] = [
+    { x: p0x * 0.42 + pmx * 0.58, y: p0y * 0.42 + pmy * 0.58 },
+    { x: pmx, y: pmy },
+    { x: pmx * 0.58 + p1x * 0.42, y: pmy * 0.58 + p1y * 0.42 },
+  ];
+
+  // 1. Water <-> Land soft shoreline bank & translucent shallows/foam
+  if ((grpA === 'water') !== (grpB === 'water')) {
+    const dirToWater = grpB === 'water' ? 1 : -1;
+    const landTile = grpA === 'water' ? tileB : tileA;
+    const bankRgb = landTile === 'tundra' ? '134,152,168' : '128,101,67';
+    const foamAlpha = waterPhase ? 0.23 : 0.14;
+    for (let i = 0; i < edgePts.length; i++) {
+      const h = unitHash2D(seedX, seedY, (isSouthEdge ? 411 : 211) + i * 19);
+      const pt = edgePts[i];
+      const rx = TILE_PX * (0.38 + h * 0.12);
+      const ry = TILE_PX * (0.19 + h * 0.06);
+      drawSoftStamp(
+        ctx,
+        bankRgb,
+        pt.x - nx * dirToWater * K(3.2),
+        pt.y - ny * dirToWater * K(3.2),
+        rx,
+        ry,
+        0.34,
+        baseAngle
+      );
+      drawSoftStamp(
+        ctx,
+        '44,116,154',
+        pt.x + nx * dirToWater * K(3.8),
+        pt.y + ny * dirToWater * K(3.8),
+        rx * 1.05,
+        ry * 0.95,
+        0.32,
+        baseAngle
+      );
+      if (i !== 1 || h > 0.35) {
+        drawSoftStamp(
+          ctx,
+          '182,228,250',
+          pt.x + nx * dirToWater * K(1.1),
+          pt.y + ny * dirToWater * K(1.1),
+          rx * 0.72,
+          ry * 0.45,
+          foamAlpha,
+          baseAngle
+        );
+      }
+    }
+    return;
+  }
+
+  // 2. Grass <-> Stone / Ruin / Road / Arcane: soft AO recess + organic moss/turf overlap
+  const isHardSurface = (g: GroundSurfaceGroup) => g === 'stone' || g === 'road' || g === 'arcane';
+  if ((grpA === 'grass' && isHardSurface(grpB)) || (grpB === 'grass' && isHardSurface(grpA))) {
+    const dirToStone = grpA === 'grass' ? 1 : -1;
+    const grassTile = grpA === 'grass' ? tileA : tileB;
+    const stoneTile = grpA === 'grass' ? tileB : tileA;
+    const grassRgb = getGroundBlendRgb(grassTile);
+    const stoneRgb = getGroundBlendRgb(stoneTile);
+
+    for (let i = 0; i < edgePts.length; i++) {
+      const h = unitHash2D(seedX, seedY, (isSouthEdge ? 617 : 509) + i * 23);
+      const h2 = unitHash2D(seedX, seedY, (isSouthEdge ? 701 : 571) + i * 31);
+      const pt = edgePts[i];
+      const rx = TILE_PX * (0.36 + h * 0.14);
+      const ry = TILE_PX * (0.20 + h2 * 0.08);
+      // Soft ambient-occlusion shadow along stone/ruin perimeter
+      drawSoftStamp(
+        ctx,
+        '8,12,18',
+        pt.x + nx * dirToStone * K(1.2),
+        pt.y + ny * dirToStone * K(1.2),
+        rx * 0.96,
+        ry * 0.75,
+        0.19,
+        baseAngle
+      );
+      // Warm stone-dust feathering slightly into turf
+      drawSoftStamp(
+        ctx,
+        stoneRgb,
+        pt.x - nx * dirToStone * K(3.6),
+        pt.y - ny * dirToStone * K(3.6),
+        rx * 0.85,
+        ry * 0.82,
+        0.22,
+        baseAngle
+      );
+      // Organic grassy/mossy tufts creeping gently over the stone cutoff
+      drawSoftStamp(
+        ctx,
+        grassRgb,
+        pt.x + nx * dirToStone * (K(2.2) + (h - 0.5) * K(3.2)),
+        pt.y + ny * dirToStone * (K(2.2) + (h - 0.5) * K(3.2)),
+        rx * 0.78,
+        ry * 0.92,
+        0.44 + h2 * 0.12,
+        baseAngle + (h - 0.5) * 0.35
+      );
+    }
+  } else {
+    // 3. Soft biome-to-biome feathering (sand <-> prairie, tundra <-> pine, meadow <-> savanna, stone <-> rock, etc.)
+    const rgbA = getGroundBlendRgb(tileA);
+    const rgbB = getGroundBlendRgb(tileB);
+    for (let i = 0; i < edgePts.length; i++) {
+      const h = unitHash2D(seedX, seedY, (isSouthEdge ? 823 : 757) + i * 29);
+      const pt = edgePts[i];
+      const rx = TILE_PX * (0.38 + h * 0.14);
+      const ry = TILE_PX * (0.22 + h * 0.08);
+      drawSoftStamp(
+        ctx,
+        rgbA,
+        pt.x + nx * K(3.2),
+        pt.y + ny * K(3.2),
+        rx,
+        ry,
+        0.28,
+        baseAngle
+      );
+      drawSoftStamp(
+        ctx,
+        rgbB,
+        pt.x - nx * K(3.2),
+        pt.y - ny * K(3.2),
+        rx,
+        ry,
+        0.28,
+        baseAngle
+      );
+    }
+  }
+
+  // 4. Elevated cliff / plateau / monument Ambient Occlusion spill onto lower ground
+  const elevA = getTileElevated(tileA);
+  const elevB = getTileElevated(tileB);
+  if (elevA !== elevB) {
+    const dirToLower = elevA > elevB ? 1 : -1;
+    for (let i = 0; i < edgePts.length; i++) {
+      const pt = edgePts[i];
+      drawSoftStamp(
+        ctx,
+        '6,10,16',
+        pt.x + nx * dirToLower * K(4.5),
+        pt.y + ny * dirToLower * K(4.5),
+        TILE_PX * 0.46,
+        TILE_PX * 0.24,
+        0.24,
+        baseAngle
+      );
+    }
+  }
+}
+
+function renderGroundDetails(
+  ctx: CanvasRenderingContext2D,
+  cell: MapTileCell,
+  mapGrid: MapTileCell[][],
+  center: Point2D,
+  camX: number,
+  camY: number,
+  waterPhase: boolean
+) {
+  const cx = center.x - camX;
+  const cy = center.y - camY;
+  const px = cx - TILE_PX / 2;
+  const py = cy - TILE_PX / 2;
+  const x = cell.x;
+  const y = cell.y;
+  const nTile = mapGrid[y - 1]?.[x]?.tile;
+  const sTile = mapGrid[y + 1]?.[x]?.tile;
+  const wTile = mapGrid[y]?.[x - 1]?.tile;
+  const eTile = mapGrid[y]?.[x + 1]?.tile;
+  const h1 = unitHash2D(x, y, 17);
+  const h2 = unitHash2D(x, y, 41);
+  const h3 = unitHash2D(x, y, 83);
+  const jx = (h1 - 0.5) * 6;
+  const jy = (h2 - 0.5) * 5;
+  const flipH = h3 > 0.5;
+
+  switch (cell.tile) {
+    case 'water': {
+      // Soft tranquil oceanic currents & subtle crest shimmer (no harsh high-contrast rectangles)
+      if (h1 > 0.46) {
+        drawSoftStamp(
+          ctx,
+          '52,126,170',
+          cx + jx * 0.7 + (waterPhase ? -K(3) : K(1.5)),
+          cy + jy * 0.6,
+          K(7.5 + h2 * 3.5),
+          K(2.2),
+          0.26
+        );
+      }
+      if (h2 > 0.72) {
+        ctx.fillStyle = waterPhase ? 'rgba(186, 230, 253, 0.26)' : 'rgba(125, 211, 252, 0.18)';
+        ctx.beginPath();
+        ctx.ellipse(
+          cx - jx * 0.6 + (waterPhase ? -K(2) : K(1.5)),
+          cy + jy * 0.5,
+          K(3.2),
+          Math.max(0.9, K(0.95)),
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      break;
+    }
+    case 'road': {
+      const isRoadConnect = (nx: number, ny: number) => {
+        const t = mapGrid[ny]?.[nx]?.tile;
+        return (
+          t === 'road' ||
+          t === 'forum' ||
+          t === 'port' ||
+          t === 'shrine' ||
+          t === 'obelisk' ||
+          t === 'spell_shop' ||
+          t === 'town' ||
+          t === 'astral_spire' ||
+          t === 'pale_bastion' ||
+          t === 'gates_tartarus' ||
+          t === 'colosseum'
+        );
+      };
+      const targets: Point2D[] = [];
+      if (isRoadConnect(x, y - 1)) targets.push(getEdgeMidPoint(x, y, true, TILE_PX));
+      if (isRoadConnect(x, y + 1)) targets.push(getEdgeMidPoint(x, y + 1, true, TILE_PX));
+      if (isRoadConnect(x - 1, y)) targets.push(getEdgeMidPoint(x, y, false, TILE_PX));
+      if (isRoadConnect(x + 1, y)) targets.push(getEdgeMidPoint(x + 1, y, false, TILE_PX));
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Soft feathered earth rut & compacted sandy path crown
+      ctx.strokeStyle = 'rgba(42, 33, 22, 0.22)';
+      ctx.lineWidth = K(16);
+      ctx.beginPath();
+      if (targets.length === 0) {
+        ctx.arc(cx, cy, K(6), 0, Math.PI * 2);
+      } else {
+        for (const t of targets) {
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(t.x - camX, t.y - camY);
+        }
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(156, 134, 102, 0.20)';
+      ctx.lineWidth = K(9);
+      ctx.stroke();
+
+      if (
+        nTile === 'building' ||
+        nTile === 'town' ||
+        sTile === 'building' ||
+        sTile === 'town'
+      ) {
+        drawSoftStamp(ctx, '15,23,42', cx, cy, K(18), K(14), 0.14);
+      }
+
+      // Timber causeway & stone bridge parapets when roads cross beside water
+      const hasWaterN = nTile === 'water';
+      const hasWaterS = sTile === 'water';
+      const hasWaterW = wTile === 'water';
+      const hasWaterE = eTile === 'water';
+      if (hasWaterN && hasWaterS) {
+        ctx.fillStyle = '#3B2313';
+        ctx.fillRect(Math.round(px), Math.round(py + K(2)), Math.round(TILE_PX), Math.round(K(3)));
+        ctx.fillRect(Math.round(px), Math.round(py + TILE_PX - K(5)), Math.round(TILE_PX), Math.round(K(3)));
+        ctx.fillStyle = '#9E6B3E';
+        ctx.fillRect(Math.round(px), Math.round(py + K(2.5)), Math.round(TILE_PX), Math.max(1, Math.round(K(1.5))));
+        ctx.fillRect(Math.round(px), Math.round(py + TILE_PX - K(4.5)), Math.round(TILE_PX), Math.max(1, Math.round(K(1.5))));
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(Math.round(px + K(2)), Math.round(py + K(1)), Math.round(K(4)), Math.round(K(4)));
+        ctx.fillRect(Math.round(px + TILE_PX - K(6)), Math.round(py + K(1)), Math.round(K(4)), Math.round(K(4)));
+        ctx.fillRect(Math.round(px + K(2)), Math.round(py + TILE_PX - K(5)), Math.round(K(4)), Math.round(K(4)));
+        ctx.fillRect(Math.round(px + TILE_PX - K(6)), Math.round(py + TILE_PX - K(5)), Math.round(K(4)), Math.round(K(4)));
+      } else if (hasWaterW && hasWaterE) {
+        ctx.fillStyle = '#3B2313';
+        ctx.fillRect(Math.round(px + K(2)), Math.round(py), Math.round(K(3)), Math.round(TILE_PX));
+        ctx.fillRect(Math.round(px + TILE_PX - K(5)), Math.round(py), Math.round(K(3)), Math.round(TILE_PX));
+        ctx.fillStyle = '#9E6B3E';
+        ctx.fillRect(Math.round(px + K(2.5)), Math.round(py), Math.max(1, Math.round(K(1.5))), Math.round(TILE_PX));
+        ctx.fillRect(Math.round(px + TILE_PX - K(4.5)), Math.round(py), Math.max(1, Math.round(K(1.5))), Math.round(TILE_PX));
+      }
+
+      // Soft rounded cobblestones (un-outlined, calm contrast) & gentle roadside moss
+      if (h2 > 0.35) {
+        ctx.fillStyle = 'rgba(162, 144, 118, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(cx - K(4) + jx * 0.25, cy - K(2.5), K(2.4), K(1.5), 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(cx + K(3.2), cy + K(2) + jy * 0.2, K(2.0), K(1.3), -0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (targets.length >= 3 && !hasWaterN && !hasWaterS && !hasWaterW && !hasWaterE) {
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(Math.round(cx + K(7)), Math.round(cy - K(9)), Math.round(K(3)), Math.round(K(7)));
+        ctx.fillStyle = '#64748B';
+        ctx.fillRect(Math.round(cx + K(7.5)), Math.round(cy - K(8)), Math.round(K(2)), Math.round(K(5)));
+        ctx.fillStyle = '#FBBF24';
+        ctx.fillRect(Math.round(cx + K(7.5)), Math.round(cy - K(9)), Math.round(K(2)), Math.round(K(2)));
+      }
+      if (h1 > 0.45 && !hasWaterN && !hasWaterS) {
+        drawSoftStamp(ctx, '62,102,65', px + K(7) + jx * 0.3, py + K(7), K(4.5), K(3.2), 0.34);
+      }
+      break;
+    }
+    case 'forum': {
+      const isWarmSandstone =
+        cell.biome === 'mediterranean' ||
+        cell.biome === 'africa' ||
+        cell.biome === 'australia' ||
+        cell.biome === 'south_america';
+      const isMarble =
+        cell.biome === 'southern_europe' || cell.biome === 'ancient_greece';
+      const isDarkJade = cell.biome === 'asia' || cell.biome === 'japan';
+      const wash = isMarble
+        ? 'rgba(203, 213, 225, 0.11)'
+        : isWarmSandstone
+          ? 'rgba(217, 155, 92, 0.13)'
+          : isDarkJade
+            ? 'rgba(110, 231, 183, 0.08)'
+            : 'rgba(148, 163, 184, 0.08)';
+      const inlay = isMarble
+        ? '#D4A24C'
+        : isWarmSandstone
+          ? '#D97706'
+          : isDarkJade
+            ? '#10B981'
+            : '#D4A24C';
+
+      ctx.fillStyle = wash;
+      ctx.fillRect(Math.round(px + K(2)), Math.round(py + K(2)), Math.round(TILE_PX - K(4)), Math.round(TILE_PX - K(4)));
+      if (nTile !== 'forum') {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.14)';
+        ctx.fillRect(Math.round(px + K(2)), Math.round(py + K(1)), Math.round(TILE_PX - K(4)), Math.max(1, Math.round(K(1.5))));
+      }
+      if (sTile !== 'forum') {
+        ctx.fillStyle = 'rgba(11, 14, 20, 0.28)';
+        ctx.fillRect(Math.round(px + K(2)), Math.round(py + TILE_PX - K(2.5)), Math.round(TILE_PX - K(4)), Math.max(1, Math.round(K(1.5))));
+      }
+      // Subtle etched stone bevel seams
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.22)';
+      ctx.fillRect(Math.round(px + K(4)), Math.round(cy), Math.round(TILE_PX - K(8)), 1);
+      ctx.fillRect(Math.round(cx), Math.round(py + K(4)), 1, Math.round(TILE_PX - K(8)));
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+      ctx.fillRect(Math.round(px + K(4)), Math.round(cy + 1), Math.round(TILE_PX - K(8)), 1);
+      ctx.fillRect(Math.round(cx + 1), Math.round(py + K(4)), 1, Math.round(TILE_PX - K(8)));
+
+      if (h2 > 0.72) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.fillRect(Math.round(cx - K(3.5)), Math.round(cy - K(3.5)), Math.round(K(7)), Math.round(K(7)));
+        ctx.fillStyle = inlay;
+        ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(2)), Math.round(K(4)), Math.round(K(4)));
+      }
+      if ((nTile !== 'forum' || sTile !== 'forum') && (wTile !== 'forum' || eTile !== 'forum')) {
+        ctx.fillStyle = '#0B0E14';
+        ctx.fillRect(Math.round(cx - K(10)), Math.round(cy - K(11)), Math.round(K(3)), Math.round(K(9)));
+        ctx.fillStyle = inlay;
+        ctx.fillRect(Math.round(cx - K(9.5)), Math.round(cy - K(12)), Math.round(K(2)), Math.round(K(2.5)));
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        ctx.beginPath();
+        ctx.arc(cx - K(8.5), cy - K(11), K(5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'meadow': {
+      // Sparse wildflower clusters + soft translucent moss clouds (no stark pixel boxes)
+      if (h2 > 0.78) {
+        const fwSz = Math.round(K(19 + h3 * 8));
+        if (
+          drawHdEnvSprite(
+            ctx,
+            'prop_wildflowers',
+            cx - fwSz * 0.5 + jx,
+            cy - fwSz * 0.55 + jy,
+            fwSz,
+            fwSz,
+            flipH
+          )
+        ) {
+          break;
+        }
+      }
+      if (h1 > 0.45) {
+        drawSoftStamp(ctx, '84,126,74', cx + jx, cy + jy, K(6.5), K(4.2), 0.28);
+      }
+      if (h3 > 0.78) {
+        ctx.fillStyle = h1 > 0.66 ? 'rgba(253, 230, 138, 0.55)' : h1 > 0.33 ? 'rgba(147, 197, 253, 0.50)' : 'rgba(249, 168, 212, 0.52)';
+        ctx.beginPath();
+        ctx.arc(cx - jx * 0.7, cy + jy * 0.5, 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'tundra': {
+      if (h1 > 0.85) {
+        const iceSz = Math.round(K(21 + h3 * 8));
+        if (
+          drawHdEnvSprite(
+            ctx,
+            'prop_boulder_snow',
+            cx - iceSz * 0.5 + jx * 0.7,
+            cy - iceSz * 0.58 + jy * 0.7,
+            iceSz,
+            iceSz,
+            flipH
+          )
+        ) {
+          break;
+        }
+      }
+      if (h2 > 0.48) {
+        drawSoftStamp(ctx, '182,202,218', cx + jx, cy + jy, K(6.5), K(3.2), 0.24, (h1 - 0.5) * 0.5);
+      }
+      if (h3 > 0.78) {
+        drawSoftStamp(ctx, '125,211,252', cx - jx * 0.6, cy + jy * 0.6, K(2.8), K(2.2), 0.22);
+      }
+      break;
+    }
+    case 'prairie':
+      if (h1 > 0.48) {
+        drawSoftStamp(ctx, '114,128,72', cx + jx, cy + jy, K(6.5), K(3.8), 0.26);
+        if (h3 > 0.68) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.48)';
+          ctx.beginPath();
+          ctx.arc(cx + jx + 1.5, cy + jy - 1, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      if (h2 > 0.78) {
+        drawSoftStamp(ctx, '142,126,96', cx - jx * 0.7, cy - jy * 0.6, K(3.6), K(2.2), 0.22);
+      }
+      break;
+    case 'reed': {
+      if (h1 > 0.45) {
+        const reedSz = Math.round(K(22 + h3 * 8));
+        if (
+          drawHdEnvSprite(
+            ctx,
+            'prop_reeds_marsh',
+            cx - reedSz * 0.5 + jx,
+            cy - reedSz * 0.62 + jy * 0.6,
+            reedSz,
+            reedSz,
+            flipH
+          )
+        ) {
+          break;
+        }
+      }
+      drawSoftStamp(ctx, '46,56,34', cx + jx, cy + jy + 1.5, K(6.2), K(2.8), 0.34);
+      if (h2 > 0.4) {
+        ctx.fillStyle = 'rgba(116, 134, 72, 0.65)';
+        ctx.beginPath();
+        ctx.ellipse(cx - jx * 0.5, cy + jy, K(2.6), K(1.4), -0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'jungle':
+      if (h1 > 0.58) {
+        drawSoftStamp(ctx, '56,112,72', cx + jx, cy + jy, K(6), K(4), 0.24);
+      }
+      break;
+    case 'plateau': {
+      if (h1 >= 0.65) {
+        const mesaSz = Math.round(K(34 + h3 * 10));
+        const mesaKey: HdEnvPropKey =
+          cell.biome === 'australia' || cell.biome === 'africa' || cell.biome === 'mediterranean' || cell.biome === 'north_america'
+            ? 'prop_mesa_cliff'
+            : 'prop_volcanic_crag';
+        ctx.fillStyle = 'rgba(7, 10, 18, 0.30)';
+        ctx.beginPath();
+        ctx.ellipse(cx + jx * 0.5, cy + K(7) + jy * 0.5, mesaSz * 0.32, mesaSz * 0.11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (
+          drawHdEnvSprite(
+            ctx,
+            mesaKey,
+            cx - mesaSz * 0.5 + jx * 0.5,
+            cy - mesaSz * 0.62 + jy * 0.5,
+            mesaSz,
+            mesaSz,
+            flipH
+          )
+        ) {
+          break;
+        }
+      }
+      if (h2 > 0.52) {
+        drawSoftStamp(ctx, '142,88,62', cx + jx, cy + jy, K(4.8), K(2.8), 0.28);
+      }
+      break;
+    }
+    case 'mountain': {
+      const mtnSz = cell.walkable
+        ? Math.round(K(31 + h3 * 11))
+        : Math.round(K(39 + h3 * 11));
+      const mtnKey: HdEnvPropKey =
+        cell.walkable
+          ? h2 > 0.66 && (cell.biome === 'scandinavia' || cell.biome === 'greenland')
+            ? 'prop_boulder_snow'
+            : 'prop_volcanic_crag'
+          : 'prop_mountain_peak';
+      ctx.fillStyle = 'rgba(5, 8, 14, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(cx + jx * 0.6, cy + K(8) + jy * 0.4, mtnSz * 0.31, mtnSz * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (
+        drawHdEnvSprite(
+          ctx,
+          mtnKey,
+          cx - mtnSz * 0.5 + jx * 0.6,
+          cy - mtnSz * 0.65 + jy * 0.4,
+          mtnSz,
+          mtnSz,
+          flipH
+        )
+      ) {
+        break;
+      }
+      ctx.fillStyle = '#0B0E14';
+      ctx.fillRect(Math.round(px + K(6)), Math.round(py + TILE_PX - K(7)), Math.round(TILE_PX - K(12)), Math.round(K(7)));
+      ctx.fillStyle = cell.walkable ? '#344F5C' : '#4C6B7A';
+      ctx.fillRect(Math.round(px + K(8)), Math.round(py + K(10)), Math.round(K(32)), Math.round(K(24)));
+      break;
+    }
+    case 'sand':
+    case 'red_outback': {
+      const hash = (x * 19 + y * 31) % 100;
+      if (h1 > 0.87 || (hash <= 14 && h2 > 0.45)) {
+        const cacSz = Math.round(K(21 + h3 * 8));
+        ctx.fillStyle = 'rgba(15, 10, 8, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(cx + jx * 0.7 + 1, cy + K(5) + jy * 0.6, K(5), K(1.8), 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (
+          drawHdEnvSprite(
+            ctx,
+            'prop_cactus',
+            cx - cacSz * 0.5 + jx * 0.7,
+            cy - cacSz * 0.68 + jy * 0.6,
+            cacSz,
+            cacSz,
+            flipH
+          )
+        ) {
+          break;
+        }
+      }
+      if (h2 > 0.58) {
+        drawSoftStamp(
+          ctx,
+          cell.tile === 'red_outback' ? '164,86,62' : '176,144,102',
+          cx + jx,
+          cy + jy,
+          K(6.2),
+          K(2.5),
+          0.22,
+          0.35
+        );
+      }
+      break;
+    }
+    case 'pine':
+    case 'dense_forest':
+      if (h1 > 0.52 || cell.tile === 'dense_forest') {
+        drawSoftStamp(
+          ctx,
+          cell.tile === 'dense_forest' ? '26,64,42' : '38,84,54',
+          cx + jx,
+          cy + jy,
+          K(5.5),
+          K(3.6),
+          0.25
+        );
+      }
+      break;
+    case 'savanna':
+      if (h1 > 0.55) {
+        drawSoftStamp(ctx, '142,118,62', cx + jx, cy + jy, K(6), K(3.4), 0.24);
+      }
+      break;
+    case 'cherry_grove':
+      if (h2 > 0.78) {
+        const fwSz = Math.round(K(18 + h3 * 7));
+        if (
+          drawHdEnvSprite(
+            ctx,
+            'prop_wildflowers',
+            cx - fwSz * 0.5 + jx,
+            cy - fwSz * 0.45 + jy,
+            fwSz,
+            fwSz,
+            flipH
+          )
+        ) {
+          break;
+        }
+      }
+      if (h1 > 0.44) {
+        ctx.fillStyle = 'rgba(249, 168, 212, 0.52)';
+        ctx.beginPath();
+        ctx.arc(cx + jx - 1, cy + jy + 0.5, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.42)';
+        ctx.beginPath();
+        ctx.arc(cx + jx + 3, cy + jy - 1.5, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+  }
+}
+
+// Pass 2: 64-Bit Coastal Seawalls, Weathered Timber Jetties & Moored Sailing Galleons
+function renderPortHarborWaterAndPier(
+  ctx: CanvasRenderingContext2D,
+  cell: MapTileCell,
+  mapGrid: MapTileCell[][],
+  center: Point2D,
+  camX: number,
+  camY: number,
+  waterPhase: boolean,
+  nowMs: number,
+  prefersReducedMotion: boolean
+) {
+  const cx = center.x - camX;
+  const cy = center.y - camY;
+  const x = cell.x;
+  const y = cell.y;
+
+  const isWater = (nx: number, ny: number) => mapGrid[ny]?.[nx]?.tile === 'water';
+  const wE = isWater(x + 1, y);
+  const wW = isWater(x - 1, y);
+  const wS = isWater(x, y + 1);
+  const wN = isWater(x, y - 1);
+
+  const dirX = wE ? 1 : wW ? -1 : 0;
+  const dirY = dirX === 0 ? (wS ? 1 : wN ? -1 : 1) : 0;
+
+  // Harbor surf waves lapping the seawall
+  ctx.fillStyle = '#2A628F';
+  ctx.fillRect(cx - TILE_PX * 0.45, cy - TILE_PX * 0.25, K(11), 2);
+  ctx.fillRect(cx + TILE_PX * 0.15, cy + TILE_PX * 0.22, K(11), 2);
+  ctx.fillStyle = waterPhase ? '#BAE6FD' : '#7DD3FC';
+  ctx.fillRect(cx - TILE_PX * 0.47, cy + TILE_PX * 0.43, TILE_PX * 0.94, 2);
+
+  // 64-bit Carved Ashlar Stone Seawall Foundation with mortar & bronze rings
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(cx - TILE_PX * 0.48, cy - TILE_PX * 0.46, TILE_PX * 0.96, TILE_PX * 0.92);
+  ctx.fillStyle = '#3B485B';
+  ctx.fillRect(cx - TILE_PX * 0.44, cy - TILE_PX * 0.42, TILE_PX * 0.88, TILE_PX * 0.82);
+  // Ashlar stone blocks seam pattern
+  ctx.fillStyle = '#52627A';
+  ctx.fillRect(cx - TILE_PX * 0.42, cy - TILE_PX * 0.32, TILE_PX * 0.38, K(8));
+  ctx.fillRect(cx + K(1), cy - TILE_PX * 0.32, TILE_PX * 0.38, K(8));
+  ctx.fillRect(cx - TILE_PX * 0.35, cy + K(3), TILE_PX * 0.42, K(8));
+  // Sunlit ashlar coping ledge
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillRect(cx - TILE_PX * 0.44, cy - TILE_PX * 0.42, TILE_PX * 0.88, K(3));
+
+  // Extending Timber Jetty / Pier onto neighboring water edge
+  const pierLen = TILE_PX * 0.88;
+  const pierW = K(17);
+  const pierStartX = cx;
+  const pierStartY = cy;
+  const pierEndX = cx + dirX * pierLen;
+  const pierEndY = cy + dirY * pierLen;
+
+  ctx.fillStyle = '#23140A';
+  if (dirX !== 0) {
+    const pxMin = Math.min(pierStartX, pierEndX);
+    const pw = Math.abs(pierEndX - pierStartX);
+    ctx.fillRect(pxMin, cy - pierW * 0.5 + 1, pw, pierW + 3);
+    ctx.fillStyle = '#6E4524';
+    ctx.fillRect(pxMin, cy - pierW * 0.5, pw, pierW);
+    ctx.fillStyle = '#9E6B3E';
+    for (let p = 3; p < pw - 2; p += 4) {
+      ctx.fillRect(pxMin + p, cy - pierW * 0.5 + 1, 2.5, pierW - 2);
+      ctx.fillStyle = '#D6AD78';
+      ctx.fillRect(pxMin + p, cy - pierW * 0.5 + 1, 2.5, 1.5);
+      ctx.fillStyle = '#9E6B3E';
+    }
+    // Iron mooring bollards
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(pierEndX - dirX * 3 - 2, cy - pierW * 0.5 - 1, 3.5, 3.5);
+    ctx.fillRect(pierEndX - dirX * 3 - 2, cy + pierW * 0.5 - 2, 3.5, 3.5);
+    ctx.fillStyle = '#D4A24C';
+    ctx.fillRect(pierEndX - dirX * 3 - 1, cy - pierW * 0.5, 1.5, 1.5);
+    ctx.fillRect(pierEndX - dirX * 3 - 1, cy + pierW * 0.5 - 1, 1.5, 1.5);
+  } else {
+    const pyMin = Math.min(pierStartY, pierEndY);
+    const ph = Math.abs(pierEndY - pierStartY);
+    ctx.fillRect(cx - pierW * 0.5 - 1, pyMin, pierW + 3, ph);
+    ctx.fillStyle = '#6E4524';
+    ctx.fillRect(cx - pierW * 0.5, pyMin, pierW, ph);
+    ctx.fillStyle = '#9E6B3E';
+    for (let p = 3; p < ph - 2; p += 4) {
+      ctx.fillRect(cx - pierW * 0.5 + 1, pyMin + p, pierW - 2, 2.5);
+      ctx.fillStyle = '#D6AD78';
+      ctx.fillRect(cx - pierW * 0.5 + 1, pyMin + p, 2, 2.5);
+      ctx.fillStyle = '#9E6B3E';
+    }
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(cx - pierW * 0.5 - 1, pierEndY - dirY * 3 - 2, 3.5, 3.5);
+    ctx.fillRect(cx + pierW * 0.5 - 2, pierEndY - dirY * 3 - 2, 3.5, 3.5);
+    ctx.fillStyle = '#D4A24C';
+    ctx.fillRect(cx - pierW * 0.5, pierEndY - dirY * 3 - 1, 1.5, 1.5);
+    ctx.fillRect(cx + pierW * 0.5 - 1, pierEndY - dirY * 3 - 1, 1.5, 1.5);
+  }
+
+  // Moored Sailing Galleon gently bobbing beside pier tip
+  const bob = prefersReducedMotion ? 0 : Math.sin(nowMs * 0.0028 + x) * 1.4;
+  const shipX = pierEndX + (dirX !== 0 ? dirX * K(6) : K(16));
+  const shipY = pierEndY + (dirY !== 0 ? dirY * K(7) : K(14)) + bob;
+
+  ctx.fillStyle = waterPhase ? 'rgba(125, 211, 252, 0.38)' : 'rgba(56, 189, 248, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(shipX, shipY + K(6), K(17), K(5.5), 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const shipSz = Math.round(K(52));
+  if (drawHdEnvSprite(ctx, 'prop_ship_galleon', shipX - shipSz * 0.5, shipY - shipSz * 0.68, shipSz)) {
+    return;
+  }
+
+  // Fallback procedural galleon while sheet loads
+  ctx.fillStyle = '#140C07';
+  ctx.fillRect(shipX - K(15), shipY - K(1), K(30), K(10.5));
+  ctx.fillStyle = '#5C3A21';
+  ctx.fillRect(shipX - K(14), shipY, K(28), K(8.5));
+  ctx.fillStyle = '#96653E';
+  ctx.fillRect(shipX - K(13), shipY, K(26), K(2.5));
+  ctx.fillStyle = '#D4A24C';
+  ctx.fillRect(shipX - K(13), shipY + K(3), K(26), 1.5);
+
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(shipX, shipY - K(19));
+  ctx.lineTo(shipX - K(11), shipY);
+  ctx.moveTo(shipX, shipY - K(19));
+  ctx.lineTo(shipX + K(11), shipY);
+  ctx.stroke();
+
+  ctx.fillStyle = '#3F2715';
+  ctx.fillRect(shipX - 1, shipY - K(20), 2.2, K(21));
+  ctx.fillRect(shipX + K(7.5), shipY - K(15), 1.8, K(16));
+  ctx.fillStyle = waterPhase ? '#F6E2B3' : '#FEF3C7';
+  ctx.fillRect(shipX - K(8.5), shipY - K(17), K(15), K(10.5));
+  ctx.fillRect(shipX + K(4.5), shipY - K(12.5), K(7.5), K(7.5));
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(shipX - K(8.5), shipY - K(17), K(15), 1.5);
+  ctx.fillStyle = '#D4A24C';
+  ctx.fillRect(shipX - K(8.5), shipY - K(12.5), K(15), 1.8);
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(shipX - 1, shipY - K(22), K(6.5), 2.5);
+}
+
+// Pass 4: 64-Bit Architectural Structures & Restorative Fountains (drawn cleanly ABOVE terrain and trees)
+function renderArchitecturalStructure(
+  ctx: CanvasRenderingContext2D,
+  cell: MapTileCell,
+  center: Point2D,
+  camX: number,
+  camY: number,
+  waterPhase: boolean,
+  flamePhase: number,
+  nowMs: number,
+  prefersReducedMotion: boolean,
+  fountainCooldowns?: Record<string, number>,
+  activeNodes: WorldNode[] = WORLD_NODES,
+  shrineCooldowns?: Record<string, number>,
+  isNight = false,
+  isTownMap = false
+) {
+  const cx = center.x - camX;
+  const cy = center.y - camY;
+  const px = cx - TILE_PX / 2;
+  const py = cy - TILE_PX / 2;
+
+  const drawStructureShadow = (rx: number, ry: number, yOff = K(9)) => {
+    ctx.fillStyle = 'rgba(5, 8, 14, 0.44)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + yOff, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  switch (cell.tile) {
+    case 'port': {
+      drawStructureShadow(K(17), K(7), K(8));
+      const sz = Math.round(K(52));
+      if (drawHdEnvSprite(ctx, 'struct_port_house', cx - sz * 0.5, cy - sz * 0.68, sz)) {
+        // Warm harbor beacon lantern shimmer
+        const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.005) * 0.22;
+        ctx.fillStyle = `rgba(251, 191, 36, ${(0.24 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx - K(14), cy - K(6), K(5.5), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#120D0A';
+      ctx.fillRect(px + K(4), py + K(6), K(21), K(18));
+      ctx.fillStyle = '#6D4C34';
+      ctx.fillRect(px + K(5), py + K(12), K(19), K(11));
+      ctx.fillStyle = '#9E3A33';
+      ctx.beginPath();
+      ctx.moveTo(px + K(3), py + K(13));
+      ctx.lineTo(px + K(14.5), py + K(3.5));
+      ctx.lineTo(px + K(26), py + K(13));
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = flamePhase === 1 ? '#FEF9C3' : '#FBBF24';
+      ctx.fillRect(px + K(12.5), py + K(0.5), K(4), K(4));
+      break;
+    }
+    case 'spell_shop': {
+      const shopTheme = BIOME_SPELL_SHOPS[cell.biome] ?? BIOME_SPELL_SHOPS.uk;
+      drawStructureShadow(K(18), K(7.5), K(9));
+      const sz = Math.round(K(56));
+      if (drawHdEnvSprite(ctx, 'struct_spell_shop', cx - sz * 0.5, cy - sz * 0.65, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.0045) * 0.28;
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.18 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(3), K(10), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#151210';
+      ctx.fillRect(px + K(5), py + K(27), K(38), K(16));
+      ctx.fillStyle = '#6D4C34';
+      ctx.fillRect(px + K(10), py + K(18), K(28), K(18));
+      ctx.fillStyle = shopTheme.accentHex;
+      ctx.beginPath();
+      ctx.moveTo(px + K(6), py + K(20));
+      ctx.lineTo(cx, py + K(6));
+      ctx.lineTo(px + K(42), py + K(20));
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = flamePhase === 1 ? '#FDE68A' : shopTheme.secondaryHex;
+      ctx.fillRect(cx - K(10), py + K(23), K(4), K(4));
+      ctx.fillRect(cx + K(6), py + K(23), K(4), K(4));
+      break;
+    }
+    case 'obelisk': {
+      drawStructureShadow(K(12), K(5.5), K(10));
+      const sz = Math.round(K(56));
+      if (drawHdEnvSprite(ctx, 'struct_obelisk', cx - sz * 0.5, cy - sz * 0.72, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.7 + Math.sin(nowMs * 0.004) * 0.3;
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(14), K(8), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#090D16';
+      ctx.fillRect(px + K(15), py + K(7), K(18), K(34));
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(px + K(16), py + K(8), K(16), K(32));
+      ctx.fillStyle = flamePhase === 1 ? '#FEF9C3' : '#D4A24C';
+      ctx.fillRect(px + K(19), py + K(12), K(10), K(11));
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(px + K(22), py + K(15), K(4), K(5));
+      break;
+    }
+    case 'shrine': {
+      // 64-Bit Restorative Stone Masonry Fountain with Progressive Recharge Gauge
+      const node = activeNodes.find((n) => n.kind === 'shrine' && n.x === cell.x && n.y === cell.y);
+      const readyAt = node ? (fountainCooldowns?.[node.id] ?? 0) : 0;
+      const shrineBlessReadyAt = node ? (shrineCooldowns?.[node.id] ?? 0) : 0;
+      const remainingMs = Math.max(0, readyAt - nowMs);
+      const blessingRemMs = Math.max(0, shrineBlessReadyAt - nowMs);
+      const isCooling = remainingMs > 0;
+      const fillProgress = isCooling
+        ? Math.max(0, Math.min(1, 1 - remainingMs / FOUNTAIN_COOLDOWN_MS))
+        : 1;
+
+      drawStructureShadow(K(19), K(9.5), K(9));
+
+      // Visual Shrine Blessing Cooldown Ring on the map after activation
+      if (blessingRemMs > 0) {
+        const ringRatio = Math.max(0, Math.min(1, blessingRemMs / SHRINE_NODE_COOLDOWN_MS));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, K(20), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, K(20), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ringRatio);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!isCooling) {
+        const pulse = prefersReducedMotion ? 1 : 0.8 + Math.sin(nowMs * 0.0045) * 0.2;
+        const glowGrad = ctx.createRadialGradient(cx, cy, K(4), cx, cy, K(24));
+        glowGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.28 * pulse).toFixed(3)})`);
+        glowGrad.addColorStop(0.65, `rgba(45, 212, 191, ${(0.12 * pulse).toFixed(3)})`);
+        glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, K(24), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const hdFountain = getHdEnvCanvas('struct_shrine_fountain');
+      if (hdFountain) {
+        const sz = Math.round(K(56));
+        ctx.save();
+        if (isCooling) {
+          ctx.filter = 'grayscale(100%) brightness(0.66) contrast(0.95)';
+        }
+        drawHdEnvSprite(ctx, 'struct_shrine_fountain', cx - sz * 0.5, cy - sz * 0.62, sz);
+        ctx.restore();
+
+        if (isCooling) {
+          // Crisp compact recharge progress bar beneath stone fountain
+          const barW = Math.round(K(28));
+          const barH = Math.max(3, Math.round(K(3.5)));
+          const bx = Math.round(cx - barW / 2);
+          const by = Math.round(cy + K(10));
+          ctx.fillStyle = '#090D16';
+          ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(bx, by, barW, barH);
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(bx, by, Math.round(barW * fillProgress), barH);
+        } else if (!prefersReducedMotion) {
+          const ripA = (nowMs * 0.0012) % 1;
+          const ripB = (nowMs * 0.0012 + 0.5) % 1;
+          for (const rNorm of [ripA, ripB]) {
+            ctx.strokeStyle = `rgba(186, 230, 253, ${(0.55 * (1 - rNorm)).toFixed(2)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + K(2), K(4 + rNorm * 10), K(1.8 + rNorm * 4), 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          for (let m = 0; m < 4; m++) {
+            const mPhase = (nowMs * 0.0009 + m * 0.25) % 1;
+            const mx = cx + Math.sin(m * 1.9 + nowMs * 0.002) * K(9);
+            const my = cy + K(2) - mPhase * K(18);
+            ctx.fillStyle =
+              m % 2 === 0
+                ? `rgba(186, 230, 253, ${(0.85 * (1 - mPhase)).toFixed(2)})`
+                : `rgba(110, 231, 183, ${(0.85 * (1 - mPhase)).toFixed(2)})`;
+            ctx.fillRect(Math.round(mx), Math.round(my), 2, 2);
+          }
+        }
+        break;
+      }
+
+      // Fallback procedural fountain while sheet loads
+      ctx.save();
+      if (isCooling) {
+        ctx.filter = 'grayscale(100%) brightness(0.74) contrast(0.95)';
+      }
+      ctx.fillStyle = '#0B111C';
+      ctx.fillRect(px + K(5), py + K(14), K(38), K(25));
+      ctx.fillStyle = '#64748B';
+      ctx.fillRect(px + K(7), py + K(15), K(34), K(19));
+      ctx.restore();
+      const basinX = px + K(11);
+      const basinY = py + K(19);
+      const basinW = K(26);
+      const basinH = K(13);
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(basinX, basinY, basinW, basinH);
+      if (fillProgress > 0.01) {
+        const waterH = basinH * fillProgress;
+        ctx.fillStyle = isCooling ? '#38BDF8' : '#0EA5E9';
+        ctx.fillRect(basinX, basinY + (basinH - waterH), basinW, waterH);
+      }
+      break;
+    }
+    case 'stone_circle': {
+      drawStructureShadow(K(18), K(7.5), K(9));
+      const sz = Math.round(K(56));
+      if (drawHdEnvSprite(ctx, 'struct_stone_circle', cx - sz * 0.5, cy - sz * 0.6, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.004) * 0.28;
+        ctx.fillStyle = `rgba(74, 222, 128, ${(0.2 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + K(1), K(7), K(3.5), 0, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(px + K(10), py + K(12), K(7), K(19));
+      ctx.fillRect(px + K(30), py + K(12), K(7), K(19));
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(px + K(8), py + K(8), K(31), K(6));
+      ctx.fillStyle = flamePhase === 1 ? '#4ADE80' : '#2FB573';
+      ctx.fillRect(px + K(20), py + K(24), K(7), K(5));
+      break;
+    }
+    case 'clay_ruin': {
+      drawStructureShadow(K(17), K(7), K(9));
+      const sz = Math.round(K(54));
+      if (drawHdEnvSprite(ctx, 'struct_clay_ruin', cx - sz * 0.5, cy - sz * 0.62, sz)) {
+        if (cell.biome === 'mediterranean' || cell.biome === 'africa') {
+          const pulse = prefersReducedMotion ? 1 : 0.7 + Math.sin(nowMs * 0.0045) * 0.3;
+          ctx.fillStyle = `rgba(245, 158, 11, ${(0.2 * pulse).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(cx, cy - K(10), K(6), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      ctx.fillStyle = '#18110C';
+      ctx.fillRect(px + K(8), py + K(10), K(32), K(28));
+      ctx.fillStyle = '#A87948';
+      ctx.fillRect(px + K(9), py + K(11), K(30), K(26));
+      break;
+    }
+    case 'ziggurat': {
+      drawStructureShadow(K(20), K(8.5), K(9));
+      const sz = Math.round(K(58));
+      if (drawHdEnvSprite(ctx, 'struct_ziggurat', cx - sz * 0.5, cy - sz * 0.64, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.7 + Math.sin(nowMs * 0.0055) * 0.3;
+        ctx.fillStyle = `rgba(52, 211, 153, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(12), K(6.5), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#4E5D52';
+      ctx.fillRect(px + K(8), py + K(11), K(32), K(28));
+      ctx.fillStyle = flamePhase === 2 ? '#4ADE80' : '#2FB573';
+      ctx.fillRect(px + K(19), py + K(21), K(10), K(8));
+      break;
+    }
+    case 'sun_temple': {
+      drawStructureShadow(K(20), K(8.5), K(9));
+      const sz = Math.round(K(58));
+      if (drawHdEnvSprite(ctx, 'struct_sun_temple', cx - sz * 0.5, cy - sz * 0.64, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.005) * 0.28;
+        ctx.fillStyle = `rgba(253, 224, 71, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(13), K(6.5), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#92400E';
+      ctx.fillRect(px + K(8), py + K(10), K(32), K(28));
+      ctx.fillStyle = flamePhase === 1 ? '#FEF9C3' : '#FDE68A';
+      ctx.fillRect(px + K(19), py + K(19), K(10), K(10));
+      break;
+    }
+    case 'stepwell': {
+      drawStructureShadow(K(18), K(7.5), K(9));
+      const sz = Math.round(K(52));
+      if (drawHdEnvSprite(ctx, 'struct_stepwell', cx - sz * 0.5, cy - sz * 0.54, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.0045) * 0.28;
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + K(1), K(7), K(3.5), 0, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#A86E42';
+      ctx.fillRect(px + K(8), py + K(8), K(32), K(32));
+      ctx.fillStyle = '#1E4E6E';
+      ctx.fillRect(px + K(14), py + K(14), K(20), K(20));
+      ctx.fillStyle = waterPhase ? '#7DD3FC' : '#38BDF8';
+      ctx.fillRect(px + K(16), py + K(16), K(16), K(3));
+      break;
+    }
+    case 'pagoda': {
+      drawStructureShadow(K(17), K(7), K(9));
+      const sz = Math.round(K(58));
+      if (drawHdEnvSprite(ctx, 'struct_pagoda', cx - sz * 0.5, cy - sz * 0.68, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.005) * 0.28;
+        ctx.fillStyle =
+          cell.biome === 'japan'
+            ? `rgba(244, 114, 182, ${(0.22 * pulse).toFixed(3)})`
+            : `rgba(192, 132, 252, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(13), K(6.5), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#9E3A33';
+      ctx.fillRect(px + K(8), py + K(18), K(32), K(8));
+      ctx.fillRect(px + K(12), py + K(10), K(24), K(7));
+      ctx.fillStyle = '#D4A24C';
+      ctx.fillRect(px + K(16), py + K(26), K(16), K(14));
+      break;
+    }
+    case 'labyrinth': {
+      drawStructureShadow(K(18), K(7.5), K(9));
+      const sz = Math.round(K(56));
+      if (drawHdEnvSprite(ctx, 'struct_labyrinth', cx - sz * 0.5, cy - sz * 0.64, sz)) {
+        const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.0045) * 0.28;
+        ctx.fillStyle =
+          cell.biome === 'europe'
+            ? `rgba(251, 146, 60, ${(0.22 * pulse).toFixed(3)})`
+            : `rgba(251, 191, 36, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(11), K(6), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = '#9E3A33';
+      ctx.fillRect(px + K(8), py + K(8), K(32), K(32));
+      ctx.fillStyle = '#D4A24C';
+      ctx.fillRect(px + K(19), py + K(19), K(10), K(10));
+      break;
+    }
+    case 'forum': {
+      drawStructureShadow(K(19), K(8), K(9));
+      const sz = Math.round(K(56));
+      if (drawHdEnvSprite(ctx, 'struct_forum', cx - sz * 0.5, cy - sz * 0.64, sz)) {
+        break;
+      }
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(px + K(8), py + K(10), K(32), K(28));
+      ctx.fillStyle = '#D4A24C';
+      ctx.fillRect(px + K(10), py + K(10), K(28), K(5));
+      break;
+    }
+    case 'portal': {
+      drawStructureShadow(K(19), K(8), K(9));
+      const pNode = activeNodes.find(
+        (n) => n.kind === 'portal' && n.x === cell.x && n.y === cell.y
+      );
+      const isHellPortal = pNode?.portalTheme === 'hell';
+      const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0055) * 0.22;
+      const halo = ctx.createRadialGradient(cx, cy - K(6), K(3), cx, cy - K(6), K(25));
+      if (isHellPortal) {
+        halo.addColorStop(0, `rgba(239, 68, 68, ${(0.52 * pulse).toFixed(3)})`);
+        halo.addColorStop(0.55, `rgba(249, 115, 22, ${(0.3 * pulse).toFixed(3)})`);
+      } else {
+        halo.addColorStop(0, `rgba(45, 212, 191, ${(0.44 * pulse).toFixed(3)})`);
+        halo.addColorStop(0.6, `rgba(56, 189, 248, ${(0.24 * pulse).toFixed(3)})`);
+      }
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy - K(6), K(25), 0, Math.PI * 2);
+      ctx.fill();
+
+      drawBakedSpecialLandmark(
+        ctx,
+        isHellPortal ? 'portal_hell' : 'portal',
+        cx,
+        cy,
+        Math.round(K(48)),
+        flamePhase
+      );
+
+      if (!prefersReducedMotion) {
+        const spin = nowMs * 0.004;
+        for (let m = 0; m < (isHellPortal ? 6 : 4); m++) {
+          const ph = ((nowMs * 0.0014 + m * (isHellPortal ? 0.166 : 0.25)) % 1);
+          const mx = Math.round(cx + Math.sin(spin + m * 1.6) * K(7.5));
+          const my = Math.round(cy + K(2) - ph * K(22));
+          ctx.fillStyle = isHellPortal
+            ? m % 2 === 0
+              ? '#FB923C'
+              : '#FEF08A'
+            : m % 2 === 0
+              ? '#5EEAD4'
+              : '#FDE68A';
+          ctx.fillRect(mx, my, 2, 2);
+        }
+      }
+      break;
+    }
+    case 'town': {
+      drawStructureShadow(K(23), K(9.5), K(9));
+      const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
+      const halo = ctx.createRadialGradient(cx, cy - K(4), K(3), cx, cy - K(4), K(26));
+      halo.addColorStop(0, `rgba(16, 185, 129, ${(0.28 * pulse).toFixed(3)})`);
+      halo.addColorStop(0.65, `rgba(212, 162, 76, ${(0.12 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy - K(4), K(26), 0, Math.PI * 2);
+      ctx.fill();
+
+      drawBakedTownStructure(ctx, cx, cy, Math.round(K(56)), cell.biome, isNight, flamePhase);
+
+      if (isNight) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.26)';
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(2), K(14), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'building': {
+      const pal = getBiomeArchPalette64(cell.biome);
+
+      // Walkable 24x18 Safe Town Interior Buildings
+      if (isTownMap) {
+        const isCornerWatchtower =
+          (cell.x === 1 || cell.x === 22) && (cell.y === 1 || cell.y === 16);
+        const isWallRing = cell.x === 1 || cell.y === 1 || cell.x === 22 || cell.y === 16;
+        const wallOrient: WallOrientation =
+          (cell.x === 1 || cell.x === 22) && !isCornerWatchtower ? 'v' : 'h';
+
+        let tKind: TownBuildingKind = 'cottage';
+        if (isCornerWatchtower) tKind = 'corner_watchtower';
+        else if (isWallRing) tKind = 'curtain_wall';
+        else if (cell.x === 6 && cell.y === 5) tKind = 'scriptorium';
+        else if (cell.x === 17 && cell.y === 5) tKind = 'provisioner';
+        else if (cell.x === 6 && cell.y === 11) tKind = 'inn';
+        else if (cell.x === 9 && cell.y === 11) tKind = 'smithy';
+        else if (cell.x === 12 && cell.y === 3) tKind = 'civic_keep';
+        else if (cell.x === 15 && cell.y === 4) tKind = 'bounty_hall';
+        else if (cell.x === 17 && cell.y === 11) tKind = 'duelist_pavilion';
+        else if ((cell.x === 4 || cell.x === 19) && cell.y === 4) tKind = 'storehouse';
+        else if (cell.x === 4 && cell.y === 6) tKind = 'apothecary';
+        else if (cell.x === 19 && cell.y === 6) tKind = 'garrison';
+
+        if (!isWallRing || isCornerWatchtower) {
+          drawStructureShadow(K(22), K(9), K(9));
+        }
+        const drawSz =
+          tKind === 'civic_keep'
+            ? Math.round(K(56))
+            : tKind === 'curtain_wall'
+              ? Math.round(K(48))
+              : Math.round(K(52));
+        drawBakedTownInteriorBuilding(
+          ctx,
+          tKind,
+          cx,
+          cy,
+          drawSz,
+          cell.biome,
+          isNight,
+          flamePhase,
+          wallOrient
+        );
+
+        // Animated rooftop / chimney / forge pixel particles
+        if (tKind === 'inn' && !prefersReducedMotion) {
+          for (let s = 0; s < 3; s++) {
+            const ph = (nowMs * 0.0007 + s * 0.33) % 1;
+            ctx.fillStyle = `rgba(226, 232, 240, ${(0.55 * (1 - ph)).toFixed(2)})`;
+            ctx.fillRect(
+              Math.round(cx + K(10) + Math.sin(ph * 4 + s) * K(2)),
+              Math.round(cy - K(22) - ph * K(9)),
+              3,
+              2
+            );
+          }
+        } else if (tKind === 'smithy' && !prefersReducedMotion) {
+          const spPh = (nowMs * 0.002) % 1;
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(Math.round(cx - K(8) + Math.sin(nowMs * 0.01) * 2), Math.round(cy - K(3) - spPh * K(8)), 2, 2);
+        }
+        if (isNight && (!isWallRing || isCornerWatchtower)) {
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+          ctx.beginPath();
+          ctx.arc(cx, cy - K(2), K(13), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+
+      // Overworld multi-tile real-world citadels (WORLD_BLOCKED_RECTS kind: 'building')
+      const blockedBuildingRect = getWorldBlockedRectAt(cell.x, cell.y);
+      if (blockedBuildingRect && blockedBuildingRect.kind === 'building') {
+        const isLeft = cell.x === blockedBuildingRect.x1;
+        const isRight = cell.x === blockedBuildingRect.x2;
+        const isTop = cell.y === blockedBuildingRect.y1;
+        const isBottom = cell.y === blockedBuildingRect.y2;
+        const isCenterX = !isLeft && !isRight;
+        const wallOrient: WallOrientation = (isLeft || isRight) && !isTop && !isBottom ? 'v' : 'h';
+
+        const wKind: WorldBuildingKind =
+          isTop && (isLeft || isRight)
+            ? 'citadel_corner'
+            : isTop && isCenterX
+              ? 'citadel_keep'
+              : isBottom && isCenterX
+                ? 'citadel_gate'
+                : 'citadel_rampart';
+        if (wKind !== 'citadel_rampart') {
+          drawStructureShadow(K(22), K(9), K(9));
+        }
+        const citadelSz =
+          wKind === 'citadel_keep'
+            ? Math.round(K(56))
+            : wKind === 'citadel_rampart'
+              ? Math.round(K(48))
+              : Math.round(K(52));
+        drawBakedWorldBuilding(
+          ctx,
+          wKind,
+          cx,
+          cy,
+          citadelSz,
+          cell.biome,
+          isNight,
+          flamePhase,
+          wallOrient
+        );
+        if (isNight && wKind !== 'citadel_rampart') {
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+          ctx.beginPath();
+          ctx.arc(cx, cy - K(3), K(12), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+
+      // Overworld Regional Single-Tile Cosmetic Buildings (5 Distinct Types Across All 14 Biomes)
+      const buildingKindIdx = Math.floor(unitHash2D(cell.x, cell.y, 137) * 5);
+      const wType: WorldBuildingKind =
+        buildingKindIdx === 1
+          ? 'watchtower'
+          : buildingKindIdx === 2
+            ? 'windmill'
+            : buildingKindIdx === 3
+              ? 'smithy'
+              : buildingKindIdx === 4
+                ? 'chapel'
+                : 'cottage';
+      drawStructureShadow(K(21), K(8.5), K(9));
+      drawBakedWorldBuilding(ctx, wType, cx, cy, Math.round(K(51)), cell.biome, isNight, flamePhase);
+
+      if (
+        wType === 'windmill' &&
+        (pal.style === 'timber_gable' ||
+          pal.style === 'travertine_terracotta' ||
+          pal.style === 'turret_gothic')
+      ) {
+        const rot = prefersReducedMotion ? 0.35 : (nowMs * 0.0014 + cell.x * 0.7) % (Math.PI * 2);
+        ctx.save();
+        ctx.translate(cx, cy - K(9));
+        ctx.rotate(rot);
+        for (let b = 0; b < 4; b++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.fillStyle = pal.timber;
+          ctx.fillRect(-K(0.9), -K(11), K(1.8), K(11));
+          ctx.fillStyle = '#F5E6C8';
+          ctx.fillRect(K(0.8), -K(10), K(3), K(7.5));
+        }
+        ctx.restore();
+        ctx.fillStyle = '#0B0E14';
+        ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(11)), Math.round(K(4)), Math.round(K(4)));
+        ctx.fillStyle = pal.trim;
+        ctx.fillRect(Math.round(cx - K(1.2)), Math.round(cy - K(10.2)), Math.round(K(2.4)), Math.round(K(2.4)));
+      }
+
+      if (isNight) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        ctx.beginPath();
+        ctx.arc(cx, cy - K(4), K(13), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'astral_spire': {
+      drawStructureShadow(K(20), K(8.5), K(9));
+      const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0055) * 0.22;
+      const floatOff = prefersReducedMotion ? 0 : Math.sin(nowMs * 0.004) * K(1.8);
+      const halo = ctx.createRadialGradient(cx, cy - K(10), K(3), cx, cy - K(10), K(27));
+      halo.addColorStop(0, `rgba(192, 132, 252, ${(0.48 * pulse).toFixed(3)})`);
+      halo.addColorStop(0.55, `rgba(250, 204, 21, ${(0.22 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy - K(10), K(27), 0, Math.PI * 2);
+      ctx.fill();
+
+      drawBakedSpecialLandmark(ctx, 'astral_spire', cx, cy, Math.round(K(50)), flamePhase);
+
+      // Floating Crown Prism
+      ctx.fillStyle = '#0B0E14';
+      ctx.fillRect(Math.round(cx - K(3)), Math.round(cy - K(29) + floatOff), Math.round(K(6)), Math.round(K(6)));
+      ctx.fillStyle = '#E9D5FF';
+      ctx.fillRect(Math.round(cx - K(1.8)), Math.round(cy - K(27.8) + floatOff), Math.round(K(3.6)), Math.round(K(3.6)));
+
+      if (!prefersReducedMotion) {
+        for (let m = 0; m < 4; m++) {
+          const ang = nowMs * 0.0025 + m * (Math.PI / 2);
+          ctx.fillStyle = m % 2 === 0 ? '#FDE047' : '#C084FC';
+          ctx.fillRect(Math.round(cx + Math.cos(ang) * K(11)), Math.round(cy - K(13) + Math.sin(ang) * K(4)), 2, 2);
+        }
+      }
+      break;
+    }
+    case 'pale_bastion': {
+      drawStructureShadow(K(23), K(9), K(9));
+      const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
+      const halo = ctx.createRadialGradient(cx, cy - K(6), K(3), cx, cy - K(6), K(26));
+      halo.addColorStop(0, `rgba(56, 189, 248, ${(0.32 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy - K(6), K(26), 0, Math.PI * 2);
+      ctx.fill();
+
+      drawBakedSpecialLandmark(ctx, 'pale_bastion', cx, cy, Math.round(K(52)), flamePhase);
+      break;
+    }
+    case 'gates_tartarus': {
+      drawStructureShadow(K(23), K(9), K(9));
+      const pulse = prefersReducedMotion ? 1 : 0.76 + Math.sin(nowMs * 0.0055) * 0.24;
+      const halo = ctx.createRadialGradient(cx, cy - K(8), K(3), cx, cy - K(8), K(27));
+      halo.addColorStop(0, `rgba(192, 132, 252, ${(0.40 * pulse).toFixed(3)})`);
+      halo.addColorStop(0.55, `rgba(225, 29, 72, ${(0.22 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy - K(8), K(27), 0, Math.PI * 2);
+      ctx.fill();
+
+      drawBakedSpecialLandmark(ctx, 'gates_tartarus', cx, cy, Math.round(K(52)), flamePhase);
+      if (!prefersReducedMotion) {
+        for (let e = 0; e < 3; e++) {
+          const ph = (nowMs * 0.0015 + e * 0.33) % 1;
+          ctx.fillStyle = e % 2 === 0 ? '#F43F5E' : '#E879F9';
+          ctx.fillRect(Math.round(cx + Math.sin(nowMs * 0.005 + e * 2) * K(7)), Math.round(cy + K(3) - ph * K(20)), 2, 2);
+        }
+      }
+      break;
+    }
+    case 'colosseum': {
+      drawStructureShadow(K(23), K(9.5), K(9));
+      drawBakedSpecialLandmark(ctx, 'colosseum', cx, cy, Math.round(K(52)), flamePhase);
+      break;
+    }
+  }
+}
+
+function renderTreasureChest64(
+  ctx: CanvasRenderingContext2D,
+  screenCx: number,
+  screenCy: number,
+  isOpened: boolean,
+  nowMs: number,
+  prefersReducedMotion: boolean
+): void {
+  // Ground shadow
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(screenCx, screenCy + 4, 6, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const chestSz = 14;
+  const chestKey: HdEnvPropKey = isOpened ? 'prop_chest_open' : 'prop_chest_closed';
+  if (drawHdEnvSprite(ctx, chestKey, screenCx - chestSz / 2, screenCy - chestSz * 0.62, chestSz)) {
+    if (!isOpened) {
+      const glintFrame = prefersReducedMotion ? 0 : Math.floor(nowMs / 220) % 4;
+      if (glintFrame === 0 || glintFrame === 2) {
+        const gx = Math.round(screenCx + (glintFrame === 0 ? 3.5 : -4));
+        const gy = Math.round(screenCy - 5);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(gx, gy - 1, 1, 3);
+        ctx.fillRect(gx - 1, gy, 3, 1);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(gx, gy, 1, 1);
+      }
+    }
+    return;
+  }
+
+  const x = Math.round(screenCx - 5.5);
+  const y = Math.round(screenCy - 5);
+  ctx.fillStyle = '#060609';
+  ctx.fillRect(x, y + 1, 11, 8);
+  if (isOpened) {
+    ctx.fillStyle = '#4A2C16';
+    ctx.fillRect(x + 1, y, 9, 3);
+    ctx.fillStyle = '#5C371C';
+    ctx.fillRect(x + 1, y + 5, 9, 4);
+    return;
+  }
+  ctx.fillStyle = '#6E4221';
+  ctx.fillRect(x + 1, y + 2, 9, 3);
+  ctx.fillStyle = '#4E2E16';
+  ctx.fillRect(x + 1, y + 5, 9, 4);
+  ctx.fillStyle = '#C9963E';
+  ctx.fillRect(x + 2, y + 2, 1.5, 7);
+  ctx.fillRect(x + 7.5, y + 2, 1.5, 7);
+  ctx.fillStyle = '#FBBF24';
+  ctx.fillRect(x + 4.5, y + 4, 2, 2);
+}
+
+function renderOverworldWeatherParticles(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  camPxX: number,
+  camPxY: number,
+  nowMs: number,
+  weather: WeatherDefinition | undefined,
+  prefersReducedMotion: boolean
+): void {
+  if (!weather) return;
+  const wId = weather.id;
+  ctx.save();
+
+  const wrap = (v: number, span: number) => ((v % span) + span) % span;
+  const t = prefersReducedMotion ? 1000 : nowMs;
+
+  if (wId === 'rain' || wId === 'thunderstorm') {
+    const isStorm = wId === 'thunderstorm';
+    const count = isStorm ? 92 : 64;
+    const speedY = isStorm ? 0.48 : 0.34;
+    const speedX = isStorm ? -0.14 : -0.07;
+
+    // Periodic distant storm flash
+    if (isStorm && !prefersReducedMotion && Math.floor(t / 90) % 78 === 0) {
+      ctx.fillStyle = 'rgba(191, 219, 254, 0.14)';
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    for (let i = 0; i < count; i++) {
+      const seedX = (i * 173 + 29) % 2048;
+      const seedY = (i * 293 + 71) % 2048;
+      const px = Math.round(wrap(seedX - camPxX * 0.65 + t * speedX, viewW + 24) - 12);
+      const py = Math.round(wrap(seedY - camPxY * 0.65 + t * speedY, viewH + 24) - 12);
+
+      ctx.fillStyle = isStorm
+        ? i % 3 === 0
+          ? 'rgba(191, 219, 254, 0.58)'
+          : 'rgba(96, 165, 250, 0.46)'
+        : i % 3 === 0
+          ? 'rgba(186, 230, 253, 0.5)'
+          : 'rgba(56, 189, 248, 0.38)';
+      const dropLen = isStorm ? (i % 2 === 0 ? 10 : 8) : i % 2 === 0 ? 8 : 6;
+      ctx.fillRect(px, py, 2, Math.floor(dropLen * 0.5));
+      ctx.fillRect(px - 1, py + Math.floor(dropLen * 0.5), 2, Math.ceil(dropLen * 0.5));
+
+      // Crisp 64-bit ground splash pixel ticks
+      if ((i + Math.floor(t / 120)) % 11 === 0) {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+        ctx.fillRect(px - 3, py + dropLen, 2, 1);
+        ctx.fillRect(px + 2, py + dropLen, 2, 1);
+      }
+    }
+  } else if (wId === 'blizzard') {
+    const count = 72;
+    for (let i = 0; i < count; i++) {
+      const seedX = (i * 197 + 43) % 2048;
+      const seedY = (i * 311 + 19) % 2048;
+      const sway = prefersReducedMotion ? 0 : Math.sin(t * 0.0024 + i * 0.9) * 14;
+      const px = Math.round(wrap(seedX - camPxX * 0.6 - t * 0.09 + sway, viewW + 20) - 10);
+      const py = Math.round(wrap(seedY - camPxY * 0.6 + t * (0.11 + (i % 3) * 0.03), viewH + 20) - 10);
+
+      if (i % 4 === 0) {
+        // 64-bit pixel cross snowflake
+        ctx.fillStyle = 'rgba(240, 249, 255, 0.72)';
+        ctx.fillRect(px, py - 1, 1, 3);
+        ctx.fillRect(px - 1, py, 3, 1);
+      } else {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(224, 242, 254, 0.62)' : 'rgba(125, 211, 252, 0.48)';
+        const sz = i % 3 === 0 ? 3 : 2;
+        ctx.fillRect(px, py, sz, sz);
+      }
+    }
+  } else if (wId === 'mist') {
+    // Drifting stepped 64-bit pixel fog ribbons across blighted moors & coasts
+    const bandCount = 26;
+    for (let i = 0; i < bandCount; i++) {
+      const seedX = (i * 251 + 67) % 2400;
+      const seedY = (i * 163 + 31) % 1800;
+      const driftSpeed = 0.032 + (i % 3) * 0.014;
+      const w = 44 + (i % 4) * 18;
+      const h = i % 2 === 0 ? 6 : 4;
+      const px = Math.round(wrap(seedX - camPxX * 0.5 + t * driftSpeed, viewW + w * 2) - w);
+      const py = Math.round(wrap(seedY - camPxY * 0.5, viewH + 24) - 12);
+
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(203, 213, 225, 0.16)' : 'rgba(148, 163, 184, 0.14)';
+      ctx.fillRect(px + 6, py, w - 12, h);
+      ctx.fillRect(px, py + 1, w, Math.max(2, h - 2));
+    }
+  } else if (wId === 'sandstorm') {
+    const count = 68;
+    ctx.fillStyle = 'rgba(217, 119, 6, 0.06)';
+    ctx.fillRect(0, 0, viewW, viewH);
+    for (let i = 0; i < count; i++) {
+      const seedX = (i * 223 + 53) % 2048;
+      const seedY = (i * 277 + 97) % 2048;
+      const px = Math.round(wrap(seedX - camPxX * 0.65 + t * (0.42 + (i % 3) * 0.08), viewW + 28) - 14);
+      const py = Math.round(wrap(seedY - camPxY * 0.65 + t * 0.04, viewH + 16) - 8);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(245, 158, 11, 0.42)';
+      ctx.fillRect(px, py, i % 2 === 0 ? 8 : 4, 2);
+    }
+  } else if (wId === 'heatwave') {
+    const count = 36;
+    for (let i = 0; i < count; i++) {
+      const seedX = (i * 239 + 83) % 2048;
+      const seedY = (i * 269 + 41) % 2048;
+      const waveX = prefersReducedMotion ? 0 : Math.sin(t * 0.003 + i) * 5;
+      const px = Math.round(wrap(seedX - camPxX * 0.5 + waveX, viewW + 16) - 8);
+      const py = Math.round(wrap(seedY - camPxY * 0.5 - t * 0.06, viewH + 16) - 8);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.34)' : 'rgba(251, 146, 60, 0.28)';
+      ctx.fillRect(px, py, 2, 3);
+    }
+  } else if (wId === 'blood_moon' || wId === 'blood_eclipse') {
+    // Rising scarlet embers & blood-moon mist motes across the overworld
+    const count = wId === 'blood_moon' ? 48 : 42;
+    for (let i = 0; i < count; i++) {
+      const seedX = (i * 211 + 37) % 2048;
+      const seedY = (i * 283 + 59) % 2048;
+      const swayX = prefersReducedMotion ? 0 : Math.sin(t * 0.0022 + i * 0.8) * 6;
+      const px = Math.round(wrap(seedX - camPxX * 0.55 + swayX, viewW + 16) - 8);
+      const py = Math.round(wrap(seedY - camPxY * 0.55 - t * (0.045 + (i % 3) * 0.015), viewH + 16) - 8);
+      ctx.fillStyle =
+        i % 4 === 0
+          ? 'rgba(254, 202, 202, 0.52)'
+          : i % 2 === 0
+            ? 'rgba(239, 68, 68, 0.44)'
+            : 'rgba(185, 28, 28, 0.36)';
+      const sz = i % 5 === 0 ? 3 : 2;
+      ctx.fillRect(px, py, sz, sz);
+    }
+  }
+
+  ctx.restore();
+}
+
+export function OverworldCanvas({
+  mapGrid,
+  hero,
+  heroPos,
+  setHeroPos,
+  fogGrid,
+  entities,
+  showCollisionOverlay,
+  isModalOpen,
+  onTriggerCombat,
+  onActivateObelisk,
+  onUseShrine,
+  onEnterPort,
+  onEnterShop,
+  heroDir,
+  setHeroDir,
+  onStepMoveRef,
+  onHoldMoveRef,
+  timeOfDay,
+  cameraZoom,
+  onChangeCameraZoom,
+  cameraPan,
+  onChangeCameraPan,
+  onOpenTaweretGuide,
+  onOpenHorsemanModal,
+  onOpenVanHelsingModal,
+  onOpenDuelistModal,
+  activeWeather,
+  onOpenChest,
+  onEnterDungeon,
+  onGamepadInteractRef,
+  activeNodes,
+  activePorts,
+  isGreeceMap,
+  isTownMap,
+  onEnterPortal,
+  onOpenZoneQuestModal,
+  shrineCooldowns,
+  wanderingMerchant,
+  caravanAmbush,
+  onInteractTown,
+  onInteractTownNpc,
+  onInteractAstralSpire,
+  onInteractMerchant,
+  onInteractCaravanAmbush,
+  stygianRift,
+  strongholdMountSpeedBonusPct,
+  onInteractPaleBastion,
+  onInteractGatesTartarus,
+  onInteractColosseum,
+  onInteractStygianRift,
+}: OverworldCanvasProps) {
+  const resolvedNodes = activeNodes ?? WORLD_NODES;
+  const resolvedPorts = activePorts ?? WORLD_PORTS;
+  const resolvedIsGreece = Boolean(isGreeceMap);
+  const resolvedIsTown = Boolean(isTownMap);
+  const mapCols = mapGrid[0]?.length ?? MAP_WIDTH;
+  const mapRows = mapGrid.length || MAP_HEIGHT;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const perfSettings = usePerformanceSettings();
+  const maxDpr = perfSettings.vfxQuality === 'minimal' ? 1.5 : 2;
+  const [viewport, setViewport] = useState(() => ({
+    width: 1280,
+    height: 720,
+    dpr: typeof window !== 'undefined' ? Math.min(maxDpr, Math.max(1, window.devicePixelRatio || 1)) : 1,
+  }));
+  const prefersReducedMotion =
+    perfSettings.reduceAnimations ||
+    (typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
+
+  // Continuous sub-pixel physics & steering refs
+  const heroFloatRef = useRef<{ x: number; y: number }>({
+    x: heroPos.x + 0.5,
+    y: heroPos.y + 0.5,
+  });
+  const heroVelRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
+  const lastCommittedTileRef = useRef<{ x: number; y: number }>({ ...heroPos });
+  const heldKeysRef = useRef<{ up: boolean; down: boolean; left: boolean; right: boolean }>({
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+  });
+  const heldPadDirRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const walkPathRef = useRef<{ x: number; y: number }[]>([]);
+  const walkTargetRef = useRef<{ x: number; y: number } | null>(null);
+  const pressCircleRef = useRef<{ wx: number; wy: number; startMs: number } | null>(null);
+  const stepSoundLastMsRef = useRef(0);
+  const isWalkingRef = useRef(false);
+
+  const pointerDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const dragLastRef = useRef<{ x: number; y: number; didDrag: boolean } | null>(null);
+  const isDraggingRef = useRef(false);
+  const hoveredInteractableRef = useRef<{ x: number; y: number } | null>(null);
+  const [isHoveringInteractable, setIsHoveringInteractable] = useState(false);
+
+  const initialHeroCentroid = getCellCentroid(heroPos.x, heroPos.y, TILE_PX);
+  const camPosRef = useRef<{ x: number; y: number }>({
+    x: initialHeroCentroid.x + cameraPan.x - viewport.width / (2 * cameraZoom),
+    y: initialHeroCentroid.y + cameraPan.y - (viewport.height / cameraZoom) * 0.46,
+  });
+
+  const mapIdentityKey = `${resolvedIsGreece}:${resolvedIsTown}:${mapCols}x${mapRows}`;
+  const prevMapKeyRef = useRef<string>(mapIdentityKey);
+
+  // Sync external position changes (e.g., Portal map swap, Town teleport, Ship sail, Shrine respawn, Slot load)
+  useEffect(() => {
+    const mapChanged = prevMapKeyRef.current !== mapIdentityKey;
+    prevMapKeyRef.current = mapIdentityKey;
+    if (
+      mapChanged ||
+      heroPos.x !== lastCommittedTileRef.current.x ||
+      heroPos.y !== lastCommittedTileRef.current.y
+    ) {
+      lastCommittedTileRef.current = { x: heroPos.x, y: heroPos.y };
+      heroFloatRef.current = { x: heroPos.x + 0.5, y: heroPos.y + 0.5 };
+      heroVelRef.current = { vx: 0, vy: 0 };
+      walkPathRef.current = [];
+      walkTargetRef.current = null;
+      if (mapChanged) {
+        const s = stateRef.current;
+        const centroid = getCellCentroid(heroPos.x, heroPos.y, TILE_PX);
+        const effW = s.viewport.width / s.cameraZoom;
+        const effH = s.viewport.height / s.cameraZoom;
+        camPosRef.current = {
+          x: centroid.x + s.cameraPan.x - effW / 2,
+          y: centroid.y + s.cameraPan.y - effH * 0.46,
+        };
+      }
+    }
+  }, [heroPos.x, heroPos.y, mapIdentityKey]);
+
+  // Clear steering if modal opens
+  useEffect(() => {
+    if (isModalOpen) {
+      walkPathRef.current = [];
+      walkTargetRef.current = null;
+      heroVelRef.current = { vx: 0, vy: 0 };
+      heldKeysRef.current = { up: false, down: false, left: false, right: false };
+      heldPadDirRef.current = { dx: 0, dy: 0 };
+    }
+  }, [isModalOpen]);
+
+  // Track container dimensions & capped HiDPI devicePixelRatio
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const dprCap = perfSettings.vfxQuality === 'minimal' ? 1.5 : 2;
+      const dpr =
+        typeof window !== 'undefined'
+          ? Math.min(dprCap, Math.max(1, window.devicePixelRatio || 1))
+          : 1;
+      setViewport({
+        width: Math.max(320, el.clientWidth),
+        height: Math.max(320, el.clientHeight),
+        dpr,
+      });
+    };
+    updateSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [perfSettings.vfxQuality]);
+
+  // Latest props snapshot ref so the 60fps loop reads current data without restarting
+  const stateRef = useRef({
+    mapGrid,
+    mapCols,
+    mapRows,
+    activeNodes: resolvedNodes,
+    activePorts: resolvedPorts,
+    isGreeceMap: resolvedIsGreece,
+    isTownMap: resolvedIsTown,
+    hero,
+    heroPos,
+    setHeroPos,
+    fogGrid,
+    entities,
+    showCollisionOverlay,
+    isModalOpen,
+    onTriggerCombat,
+    onActivateObelisk,
+    onUseShrine,
+    onEnterPort,
+    onEnterShop,
+    heroDir,
+    setHeroDir,
+    timeOfDay,
+    cameraZoom,
+    cameraPan,
+    onChangeCameraPan,
+    onOpenTaweretGuide,
+    onOpenHorsemanModal,
+    onOpenVanHelsingModal,
+    onOpenDuelistModal,
+    onEnterPortal,
+    onOpenZoneQuestModal,
+    shrineCooldowns,
+    wanderingMerchant,
+    caravanAmbush,
+    onInteractTown,
+    onInteractTownNpc,
+    onInteractAstralSpire,
+    onInteractMerchant,
+    onInteractCaravanAmbush,
+    stygianRift,
+    strongholdMountSpeedBonusPct,
+    onInteractPaleBastion,
+    onInteractGatesTartarus,
+    onInteractColosseum,
+    onInteractStygianRift,
+    activeWeather,
+    onOpenChest,
+    onEnterDungeon,
+    viewport,
+    prefersReducedMotion,
+    perfSettings,
+  });
+  stateRef.current = {
+    mapGrid,
+    mapCols,
+    mapRows,
+    activeNodes: resolvedNodes,
+    activePorts: resolvedPorts,
+    isGreeceMap: resolvedIsGreece,
+    isTownMap: resolvedIsTown,
+    hero,
+    heroPos,
+    setHeroPos,
+    fogGrid,
+    entities,
+    showCollisionOverlay,
+    isModalOpen,
+    onTriggerCombat,
+    onActivateObelisk,
+    onUseShrine,
+    onEnterPort,
+    onEnterShop,
+    heroDir,
+    setHeroDir,
+    timeOfDay,
+    cameraZoom,
+    cameraPan,
+    onChangeCameraPan,
+    onOpenTaweretGuide,
+    onOpenHorsemanModal,
+    onOpenVanHelsingModal,
+    onOpenDuelistModal,
+    onEnterPortal,
+    onOpenZoneQuestModal,
+    shrineCooldowns,
+    wanderingMerchant,
+    caravanAmbush,
+    onInteractTown,
+    onInteractTownNpc,
+    onInteractAstralSpire,
+    onInteractMerchant,
+    onInteractCaravanAmbush,
+    stygianRift,
+    strongholdMountSpeedBonusPct,
+    onInteractPaleBastion,
+    onInteractGatesTartarus,
+    onInteractColosseum,
+    onInteractStygianRift,
+    activeWeather,
+    onOpenChest,
+    onEnterDungeon,
+    viewport,
+    prefersReducedMotion,
+    perfSettings,
+  };
+
+  const attemptSingleTileStep = (dx: number, dy: number) => {
+    const s = stateRef.current;
+    if (s.isModalOpen) return;
+    walkPathRef.current = [];
+    walkTargetRef.current = null;
+
+    if (dx < 0) s.setHeroDir('left');
+    else if (dx > 0) s.setHeroDir('right');
+    else if (dy < 0) s.setHeroDir('up');
+    else if (dy > 0) s.setHeroDir('down');
+
+    const nx = lastCommittedTileRef.current.x + dx;
+    const ny = lastCommittedTileRef.current.y + dy;
+    if (nx < 0 || ny < 0 || nx >= s.mapCols || ny >= s.mapRows) return;
+    if (!s.mapGrid[ny]?.[nx]?.walkable) return;
+
+    lastCommittedTileRef.current = { x: nx, y: ny };
+    heroFloatRef.current = { x: nx + 0.5, y: ny + 0.5 };
+    heroVelRef.current = { vx: 0, vy: 0 };
+    soundFx.playStep();
+    s.setHeroPos({ x: nx, y: ny });
+  };
+
+  if (onStepMoveRef) {
+    onStepMoveRef.current = (dx, dy) => attemptSingleTileStep(dx, dy);
+  }
+  if (onHoldMoveRef) {
+    onHoldMoveRef.current = (dx, dy) => {
+      heldPadDirRef.current = { dx, dy };
+      if (dx !== 0 || dy !== 0) {
+        walkPathRef.current = [];
+        walkTargetRef.current = null;
+      }
+    };
+  }
+  if (onGamepadInteractRef) {
+    onGamepadInteractRef.current = () => {
+      const s = stateRef.current;
+      if (s.isModalOpen) return;
+      const hx = heroFloatRef.current.x;
+      const hy = heroFloatRef.current.y;
+      const distTo = (wx: number, wy: number) => Math.hypot(wx + 0.5 - hx, wy + 0.5 - hy);
+      const viewInfo = computeHeroViewDistanceBreakdown(s.hero);
+      const interactRadius = s.isTownMap ? 32 : PROXIMITY_INTERACT_RADIUS * viewInfo.multiplier;
+
+      if (!s.isGreeceMap && !s.isTownMap) {
+        const horsemanLoc = TIER_HORSEMAN_LOCATIONS[s.hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
+        if (distTo(TAWERET_LOC.x, TAWERET_LOC.y) <= interactRadius) {
+          soundFx.playObelisk();
+          s.onOpenTaweretGuide?.();
+          return;
+        }
+        if (distTo(horsemanLoc.x, horsemanLoc.y) <= interactRadius) {
+          soundFx.playObelisk();
+          s.onOpenHorsemanModal?.();
+          return;
+        }
+        if (distTo(VAN_HELSING_LOC.x, VAN_HELSING_LOC.y) <= interactRadius) {
+          soundFx.playObelisk();
+          s.onOpenVanHelsingModal?.();
+          return;
+        }
+      }
+      if (s.isTownMap) {
+        const nearTownNpc = s.activeNodes
+          .filter((n) => n.kind === 'npc' && n.townNpcRole && distTo(n.x, n.y) <= interactRadius)
+          .sort((a, b) => distTo(a.x, a.y) - distTo(b.x, b.y))[0];
+        if (nearTownNpc && distTo(nearTownNpc.x, nearTownNpc.y) <= 2.8) {
+          soundFx.playMerchantBell();
+          s.onInteractTownNpc?.(nearTownNpc);
+          return;
+        }
+        const nearVanHelsing = s.activeNodes.find(
+          (n) => n.kind === 'npc' && n.id === 'van-helsing-quest' && distTo(n.x, n.y) <= 2.8
+        );
+        if (nearVanHelsing) {
+          soundFx.playObelisk();
+          s.onOpenVanHelsingModal?.();
+          return;
+        }
+      }
+      const nearDuelist = s.activeNodes.find(
+        (n) => n.kind === 'npc' && n.duelistId && distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearDuelist?.duelistId) {
+        soundFx.playObelisk();
+        s.onOpenDuelistModal?.(nearDuelist.duelistId);
+        return;
+      }
+
+      const nearZoneQuest = s.activeNodes.find(
+        (n) => n.kind === 'npc' && n.zoneQuestId && distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearZoneQuest?.zoneQuestId) {
+        soundFx.playObelisk();
+        s.onOpenZoneQuestModal?.(nearZoneQuest.zoneQuestId);
+        return;
+      }
+
+      const nearPortal = s.activeNodes
+        .filter((n) => n.kind === 'portal' && distTo(n.x, n.y) <= interactRadius)
+        .sort((a, b) => distTo(a.x, a.y) - distTo(b.x, b.y))[0];
+      if (nearPortal && (!s.isTownMap || distTo(nearPortal.x, nearPortal.y) <= 3.0)) {
+        soundFx.playObelisk();
+        s.onEnterPortal?.(nearPortal);
+        return;
+      }
+
+      const nearShop = s.activeNodes.find(
+        (n) => n.kind === 'spell_shop' && distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearShop) {
+        soundFx.playObelisk();
+        s.onEnterShop(nearShop.biome);
+        return;
+      }
+
+      const nearChest = s.activeNodes.find(
+        (n) =>
+          n.kind === 'chest' &&
+          !(s.hero.openedChestIds ?? []).includes(n.id) &&
+          distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearChest) {
+        soundFx.playObelisk();
+        s.onOpenChest?.(nearChest.id, nearChest.label, nearChest.biome);
+        return;
+      }
+
+      if (
+        !s.isGreeceMap &&
+        !s.isTownMap &&
+        s.wanderingMerchant &&
+        Date.now() < s.wanderingMerchant.expiresAt &&
+        distTo(s.wanderingMerchant.x, s.wanderingMerchant.y) <= interactRadius
+      ) {
+        soundFx.playMerchantBell();
+        s.onInteractMerchant?.();
+        return;
+      }
+
+      if (
+        !s.isGreeceMap &&
+        !s.isTownMap &&
+        s.caravanAmbush &&
+        !s.caravanAmbush.completed &&
+        Date.now() < s.caravanAmbush.expiresAt &&
+        distTo(s.caravanAmbush.x, s.caravanAmbush.y) <= interactRadius
+      ) {
+        soundFx.playEncounter();
+        s.onInteractCaravanAmbush?.();
+        return;
+      }
+
+      const nearShrine = s.activeNodes.find(
+        (n) => n.kind === 'shrine' && distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearShrine) {
+        soundFx.playObelisk();
+        s.onUseShrine(nearShrine.id, nearShrine.label);
+        return;
+      }
+
+      const nearObelisk = s.activeNodes.find(
+        (n) => n.kind === 'obelisk' && distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearObelisk) {
+        soundFx.playObelisk();
+        s.onActivateObelisk(nearObelisk.id, nearObelisk.x, nearObelisk.y, nearObelisk.label);
+        return;
+      }
+
+      if (!s.isTownMap) {
+        let bestSpecial: { tile: TileType; x: number; y: number; d: number } | null = null;
+        const r = Math.ceil(interactRadius);
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const cx = s.heroPos.x + dx;
+            const cy = s.heroPos.y + dy;
+            const c = s.mapGrid[cy]?.[cx];
+            if (!c) continue;
+            const d = distTo(cx, cy);
+            if (d > interactRadius) continue;
+            if (
+              c.tile === 'astral_spire' ||
+              c.tile === 'pale_bastion' ||
+              c.tile === 'gates_tartarus' ||
+              c.tile === 'colosseum' ||
+              c.tile === 'town'
+            ) {
+              if (!bestSpecial || d < bestSpecial.d) {
+                bestSpecial = { tile: c.tile, x: cx, y: cy, d };
+              }
+            }
+          }
+        }
+        if (bestSpecial?.tile === 'astral_spire' && s.hero.tier >= 10) {
+          soundFx.playGauntletAscent();
+          s.onInteractAstralSpire?.();
+          return;
+        }
+        if (bestSpecial?.tile === 'pale_bastion' && s.hero.tier >= 10) {
+          soundFx.playObelisk();
+          s.onInteractPaleBastion?.();
+          return;
+        }
+        if (bestSpecial?.tile === 'gates_tartarus' && s.hero.tier >= 10) {
+          soundFx.playBossFloorHorn();
+          s.onInteractGatesTartarus?.();
+          return;
+        }
+        if (bestSpecial?.tile === 'colosseum') {
+          const col =
+            EUROPEAN_COLOSSEUMS.find(
+              (a) => Math.abs(a.x - bestSpecial.x) <= 1 && Math.abs(a.y - bestSpecial.y) <= 1
+            ) ?? EUROPEAN_COLOSSEUMS[0];
+          soundFx.playColosseumGong();
+          s.onInteractColosseum?.(col.id);
+          return;
+        }
+        if (bestSpecial?.tile === 'town') {
+          const safeTown = getSafeTownAt(bestSpecial.x, bestSpecial.y, s.isGreeceMap ? 'ancient_greece' : 'world');
+          if (safeTown) {
+            soundFx.playObelisk();
+            s.onInteractTown?.(safeTown.id);
+            return;
+          }
+        }
+      }
+
+      if (
+        s.hero.tier >= 10 &&
+        !s.isGreeceMap &&
+        !s.isTownMap &&
+        s.stygianRift &&
+        !s.stygianRift.completed &&
+        Date.now() < s.stygianRift.expiresAt &&
+        distTo(s.stygianRift.x, s.stygianRift.y) <= interactRadius
+      ) {
+        soundFx.playStygianRiftHum();
+        s.onInteractStygianRift?.();
+        return;
+      }
+
+      const nearPort = s.activePorts.find((p) => distTo(p.x, p.y) <= interactRadius);
+      if (nearPort) {
+        soundFx.playObelisk();
+        s.onEnterPort(nearPort);
+        return;
+      }
+
+      let nearestDungeonCell: { x: number; y: number; biome: BiomeId; tile: TileType; d: number } | null = null;
+      const dr = Math.ceil(interactRadius);
+      for (let dy = -dr; dy <= dr; dy++) {
+        for (let dx = -dr; dx <= dr; dx++) {
+          const cx = s.heroPos.x + dx;
+          const cy = s.heroPos.y + dy;
+          const c = s.mapGrid[cy]?.[cx];
+          if (!c) continue;
+          if (!isDungeonEntranceTile(c.tile, c.biome)) continue;
+          if (!findDungeonAt(cx, cy, c.biome, c.tile)) continue;
+          const d = distTo(cx, cy);
+          if (d <= interactRadius && (!nearestDungeonCell || d < nearestDungeonCell.d)) {
+            nearestDungeonCell = { x: cx, y: cy, biome: c.biome, tile: c.tile, d };
+          }
+        }
+      }
+      if (nearestDungeonCell) {
+        soundFx.playObelisk();
+        s.onEnterDungeon?.(
+          nearestDungeonCell.x,
+          nearestDungeonCell.y,
+          nearestDungeonCell.biome,
+          nearestDungeonCell.tile
+        );
+        return;
+      }
+
+      const nearestMob = s.entities
+        .filter((ent) => {
+          if (ent.defeated) return false;
+          if ((s.fogGrid[ent.y]?.[ent.x] ?? 0) === 0) return false;
+          return distTo(ent.x, ent.y) <= interactRadius;
+        })
+        .sort((a, b) => distTo(a.x, a.y) - distTo(b.x, b.y))[0];
+
+      if (nearestMob) {
+        walkPathRef.current = [];
+        walkTargetRef.current = null;
+        heroVelRef.current = { vx: 0, vy: 0 };
+        soundFx.playEncounter();
+        s.onTriggerCombat(
+          auditEntityAtCoordinate(nearestMob, s.mapGrid, s.hero.tier, s.heroPos, s.hero.level, s.timeOfDay)
+        );
+      }
+    };
+  }
+
+  // BFS Shortest Tile Path to clicked destination
+  const computeBfsPath = (
+    start: { x: number; y: number },
+    goal: { x: number; y: number }
+  ): { x: number; y: number }[] => {
+    if (start.x === goal.x && start.y === goal.y) return [];
+    const s = stateRef.current;
+    const grid = s.mapGrid;
+    const startKey = `${start.x},${start.y}`;
+    const goalKey = `${goal.x},${goal.y}`;
+    const visited = new Set<string>([startKey]);
+    const parent = new Map<string, string>();
+    const queue: { x: number; y: number }[] = [start];
+
+    const dirs: [number, number][] = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+
+    let found = false;
+    let steps = 0;
+    while (queue.length > 0 && steps < 12000) {
+      steps++;
+      const curr = queue.shift()!;
+      const currKey = `${curr.x},${curr.y}`;
+      if (currKey === goalKey) {
+        found = true;
+        break;
+      }
+      for (const [dx, dy] of dirs) {
+        const nx = curr.x + dx;
+        const ny = curr.y + dy;
+        if (nx < 0 || ny < 0 || nx >= s.mapCols || ny >= s.mapRows) continue;
+        if ((s.fogGrid[ny]?.[nx] ?? 0) === 0) continue;
+        const nKey = `${nx},${ny}`;
+        if (visited.has(nKey)) continue;
+        const cell = grid[ny][nx];
+        if (cell.walkable || nKey === goalKey) {
+          visited.add(nKey);
+          parent.set(nKey, currKey);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+    }
+
+    if (!found) return [];
+    const reversed: { x: number; y: number }[] = [];
+    let cur = goalKey;
+    while (cur !== startKey) {
+      const [pxStr, pyStr] = cur.split(',');
+      reversed.push({ x: Number(pxStr), y: Number(pyStr) });
+      const prev = parent.get(cur);
+      if (!prev) break;
+      cur = prev;
+    }
+    return reversed.reverse();
+  };
+
+  // Held-key continuous keyboard steering
+  useEffect(() => {
+    const mapKey = (key: string): keyof typeof heldKeysRef.current | null => {
+      if (key === 'ArrowUp' || key === 'w' || key === 'W') return 'up';
+      if (key === 'ArrowDown' || key === 's' || key === 'S') return 'down';
+      if (key === 'ArrowLeft' || key === 'a' || key === 'A') return 'left';
+      if (key === 'ArrowRight' || key === 'd' || key === 'D') return 'right';
+      return null;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (stateRef.current.isModalOpen) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      const dirKey = mapKey(e.key);
+      if (!dirKey) return;
+      e.preventDefault();
+      heldKeysRef.current[dirKey] = true;
+      walkPathRef.current = [];
+      walkTargetRef.current = null;
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const dirKey = mapKey(e.key);
+      if (!dirKey) return;
+      heldKeysRef.current[dirKey] = false;
+    };
+
+    const onBlur = () => {
+      heldKeysRef.current = { up: false, down: false, left: false, right: false };
+      heldPadDirRef.current = { dx: 0, dy: 0 };
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  // Unified 60fps Sub-Pixel Movement + Smooth Corner Sliding + Z-Sorted Canvas Loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const canOccupy = (
+      fx: number,
+      fy: number,
+      grid: MapTileCell[][],
+      cols: number,
+      rows: number
+    ): boolean => {
+      const r = HERO_COLLISION_RADIUS;
+      const samples = [
+        [fx - r, fy - r],
+        [fx + r, fy - r],
+        [fx - r, fy + r],
+        [fx + r, fy + r],
+      ];
+      for (const [sx, sy] of samples) {
+        const tx = Math.floor(sx);
+        const ty = Math.floor(sy);
+        if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return false;
+        if (!grid[ty]?.[tx]?.walkable) return false;
+      }
+      return true;
+    };
+
+    const stepPhysics = (dt: number, nowMs: number) => {
+      const s = stateRef.current;
+      if (s.isModalOpen) {
+        isWalkingRef.current = false;
+        return;
+      }
+
+      const k = heldKeysRef.current;
+      const pad = heldPadDirRef.current;
+      let gpMoveX = 0;
+      let gpMoveY = 0;
+      const activePads = getActiveGamepads();
+      if (activePads.length > 0) {
+        const gp = activePads[0];
+        const lStick = readStickVector(gp, 0, 1, 0.2);
+        const dpadX =
+          (isGamepadButtonPressed(gp, GP_BUTTON.DPAD_RIGHT) ? 1 : 0) -
+          (isGamepadButtonPressed(gp, GP_BUTTON.DPAD_LEFT) ? 1 : 0);
+        const dpadY =
+          (isGamepadButtonPressed(gp, GP_BUTTON.DPAD_DOWN) ? 1 : 0) -
+          (isGamepadButtonPressed(gp, GP_BUTTON.DPAD_UP) ? 1 : 0);
+        gpMoveX = Math.abs(lStick.dx) > 0.05 ? lStick.dx : dpadX;
+        gpMoveY = Math.abs(lStick.dy) > 0.05 ? lStick.dy : dpadY;
+        if (Math.hypot(gpMoveX, gpMoveY) > 0.05) {
+          walkPathRef.current = [];
+          walkTargetRef.current = null;
+        }
+        const rStick = readStickVector(gp, 2, 3, 0.24);
+        if (Math.hypot(rStick.dx, rStick.dy) > 0.05) {
+          const panSpeed = 420 * dt;
+          s.onChangeCameraPan((prev) =>
+            clampCameraPan(
+              {
+                x: prev.x + rStick.dx * panSpeed,
+                y: prev.y + rStick.dy * panSpeed,
+              },
+              s.heroPos,
+              s.mapCols,
+              s.mapRows
+            )
+          );
+        } else if (isGamepadButtonPressed(gp, GP_BUTTON.RS)) {
+          s.onChangeCameraPan({ x: 0, y: 0 });
+        }
+      }
+
+      let inputX = (k.right ? 1 : 0) - (k.left ? 1 : 0) + pad.dx + gpMoveX;
+      let inputY = (k.down ? 1 : 0) - (k.up ? 1 : 0) + pad.dy + gpMoveY;
+
+      // Pathfinding waypoint steering when clicking distant tiles
+      if (inputX === 0 && inputY === 0 && walkPathRef.current.length > 0) {
+        const nextWp = walkPathRef.current[0];
+        const targetX = nextWp.x + 0.5;
+        const targetY = nextWp.y + 0.5;
+        const dx = targetX - heroFloatRef.current.x;
+        const dy = targetY - heroFloatRef.current.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.14) {
+          walkPathRef.current.shift();
+          if (walkPathRef.current.length === 0) {
+            walkTargetRef.current = null;
+          }
+        } else {
+          inputX = dx / dist;
+          inputY = dy / dist;
+        }
+      }
+
+      const len = Math.hypot(inputX, inputY);
+      if (len > 0.001) {
+        inputX /= len;
+        inputY /= len;
+
+        const shrineSpeedMult =
+          getActiveShrineRemainingSec(s.hero.activeShrineBuffs, 'wayfarer') > 0 ? 1.15 : 1;
+        const stablesMult = 1 + (s.strongholdMountSpeedBonusPct ?? 0) / 100;
+        const maxSpeed = HERO_MAX_SPEED_TILES_PER_SEC * shrineSpeedMult * stablesMult;
+        const targetVx = inputX * maxSpeed;
+        const targetVy = inputY * maxSpeed;
+        const blend = Math.min(1, HERO_ACCEL * dt);
+        heroVelRef.current.vx += (targetVx - heroVelRef.current.vx) * blend;
+        heroVelRef.current.vy += (targetVy - heroVelRef.current.vy) * blend;
+
+        if (Math.abs(inputX) >= Math.abs(inputY)) {
+          const nextDir: Direction4 = inputX < 0 ? 'left' : 'right';
+          if (nextDir !== s.heroDir) s.setHeroDir(nextDir);
+        } else {
+          const nextDir: Direction4 = inputY < 0 ? 'up' : 'down';
+          if (nextDir !== s.heroDir) s.setHeroDir(nextDir);
+        }
+      } else {
+        const decay = Math.max(0, 1 - HERO_FRICTION * dt);
+        heroVelRef.current.vx *= decay;
+        heroVelRef.current.vy *= decay;
+        if (Math.hypot(heroVelRef.current.vx, heroVelRef.current.vy) < 0.05) {
+          heroVelRef.current.vx = 0;
+          heroVelRef.current.vy = 0;
+        }
+      }
+
+      const speed = Math.hypot(heroVelRef.current.vx, heroVelRef.current.vy);
+      isWalkingRef.current = speed > 0.2;
+
+      if (speed > 0.001) {
+        let fx = heroFloatRef.current.x;
+        let fy = heroFloatRef.current.y;
+        const stepX = heroVelRef.current.vx * dt;
+        const stepY = heroVelRef.current.vy * dt;
+
+        // Axis-separated movement with smooth corner sliding
+        if (Math.abs(stepX) > 1e-5) {
+          if (canOccupy(fx + stepX, fy, s.mapGrid, s.mapCols, s.mapRows)) {
+            fx += stepX;
+          } else {
+            const slideAmt = Math.min(0.14, Math.abs(stepX) * 0.9);
+            if (canOccupy(fx + stepX, fy + slideAmt, s.mapGrid, s.mapCols, s.mapRows)) {
+              fx += stepX * 0.65;
+              fy += slideAmt;
+            } else if (canOccupy(fx + stepX, fy - slideAmt, s.mapGrid, s.mapCols, s.mapRows)) {
+              fx += stepX * 0.65;
+              fy -= slideAmt;
+            } else {
+              heroVelRef.current.vx = 0;
+            }
+          }
+        }
+
+        if (Math.abs(stepY) > 1e-5) {
+          if (canOccupy(fx, fy + stepY, s.mapGrid, s.mapCols, s.mapRows)) {
+            fy += stepY;
+          } else {
+            const slideAmt = Math.min(0.14, Math.abs(stepY) * 0.9);
+            if (canOccupy(fx + slideAmt, fy + stepY, s.mapGrid, s.mapCols, s.mapRows)) {
+              fx += slideAmt;
+              fy += stepY * 0.65;
+            } else if (canOccupy(fx - slideAmt, fy + stepY, s.mapGrid, s.mapCols, s.mapRows)) {
+              fx -= slideAmt;
+              fy += stepY * 0.65;
+            } else {
+              heroVelRef.current.vy = 0;
+            }
+          }
+        }
+
+        heroFloatRef.current = { x: fx, y: fy };
+
+        if (nowMs - stepSoundLastMsRef.current > 320) {
+          stepSoundLastMsRef.current = nowMs;
+          soundFx.playStep();
+        }
+
+        const newTx = Math.max(0, Math.min(s.mapCols - 1, Math.floor(fx)));
+        const newTy = Math.max(0, Math.min(s.mapRows - 1, Math.floor(fy)));
+        if (
+          newTx !== lastCommittedTileRef.current.x ||
+          newTy !== lastCommittedTileRef.current.y
+        ) {
+          lastCommittedTileRef.current = { x: newTx, y: newTy };
+          s.setHeroPos({ x: newTx, y: newTy });
+        }
+      }
+    };
+
+    const renderScene = (nowMs: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const s = stateRef.current;
+      const zoom = s.cameraZoom;
+      const effW = s.viewport.width / zoom;
+      const effH = s.viewport.height / zoom;
+
+      const heroWorld = getContinuousWorldPos(
+        heroFloatRef.current.x,
+        heroFloatRef.current.y,
+        TILE_PX
+      );
+      const targetCamX = heroWorld.x + s.cameraPan.x - effW / 2;
+      const targetCamY = heroWorld.y + s.cameraPan.y - effH * 0.46;
+      const lerp = isDraggingRef.current ? 0.55 : 0.28;
+      camPosRef.current.x += (targetCamX - camPosRef.current.x) * lerp;
+      camPosRef.current.y += (targetCamY - camPosRef.current.y) * lerp;
+
+      // Sub-pixel smooth continuous camera tracking for silky 60fps floating-point motion
+      const camX = camPosRef.current.x;
+      const camY = camPosRef.current.y;
+      const dpr = s.viewport.dpr || 1;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
+
+      ctx.save();
+      ctx.scale(zoom, zoom);
+
+      const terrainMatrix =
+        typeof DOMMatrix !== 'undefined'
+          ? new DOMMatrix().translate(-camX, -camY).scale(HD_TERRAIN_PATTERN_SCALE)
+          : null;
+      const syncedTerrainPatterns = new Set<CanvasPattern>();
+
+      const tick = Math.floor(nowMs / 90) % 60;
+      const waterPhase = Math.floor(tick / 3) % 2 === 0;
+      const flamePhase = Math.floor(tick / 2) % 3;
+
+      const heroFloatX = heroFloatRef.current.x;
+      const heroFloatY = heroFloatRef.current.y;
+      const viewInfo = computeHeroViewDistanceBreakdown(s.hero);
+      const proximityRadius = s.isTownMap ? 32 : PROXIMITY_INTERACT_RADIUS * viewInfo.multiplier;
+      const maxViewRadius = s.isTownMap ? 36 : getMaxViewRadius(s.hero.archetype) * viewInfo.multiplier;
+      const isNight = s.timeOfDay === 'night';
+      const getTileShadowAlpha = (fog: number, dist: number): number => {
+        if (s.isTownMap) {
+          return isNight ? 0.05 : 0;
+        }
+        if (fog >= 2 && dist <= maxViewRadius) {
+          return isNight && dist > proximityRadius ? Math.min(0.28, ((dist - proximityRadius) / Math.max(1, maxViewRadius - proximityRadius)) * 0.28) : 0;
+        }
+        return isNight ? 0.80 : 0.72;
+      };
+
+      const startCol = Math.floor(camX / TILE_PX) - 2;
+      const endCol = Math.ceil((camX + effW) / TILE_PX) + 2;
+      const startRow = Math.floor(camY / TILE_PX) - 2;
+      const endRow = Math.ceil((camY + effH) / TILE_PX) + 2;
+
+      const visibleTrees: { tree: TreeInstance; fog: number; dist: number }[] = [];
+      const visiblePorts: { cell: MapTileCell; center: Point2D; fog: number; dist: number }[] = [];
+      const visibleStructures: { cell: MapTileCell; center: Point2D; fog: number; dist: number }[] = [];
+      const visibleLandCells: {
+        cell: MapTileCell;
+        effectiveTile: TileType;
+        center: Point2D;
+        fog: number;
+        dist: number;
+      }[] = [];
+      const unexploredCells: { x: number; y: number }[] = [];
+
+      // PASS 1A: Ground Terrain Polygons & Seamless World-Locked Patterns
+      for (let y = startRow; y <= endRow; y++) {
+        for (let x = startCol; x <= endCol; x++) {
+          const distFromHero = Math.hypot(x + 0.5 - heroFloatX, y + 0.5 - heroFloatY);
+          traceCellPolygon(ctx, x, y, TILE_PX, camX, camY);
+
+          if (x < 0 || y < 0 || x >= s.mapCols || y >= s.mapRows) {
+            if (distFromHero > maxViewRadius) {
+              ctx.fillStyle = '#000000';
+              ctx.fill();
+              ctx.strokeStyle = '#000000';
+              ctx.lineWidth = 1;
+              ctx.stroke();
+              continue;
+            }
+            ctx.fillStyle = '#183C5C';
+            ctx.fill();
+            const oobWaterPat = getHdTerrainPattern('water', ctx);
+            if (oobWaterPat) {
+              ctx.save();
+              ctx.imageSmoothingEnabled = true;
+              if (
+                terrainMatrix &&
+                !syncedTerrainPatterns.has(oobWaterPat) &&
+                typeof oobWaterPat.setTransform === 'function'
+              ) {
+                oobWaterPat.setTransform(terrainMatrix);
+                syncedTerrainPatterns.add(oobWaterPat);
+              }
+              ctx.globalAlpha = 0.85;
+              ctx.fillStyle = oobWaterPat;
+              ctx.fill();
+              ctx.strokeStyle = oobWaterPat;
+              ctx.lineWidth = 0.9;
+              ctx.stroke();
+              ctx.restore();
+            } else {
+              ctx.strokeStyle = '#183C5C';
+              ctx.lineWidth = 0.9;
+              ctx.stroke();
+            }
+            const oobShadow = getTileShadowAlpha(2, distFromHero);
+            if (oobShadow > 0) {
+              traceCellPolygon(ctx, x, y, TILE_PX, camX, camY);
+              ctx.fillStyle = `rgba(0, 0, 0, ${oobShadow.toFixed(2)})`;
+              ctx.fill();
+            }
+            continue;
+          }
+
+          const cell = s.mapGrid[y][x];
+          const fog = s.fogGrid[y]?.[x] ?? 0;
+
+          if (fog === 0) {
+            unexploredCells.push({ x, y });
+            ctx.fillStyle = '#000000';
+            ctx.fill();
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            continue;
+          }
+
+          const center = getCellCentroid(x, y, TILE_PX);
+
+          let baseFill = BIOMES[cell.biome].groundHex;
+          switch (cell.tile) {
+            case 'water':
+            case 'port':
+              baseFill = '#1D496B';
+              break;
+            case 'road':
+              baseFill = '#66543D';
+              break;
+            case 'meadow':
+            case 'stone_circle':
+              baseFill = cell.tile === 'stone_circle' ? '#586067' : '#3C6240';
+              break;
+            case 'tundra':
+              baseFill = '#708A9E';
+              break;
+            case 'prairie':
+              baseFill = '#54663B';
+              break;
+            case 'reed':
+              baseFill = '#575838';
+              break;
+            case 'clay_ruin':
+              baseFill = '#5C5B54';
+              break;
+            case 'jungle':
+            case 'ziggurat':
+              baseFill = cell.tile === 'ziggurat' ? '#565F5A' : '#2A543B';
+              break;
+            case 'pine':
+              baseFill = cell.biome === 'scandinavia' ? '#2E5340' : '#31573D';
+              break;
+            case 'plateau':
+            case 'stepwell':
+              baseFill = cell.tile === 'stepwell' ? '#635952' : '#57483F';
+              break;
+            case 'mountain':
+            case 'pagoda':
+              baseFill = cell.tile === 'pagoda' ? '#5B5F63' : '#3E5360';
+              break;
+            case 'sand':
+              baseFill = '#967856';
+              break;
+            case 'labyrinth':
+              baseFill = '#5C4F4A';
+              break;
+            case 'red_outback':
+              baseFill = '#844532';
+              break;
+            case 'forum':
+              baseFill = '#59616B';
+              break;
+            case 'savanna':
+              baseFill = '#766137';
+              break;
+            case 'cherry_grove':
+              baseFill = '#375946';
+              break;
+            case 'portal':
+              baseFill = '#2B2B4B';
+              break;
+            case 'town':
+              baseFill = '#5A584C';
+              break;
+            case 'building':
+              baseFill = '#4B525C';
+              break;
+            case 'dense_forest':
+              baseFill = '#224530';
+              break;
+            case 'astral_spire':
+              baseFill = s.hero.tier >= 10 ? '#322952' : '#3C6240';
+              break;
+            case 'pale_bastion':
+              baseFill = s.hero.tier >= 10 ? '#273144' : '#3C6240';
+              break;
+            case 'gates_tartarus':
+              baseFill = s.hero.tier >= 10 ? '#301E44' : '#3C6240';
+              break;
+            case 'colosseum':
+              baseFill = '#694F3C';
+              break;
+          }
+
+          ctx.fillStyle = baseFill;
+          ctx.fill();
+          const effectiveTerrainTile = getEffectiveGroundTile(cell.tile, s.hero.tier);
+          const hdTerrainPat = getHdTerrainPattern(effectiveTerrainTile, ctx);
+          if (hdTerrainPat) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = true;
+            if ('imageSmoothingQuality' in ctx) {
+              ctx.imageSmoothingQuality = 'high';
+            }
+            ctx.globalAlpha = cell.tile === 'road' ? 0.84 : 0.91;
+            if (
+              terrainMatrix &&
+              !syncedTerrainPatterns.has(hdTerrainPat) &&
+              typeof hdTerrainPat.setTransform === 'function'
+            ) {
+              hdTerrainPat.setTransform(terrainMatrix);
+              syncedTerrainPatterns.add(hdTerrainPat);
+            }
+            ctx.fillStyle = hdTerrainPat;
+            ctx.fill();
+            ctx.strokeStyle = hdTerrainPat;
+            ctx.lineWidth = 0.95;
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            ctx.strokeStyle = baseFill;
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
+          }
+
+          visibleLandCells.push({
+            cell,
+            effectiveTile: effectiveTerrainTile,
+            center,
+            fog,
+            dist: distFromHero,
+          });
+
+          if (cell.tile === 'port') {
+            visiblePorts.push({ cell, center, fog, dist: distFromHero });
+          } else if (STRUCTURE_TILES.has(cell.tile)) {
+            visibleStructures.push({ cell, center, fog, dist: distFromHero });
+          }
+
+          const clump = getCellTreeClump(cell, s.mapGrid);
+          for (const t of clump) {
+            visibleTrees.push({ tree: t, fog, dist: distFromHero });
+          }
+        }
+      }
+
+      // PASS 1B: Soft Organic Biome/Stone Edge Transitions (drawn after base fills so nothing half-clips) & Subtle Ground Accents
+      for (const vc of visibleLandCells) {
+        const { cell, effectiveTile, center } = vc;
+        const gx = cell.x;
+        const gy = cell.y;
+
+        const eastCell = s.mapGrid[gy]?.[gx + 1];
+        if (eastCell && (s.fogGrid[gy]?.[gx + 1] ?? 0) > 0) {
+          const eastTile = getEffectiveGroundTile(eastCell.tile, s.hero.tier);
+          if (effectiveTile !== eastTile) {
+            renderSharedEdgeTransition(
+              ctx,
+              effectiveTile,
+              eastTile,
+              getVertexPoint(gx + 1, gy, TILE_PX),
+              getEdgeMidPoint(gx + 1, gy, false, TILE_PX),
+              getVertexPoint(gx + 1, gy + 1, TILE_PX),
+              center,
+              getCellCentroid(gx + 1, gy, TILE_PX),
+              camX,
+              camY,
+              gx,
+              gy,
+              false,
+              waterPhase
+            );
+          }
+        }
+
+        const southCell = s.mapGrid[gy + 1]?.[gx];
+        if (southCell && (s.fogGrid[gy + 1]?.[gx] ?? 0) > 0) {
+          const southTile = getEffectiveGroundTile(southCell.tile, s.hero.tier);
+          if (effectiveTile !== southTile) {
+            renderSharedEdgeTransition(
+              ctx,
+              effectiveTile,
+              southTile,
+              getVertexPoint(gx, gy + 1, TILE_PX),
+              getEdgeMidPoint(gx, gy + 1, true, TILE_PX),
+              getVertexPoint(gx + 1, gy + 1, TILE_PX),
+              center,
+              getCellCentroid(gx, gy + 1, TILE_PX),
+              camX,
+              camY,
+              gx,
+              gy,
+              true,
+              waterPhase
+            );
+          }
+        }
+
+        renderGroundDetails(ctx, cell, s.mapGrid, center, camX, camY, waterPhase);
+      }
+
+      // PASS 1C: Fog-of-War & Night Distance Shading over Non-Structure Ground
+      for (const vc of visibleLandCells) {
+        const { cell, fog, dist } = vc;
+        const groundShadow = getTileShadowAlpha(fog, dist);
+        if (groundShadow > 0 && !STRUCTURE_TILES.has(cell.tile)) {
+          traceCellPolygon(ctx, cell.x, cell.y, TILE_PX, camX, camY);
+          const shadowFill = isNight
+            ? `rgba(4, 9, 24, ${groundShadow.toFixed(2)})`
+            : `rgba(0, 0, 0, ${groundShadow.toFixed(2)})`;
+          ctx.fillStyle = shadowFill;
+          ctx.fill();
+          ctx.strokeStyle = shadowFill;
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        } else if (isNight && fog === 1) {
+          traceCellPolygon(ctx, cell.x, cell.y, TILE_PX, camX, camY);
+          ctx.fillStyle = 'rgba(6, 12, 32, 0.34)';
+          ctx.fill();
+        }
+      }
+
+      // PASS 2: Maritime Port Coastal Seawalls, Extended Wooden Piers & Bobbing Moored Ships
+      for (const p of visiblePorts) {
+        renderPortHarborWaterAndPier(
+          ctx,
+          p.cell,
+          s.mapGrid,
+          p.center,
+          camX,
+          camY,
+          waterPhase,
+          nowMs,
+          s.prefersReducedMotion
+        );
+      }
+
+      // PASS 3: Wooded Tree Trunks & Canopies (Sorted Back-to-Front, Strictly Below Structures & NPCs)
+      visibleTrees.sort((a, b) => a.tree.wy - b.tree.wy);
+      for (const item of visibleTrees) {
+        const treeAlpha = item.fog >= 2 && item.dist <= proximityRadius
+          ? isNight
+            ? 0.88
+            : 0.94
+          : item.fog >= 2 && item.dist <= maxViewRadius
+            ? isNight
+              ? 0.44
+              : 0.56
+            : isNight
+              ? 0.20
+              : 0.30;
+        drawTreeBase(ctx, item.tree, item.tree.wx - camX, item.tree.wy - camY);
+        drawTreeCrown(
+          ctx,
+          item.tree,
+          item.tree.wx - camX,
+          item.tree.wy - camY,
+          treeAlpha
+        );
+      }
+
+      // PASS 4: Architectural Structures & 64-Bit Restorative Fountains (NEVER clipped by trees!)
+      for (const st of visiblePorts) {
+        renderArchitecturalStructure(
+          ctx,
+          st.cell,
+          st.center,
+          camX,
+          camY,
+          waterPhase,
+          flamePhase,
+          nowMs,
+          s.prefersReducedMotion,
+          s.hero.fountainCooldowns,
+          s.activeNodes,
+          s.shrineCooldowns,
+          isNight,
+          Boolean(s.isTownMap)
+        );
+        const portShadow = getTileShadowAlpha(st.fog, st.dist) * 0.88;
+        if (portShadow > 0) {
+          traceCellPolygon(ctx, st.cell.x, st.cell.y, TILE_PX, camX, camY);
+          ctx.fillStyle = `rgba(0, 0, 0, ${portShadow.toFixed(2)})`;
+          ctx.fill();
+        }
+      }
+      for (const st of visibleStructures) {
+        if (
+          s.hero.tier < 10 &&
+          (st.cell.tile === 'astral_spire' ||
+            st.cell.tile === 'pale_bastion' ||
+            st.cell.tile === 'gates_tartarus')
+        ) {
+          continue;
+        }
+        renderArchitecturalStructure(
+          ctx,
+          st.cell,
+          st.center,
+          camX,
+          camY,
+          waterPhase,
+          flamePhase,
+          nowMs,
+          s.prefersReducedMotion,
+          s.hero.fountainCooldowns,
+          s.activeNodes,
+          s.shrineCooldowns,
+          isNight,
+          Boolean(s.isTownMap)
+        );
+        const structShadow = getTileShadowAlpha(st.fog, st.dist) * 0.88;
+        if (structShadow > 0) {
+          traceCellPolygon(ctx, st.cell.x, st.cell.y, TILE_PX, camX, camY);
+          ctx.fillStyle = `rgba(0, 0, 0, ${structShadow.toFixed(2)})`;
+          ctx.fill();
+        }
+      }
+
+      // Compact Tap / Click Press Circle (no tile highlight)
+      const press = pressCircleRef.current;
+      if (press) {
+        const age = nowMs - press.startMs;
+        const duration = 340;
+        if (age >= duration) {
+          pressCircleRef.current = null;
+        } else {
+          const t = age / duration;
+          const ease = 1 - Math.pow(1 - t, 2);
+          const px = press.wx - camX;
+          const py = press.wy - camY;
+          const radius = s.prefersReducedMotion ? 5.5 : 2.4 + ease * 6.4;
+          const alpha = (1 - t) * 0.85;
+          ctx.save();
+          ctx.strokeStyle = `rgba(246, 226, 179, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(px, py, radius, 0, Math.PI * 2);
+          ctx.stroke();
+          if (t < 0.55) {
+            ctx.fillStyle = `rgba(253, 224, 71, ${((1 - t / 0.55) * 0.65).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Subtle 64-bit Proximity Sight & Interaction Boundary Ring around Hero
+      const ringCx = Math.round(heroWorld.x - camX);
+      const ringCy = Math.round(heroWorld.y - camY);
+      const innerPx = proximityRadius * TILE_PX;
+      const outerPx = maxViewRadius * TILE_PX;
+
+      const shroudGrad = ctx.createRadialGradient(ringCx, ringCy, innerPx * 0.92, ringCx, ringCy, outerPx);
+      shroudGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      shroudGrad.addColorStop(0.6, 'rgba(3, 5, 10, 0.22)');
+      shroudGrad.addColorStop(1, 'rgba(0, 0, 0, 0.56)');
+      ctx.fillStyle = shroudGrad;
+      ctx.beginPath();
+      ctx.arc(ringCx, ringCy, outerPx, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(212, 162, 76, 0.26)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(ringCx, ringCy, innerPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const hov = hoveredInteractableRef.current;
+      if (hov) {
+        const hDist = Math.hypot(hov.x + 0.5 - heroFloatX, hov.y + 0.5 - heroFloatY);
+        const hFog = s.fogGrid[hov.y]?.[hov.x] ?? 0;
+        if (hFog > 0 && hDist <= proximityRadius) {
+          const hCenter = getCellCentroid(hov.x, hov.y, TILE_PX);
+          const hxPos = hCenter.x - camX;
+          const hyPos = hCenter.y - camY;
+          const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.008) * 0.22;
+          ctx.save();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${(0.82 * pulse).toFixed(2)})`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(hxPos, hyPos + 4.5, 11.5, 5.2, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // PASS 5: Y-Sorted Actors (Hero + Roaming Entities at 0.5x Overworld Scale + Treasure Chests + Quest NPCs)
+      const isTileWalkable = (tx: number, ty: number) => Boolean(s.mapGrid[ty]?.[tx]?.walkable);
+      type ActorDraw = { sortY: number; draw: () => void };
+      const actorQueue: ActorDraw[] = [];
+
+      // Regional Overworld Treasure Chests
+      const chestNodes = s.activeNodes.filter((n) => n.kind === 'chest');
+      for (const chest of chestNodes) {
+        const chestFog = s.fogGrid[chest.y]?.[chest.x] ?? 0;
+        if (chestFog === 0) continue;
+        const chestDist = Math.hypot(chest.x + 0.5 - heroFloatX, chest.y + 0.5 - heroFloatY);
+        if (chestDist > maxViewRadius) continue;
+        const inProximity = chestDist <= proximityRadius;
+        const isOpened = (s.hero.openedChestIds ?? []).includes(chest.id);
+        const cCenter = getCellCentroid(chest.x, chest.y, TILE_PX);
+
+        actorQueue.push({
+          sortY: cCenter.y - 1,
+          draw: () => {
+            ctx.save();
+            if (!inProximity) ctx.globalAlpha = 0.42;
+            renderTreasureChest64(
+              ctx,
+              cCenter.x - camX,
+              cCenter.y - camY,
+              isOpened,
+              nowMs,
+              s.prefersReducedMotion
+            );
+            ctx.restore();
+          },
+        });
+      }
+
+      // Visible Mobs & Bosses (Raid 48px & Boss 34px/24px unchanged; normal mobs shrunk to 16px/14px)
+      for (const ent of s.entities) {
+        if (ent.defeated) continue;
+        const entFog = s.fogGrid[ent.y]?.[ent.x] ?? 0;
+        if (entFog === 0) continue;
+
+        const entDist = Math.hypot(ent.x + 0.5 - heroFloatX, ent.y + 0.5 - heroFloatY);
+        if (entDist > maxViewRadius) continue;
+        const inProximity = entDist <= proximityRadius;
+
+        const motion = getMobAsyncMotion(ent, nowMs, TILE_PX, s.prefersReducedMotion);
+        const mPos = getMobWorldPos(ent, TILE_PX, isTileWalkable);
+        const drawCx = mPos.x + motion.dx;
+        const drawCy = mPos.y + motion.dy;
+        const spriteSize = getEntityOverworldSpriteSize(ent);
+        const offset = Math.floor((TILE_PX - spriteSize) / 2);
+        const ex = drawCx - TILE_PX / 2 - camX;
+        const ey = drawCy - TILE_PX / 2 - camY;
+
+        actorQueue.push({
+          sortY: drawCy,
+          draw: () => {
+            ctx.save();
+            if (!inProximity) {
+              ctx.globalAlpha = 0.36;
+            }
+
+            if (ent.isRaid && inProximity) {
+              const centerScreenX = drawCx - camX;
+              const centerScreenY = Math.round(ey + offset + motion.bobY + spriteSize * 0.52);
+              const pulse = s.prefersReducedMotion ? 1 : 0.85 + Math.sin(nowMs * 0.0055) * 0.15;
+
+              // Glowing cosmic summoning seal at base (scaled 0.5x to match Raid overworld footprint)
+              ctx.fillStyle = `rgba(251, 191, 36, ${(0.24 * pulse).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.ellipse(centerScreenX, ey + offset + spriteSize - 2, 12, 4, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = `rgba(217, 70, 239, ${(0.62 * pulse).toFixed(3)})`;
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.ellipse(centerScreenX, ey + offset + spriteSize - 2, 15, 5, 0, 0, Math.PI * 2);
+              ctx.stroke();
+
+              // Radiating 64-bit astral & golden light halo behind Raid Boss
+              const auraGrad = ctx.createRadialGradient(
+                centerScreenX,
+                centerScreenY,
+                3,
+                centerScreenX,
+                centerScreenY,
+                24
+              );
+              auraGrad.addColorStop(0, `rgba(254, 240, 138, ${(0.28 * pulse).toFixed(3)})`);
+              auraGrad.addColorStop(0.55, `rgba(192, 132, 252, ${(0.16 * pulse).toFixed(3)})`);
+              auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = auraGrad;
+              ctx.beginPath();
+              ctx.arc(centerScreenX, centerScreenY, 24, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Orbiting 64-bit Light Particles
+              const particleCount = 10;
+              for (let pi = 0; pi < particleCount; pi++) {
+                const phase = s.prefersReducedMotion ? pi / particleCount : ((nowMs * 0.0011 + pi / particleCount) % 1);
+                const angle = (pi / particleCount) * Math.PI * 2 + (s.prefersReducedMotion ? 0 : nowMs * 0.0014);
+                const radius = 11 + phase * 11;
+                const px = Math.round(centerScreenX + Math.cos(angle) * radius);
+                const py = Math.round(centerScreenY + Math.sin(angle) * (radius * 0.72) - phase * 5);
+                const pAlpha = Math.max(0.12, 1 - phase * 0.88);
+                ctx.fillStyle =
+                  pi % 2 === 0
+                    ? `rgba(253, 224, 71, ${pAlpha.toFixed(2)})`
+                    : `rgba(192, 132, 252, ${pAlpha.toFixed(2)})`;
+                const pSize = pi % 3 === 0 ? 2 : 1.5;
+                ctx.fillRect(px, py, pSize, pSize);
+              }
+            } else if (ent.isBoss && inProximity) {
+              if (ent.enemyId === 'hippocampus_boss') {
+                const centerScreenX = drawCx - camX;
+                const baseScreenY = ey + offset + spriteSize - 1;
+                const emergeAge = ent.emergedAtMs ? Math.max(0, nowMs - ent.emergedAtMs) : 99999;
+                const emergeBoost = emergeAge < 3200 ? 1 + (1 - emergeAge / 3200) * 0.75 : 1;
+                const wavePhase = s.prefersReducedMotion ? 0 : (nowMs * 0.0055) % (Math.PI * 2);
+                const pulse = s.prefersReducedMotion ? 1 : 0.82 + Math.sin(wavePhase) * 0.18;
+
+                // Outer crashing cobalt tide surge ring
+                ctx.strokeStyle = `rgba(56, 189, 248, ${(0.62 * pulse).toFixed(2)})`;
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.ellipse(
+                  centerScreenX,
+                  baseScreenY,
+                  Math.round(12 * emergeBoost),
+                  Math.round(4.2 * emergeBoost),
+                  0,
+                  0,
+                  Math.PI * 2
+                );
+                ctx.stroke();
+
+                // Inner sea-green & foam splash basin
+                ctx.fillStyle = `rgba(14, 165, 233, ${(0.34 * pulse).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.ellipse(
+                  centerScreenX,
+                  baseScreenY,
+                  Math.round(9.5 * emergeBoost),
+                  Math.round(3.2 * emergeBoost),
+                  0,
+                  0,
+                  Math.PI * 2
+                );
+                ctx.fill();
+
+                // Symmetrical 64-bit curling pixel wave crests + breaking foam droplets
+                const crestCount = 6;
+                for (let wi = 0; wi < crestCount; wi++) {
+                  const side = wi < crestCount / 2 ? -1 : 1;
+                  const idxOnSide = wi % (crestCount / 2);
+                  const prog = s.prefersReducedMotion
+                    ? 0.45
+                    : (nowMs * 0.0018 + idxOnSide * 0.33) % 1;
+                  const spreadX = side * (6 + prog * 7.5 * emergeBoost);
+                  const arcY = -Math.sin(prog * Math.PI) * (6.5 * emergeBoost) + prog * 1.5;
+                  const wx = Math.round(centerScreenX + spreadX);
+                  const wy = Math.round(baseScreenY + arcY - 2);
+                  ctx.fillStyle = prog < 0.45 ? '#E0F2FE' : prog < 0.78 ? '#38BDF8' : '#1D4ED8';
+                  ctx.fillRect(wx, wy, 2, 2);
+                  if (idxOnSide === 0) {
+                    ctx.fillStyle = '#BAE6FD';
+                    ctx.fillRect(wx - side * 2, wy + 1, 2, 1.5);
+                  }
+                }
+              } else if (ent.isWorldEvent) {
+                const centerScreenX = drawCx - camX;
+                const centerScreenY = Math.round(ey + offset + motion.bobY + spriteSize * 0.55);
+                const pulse = s.prefersReducedMotion ? 1 : 0.82 + Math.sin(nowMs * 0.0055) * 0.18;
+                ctx.fillStyle = `rgba(225, 29, 72, ${(0.28 * pulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 10, 3.4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = `rgba(253, 224, 71, ${(0.7 * pulse).toFixed(3)})`;
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 13, 4.4, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                const evGrad = ctx.createRadialGradient(
+                  centerScreenX,
+                  centerScreenY,
+                  2,
+                  centerScreenX,
+                  centerScreenY,
+                  20
+                );
+                evGrad.addColorStop(0, `rgba(251, 113, 133, ${(0.3 * pulse).toFixed(3)})`);
+                evGrad.addColorStop(0.6, `rgba(251, 191, 36, ${(0.14 * pulse).toFixed(3)})`);
+                evGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = evGrad;
+                ctx.beginPath();
+                ctx.arc(centerScreenX, centerScreenY, 20, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (ent.isBloodMoonBossSpawn) {
+                const centerScreenX = drawCx - camX;
+                const centerScreenY = Math.round(ey + offset + motion.bobY + spriteSize * 0.55);
+                const pulse = s.prefersReducedMotion ? 1 : 0.8 + Math.sin(nowMs * 0.006) * 0.2;
+                ctx.fillStyle = `rgba(185, 28, 28, ${(0.34 * pulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 9.5, 3.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = `rgba(248, 113, 113, ${(0.78 * pulse).toFixed(3)})`;
+                ctx.lineWidth = 1.1;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 12, 4.1, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                const bmGrad = ctx.createRadialGradient(
+                  centerScreenX,
+                  centerScreenY,
+                  2,
+                  centerScreenX,
+                  centerScreenY,
+                  18
+                );
+                bmGrad.addColorStop(0, `rgba(239, 68, 68, ${(0.3 * pulse).toFixed(3)})`);
+                bmGrad.addColorStop(0.65, `rgba(127, 29, 29, ${(0.16 * pulse).toFixed(3)})`);
+                bmGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = bmGrad;
+                ctx.beginPath();
+                ctx.arc(centerScreenX, centerScreenY, 18, 0, Math.PI * 2);
+                ctx.fill();
+              } else {
+                const shadowSpread = 1 + (motion.scaleX - 1) * 1.4;
+                ctx.fillStyle = 'rgba(212, 162, 76, 0.32)';
+                ctx.beginPath();
+                ctx.ellipse(
+                  drawCx - camX + motion.jitterDx * 0.5,
+                  ey + offset + spriteSize - 1,
+                  7 * shadowSpread,
+                  2.2,
+                  0,
+                  0,
+                  Math.PI * 2
+                );
+                ctx.fill();
+              }
+            } else {
+              const shadowSpread = 1 + (motion.scaleX - 1) * 1.4;
+              ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+              ctx.beginPath();
+              ctx.ellipse(
+                drawCx - camX + motion.jitterDx * 0.5,
+                ey + offset + spriteSize - 0.5,
+                2.8 * shadowSpread,
+                1.1,
+                0,
+                0,
+                Math.PI * 2
+              );
+              ctx.fill();
+            }
+
+            const footCenterX = ex + offset + spriteSize / 2 + motion.jitterDx;
+            const footY = ey + offset + spriteSize + motion.bobY + motion.jitterDy;
+            ctx.save();
+            ctx.translate(footCenterX, footY);
+            ctx.scale((motion.facingLeft ? -1 : 1) * motion.scaleX, motion.scaleY);
+            drawPixelSprite(ctx, ent.sprite, Math.round(-spriteSize / 2), -spriteSize, spriteSize);
+            ctx.restore();
+
+            if (s.showCollisionOverlay) {
+              ctx.strokeStyle = '#EF4444';
+              ctx.lineWidth = 1;
+              const boxSize = ent.isRaid ? 18 : ent.isBoss ? 9 : 5;
+              ctx.strokeRect(
+                ex + offset + (spriteSize - boxSize) / 2,
+                ey + offset + spriteSize - boxSize,
+                boxSize,
+                boxSize
+              );
+            }
+            ctx.restore();
+          },
+        });
+      }
+
+      // Quest Giver NPCs & Regional Duelists
+      const horsemanLoc = TIER_HORSEMAN_LOCATIONS[s.hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
+      const questNpcs: {
+        x: number;
+        y: number;
+        sprite: SpriteKey;
+        isWaystone?: boolean;
+        badgeIcon: CanvasPixelBadgeKind;
+        label: string;
+        textColor: string;
+        borderColor: string;
+        auraColor: string;
+      }[] = [
+        ...(!s.isGreeceMap && !s.isTownMap
+          ? [
+              {
+                x: TAWERET_LOC.x,
+                y: TAWERET_LOC.y,
+                sprite: 'taweret_hippo_goddess' as SpriteKey,
+                badgeIcon: 'exclamation' as CanvasPixelBadgeKind,
+                label: 'Taweret',
+                textColor: '#5EEAD4',
+                borderColor: 'rgba(45, 212, 191, 0.85)',
+                auraColor: 'rgba(45, 212, 191, 0.24)',
+              },
+              {
+                x: horsemanLoc.x,
+                y: horsemanLoc.y,
+                sprite: 'death_fourth_horseman' as SpriteKey,
+                badgeIcon: 'exclamation' as CanvasPixelBadgeKind,
+                label: '4th Horseman',
+                textColor: '#FDE68A',
+                borderColor: 'rgba(212, 162, 76, 0.9)',
+                auraColor: 'rgba(212, 162, 76, 0.24)',
+              },
+              {
+                x: VAN_HELSING_LOC.x,
+                y: VAN_HELSING_LOC.y,
+                sprite: 'npc_van_helsing' as SpriteKey,
+                badgeIcon: 'exclamation' as CanvasPixelBadgeKind,
+                label: 'Van Helsing',
+                textColor: '#FCA5A5',
+                borderColor: 'rgba(220, 38, 38, 0.92)',
+                auraColor: 'rgba(220, 38, 38, 0.26)',
+              },
+            ]
+          : []),
+        ...(s.isTownMap
+          ? s.activeNodes
+              .filter((n) => n.kind === 'npc' && n.id === 'van-helsing-quest')
+              .map((n) => ({
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'npc_van_helsing') as SpriteKey,
+                badgeIcon: 'exclamation' as CanvasPixelBadgeKind,
+                label: 'Van Helsing',
+                textColor: '#FCA5A5',
+                borderColor: 'rgba(220, 38, 38, 0.92)',
+                auraColor: 'rgba(220, 38, 38, 0.26)',
+              }))
+          : []),
+        ...s.activeNodes
+          .filter((n) => n.kind === 'npc' && Boolean(n.townNpcRole))
+          .map((n) => {
+            const shortName = n.label.split('—')[0].trim();
+            if (n.townNpcRole === 'waystone') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t1_scribe' as SpriteKey,
+                isWaystone: true,
+                badgeIcon: 'diamond' as CanvasPixelBadgeKind,
+                label: 'Waystone Teleport',
+                textColor: '#5EEAD4',
+                borderColor: 'rgba(45, 212, 191, 0.95)',
+                auraColor: 'rgba(45, 212, 191, 0.28)',
+              };
+            }
+            if (n.townNpcRole === 'provisioner') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'peddler_venetian_masquerade') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'scale' as CanvasPixelBadgeKind,
+                label: `${shortName} · Shop`,
+                textColor: '#FDE68A',
+                borderColor: 'rgba(212, 162, 76, 0.92)',
+                auraColor: 'rgba(212, 162, 76, 0.24)',
+              };
+            }
+            if (n.townNpcRole === 'innkeeper') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'mage_t1_scribe') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'heart' as CanvasPixelBadgeKind,
+                label: `${shortName} · Inn`,
+                textColor: '#6EE7B7',
+                borderColor: 'rgba(52, 211, 153, 0.92)',
+                auraColor: 'rgba(52, 211, 153, 0.24)',
+              };
+            }
+            if (n.townNpcRole === 'rune_forge') {
+              const needsIntro =
+                n.townId === 'town_londinium' &&
+                !s.hero.buildGuide?.spokeToLondiniumForgeMaster;
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'warrior_t4_centurion') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: (needsIntro ? 'exclamation' : 'anvil') as CanvasPixelBadgeKind,
+                label: needsIntro ? 'Forge Master !' : 'Forge Master',
+                textColor: needsIntro ? '#FDE68A' : '#E9D5FF',
+                borderColor: needsIntro ? 'rgba(251, 191, 36, 0.96)' : 'rgba(168, 85, 247, 0.92)',
+                auraColor: needsIntro ? 'rgba(251, 191, 36, 0.34)' : 'rgba(168, 85, 247, 0.24)',
+              };
+            }
+            if (n.townNpcRole === 'guide_taweret') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'taweret_hippo_goddess') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'exclamation' as CanvasPixelBadgeKind,
+                label: 'Taweret',
+                textColor: '#5EEAD4',
+                borderColor: 'rgba(45, 212, 191, 0.85)',
+                auraColor: 'rgba(45, 212, 191, 0.24)',
+              };
+            }
+            return {
+              x: n.x,
+              y: n.y,
+              sprite: (n.npcSprite ?? 'duelist_imperial_tactician') as SpriteKey,
+              isWaystone: false,
+              badgeIcon: 'scroll' as CanvasPixelBadgeKind,
+              label: 'Guild Master',
+              textColor: '#BAE6FD',
+              borderColor: 'rgba(56, 189, 248, 0.92)',
+              auraColor: 'rgba(56, 189, 248, 0.24)',
+            };
+          }),
+        ...s.activeNodes
+          .filter((n) => n.kind === 'npc' && Boolean(n.duelistId))
+          .map((n) => {
+            const duelistDef = n.duelistId ? NPC_DUELISTS_BY_ID[n.duelistId] : undefined;
+            return {
+              x: n.x,
+              y: n.y,
+              sprite: (duelistDef?.sprite ?? 'npc_card_duelist') as SpriteKey,
+              badgeIcon: 'spade' as CanvasPixelBadgeKind,
+              label: n.label.split('—')[0].trim(),
+              textColor: '#6EE7B7',
+              borderColor: 'rgba(16, 185, 129, 0.92)',
+              auraColor: 'rgba(16, 185, 129, 0.25)',
+            };
+          }),
+        ...s.activeNodes
+          .filter((n) => n.kind === 'npc' && Boolean(n.zoneQuestId))
+          .map((n) => {
+            const qDef = n.zoneQuestId ? ZONE_QUEST_NPCS_BY_ID[n.zoneQuestId] : undefined;
+            const qState = n.zoneQuestId ? getZoneQuestState(s.hero, n.zoneQuestId) : null;
+            const badgeIcon: CanvasPixelBadgeKind = qState?.completed
+              ? 'check'
+              : qState?.accepted
+                ? 'scroll'
+                : 'exclamation';
+            const prefix = qState?.accepted && !qState.completed ? `${qState.stage}/5 ` : '';
+            return {
+              x: n.x,
+              y: n.y,
+              sprite: (qDef?.sprite ?? 'taweret_hippo_goddess') as SpriteKey,
+              badgeIcon,
+              label: `${prefix}${qDef?.npcName ?? n.label.split('—')[0].trim()}`,
+              textColor: qState?.completed ? '#86EFAC' : '#FDE68A',
+              borderColor: qState?.completed
+                ? 'rgba(74, 222, 128, 0.88)'
+                : 'rgba(245, 158, 11, 0.92)',
+              auraColor: qState?.completed
+                ? 'rgba(74, 222, 128, 0.22)'
+                : 'rgba(245, 158, 11, 0.25)',
+            };
+          }),
+      ];
+
+      for (const npc of questNpcs) {
+        const npcFog = s.fogGrid[npc.y]?.[npc.x] ?? 0;
+        if (npcFog === 0) continue;
+        const npcDist = Math.hypot(npc.x + 0.5 - heroFloatX, npc.y + 0.5 - heroFloatY);
+        if (npcDist > maxViewRadius) continue;
+        const inProximity = npcDist <= proximityRadius;
+
+        const nCenter = getCellCentroid(npc.x, npc.y, TILE_PX);
+        const nx = nCenter.x - TILE_PX / 2 - camX;
+        const ny = nCenter.y - TILE_PX / 2 - camY;
+        const npcSize = getNpcOverworldSpriteSize(npc.sprite);
+        const npcOffset = Math.floor((TILE_PX - npcSize) / 2);
+        const npcBob = s.prefersReducedMotion ? 0 : Math.floor(tick / 7) % 2 === 0 ? 0 : -1;
+
+        actorQueue.push({
+          sortY: nCenter.y,
+          draw: () => {
+            ctx.save();
+            if (!inProximity) ctx.globalAlpha = 0.42;
+            const cxPos = nCenter.x - camX;
+            const cyPos = nCenter.y - camY;
+            if ('isWaystone' in npc && npc.isWaystone) {
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0055) * 0.22;
+              const floatY = s.prefersReducedMotion ? 0 : Math.sin(nowMs * 0.004) * 1.4;
+              const halo = ctx.createRadialGradient(cxPos, cyPos - 3, 1, cxPos, cyPos - 3, 13);
+              halo.addColorStop(0, `rgba(45, 212, 191, ${(0.5 * pulse).toFixed(2)})`);
+              halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = halo;
+              ctx.beginPath();
+              ctx.arc(cxPos, cyPos - 3, 13, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = `rgba(45, 212, 191, ${(0.75 * pulse).toFixed(2)})`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 4.5, 9, 3, 0, 0, Math.PI * 2);
+              ctx.stroke();
+
+              drawBakedSpecialLandmark(ctx, 'waystone', cxPos, cyPos + floatY * 0.45, 22, Math.floor(nowMs / 240) % 2);
+            } else {
+              ctx.fillStyle = inProximity ? npc.auraColor : 'rgba(0, 0, 0, 0.35)';
+              ctx.beginPath();
+              ctx.ellipse(cxPos, ny + npcOffset + npcSize - 1.5, 5.5, 2, 0, 0, Math.PI * 2);
+              ctx.fill();
+              drawPixelSprite(
+                ctx,
+                npc.sprite,
+                Math.round(nx + npcOffset),
+                Math.round(ny + npcOffset + npcBob),
+                npcSize
+              );
+            }
+            if (s.showCollisionOverlay) {
+              ctx.strokeStyle = '#2DD4BF';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(nx + 7, ny + 12, 12, 10);
+            }
+            ctx.restore();
+          },
+        });
+      }
+
+      // Wandering Relic Peddler & Caravan Ambush Map Events
+      if (
+        !s.isGreeceMap &&
+        !s.isTownMap &&
+        s.wanderingMerchant &&
+        nowMs < s.wanderingMerchant.expiresAt
+      ) {
+        const mEv = s.wanderingMerchant;
+        const mFog = s.fogGrid[mEv.y]?.[mEv.x] ?? 0;
+        const mDist = Math.hypot(mEv.x + 0.5 - heroFloatX, mEv.y + 0.5 - heroFloatY);
+        if (mFog > 0 && mDist <= maxViewRadius) {
+          const mCenter = getCellCentroid(mEv.x, mEv.y, TILE_PX);
+          const inProx = mDist <= proximityRadius;
+          actorQueue.push({
+            sortY: mCenter.y,
+            draw: () => {
+              ctx.save();
+              if (!inProx) ctx.globalAlpha = 0.48;
+              const mx = mCenter.x - camX;
+              const my = mCenter.y - camY;
+              const bob = s.prefersReducedMotion ? 0 : Math.sin(nowMs * 0.004) * 0.9;
+              ctx.fillStyle = 'rgba(212, 162, 76, 0.28)';
+              ctx.beginPath();
+              ctx.ellipse(mx, my + 5, 11, 3.5, 0, 0, Math.PI * 2);
+              ctx.fill();
+              drawBakedSpecialLandmark(ctx, 'merchant_wagon', mx - 2, my + bob, 22, Math.floor(nowMs / 240) % 2);
+              drawPixelSprite(
+                ctx,
+                'peddler_venetian_masquerade',
+                Math.round(mx + 1),
+                Math.round(my - 12 + bob * 0.5),
+                17
+              );
+              ctx.restore();
+            },
+          });
+        }
+      }
+
+      if (
+        !s.isGreeceMap &&
+        !s.isTownMap &&
+        s.caravanAmbush &&
+        !s.caravanAmbush.completed &&
+        nowMs < s.caravanAmbush.expiresAt
+      ) {
+        const cEv = s.caravanAmbush;
+        const cFog = s.fogGrid[cEv.y]?.[cEv.x] ?? 0;
+        const cDist = Math.hypot(cEv.x + 0.5 - heroFloatX, cEv.y + 0.5 - heroFloatY);
+        if (cFog > 0 && cDist <= maxViewRadius) {
+          const cCenter = getCellCentroid(cEv.x, cEv.y, TILE_PX);
+          const inProx = cDist <= proximityRadius;
+          actorQueue.push({
+            sortY: cCenter.y,
+            draw: () => {
+              ctx.save();
+              if (!inProx) ctx.globalAlpha = 0.48;
+              const cxPos = cCenter.x - camX;
+              const cyPos = cCenter.y - camY;
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.007) * 0.22;
+              ctx.strokeStyle = `rgba(244, 63, 94, ${(0.85 * pulse).toFixed(2)})`;
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 4.5, 11.5, 3.8, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              drawBakedSpecialLandmark(ctx, 'caravan_ambush', cxPos - 2, cyPos, 21, Math.floor(nowMs / 240) % 2);
+              drawPixelSprite(
+                ctx,
+                'celtic_woad_raider',
+                Math.round(cxPos + 1),
+                Math.round(cyPos - 14),
+                17
+              );
+              ctx.restore();
+            },
+          });
+        }
+      }
+
+      if (
+        s.hero.tier >= 10 &&
+        !s.isGreeceMap &&
+        s.stygianRift &&
+        !s.stygianRift.completed &&
+        nowMs < s.stygianRift.expiresAt
+      ) {
+        const rEv = s.stygianRift;
+        const rFog = s.fogGrid[rEv.y]?.[rEv.x] ?? 0;
+        const rDist = Math.hypot(rEv.x + 0.5 - heroFloatX, rEv.y + 0.5 - heroFloatY);
+        if (rFog > 0 && rDist <= maxViewRadius + 2) {
+          const rCenter = getCellCentroid(rEv.x, rEv.y, TILE_PX);
+          actorQueue.push({
+            sortY: rCenter.y,
+            draw: () => {
+              const rx = rCenter.x - camX;
+              const ry = rCenter.y - camY;
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.006) * 0.22;
+              ctx.save();
+              ctx.strokeStyle = `rgba(217, 70, 239, ${(0.35 * pulse).toFixed(2)})`;
+              ctx.lineWidth = 1.6;
+              ctx.setLineDash([4, 4]);
+              ctx.beginPath();
+              ctx.arc(rx, ry, rEv.radius * TILE_PX, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+
+              const grad = ctx.createRadialGradient(rx, ry - 4, 2, rx, ry - 4, 20);
+              grad.addColorStop(0, '#FDF4FF');
+              grad.addColorStop(0.42, `rgba(192, 38, 211, ${(0.88 * pulse).toFixed(2)})`);
+              grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.4 * pulse).toFixed(2)})`);
+              grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = grad;
+              ctx.beginPath();
+              ctx.arc(rx, ry - 4, 20, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = '#F0ABFC';
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.ellipse(rx, ry - 4, 7, 11, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            },
+          });
+        }
+      }
+
+      // Hero Actor (Sub-Pixel Continuous Position)
+      const heroVisual = SpriteManager.resolveVisualKey(s.hero) as SpriteKey;
+      const heroSpriteSize = isHdHeroSpriteKey(heroVisual) ? 18 : 15;
+      const heroOffset = Math.floor((TILE_PX - heroSpriteSize) / 2);
+      const hx = heroWorld.x - TILE_PX / 2 - camX;
+      const hy = heroWorld.y - TILE_PX / 2 - camY;
+      const walkCycle = Math.floor(nowMs / 120) % 4;
+      const heroBob = s.prefersReducedMotion
+        ? 0
+        : isWalkingRef.current
+          ? walkCycle % 2 === 1
+            ? -1.5
+            : 0
+          : Math.floor(tick / 6) % 2 === 0
+            ? 0
+            : -0.8;
+
+      actorQueue.push({
+        sortY: heroWorld.y,
+        draw: () => {
+          ctx.fillStyle = 'rgba(212, 162, 76, 0.30)';
+          ctx.beginPath();
+          ctx.ellipse(heroWorld.x - camX, hy + heroOffset + heroSpriteSize - 1.5, 6, 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (s.heroDir === 'left') {
+            ctx.save();
+            ctx.translate(
+              Math.round(hx + heroOffset + heroSpriteSize),
+              Math.round(hy + heroOffset + heroBob)
+            );
+            ctx.scale(-1, 1);
+            drawPixelSprite(ctx, heroVisual, 0, 0, heroSpriteSize, s.hero.equippedCrownAccessory);
+            ctx.restore();
+          } else {
+            drawPixelSprite(
+              ctx,
+              heroVisual,
+              Math.round(hx + heroOffset),
+              Math.round(hy + heroOffset + heroBob),
+              heroSpriteSize,
+              s.hero.equippedCrownAccessory
+            );
+          }
+
+          if (s.showCollisionOverlay) {
+            ctx.strokeStyle = '#EF4444';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(
+              heroWorld.x - camX - HERO_COLLISION_RADIUS * TILE_PX,
+              heroWorld.y - camY - HERO_COLLISION_RADIUS * TILE_PX,
+              HERO_COLLISION_RADIUS * TILE_PX * 2,
+              HERO_COLLISION_RADIUS * TILE_PX * 2
+            );
+          }
+        },
+      });
+
+      actorQueue.sort((a, b) => a.sortY - b.sortY);
+      for (const item of actorQueue) {
+        item.draw();
+      }
+
+      // PASS 6: Overhead Level & Quest Badges (Compact & anchored cleanly above each sprite's head)
+      const NORMAL_BADGE_FONT = '700 3.8px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+      const ELITE_BADGE_FONT = '700 4.2px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+      ctx.font = NORMAL_BADGE_FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (const ent of s.entities) {
+        if (ent.defeated) continue;
+        if ((s.fogGrid[ent.y]?.[ent.x] ?? 0) === 0) continue;
+        const entDist = Math.hypot(ent.x + 0.5 - heroFloatX, ent.y + 0.5 - heroFloatY);
+        if (entDist > maxViewRadius) continue;
+        const inProximity = entDist <= proximityRadius;
+
+        const motion = getMobAsyncMotion(ent, nowMs, TILE_PX, s.prefersReducedMotion);
+        const mPos = getMobWorldPos(ent, TILE_PX, isTileWalkable);
+        const drawCx = mPos.x + motion.dx;
+        const drawCy = mPos.y + motion.dy;
+        const ey = drawCy - TILE_PX / 2 - camY;
+
+        const scaledTpl = scaleRoamingEntity(ent, s.hero.tier);
+        const displayLevel = ent.isRaid ? ent.level : (scaledTpl ? scaledTpl.level : ent.level);
+        const labelText = !inProximity
+          ? ent.isRaid
+            ? '??? ★'
+            : ent.isWorldEvent
+              ? '??? ★ EVENT'
+              : ent.isBloodMoonBossSpawn
+                ? '??? ★ BLOOD'
+                : '???'
+          : ent.isRaid
+            ? `Lv.${displayLevel} ★ RAID`
+            : ent.isWorldEvent
+              ? `Lv.${displayLevel} ★ EVENT`
+              : ent.isBloodMoonBossSpawn
+                ? `Lv.${displayLevel} ★ BLOOD`
+                : ent.isBoss
+                  ? `Lv.${displayLevel} ★`
+                  : `Lv.${displayLevel}`;
+
+        const isEliteBadge = Boolean((ent.isRaid || ent.isBoss || ent.isWorldEvent) && inProximity);
+        ctx.font = isEliteBadge ? ELITE_BADGE_FONT : NORMAL_BADGE_FONT;
+        const textW = ctx.measureText(labelText).width;
+        const boxW = Math.ceil(textW) + ((ent.isRaid || ent.isWorldEvent || ent.isBloodMoonBossSpawn) && inProximity ? 3 : ent.isBoss ? 2.5 : 2.2);
+        const boxH = (ent.isRaid || ent.isWorldEvent || ent.isBloodMoonBossSpawn) && inProximity ? 5.8 : ent.isBoss && inProximity ? 5.2 : 4.8;
+
+        // Match exact sprite render dimensions from Pass 5 so badges sit cleanly above the head
+        const actualSpriteSize = getEntityOverworldSpriteSize(ent);
+        const spriteOffset = Math.floor((TILE_PX - actualSpriteSize) / 2);
+        const breathTopShift = (motion.scaleY - 1) * actualSpriteSize;
+        const spriteTopY = ey + spriteOffset + motion.bobY + motion.jitterDy - breathTopShift;
+
+        const cx = Math.round(drawCx + motion.jitterDx * 0.65 - camX);
+        const boxX = Math.round(cx - boxW / 2);
+        const headGap = ent.isRaid || ent.isWorldEvent || ent.isBloodMoonBossSpawn ? 1.8 : 1.3;
+        const boxY = Math.round(spriteTopY - boxH - headGap);
+
+        const levelDiff = displayLevel - s.hero.level;
+        let textColor = '#4ADE80';
+        let borderColor = 'rgba(74, 222, 128, 0.55)';
+        if (!inProximity) {
+          textColor = '#64748B';
+          borderColor = 'rgba(100, 116, 139, 0.35)';
+        } else if (ent.isRaid) {
+          textColor = '#FEF08A';
+          borderColor = 'rgba(251, 191, 36, 0.98)';
+        } else if (ent.isWorldEvent) {
+          textColor = '#FDA4AF';
+          borderColor = 'rgba(244, 63, 94, 0.98)';
+        } else if (ent.isBloodMoonBossSpawn) {
+          textColor = '#FCA5A5';
+          borderColor = 'rgba(220, 38, 38, 0.96)';
+        } else if (ent.isBoss) {
+          if (ent.enemyId === 'hippocampus_boss') {
+            textColor = '#BAE6FD';
+            borderColor = 'rgba(56, 189, 248, 0.92)';
+          } else {
+            textColor = '#FDE68A';
+            borderColor = 'rgba(212, 162, 76, 0.95)';
+          }
+        } else if (levelDiff > 25) {
+          textColor = '#F87171';
+          borderColor = 'rgba(248, 113, 113, 0.65)';
+        } else if (levelDiff > 5) {
+          textColor = '#FBBF24';
+          borderColor = 'rgba(251, 191, 36, 0.65)';
+        } else if (levelDiff < -6) {
+          textColor = '#94A3B8';
+          borderColor = 'rgba(148, 163, 184, 0.48)';
+        }
+
+        ctx.fillStyle = inProximity ? 'rgba(9, 12, 18, 0.88)' : 'rgba(6, 8, 12, 0.72)';
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+        ctx.strokeStyle = '#090708';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(boxX - 0.2, boxY - 0.2, boxW + 0.4, boxH + 0.4);
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 0.55;
+        ctx.strokeRect(boxX + 0.25, boxY + 0.25, boxW - 0.5, boxH - 0.5);
+        ctx.fillStyle = textColor;
+        ctx.fillText(labelText, cx, boxY + boxH / 2 + 0.15);
+      }
+
+      // Unopened Treasure Chest Overhead Badges inside Proximity Ring
+      ctx.font = NORMAL_BADGE_FONT;
+      for (const chest of chestNodes) {
+        if ((s.hero.openedChestIds ?? []).includes(chest.id)) continue;
+        if ((s.fogGrid[chest.y]?.[chest.x] ?? 0) === 0) continue;
+        const chestDist = Math.hypot(chest.x + 0.5 - heroFloatX, chest.y + 0.5 - heroFloatY);
+        if (chestDist > proximityRadius) continue;
+        const cCenter = getCellCentroid(chest.x, chest.y, TILE_PX);
+        drawFloatingPixelBadgeWithIcon(ctx, {
+          cx: Math.round(cCenter.x - camX),
+          boxY: Math.round(cCenter.y - camY - 15),
+          boxH: 4.8,
+          label: 'Chest',
+          icon: 'star',
+          iconPrimaryHex: '#FBBF24',
+          iconHighlightHex: '#FEF9C3',
+          bgColor: 'rgba(9, 12, 18, 0.90)',
+          borderColor: 'rgba(251, 191, 36, 0.85)',
+          textColor: '#FDE68A',
+        });
+      }
+
+      // Maritime Port Floating Name Badges
+      ctx.font = ELITE_BADGE_FONT;
+      for (const pt of visiblePorts) {
+        if (pt.fog === 0) continue;
+        if (pt.dist > maxViewRadius) continue;
+        const portDef = getPortAt(pt.cell.x, pt.cell.y, s.activePorts);
+        if (!portDef) continue;
+        const inProx = pt.dist <= proximityRadius;
+        const bobY = s.prefersReducedMotion ? 0 : Math.sin(nowMs * 0.003 + pt.cell.x) * 0.85;
+        drawFloatingPixelBadgeWithIcon(ctx, {
+          cx: Math.round(pt.center.x - camX),
+          boxY: Math.round(pt.center.y - camY - 26 + bobY),
+          boxH: 5.4,
+          label: portDef.name,
+          icon: 'anchor',
+          iconPrimaryHex: inProx ? '#38BDF8' : '#7DD3FC',
+          iconHighlightHex: '#E0F2FE',
+          bgColor: inProx ? 'rgba(9, 14, 24, 0.94)' : 'rgba(6, 10, 18, 0.78)',
+          borderColor: inProx ? 'rgba(56, 189, 248, 0.95)' : 'rgba(56, 189, 248, 0.45)',
+          textColor: inProx ? '#BAE6FD' : '#7DD3FC',
+        });
+      }
+
+      // Portal Rift Overhead Badges
+      ctx.font = ELITE_BADGE_FONT;
+      for (const st of visibleStructures) {
+        if (st.cell.tile !== 'portal') continue;
+        if (st.fog === 0) continue;
+        if (st.dist > maxViewRadius) continue;
+        const pNode = s.activeNodes.find((n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y);
+        const inProx = st.dist <= proximityRadius;
+        const isHellPortal = pNode?.portalTheme === 'hell';
+        drawFloatingPixelBadgeWithIcon(ctx, {
+          cx: Math.round(st.center.x - camX),
+          boxY: Math.round(st.center.y - camY - 26),
+          boxH: 5.4,
+          label: isHellPortal
+            ? 'Hell Portal: Beelzebub (∞)'
+            : pNode?.portalTargetMap === 'world'
+              ? 'Return to Earth'
+              : 'Portal: Ancient Greece',
+          icon: 'rift',
+          iconPrimaryHex: isHellPortal ? (inProx ? '#FB923C' : '#EF4444') : inProx ? '#2DD4BF' : '#64748B',
+          iconHighlightHex: isHellPortal ? '#FEF08A' : '#ECFEFF',
+          bgColor: isHellPortal
+            ? inProx
+              ? 'rgba(69, 10, 10, 0.94)'
+              : 'rgba(28, 6, 8, 0.86)'
+            : inProx
+              ? 'rgba(9, 14, 24, 0.94)'
+              : 'rgba(6, 8, 12, 0.74)',
+          borderColor: isHellPortal
+            ? inProx
+              ? 'rgba(251, 146, 60, 0.95)'
+              : 'rgba(220, 38, 38, 0.65)'
+            : inProx
+              ? 'rgba(45, 212, 191, 0.95)'
+              : 'rgba(100, 116, 139, 0.4)',
+          textColor: isHellPortal ? (inProx ? '#FEF08A' : '#FCA5A5') : inProx ? '#5EEAD4' : '#64748B',
+        });
+      }
+
+      // Regional 20-Wave Dungeon Overhead Badges
+      ctx.font = NORMAL_BADGE_FONT;
+      for (const st of visibleStructures) {
+        if (!isDungeonEntranceTile(st.cell.tile, st.cell.biome)) continue;
+        if (st.fog === 0) continue;
+        if (st.dist > maxViewRadius) continue;
+        const dungeonDef = findDungeonAt(st.cell.x, st.cell.y, st.cell.biome, st.cell.tile);
+        if (!dungeonDef) continue;
+        const inProx = st.dist <= proximityRadius;
+        const themeMeta = getDungeonThemeMeta(dungeonDef.themeKind);
+        const rawTag =
+          dungeonDef.id === 'dungeon_ur_ziggurat'
+            ? 'Ziggurat'
+            : dungeonDef.id === 'dungeon_avebury_solstice'
+              ? 'Avebury'
+              : themeMeta.mapBadge.replace(/^⚔\s*/, '');
+        drawFloatingPixelBadgeWithIcon(ctx, {
+          cx: Math.round(st.center.x - camX),
+          boxY: Math.round(st.center.y - camY - 23.5),
+          boxH: 5.0,
+          label: rawTag,
+          icon: 'sword',
+          iconPrimaryHex: inProx ? themeMeta.mapTextHex : '#64748B',
+          iconHighlightHex: '#FFFFFF',
+          bgColor: inProx ? 'rgba(9, 12, 18, 0.92)' : 'rgba(6, 8, 12, 0.72)',
+          borderColor: inProx ? themeMeta.strokeRgba : 'rgba(100, 116, 139, 0.35)',
+          textColor: inProx ? themeMeta.mapTextHex : '#64748B',
+        });
+      }
+
+      for (const npc of questNpcs) {
+        if ((s.fogGrid[npc.y]?.[npc.x] ?? 0) === 0) continue;
+        const npcDist = Math.hypot(npc.x + 0.5 - heroFloatX, npc.y + 0.5 - heroFloatY);
+        if (npcDist > maxViewRadius) continue;
+        const inProximity = npcDist <= proximityRadius;
+
+        const nCenter = getCellCentroid(npc.x, npc.y, TILE_PX);
+        const ny = nCenter.y - TILE_PX / 2 - camY;
+        const npcSize = getNpcOverworldSpriteSize(npc.sprite);
+        const npcOffset = Math.floor((TILE_PX - npcSize) / 2);
+        const npcBob = s.prefersReducedMotion ? 0 : Math.floor(tick / 7) % 2 === 0 ? 0 : -1;
+
+        ctx.font = ELITE_BADGE_FONT;
+        const spriteTopY = ny + npcOffset + npcBob;
+        drawFloatingPixelBadgeWithIcon(ctx, {
+          cx: Math.round(nCenter.x - camX),
+          boxY: Math.round(spriteTopY - 7),
+          boxH: 5.2,
+          label: inProximity ? npc.label : '???',
+          icon: inProximity ? npc.badgeIcon : 'exclamation',
+          iconPrimaryHex: inProximity ? npc.textColor : '#64748B',
+          iconHighlightHex: '#FFFFFF',
+          bgColor: inProximity ? 'rgba(9, 12, 18, 0.90)' : 'rgba(6, 8, 12, 0.70)',
+          borderColor: inProximity ? npc.borderColor : 'rgba(100, 116, 139, 0.35)',
+          textColor: inProximity ? npc.textColor : '#64748B',
+        });
+      }
+
+      // Town Safe-Zone & Astral Spire Overhead Badges
+      ctx.font = ELITE_BADGE_FONT;
+      for (const st of visibleStructures) {
+        if (st.fog === 0 || st.dist > maxViewRadius) continue;
+        if (st.cell.tile === 'town') {
+          const safeTown = getSafeTownAt(st.cell.x, st.cell.y, s.isGreeceMap ? 'ancient_greece' : 'world');
+          if (!safeTown) continue;
+          const inProx = st.dist <= proximityRadius;
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(st.center.x - camX),
+            boxY: Math.round(st.center.y - camY - 26),
+            boxH: 5.4,
+            label: safeTown.name,
+            icon: 'shield',
+            iconPrimaryHex: inProx ? '#34D399' : '#10B981',
+            iconHighlightHex: '#D1FAE5',
+            bgColor: inProx ? 'rgba(6, 20, 16, 0.94)' : 'rgba(6, 12, 14, 0.74)',
+            borderColor: inProx ? 'rgba(52, 211, 153, 0.95)' : 'rgba(52, 211, 153, 0.42)',
+            textColor: inProx ? '#A7F3D0' : '#6EE7B7',
+          });
+        } else if (st.cell.tile === 'astral_spire' && s.hero.tier >= 10 && !s.isTownMap) {
+          const inProx = st.dist <= proximityRadius;
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(st.center.x - camX),
+            boxY: Math.round(st.center.y - camY - 28),
+            boxH: 5.4,
+            label: 'Astral Spire',
+            icon: 'diamond',
+            iconPrimaryHex: inProx ? '#E9D5FF' : '#C084FC',
+            iconHighlightHex: '#FFFFFF',
+            bgColor: inProx ? 'rgba(20, 12, 40, 0.94)' : 'rgba(12, 8, 22, 0.74)',
+            borderColor: inProx ? 'rgba(192, 132, 252, 0.95)' : 'rgba(192, 132, 252, 0.45)',
+            textColor: inProx ? '#F3E8FF' : '#C084FC',
+          });
+        } else if (s.isTownMap && st.cell.tile === 'spell_shop') {
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(st.center.x - camX),
+            boxY: Math.round(st.center.y - camY - 27),
+            boxH: 5.4,
+            label: 'Spell & Skill Shop',
+            icon: 'diamond',
+            iconPrimaryHex: '#C084FC',
+            iconHighlightHex: '#F5D0FE',
+            bgColor: 'rgba(22, 12, 38, 0.94)',
+            borderColor: 'rgba(168, 85, 247, 0.92)',
+            textColor: '#E9D5FF',
+          });
+        } else if (s.isTownMap && st.cell.tile === 'portal') {
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(st.center.x - camX),
+            boxY: Math.round(st.center.y - camY - 25),
+            boxH: 5.4,
+            label: 'Exit Town Gate',
+            icon: 'door',
+            iconPrimaryHex: '#5EEAD4',
+            iconHighlightHex: '#FDE68A',
+            bgColor: 'rgba(6, 20, 16, 0.94)',
+            borderColor: 'rgba(45, 212, 191, 0.95)',
+            textColor: '#99F6E4',
+          });
+        }
+      }
+
+      // Wandering Merchant & Caravan Ambush Badges
+      if (
+        !s.isGreeceMap &&
+        !s.isTownMap &&
+        s.wanderingMerchant &&
+        nowMs < s.wanderingMerchant.expiresAt
+      ) {
+        const mEv = s.wanderingMerchant;
+        const mFog = s.fogGrid[mEv.y]?.[mEv.x] ?? 0;
+        const mDist = Math.hypot(mEv.x + 0.5 - heroFloatX, mEv.y + 0.5 - heroFloatY);
+        if (mFog > 0 && mDist <= maxViewRadius) {
+          const mCenter = getCellCentroid(mEv.x, mEv.y, TILE_PX);
+          const inProx = mDist <= proximityRadius;
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(mCenter.x - camX),
+            boxY: Math.round(mCenter.y - camY - 22.5),
+            boxH: 5.4,
+            label: inProx ? 'Relic Peddler' : '???',
+            icon: 'diamond',
+            iconPrimaryHex: '#FBBF24',
+            iconHighlightHex: '#FEF08A',
+            bgColor: 'rgba(20, 14, 6, 0.94)',
+            borderColor: 'rgba(251, 191, 36, 0.92)',
+            textColor: '#FDE68A',
+          });
+        }
+      }
+
+      if (
+        !s.isGreeceMap &&
+        s.caravanAmbush &&
+        !s.caravanAmbush.completed &&
+        nowMs < s.caravanAmbush.expiresAt
+      ) {
+        const cEv = s.caravanAmbush;
+        const cFog = s.fogGrid[cEv.y]?.[cEv.x] ?? 0;
+        const cDist = Math.hypot(cEv.x + 0.5 - heroFloatX, cEv.y + 0.5 - heroFloatY);
+        if (cFog > 0 && cDist <= maxViewRadius) {
+          const cCenter = getCellCentroid(cEv.x, cEv.y, TILE_PX);
+          const inProx = cDist <= proximityRadius;
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(cCenter.x - camX),
+            boxY: Math.round(cCenter.y - camY - 22.5),
+            boxH: 5.4,
+            label: inProx ? 'Caravan Ambush' : '???',
+            icon: 'sword',
+            iconPrimaryHex: '#FB7185',
+            iconHighlightHex: '#FFE4E6',
+            bgColor: 'rgba(28, 8, 14, 0.94)',
+            borderColor: 'rgba(244, 63, 94, 0.92)',
+            textColor: '#FDA4AF',
+          });
+        }
+      }
+
+      ctx.restore();
+
+      // PASS 7: Atmospheric Day / Night Lighting Overlay
+      if (isNight) {
+        const isBloodMoonNight = Boolean(s.activeWeather?.nightOnly);
+        // Moonlit atmospheric filter over the overworld map & explored terrain (crimson-shifted during Blood Moon)
+        ctx.fillStyle = isBloodMoonNight
+          ? 'rgba(30, 5, 11, 0.34)'
+          : 'rgba(8, 15, 36, 0.28)';
+        ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
+
+        const hSpotX = (heroWorld.x - camX) * zoom;
+        const hSpotY = (heroWorld.y - camY) * zoom;
+        const innerR = Math.max(28, 40 * viewInfo.multiplier * (zoom / BASE_OVERWORLD_ZOOM));
+        const outerR = Math.max(135, 255 * viewInfo.multiplier * (zoom / BASE_OVERWORLD_ZOOM));
+        const grad = ctx.createRadialGradient(
+          hSpotX,
+          hSpotY,
+          innerR,
+          hSpotX,
+          hSpotY,
+          outerR
+        );
+        if (isBloodMoonNight) {
+          grad.addColorStop(0, 'rgba(252, 165, 165, 0.10)');
+          grad.addColorStop(0.48, 'rgba(92, 12, 22, 0.18)');
+          grad.addColorStop(1, 'rgba(28, 3, 7, 0.56)');
+        } else {
+          grad.addColorStop(0, 'rgba(253, 224, 150, 0.10)');
+          grad.addColorStop(0.48, 'rgba(12, 22, 52, 0.14)');
+          grad.addColorStop(1, 'rgba(4, 10, 26, 0.50)');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
+      } else {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.03)';
+        ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
+      }
+
+      // PASS 7.5: Crisp 64-Bit Dynamic Regional Weather Particle Overlay (clipped out of unexplored fog in Pass 8)
+      if (!s.perfSettings.disableWeatherOverlays && s.perfSettings.vfxQuality !== 'minimal') {
+        renderOverworldWeatherParticles(
+          ctx,
+          s.viewport.width,
+          s.viewport.height,
+          camX * zoom,
+          camY * zoom,
+          nowMs,
+          s.activeWeather,
+          s.prefersReducedMotion
+        );
+      }
+
+      // PASS 8: Pitch-Black Unexplored Blackout Shroud (prevents any tree, weather, or night-tint bleed into fog === 0)
+      if (unexploredCells.length > 0) {
+        ctx.save();
+        ctx.scale(zoom, zoom);
+        ctx.fillStyle = '#000000';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 1.3;
+        for (const uc of unexploredCells) {
+          traceCellPolygon(ctx, uc.x, uc.y, TILE_PX, camX, camY);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    };
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      stepPhysics(dt, now);
+      renderScene(Date.now());
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  const resolveInRangeInteractable = (
+    clientX: number,
+    clientY: number
+  ): {
+    hit: { tileX: number; tileY: number; trigger: () => void } | null;
+    tx: number;
+    ty: number;
+    worldX: number;
+    worldY: number;
+  } | null => {
+    const s = stateRef.current;
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? s.viewport.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? s.viewport.height / rect.height : 1;
+    const screenX = ((clientX - rect.left) * scaleX) / s.cameraZoom;
+    const screenY = ((clientY - rect.top) * scaleY) / s.cameraZoom;
+    const camX = camPosRef.current.x;
+    const camY = camPosRef.current.y;
+    const worldX = screenX + camX;
+    const worldY = screenY + camY;
+    const { x: tx, y: ty } = findPolygonAtWorldPoint(worldX, worldY, TILE_PX, s.mapCols, s.mapRows);
+
+    const viewInfo = computeHeroViewDistanceBreakdown(s.hero);
+    const proximityRadius = s.isTownMap ? 32 : PROXIMITY_INTERACT_RADIUS * viewInfo.multiplier;
+    const heroDistToTile = (wx: number, wy: number) =>
+      Math.hypot(wx + 0.5 - heroFloatRef.current.x, wy + 0.5 - heroFloatRef.current.y);
+    const isHitTileOrSprite = (
+      wx: number,
+      wy: number,
+      expandSide = 20,
+      expandTop = 28,
+      expandBottom = 16
+    ): boolean => {
+      if ((s.fogGrid[wy]?.[wx] ?? 0) === 0) return false;
+      if (heroDistToTile(wx, wy) > proximityRadius) return false;
+      if (tx === wx && ty === wy) return true;
+      const center = getCellCentroid(wx, wy, TILE_PX);
+      const sx = center.x - camX;
+      const sy = center.y - camY;
+      if (Math.hypot(screenX - sx, screenY - sy) <= TILE_PX * 0.95) return true;
+      return (
+        screenX >= sx - expandSide &&
+        screenX <= sx + expandSide &&
+        screenY >= sy - expandTop &&
+        screenY <= sy + expandBottom
+      );
+    };
+    const clearMotion = () => {
+      walkPathRef.current = [];
+      walkTargetRef.current = null;
+      heroVelRef.current = { vx: 0, vy: 0 };
+    };
+
+    // 1. Quest NPCs & Town Specialists
+    const horsemanLoc = TIER_HORSEMAN_LOCATIONS[s.hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
+    if (!s.isGreeceMap && !s.isTownMap && isHitTileOrSprite(TAWERET_LOC.x, TAWERET_LOC.y)) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: TAWERET_LOC.x,
+          tileY: TAWERET_LOC.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onOpenTaweretGuide?.();
+          },
+        },
+      };
+    }
+    if (!s.isGreeceMap && !s.isTownMap && isHitTileOrSprite(horsemanLoc.x, horsemanLoc.y)) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: horsemanLoc.x,
+          tileY: horsemanLoc.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onOpenHorsemanModal?.();
+          },
+        },
+      };
+    }
+    if (!s.isGreeceMap && !s.isTownMap && isHitTileOrSprite(VAN_HELSING_LOC.x, VAN_HELSING_LOC.y)) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: VAN_HELSING_LOC.x,
+          tileY: VAN_HELSING_LOC.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onOpenVanHelsingModal?.();
+          },
+        },
+      };
+    }
+    if (s.isTownMap) {
+      const tappedTownVanHelsing = s.activeNodes.find(
+        (n) => n.kind === 'npc' && n.id === 'van-helsing-quest' && isHitTileOrSprite(n.x, n.y)
+      );
+      if (tappedTownVanHelsing) {
+        return {
+          tx,
+          ty,
+          worldX,
+          worldY,
+          hit: {
+            tileX: tappedTownVanHelsing.x,
+            tileY: tappedTownVanHelsing.y,
+            trigger: () => {
+              clearMotion();
+              soundFx.playObelisk();
+              s.onOpenVanHelsingModal?.();
+            },
+          },
+        };
+      }
+      const tappedTownNpc = s.activeNodes.find(
+        (n) => n.kind === 'npc' && Boolean(n.townNpcRole) && isHitTileOrSprite(n.x, n.y)
+      );
+      if (tappedTownNpc) {
+        return {
+          tx,
+          ty,
+          worldX,
+          worldY,
+          hit: {
+            tileX: tappedTownNpc.x,
+            tileY: tappedTownNpc.y,
+            trigger: () => {
+              clearMotion();
+              soundFx.playMerchantBell();
+              s.onInteractTownNpc?.(tappedTownNpc);
+            },
+          },
+        };
+      }
+    }
+
+    const tappedDuelist = s.activeNodes.find(
+      (n) => n.kind === 'npc' && n.duelistId && isHitTileOrSprite(n.x, n.y)
+    );
+    if (tappedDuelist?.duelistId) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedDuelist.x,
+          tileY: tappedDuelist.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onOpenDuelistModal?.(tappedDuelist.duelistId!);
+          },
+        },
+      };
+    }
+
+    const tappedZoneQuest = s.activeNodes.find(
+      (n) => n.kind === 'npc' && n.zoneQuestId && isHitTileOrSprite(n.x, n.y)
+    );
+    if (tappedZoneQuest?.zoneQuestId) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedZoneQuest.x,
+          tileY: tappedZoneQuest.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onOpenZoneQuestModal?.(tappedZoneQuest.zoneQuestId!);
+          },
+        },
+      };
+    }
+
+    // 2. Spell & Skill Shops
+    const tappedShop = s.activeNodes.find(
+      (n) => n.kind === 'spell_shop' && isHitTileOrSprite(n.x, n.y, 22, 32, 18)
+    );
+    if (tappedShop) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedShop.x,
+          tileY: tappedShop.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onEnterShop(tappedShop.biome);
+          },
+        },
+      };
+    }
+
+    // 3. Portals (Earth <-> Greece, Hell Portal, Town Exit Gate)
+    const tappedPortal = s.activeNodes.find(
+      (n) => n.kind === 'portal' && isHitTileOrSprite(n.x, n.y, 22, 32, 18)
+    );
+    if (tappedPortal) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedPortal.x,
+          tileY: tappedPortal.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onEnterPortal?.(tappedPortal);
+          },
+        },
+      };
+    }
+
+    // 4. Obelisks, Restorative Fountains / Shrines, and Unopened Treasure Chests
+    const tappedObelisk = s.activeNodes.find(
+      (n) => n.kind === 'obelisk' && isHitTileOrSprite(n.x, n.y, 20, 32, 16)
+    );
+    if (tappedObelisk) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedObelisk.x,
+          tileY: tappedObelisk.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onActivateObelisk(
+              tappedObelisk.id,
+              tappedObelisk.x,
+              tappedObelisk.y,
+              tappedObelisk.label
+            );
+          },
+        },
+      };
+    }
+
+    const tappedShrine = s.activeNodes.find(
+      (n) => n.kind === 'shrine' && isHitTileOrSprite(n.x, n.y, 22, 28, 18)
+    );
+    if (tappedShrine) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedShrine.x,
+          tileY: tappedShrine.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onUseShrine(tappedShrine.id, tappedShrine.label);
+          },
+        },
+      };
+    }
+
+    const tappedChest = s.activeNodes.find(
+      (n) =>
+        n.kind === 'chest' &&
+        !(s.hero.openedChestIds ?? []).includes(n.id) &&
+        isHitTileOrSprite(n.x, n.y, 18, 22, 14)
+    );
+    if (tappedChest) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedChest.x,
+          tileY: tappedChest.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onOpenChest?.(tappedChest.id, tappedChest.label, tappedChest.biome);
+          },
+        },
+      };
+    }
+
+    // 5. Dynamic World Events: Wandering Relic Peddler, Caravan Ambush, Stygian Rift
+    if (
+      !s.isGreeceMap &&
+      !s.isTownMap &&
+      s.wanderingMerchant &&
+      Date.now() < s.wanderingMerchant.expiresAt &&
+      isHitTileOrSprite(s.wanderingMerchant.x, s.wanderingMerchant.y, 22, 28, 16)
+    ) {
+      const mEv = s.wanderingMerchant;
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: mEv.x,
+          tileY: mEv.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playMerchantBell();
+            s.onInteractMerchant?.();
+          },
+        },
+      };
+    }
+
+    if (
+      !s.isGreeceMap &&
+      !s.isTownMap &&
+      s.caravanAmbush &&
+      !s.caravanAmbush.completed &&
+      Date.now() < s.caravanAmbush.expiresAt &&
+      isHitTileOrSprite(s.caravanAmbush.x, s.caravanAmbush.y, 22, 28, 16)
+    ) {
+      const cEv = s.caravanAmbush;
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: cEv.x,
+          tileY: cEv.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playEncounter();
+            s.onInteractCaravanAmbush?.();
+          },
+        },
+      };
+    }
+
+    if (
+      s.hero.tier >= 10 &&
+      !s.isGreeceMap &&
+      !s.isTownMap &&
+      s.stygianRift &&
+      !s.stygianRift.completed &&
+      Date.now() < s.stygianRift.expiresAt &&
+      isHitTileOrSprite(s.stygianRift.x, s.stygianRift.y, 24, 28, 18)
+    ) {
+      const rEv = s.stygianRift;
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: rEv.x,
+          tileY: rEv.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playStygianRiftHum();
+            s.onInteractStygianRift?.();
+          },
+        },
+      };
+    }
+
+    // 6. Monsters / Bosses / Raids / Blood Moon / Celestial Event Bosses
+    const isTileWalkable = (wx: number, wy: number) => Boolean(s.mapGrid[wy]?.[wx]?.walkable);
+    const nowMs = Date.now();
+    const tappedMob = s.entities.find((ent) => {
+      if (ent.defeated) return false;
+      if ((s.fogGrid[ent.y]?.[ent.x] ?? 0) === 0) return false;
+      if (heroDistToTile(ent.x, ent.y) > proximityRadius) return false;
+      if (ent.x === tx && ent.y === ty) return true;
+
+      const mPos = getMobWorldPos(ent, TILE_PX, isTileWalkable);
+      const motion = getMobAsyncMotion(ent, nowMs, TILE_PX, s.prefersReducedMotion);
+      const mobScreenX = mPos.x + motion.dx - camX;
+      const mobScreenY = mPos.y + motion.dy - camY;
+      if (ent.isRaid) {
+        if (Math.hypot(screenX - mobScreenX, screenY - mobScreenY) <= TILE_PX * 1.15) {
+          return true;
+        }
+        return (
+          screenX >= mobScreenX - 24 &&
+          screenX <= mobScreenX + 24 &&
+          screenY >= mobScreenY - 30 &&
+          screenY <= mobScreenY + 22
+        );
+      }
+      return (
+        Math.hypot(screenX - mobScreenX, screenY - mobScreenY) <= TILE_PX * 0.85 ||
+        (screenX >= mobScreenX - 18 &&
+          screenX <= mobScreenX + 18 &&
+          screenY >= mobScreenY - 26 &&
+          screenY <= mobScreenY + 14)
+      );
+    });
+    if (tappedMob) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedMob.x,
+          tileY: tappedMob.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playEncounter();
+            s.onTriggerCombat(
+              auditEntityAtCoordinate(
+                tappedMob,
+                s.mapGrid,
+                s.hero.tier,
+                s.heroPos,
+                s.hero.level,
+                s.timeOfDay
+              )
+            );
+          },
+        },
+      };
+    }
+
+    // 7. Coastal Maritime Ports (including harbor seawall & badge)
+    const tappedPort = s.activePorts.find((port) => isHitTileOrSprite(port.x, port.y, 26, 34, 20));
+    if (tappedPort) {
+      return {
+        tx,
+        ty,
+        worldX,
+        worldY,
+        hit: {
+          tileX: tappedPort.x,
+          tileY: tappedPort.y,
+          trigger: () => {
+            clearMotion();
+            soundFx.playObelisk();
+            s.onEnterPort(tappedPort);
+          },
+        },
+      };
+    }
+
+    // 8. Special Tier 10 Landmarks, Colosseums, Safe Towns, and 20-Wave Dungeons within range
+    if (!s.isTownMap) {
+      const searchR = Math.ceil(proximityRadius) + 1;
+      for (let dy = -searchR; dy <= searchR; dy++) {
+        for (let dx = -searchR; dx <= searchR; dx++) {
+          const cxTile = s.heroPos.x + dx;
+          const cyTile = s.heroPos.y + dy;
+          const cell = s.mapGrid[cyTile]?.[cxTile];
+          if (!cell) continue;
+          if (!isHitTileOrSprite(cxTile, cyTile, 24, 34, 18)) continue;
+
+          if (s.hero.tier >= 10 && cell.tile === 'astral_spire') {
+            return {
+              tx,
+              ty,
+              worldX,
+              worldY,
+              hit: {
+                tileX: cxTile,
+                tileY: cyTile,
+                trigger: () => {
+                  clearMotion();
+                  soundFx.playGauntletAscent();
+                  s.onInteractAstralSpire?.();
+                },
+              },
+            };
+          }
+          if (s.hero.tier >= 10 && cell.tile === 'pale_bastion') {
+            return {
+              tx,
+              ty,
+              worldX,
+              worldY,
+              hit: {
+                tileX: cxTile,
+                tileY: cyTile,
+                trigger: () => {
+                  clearMotion();
+                  soundFx.playObelisk();
+                  s.onInteractPaleBastion?.();
+                },
+              },
+            };
+          }
+          if (s.hero.tier >= 10 && cell.tile === 'gates_tartarus') {
+            return {
+              tx,
+              ty,
+              worldX,
+              worldY,
+              hit: {
+                tileX: cxTile,
+                tileY: cyTile,
+                trigger: () => {
+                  clearMotion();
+                  soundFx.playBossFloorHorn();
+                  s.onInteractGatesTartarus?.();
+                },
+              },
+            };
+          }
+          if (cell.tile === 'colosseum') {
+            const col =
+              EUROPEAN_COLOSSEUMS.find(
+                (a) => Math.abs(a.x - cxTile) <= 1 && Math.abs(a.y - cyTile) <= 1
+              ) ?? EUROPEAN_COLOSSEUMS[0];
+            return {
+              tx,
+              ty,
+              worldX,
+              worldY,
+              hit: {
+                tileX: cxTile,
+                tileY: cyTile,
+                trigger: () => {
+                  clearMotion();
+                  soundFx.playColosseumGong();
+                  s.onInteractColosseum?.(col.id);
+                },
+              },
+            };
+          }
+          if (cell.tile === 'town') {
+            const safeTown = getSafeTownAt(
+              cxTile,
+              cyTile,
+              s.isGreeceMap ? 'ancient_greece' : 'world'
+            );
+            if (safeTown) {
+              return {
+                tx,
+                ty,
+                worldX,
+                worldY,
+                hit: {
+                  tileX: cxTile,
+                  tileY: cyTile,
+                  trigger: () => {
+                    clearMotion();
+                    soundFx.playObelisk();
+                    s.onInteractTown?.(safeTown.id);
+                  },
+                },
+              };
+            }
+          }
+          if (
+            isDungeonEntranceTile(cell.tile, cell.biome) &&
+            findDungeonAt(cxTile, cyTile, cell.biome, cell.tile)
+          ) {
+            return {
+              tx,
+              ty,
+              worldX,
+              worldY,
+              hit: {
+                tileX: cxTile,
+                tileY: cyTile,
+                trigger: () => {
+                  clearMotion();
+                  soundFx.playObelisk();
+                  s.onEnterDungeon?.(cxTile, cyTile, cell.biome, cell.tile);
+                },
+              },
+            };
+          }
+        }
+      }
+    }
+
+    return { tx, ty, worldX, worldY, hit: null };
+  };
+
+  const handleTapAt = (clientX: number, clientY: number) => {
+    const s = stateRef.current;
+    if (s.isModalOpen) return;
+    const resolved = resolveInRangeInteractable(clientX, clientY);
+    if (!resolved) return;
+
+    const { hit, tx, ty, worldX, worldY } = resolved;
+    pressCircleRef.current = { wx: worldX, wy: worldY, startMs: Date.now() };
+
+    if (hit) {
+      hit.trigger();
+      return;
+    }
+
+    if (tx < 0 || ty < 0 || tx >= s.mapCols || ty >= s.mapRows) return;
+    if ((s.fogGrid[ty]?.[tx] ?? 0) === 0) return;
+
+    // Smooth BFS waypoint steering to explored clicked destination (or nearest adjacent walkable tile for blocked landmarks)
+    const startTile = {
+      x: lastCommittedTileRef.current.x,
+      y: lastCommittedTileRef.current.y,
+    };
+    let destTile: { x: number; y: number } | null = null;
+    if (s.mapGrid[ty]?.[tx]?.walkable) {
+      destTile = { x: tx, y: ty };
+    } else {
+      let bestDist = Infinity;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const ax = tx + dx;
+          const ay = ty + dy;
+          if (!s.mapGrid[ay]?.[ax]?.walkable) continue;
+          if ((s.fogGrid[ay]?.[ax] ?? 0) === 0) continue;
+          const d = Math.hypot(ax - startTile.x, ay - startTile.y);
+          if (d < bestDist) {
+            bestDist = d;
+            destTile = { x: ax, y: ay };
+          }
+        }
+      }
+    }
+    if (destTile) {
+      const path = computeBfsPath(startTile, destTile);
+      if (path.length > 0) {
+        walkTargetRef.current = destTile;
+        walkPathRef.current = path;
+      }
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isModalOpen) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pointerDownRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+    dragLastRef.current = { x: e.clientX, y: e.clientY, didDrag: false };
+    isDraggingRef.current = false;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isModalOpen) return;
+    if (pointerDownRef.current && dragLastRef.current) {
+      const totalDist = Math.hypot(
+        e.clientX - pointerDownRef.current.x,
+        e.clientY - pointerDownRef.current.y
+      );
+      if (totalDist > 7) {
+        dragLastRef.current.didDrag = true;
+        isDraggingRef.current = true;
+        hoveredInteractableRef.current = null;
+        if (isHoveringInteractable) setIsHoveringInteractable(false);
+      }
+      if (dragLastRef.current.didDrag) {
+        const dxScreen = e.clientX - dragLastRef.current.x;
+        const dyScreen = e.clientY - dragLastRef.current.y;
+        const canvas = canvasRef.current;
+        const rect = canvas?.getBoundingClientRect();
+        const scaleX = rect && rect.width > 0 ? viewport.width / rect.width : 1;
+        const scaleY = rect && rect.height > 0 ? viewport.height / rect.height : 1;
+        const worldDx = -(dxScreen * scaleX) / cameraZoom;
+        const worldDy = -(dyScreen * scaleY) / cameraZoom;
+        onChangeCameraPan((prev) =>
+          clampCameraPan({ x: prev.x + worldDx, y: prev.y + worldDy }, heroPos, mapCols, mapRows)
+        );
+      }
+      dragLastRef.current.x = e.clientX;
+      dragLastRef.current.y = e.clientY;
+      return;
+    }
+
+    if (e.pointerType === 'mouse') {
+      const resolved = resolveInRangeInteractable(e.clientX, e.clientY);
+      const nextHit = resolved?.hit ?? null;
+      hoveredInteractableRef.current = nextHit ? { x: nextHit.tileX, y: nextHit.tileY } : null;
+      const shouldHover = Boolean(nextHit);
+      if (shouldHover !== isHoveringInteractable) {
+        setIsHoveringInteractable(shouldHover);
+      }
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    isDraggingRef.current = false;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    if (isModalOpen) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const start = pointerDownRef.current;
+    const wasDrag = dragLastRef.current?.didDrag ?? false;
+    pointerDownRef.current = null;
+    dragLastRef.current = null;
+    if (wasDrag) return;
+    if (start) {
+      const dragDist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      if (dragDist > 10) return;
+    }
+    handleTapAt(e.clientX, e.clientY);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    isDraggingRef.current = false;
+    pointerDownRef.current = null;
+    dragLastRef.current = null;
+    hoveredInteractableRef.current = null;
+    if (isHoveringInteractable) setIsHoveringInteractable(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handlePointerLeave = () => {
+    hoveredInteractableRef.current = null;
+    if (isHoveringInteractable) setIsHoveringInteractable(false);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (isModalOpen) return;
+    const delta = e.deltaY < 0 ? 0.14 : -0.14;
+    onChangeCameraZoom((prev) => {
+      const next = Math.round((prev + delta) * 100) / 100;
+      return Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, next));
+    });
+  };
+
+  return (
+    <div ref={containerRef} className="w-full h-full relative overflow-hidden bg-[#000000]">
+      <canvas
+        ref={canvasRef}
+        width={Math.round(viewport.width * viewport.dpr)}
+        height={Math.round(viewport.height * viewport.dpr)}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onPointerLeave={handlePointerLeave}
+        onWheel={handleWheel}
+        style={{ touchAction: 'none' }}
+        className={`w-full h-full block select-none ${
+          isHoveringInteractable
+            ? 'cursor-pointer active:cursor-grabbing'
+            : 'cursor-grab active:cursor-grabbing'
+        }`}
+        aria-label="Pangaea Aeterna Fullscreen Overworld"
+      />
+    </div>
+  );
+}

@@ -1,0 +1,1265 @@
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import {
+  SAFE_TOWNS,
+  SHRINE_BLESSING_CATALOG,
+  SafeTownDef,
+  WANDERING_PEDDLER_STOCK,
+  buildGauntletEncounterSpec,
+  getActiveShrineRemainingSec,
+  getGauntletBossTemplateFallback,
+} from '../data/explorationGauntletData';
+import { ENEMY_BESTIARY, STATUS_EFFECT_CATALOG } from '../data/combatData';
+import { CAMPAIGN_QUESTS, VAN_HELSING_BLOOD_MAGE_QUEST, ZONE_QUEST_NPCS_BY_ID } from '../data/questData';
+import {
+  ActiveShrineBuffs,
+  CaravanAmbushState,
+  GauntletRunState,
+  HeroBuildState,
+  ShrineBuffId,
+  WanderingMerchantState,
+} from '../types/game';
+import { BIOMES } from '../data/worldData';
+import type { SpriteKey } from '../utils/pixelSprites';
+import { PixelSprite } from './PixelSprite';
+import {
+  PixelAmbushWagonIcon,
+  PixelAstralSpireIcon,
+  PixelBuffAuraIcon,
+  PixelCheckSealIcon,
+  PixelCrownIcon,
+  PixelEncyclopaediaIcon,
+  PixelEquipmentIcon,
+  PixelExitGateIcon,
+  PixelGoldCoinIcon,
+  PixelHeartVitalIcon,
+  PixelLockPadlockIcon,
+  PixelLootChestIcon,
+  PixelObeliskMonolithIcon,
+  PixelPeddlerWagonIcon,
+  PixelResetCompassIcon,
+  PixelScrollQuillIcon,
+  PixelShrineStatueIcon,
+  PixelSkillRoleIcon,
+  PixelSoulFlameIcon,
+  PixelStoreStallIcon,
+  PixelStygianRiftIcon,
+  PixelTimerHourglassIcon,
+  PixelTownHallCrestIcon,
+} from './PixelUiIcons';
+
+// =============================================================================
+// 64-BIT PIXEL EMBLEMS FOR LANDMARKS, SHRINES, TOWNS, MERCHANTS & ASTRAL SPIRE
+// =============================================================================
+
+export function ShrineSvg64({ className = 'w-12 h-12 shrink-0', onCooldown = false }: { className?: string; onCooldown?: boolean }) {
+  return <PixelShrineStatueIcon className={className} onCooldown={onCooldown} />;
+}
+
+export function ObeliskSvg64({ className = 'w-12 h-12 shrink-0', activated = false }: { className?: string; activated?: boolean }) {
+  return <PixelObeliskMonolithIcon className={className} activated={activated} />;
+}
+
+export function TownBannerSvg64({ className = 'w-12 h-12 shrink-0' }: { className?: string }) {
+  return <PixelTownHallCrestIcon className={className} />;
+}
+
+export function PeddlerCartSvg64({ className = 'w-12 h-12 shrink-0' }: { className?: string }) {
+  return <PixelPeddlerWagonIcon className={className} />;
+}
+
+export function CaravanAmbushSvg64({ className = 'w-12 h-12 shrink-0' }: { className?: string }) {
+  return <PixelAmbushWagonIcon className={className} />;
+}
+
+export function AstralSpireSvg64({ className = 'w-12 h-12 shrink-0' }: { className?: string }) {
+  return <PixelAstralSpireIcon className={className} />;
+}
+
+function getTownSupplySprite(
+  id: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune'
+): SpriteKey {
+  switch (id) {
+    case 'potion':
+      return 'item_health_potion';
+    case 'mana':
+      return 'item_mana_potion';
+    case 'cleansing':
+      return 'item_cleansing_potion';
+    case 'view_potion':
+      return 'item_view_potion';
+    case 'torch':
+      return 'item_torch';
+    case 'boss_rune':
+    default:
+      return 'item_boss_rune';
+  }
+}
+
+function getPeddlerOfferSprite(item: (typeof WANDERING_PEDDLER_STOCK)[number]): SpriteKey {
+  if (item.skinId) return item.skinId as SpriteKey;
+  switch (item.kind) {
+    case 'view_potion':
+      return 'item_view_potion';
+    case 'cleansing_potion':
+      return 'item_cleansing_potion';
+    case 'raid_rune_t5':
+      return 'item_raid_rune';
+    case 'boss_rune':
+    default:
+      return 'item_boss_rune';
+  }
+}
+
+function formatCountdown(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+// =============================================================================
+// 1. ASTRAL & MYTHIC SHRINE BLESSING MODAL
+// =============================================================================
+
+export function ShrineChoiceModal({
+  shrineLabel,
+  nodeId,
+  hero,
+  shrineCooldownUntil,
+  activeShrineBuffs,
+  nowMs,
+  onActivateBlessing,
+  onClose,
+}: {
+  shrineLabel: string;
+  nodeId: string;
+  hero: HeroBuildState;
+  shrineCooldownUntil?: number;
+  activeShrineBuffs: ActiveShrineBuffs;
+  nowMs: number;
+  onActivateBlessing: (nodeId: string, buffId: ShrineBuffId) => void;
+  onClose: () => void;
+}) {
+  const shrineCooldownLeftSec =
+    shrineCooldownUntil && shrineCooldownUntil > nowMs
+      ? Math.ceil((shrineCooldownUntil - nowMs) / 1000)
+      : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="rpg-frame-bronze w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <ShrineSvg64 className="w-14 h-14 shrink-0" onCooldown={shrineCooldownLeftSec > 0} />
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#38BDF8]">
+                Astral &amp; Mythic Shrine · Vitals Restored
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words">{shrineLabel}</h2>
+              <p className="text-xs text-[#C8BEB4]">
+                Your HP, Resource, and respawn anchor are restored. Offer a tithe for a 10-minute Shrine Blessing.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close Shrine Modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {shrineCooldownLeftSec > 0 && (
+          <div className="rounded-xl bg-[#1E293B]/60 border border-[#38BDF8]/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+            <span className="text-[#BAE6FD] font-semibold">
+              This Shrine’s ley-basin is recharging its cooldown ring.
+            </span>
+            <span className="font-mono font-bold text-[#38BDF8] tabular-nums">
+              {formatCountdown(shrineCooldownLeftSec)}
+            </span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3">
+          {SHRINE_BLESSING_CATALOG.map((spec) => {
+            const activeLeft = getActiveShrineRemainingSec(activeShrineBuffs, spec.id, nowMs);
+            const goldShort = Boolean(spec.goldCost && hero.gold < spec.goldCost);
+            const hpTooLow = Boolean(spec.hpSacrificePct && hero.hp <= 1);
+            const disabled = shrineCooldownLeftSec > 0 || goldShort || hpTooLow;
+
+            return (
+              <div
+                key={spec.id}
+                className="rpg-frame-stone rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                style={{ borderColor: activeLeft > 0 ? spec.accentHex : undefined }}
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-[#F5F1ED]" style={{ color: spec.accentHex }}>
+                      {spec.name}
+                    </h3>
+                    {activeLeft > 0 && (
+                      <span className="text-[11px] font-mono font-bold text-[#34D399] tabular-nums inline-flex items-center gap-1">
+                        <PixelTimerHourglassIcon className="w-3.5 h-3.5 shrink-0" /> Active {formatCountdown(activeLeft)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#E2DBD4]">{spec.effectSummary}</p>
+                  <p className="text-[11px] font-mono text-[#A69C96]">{spec.subtitle}</p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onActivateBlessing(nodeId, spec.id)}
+                  className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold border shrink-0 transition-colors ${
+                    disabled
+                      ? 'bg-[#171314] border-white/10 text-[#6B625D] cursor-not-allowed'
+                      : 'rpg-btn-gold cursor-pointer'
+                  }`}
+                >
+                  Offer {spec.costLabel}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 2. SAFE-ZONE TOWN MODAL (INN, QUEST GIVER & MERCHANT SHOP)
+// =============================================================================
+
+export function TownSafeZoneModal({
+  town,
+  hero,
+  onRestAtInn,
+  onBuyTownItem,
+  onOpenZoneQuest,
+  onOpenCampaignQuests,
+  onOpenSpellShop,
+  onClose,
+}: {
+  town: SafeTownDef;
+  hero: HeroBuildState;
+  onRestAtInn: (townName: string) => void;
+  onBuyTownItem: (itemKind: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune', cost: number) => void;
+  onOpenZoneQuest: (zoneQuestId: string) => void;
+  onOpenCampaignQuests: () => void;
+  onOpenSpellShop: () => void;
+  onClose: () => void;
+}) {
+  const [restFeedback, setRestFeedback] = useState<string | null>(null);
+  const zoneQuestDef = town.questNpcId && town.questNpcId !== 'van_helsing' ? ZONE_QUEST_NPCS_BY_ID[town.questNpcId] : null;
+  const campaignQuest = town.campaignQuestFocus
+    ? town.campaignQuestFocus === 'quest_t7_van_helsing_blood_mage'
+      ? VAN_HELSING_BLOOD_MAGE_QUEST
+      : CAMPAIGN_QUESTS.find((q) => q.id === town.campaignQuestFocus)
+    : undefined;
+
+  const townSupplies: {
+    id: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune';
+    name: string;
+    desc: string;
+    cost: number;
+    owned: number;
+  }[] = [
+    { id: 'potion', name: 'Health Potion', desc: 'Restores 50% HP inside or outside combat.', cost: 40, owned: hero.potions ?? 0 },
+    { id: 'mana', name: 'Mana / Spirit Draft', desc: 'Restores 55% Class Resource.', cost: 45, owned: hero.manaPotions ?? 0 },
+    { id: 'cleansing', name: 'Cleansing Potion', desc: 'Purges all active debuffs (Burn, Blind, Armor Break, Poison, Maim).', cost: 85, owned: hero.cleansingPotions ?? 0 },
+    { id: 'view_potion', name: 'Hawk-Eye Elixir', desc: '+2 Fog-of-War View Distance for 3 min.', cost: 80, owned: hero.viewDistancePotions ?? 0 },
+    { id: 'torch', name: 'Storm-Oil Torch', desc: '+1 View Distance & illuminates night patrols.', cost: 35, owned: hero.torches ?? 0 },
+    { id: 'boss_rune', name: 'Regional Boss Rune', desc: 'Summons an elite biome boss onto the overworld.', cost: 340, owned: hero.bossRunes ?? 0 },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="rpg-frame-bronze w-full max-w-3xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <TownBannerSvg64 className="w-14 h-14 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#34D399]">
+                Safe Zone Sanctuary · Zero Monster Spawns
+              </p>
+              <h2 className="text-lg sm:text-2xl font-bold text-[#F6E2B3] break-words">
+                {town.name}
+              </h2>
+              <p className="text-xs text-[#C8BEB4]">{town.subtitle} — {BIOMES[town.biomeId]?.countryLabel}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Leave Town"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <p className="text-xs text-[#D6CEC6] bg-[#161213] border border-white/10 rounded-xl px-3.5 py-2.5">
+          {town.loreSummary}
+        </p>
+
+        {/* Hearth & NPC Quest Givers */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rpg-frame-stone rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[#F59E0B] inline-flex items-center gap-1.5">
+                <PixelHeartVitalIcon className="w-4 h-4 shrink-0" /> Town Hearth &amp; Inn
+              </span>
+              <span className="text-[11px] font-mono text-[#34D399]">Free Sanctuary</span>
+            </div>
+            <p className="text-xs text-[#E2DBD4]">
+              <strong className="text-[#F6E2B3]">{town.innkeeperName}</strong> tends the hearthfire. Resting restores 100% HP &amp; Resource and clears overworld afflictions.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onRestAtInn(town.name);
+                setRestFeedback(`Rested at ${town.name}: 100% HP & Resource restored.`);
+              }}
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl rpg-btn-sage text-xs font-bold cursor-pointer"
+            >
+              Rest at {town.name} Inn (100% Restore)
+            </button>
+            {restFeedback && (
+              <p className="text-[11px] font-mono text-[#6EE7B7] flex items-center gap-1">
+                <PixelCheckSealIcon className="w-3.5 h-3.5 shrink-0" /> {restFeedback}
+              </p>
+            )}
+          </div>
+
+          <div className="rpg-frame-stone rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[#38BDF8] inline-flex items-center gap-1.5">
+                <PixelScrollQuillIcon className="w-4 h-4 shrink-0" /> Town Quest Giver
+              </span>
+              <span className="text-[11px] font-mono text-[#C8BEB4]">{town.questNpcName}</span>
+            </div>
+            {zoneQuestDef ? (
+              <>
+                <p className="text-xs text-[#E2DBD4] line-clamp-2">{zoneQuestDef.greeting}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenZoneQuest(zoneQuestDef.id);
+                    }}
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl rpg-btn-gold text-xs font-bold cursor-pointer"
+                  >
+                    Speak with {zoneQuestDef.npcName}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenCampaignQuests();
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#1D1819] border border-white/15 hover:border-[#D4A24C]/50 text-xs font-semibold text-[#E2DBD4] cursor-pointer"
+                  >
+                    Quests
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-[#E2DBD4]">
+                  {campaignQuest?.description ?? 'Consult regional Guild Envoys and bounty boards.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCampaignQuests();
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2 rounded-xl rpg-btn-gold text-xs font-bold cursor-pointer"
+                >
+                  Open Town Quest Ledger
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Town Merchant & Regional Skill Archive */}
+        <div className="rpg-frame-stone rounded-xl p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#F6E2B3] inline-flex items-center gap-1.5">
+                <PixelStoreStallIcon className="w-4 h-4 shrink-0" /> {town.merchantName} — Town Provisioner
+              </h3>
+              <p className="text-[11px] text-[#A69C96]">
+                Gold Purse: <span className="font-mono font-bold text-[#FBBF24] tabular-nums">{hero.gold.toLocaleString()} G</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSpellShop();
+              }}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#271C3A] hover:bg-[#352550] border border-[#A855F7]/50 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <PixelEncyclopaediaIcon className="w-4 h-4 shrink-0" /> Regional Spell &amp; Skill Archive
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {townSupplies.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl bg-[#141011] border border-white/10 p-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-[#0D1017] border border-white/10 flex items-center justify-center shrink-0">
+                    <PixelSprite sprite={getTownSupplySprite(item.id)} size={26} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F5F1ED]">
+                      {item.name} <span className="font-mono text-[10px] text-[#A69C96]">({item.owned} owned)</span>
+                    </p>
+                    <p className="text-[11px] text-[#B5AAA4] leading-snug">{item.desc}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={hero.gold < item.cost}
+                  onClick={() => onBuyTownItem(item.id, item.cost)}
+                  className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold font-mono shrink-0 tabular-nums border ${
+                    hero.gold < item.cost
+                      ? 'bg-[#171314] border-white/10 text-[#6B625D] cursor-not-allowed'
+                      : 'rpg-btn-gold cursor-pointer'
+                  }`}
+                >
+                  {item.cost} G
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 2B. TOWN INNKEEPER & PROVISIONER NPC MODALS (INSIDE WALKABLE TOWNS)
+// =============================================================================
+
+export function TownInnkeeperModal({
+  town,
+  hero,
+  onRestAtInn,
+  onClose,
+}: {
+  town: SafeTownDef;
+  hero: HeroBuildState;
+  onRestAtInn: (townName: string) => void;
+  onClose: () => void;
+}) {
+  const [restFeedback, setRestFeedback] = useState<string | null>(null);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="rpg-frame-bronze w-full max-w-lg rounded-2xl p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <TownBannerSvg64 className="w-12 h-12 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono text-[#F59E0B]">
+                {town.name} Hearth &amp; Inn · Free Sanctuary
+              </p>
+              <h2 className="text-lg font-bold text-[#F6E2B3] break-words">
+                {town.innkeeperName}
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close Inn Dialog"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <p className="text-xs text-[#E2DBD4] bg-[#161213] border border-white/10 rounded-xl px-3.5 py-2.5 leading-relaxed">
+          “Welcome inside the walls of {town.name}. Warm yourself by the hearth—resting here restores 100% HP and Class Resource, purges all afflictions, and saves your journey.”
+        </p>
+
+        <div className="flex items-center justify-between text-xs font-mono text-[#C8BEB4] px-1 tabular-nums">
+          <span>
+            Current HP: <strong className="text-[#F5F1ED]">{hero.hp}</strong> / {hero.maxHp}
+          </span>
+          <span>
+            Afflictions:{' '}
+            <strong className="text-[#6EE7B7]">
+              {(hero.overworldAfflictions ?? []).length}
+            </strong>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onRestAtInn(town.name);
+            setRestFeedback(`Rested at ${town.name}: 100% HP & Resource restored and saved.`);
+          }}
+          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl rpg-btn-sage text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2"
+        >
+          <PixelHeartVitalIcon className="w-4 h-4 shrink-0" />
+          <span>Rest at Hearth (100% Restore &amp; Save)</span>
+        </button>
+
+        {restFeedback && (
+          <p className="text-[11px] font-mono text-[#6EE7B7] flex items-center gap-1.5">
+            <PixelCheckSealIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>{restFeedback}</span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function TownProvisionerModal({
+  town,
+  hero,
+  onBuyTownItem,
+  onOpenSpellShop,
+  onClose,
+}: {
+  town: SafeTownDef;
+  hero: HeroBuildState;
+  onBuyTownItem: (
+    itemKind: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune',
+    cost: number
+  ) => void;
+  onOpenSpellShop: () => void;
+  onClose: () => void;
+}) {
+  const townSupplies: {
+    id: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune';
+    name: string;
+    desc: string;
+    cost: number;
+    owned: number;
+  }[] = [
+    { id: 'potion', name: 'Health Potion', desc: 'Restores 50% HP inside or outside combat.', cost: 40, owned: hero.potions ?? 0 },
+    { id: 'mana', name: 'Mana / Spirit Draft', desc: 'Restores 55% Class Resource.', cost: 45, owned: hero.manaPotions ?? 0 },
+    { id: 'cleansing', name: 'Cleansing Potion', desc: 'Purges all active debuffs (Burn, Blind, Armor Break, Poison, Maim).', cost: 85, owned: hero.cleansingPotions ?? 0 },
+    { id: 'view_potion', name: 'Hawk-Eye Elixir', desc: '+2 Fog-of-War View Distance for 3 min.', cost: 80, owned: hero.viewDistancePotions ?? 0 },
+    { id: 'torch', name: 'Storm-Oil Torch', desc: '+1 View Distance & illuminates night patrols.', cost: 35, owned: hero.torches ?? 0 },
+    { id: 'boss_rune', name: 'Regional Boss Rune', desc: 'Summons an elite biome boss onto the overworld.', cost: 340, owned: hero.bossRunes ?? 0 },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="rpg-frame-bronze w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <TownBannerSvg64 className="w-12 h-12 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono text-[#D4A24C]">
+                {town.name} Market · Town Provisioner
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words">
+                {town.merchantName}
+              </h2>
+              <p className="text-xs text-[#A69C96] tabular-nums">
+                Gold Purse:{' '}
+                <strong className="font-mono text-[#FBBF24]">
+                  {hero.gold.toLocaleString()} G
+                </strong>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Leave Market"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {townSupplies.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl bg-[#141011] border border-white/10 p-3 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#0D1017] border border-white/10 flex items-center justify-center shrink-0">
+                  <PixelSprite sprite={getTownSupplySprite(item.id)} size={26} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#F5F1ED]">
+                    {item.name}{' '}
+                    <span className="font-mono text-[10px] text-[#A69C96] tabular-nums">
+                      ({item.owned} owned)
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-[#B5AAA4] leading-snug">{item.desc}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={hero.gold < item.cost}
+                onClick={() => onBuyTownItem(item.id, item.cost)}
+                className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold font-mono shrink-0 tabular-nums border ${
+                  hero.gold < item.cost
+                    ? 'bg-[#171314] border-white/10 text-[#6B625D] cursor-not-allowed'
+                    : 'rpg-btn-gold cursor-pointer'
+                }`}
+              >
+                {item.cost} G
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/10">
+          <p className="text-[11px] text-[#A69C96]">
+            Looking for regional scrolls or pets? Visit the Arcane Scriptorium across the plaza.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSpellShop();
+            }}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#271C3A] hover:bg-[#352550] border border-[#A855F7]/50 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <PixelEncyclopaediaIcon className="w-4 h-4 shrink-0" /> Spell Shop
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function TownWaystoneModal({
+  currentTown,
+  discoveredTownIds,
+  onTeleportToTown,
+  onExitToOverworld,
+  onClose,
+}: {
+  currentTown: SafeTownDef;
+  discoveredTownIds: string[];
+  onTeleportToTown: (townId: string) => void;
+  onExitToOverworld: () => void;
+  onClose: () => void;
+}) {
+  const discoveredSet = new Set(['town_londinium', ...discoveredTownIds]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="rpg-frame-bronze w-full max-w-3xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-[#0A1F26] border border-teal-400/50 flex items-center justify-center shrink-0">
+              <PixelStygianRiftIcon className="w-9 h-9" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono text-teal-300 uppercase tracking-wider">
+                Astral Town Waystone · Instant Fast Travel
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words">
+                Sanctuary Network ({discoveredSet.size}/{SAFE_TOWNS.length} Discovered)
+              </h2>
+              <p className="text-xs text-[#A69C96]">
+                Channel the Waystone inside <strong className="text-[#F6E2B3]">{currentTown.name}</strong> to warp instantaneously between discovered regional Safe Towns.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close Waystone"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {SAFE_TOWNS.map((t) => {
+            const isHere = t.id === currentTown.id;
+            const isDiscovered = discoveredSet.has(t.id);
+            const biomeMeta = BIOMES[t.biomeId];
+            return (
+              <div
+                key={t.id}
+                className={`rounded-xl p-3 border flex items-center justify-between gap-2.5 ${
+                  isHere
+                    ? 'bg-[#0C2621] border-teal-400/70'
+                    : isDiscovered
+                      ? 'bg-[#121620] border-[#D4A24C]/35'
+                      : 'bg-[#0C0E14] border-white/10 opacity-60'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs font-bold text-[#F5F1ED] truncate">{t.name}</p>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/40 text-teal-300">
+                      T{biomeMeta?.tierRange?.[0] ?? 1}–{biomeMeta?.tierRange?.[1] ?? 10}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#B5AAA4] truncate">
+                    {biomeMeta?.countryLabel ?? t.subtitle} · ({t.centerX}, {t.centerY})
+                  </p>
+                </div>
+
+                {isHere ? (
+                  <span className="px-2.5 py-1.5 rounded-lg bg-teal-500/15 border border-teal-400/50 text-[10px] font-mono font-bold text-teal-200 shrink-0">
+                    Current
+                  </span>
+                ) : isDiscovered ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onTeleportToTown(t.id);
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg rpg-btn-gold text-[11px] font-mono font-bold shrink-0 cursor-pointer"
+                  >
+                    Teleport
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/40 border border-white/10 text-[10px] font-mono text-[#7C8594] shrink-0">
+                    <PixelLockPadlockIcon className="w-3 h-3" /> Uncharted
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+          <p className="text-[11px] text-[#A69C96]">
+            Discover new Towns on the Earth World map to attune their Waystones permanently.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onExitToOverworld();
+            }}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0A2622] hover:bg-[#0F3530] border border-teal-400/60 text-xs font-bold text-teal-200 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <PixelExitGateIcon className="w-4 h-4 shrink-0" /> Step Outside Gate ({currentTown.centerX}, {currentTown.centerY + 1})
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 3. WANDERING RELIC PEDDLER MODAL
+// =============================================================================
+
+export function WanderingPeddlerModal({
+  merchant,
+  hero,
+  nowMs,
+  onBuyOffer,
+  onClose,
+}: {
+  merchant: WanderingMerchantState;
+  hero: HeroBuildState;
+  nowMs: number;
+  onBuyOffer: (offerId: string) => void;
+  onClose: () => void;
+}) {
+  const timeRemainingSec = Math.max(0, Math.ceil((merchant.expiresAt - nowMs) / 1000));
+  const ownedSkins = new Set(hero.unlockedMerchantSkins ?? []);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="rpg-frame-bronze w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <PeddlerCartSvg64 className="w-14 h-14 shrink-0" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[#C084FC]">
+                  Rare Timed Caravan · {BIOMES[merchant.biomeId]?.countryLabel}
+                </p>
+                <span className="text-[11px] font-mono text-[#FBBF24] tabular-nums inline-flex items-center gap-1">
+                  <PixelTimerHourglassIcon className="w-3.5 h-3.5 shrink-0" /> {formatCountdown(timeRemainingSec)}
+                </span>
+              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words">{merchant.name}</h2>
+              <p className="text-xs text-[#C8BEB4]">
+                Purse: <span className="font-mono font-bold text-[#FBBF24] tabular-nums">{hero.gold.toLocaleString()} G</span> · Exclusive European garments &amp; astral drafts.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close Peddler Shop"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {WANDERING_PEDDLER_STOCK.map((item) => {
+            const alreadyOwnedSkin = Boolean(item.skinId && ownedSkins.has(item.skinId));
+            const boughtThisSpawn = merchant.purchasedIds.includes(item.id);
+            const cantAfford = hero.gold < item.goldCost;
+            const disabled = alreadyOwnedSkin || boughtThisSpawn || cantAfford;
+
+            return (
+              <div
+                key={item.id}
+                className="rpg-frame-stone rounded-xl p-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-lg bg-[#0D1017] border border-[#D4A24C]/40 flex items-center justify-center shrink-0">
+                    <PixelSprite sprite={getPeddlerOfferSprite(item)} size={34} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-[#F5F1ED]">{item.name}</span>
+                      {item.kind === 'skin' && (
+                        <span className="text-[10px] font-mono uppercase text-[#C084FC]">Wardrobe</span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#B5AAA4]">{item.description}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onBuyOffer(item.id)}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold font-mono shrink-0 tabular-nums border ${
+                    alreadyOwnedSkin || boughtThisSpawn
+                      ? 'bg-[#11241B] border-[#34D399]/35 text-[#6EE7B7] cursor-default'
+                      : cantAfford
+                        ? 'bg-[#171314] border-white/10 text-[#6B625D] cursor-not-allowed'
+                        : 'rpg-btn-gold cursor-pointer'
+                  }`}
+                >
+                  {alreadyOwnedSkin ? 'Unlocked' : boughtThisSpawn ? 'Purchased' : `${item.goldCost} G`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 4. CARAVAN AMBUSH EVENT MODAL
+// =============================================================================
+
+export function CaravanAmbushModal({
+  ambush,
+  nowMs,
+  onStartAmbushWave,
+  onClose,
+}: {
+  ambush: CaravanAmbushState;
+  nowMs: number;
+  onStartAmbushWave: () => void;
+  onClose: () => void;
+}) {
+  const timeLeft = Math.max(0, Math.ceil((ambush.expiresAt - nowMs) / 1000));
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="rpg-frame-bronze w-full max-w-lg rounded-2xl p-4 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <CaravanAmbushSvg64 className="w-14 h-14 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#F87171]">
+                Caravan Ambush · Wave {ambush.wave} of 2
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3]">{ambush.title}</h2>
+              <p className="text-xs text-[#C8BEB4] tabular-nums">
+                Expires in {formatCountdown(timeLeft)} · {BIOMES[ambush.biomeId]?.countryLabel}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Leave Ambush"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="rpg-frame-stone rounded-xl p-3.5 space-y-2 text-xs text-[#E2DBD4]">
+          <p>
+            Raiders have cornered an unescorted supply convoy! Defeat <strong>2 consecutive waves</strong> without retreating to claim full salvage honors.
+          </p>
+          <div className="flex flex-wrap items-center gap-4 pt-1 font-mono text-[11px]">
+            <span className="text-[#FBBF24] inline-flex items-center gap-1.5 tabular-nums">
+              <PixelGoldCoinIcon className="w-4 h-4 shrink-0" /> 2× Gold (+{ambush.goldBounty} G Bounty)
+            </span>
+            <span className="text-[#38BDF8] inline-flex items-center gap-1">
+              <PixelLootChestIcon className="w-3.5 h-3.5 shrink-0" /> Guaranteed Rare+ Gear Drop
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1A1617] border border-white/15 text-xs font-semibold text-[#C8BEB4] cursor-pointer"
+          >
+            Ignore
+          </button>
+          <button
+            type="button"
+            onClick={onStartAmbushWave}
+            className="min-h-[44px] px-5 py-2 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <PixelEquipmentIcon className="w-4 h-4 shrink-0" /> Defend Caravan (Wave {ambush.wave}/2)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 5. SHATTERED GAUNTLET (ASTRAL SPIRE & SANCTUARY BOON MODAL)
+// =============================================================================
+
+export type SanctuaryBoonChoice =
+  | { kind: 'spring' }
+  | { kind: 'blessing'; stat: 'damagePct' | 'dodgePct' | 'maxWardPct' }
+  | { kind: 'gamble' };
+
+export function ShatteredGauntletModal({
+  hero,
+  runState,
+  onStartNewRun,
+  onFightCurrentFloor,
+  onChooseSanctuaryBoon,
+  onAbandonRun,
+  onClose,
+}: {
+  hero: HeroBuildState;
+  runState: GauntletRunState | null;
+  onStartNewRun: (startFloor?: number) => void;
+  onFightCurrentFloor: () => void;
+  onChooseSanctuaryBoon: (choice: SanctuaryBoonChoice) => void;
+  onAbandonRun: () => void;
+  onClose: () => void;
+}) {
+  const [selectedBlessingStat, setSelectedBlessingStat] = useState<'damagePct' | 'dodgePct' | 'maxWardPct'>('damagePct');
+  const highestFloor = Math.max(hero.gauntletHighestFloor ?? 0, runState?.active ? Math.max(0, runState.floor - 1) : 0);
+  const currentFloor = runState?.active ? runState.floor : 1;
+  const spec = buildGauntletEncounterSpec(currentFloor);
+  const bossTpl = spec.isBossFloor ? ENEMY_BESTIARY[spec.enemyId] ?? getGauntletBossTemplateFallback(spec.enemyId) : null;
+  const carryover = runState?.carryover;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="rpg-frame-bronze w-full max-w-3xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <AstralSpireSvg64 className="w-14 h-14 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#C084FC]">
+                Astral Spire · Endless Tower Mode (Floors 1 – 100+)
+              </p>
+              <h2 className="text-lg sm:text-2xl font-bold text-[#F6E2B3]">
+                The Shattered Gauntlet
+              </h2>
+              <p className="text-xs text-[#C8BEB4] tabular-nums">
+                Highest Floor Reached: <strong className="text-[#FDE047]">Floor {highestFloor}</strong> · Persistent HP, Mana, Ward, Buffs &amp; Debuffs carry between floors.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close Shattered Gauntlet"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Active 5th-Floor Sanctuary Choice Modal */}
+        {runState?.active && runState.awaitingSanctuaryChoice ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-[#171226] border border-[#C084FC]/50 p-4 space-y-1">
+              <p className="text-xs font-mono uppercase tracking-wider text-[#E9D5FF]">
+                Sanctuary Altar · Milestone Cleared (Entering Floor {runState.floor})
+              </p>
+              <h3 className="text-base font-bold text-[#F6E2B3]">Choose 1 Sanctuary Boon Before Ascending</h3>
+              <p className="text-xs text-[#C8BEB4]">
+                Every 5th floor opens an Astral Sanctuary. Choose wisely—your carried-over debuffs and vitals persist unless cleansed.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* 1. Restorative Spring */}
+              <div className="rpg-frame-stone rounded-xl p-4 flex flex-col justify-between gap-3 border-[#34D399]/40">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-mono uppercase text-[#34D399] inline-flex items-center gap-1.5">
+                    <PixelHeartVitalIcon className="w-4 h-4 shrink-0" /> 1. Restorative Spring
+                  </p>
+                  <h4 className="text-sm font-bold text-[#F5F1ED]">Astral Rejuvenation</h4>
+                  <p className="text-xs text-[#C8BEB4] leading-relaxed">
+                    Restore <strong>60% Max HP, Mana/Resource &amp; Ward</strong> and cleanse all active carried-over debuffs.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChooseSanctuaryBoon({ kind: 'spring' })}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl rpg-btn-sage text-xs font-bold cursor-pointer"
+                >
+                  Drink from Spring
+                </button>
+              </div>
+
+              {/* 2. Astral Blessing */}
+              <div className="rpg-frame-stone rounded-xl p-4 flex flex-col justify-between gap-3 border-[#A855F7]/45">
+                <div className="space-y-2">
+                  <p className="text-xs font-mono uppercase text-[#C084FC] inline-flex items-center gap-1.5">
+                    <PixelBuffAuraIcon className="w-4 h-4 shrink-0" /> 2. Astral Blessing
+                  </p>
+                  <h4 className="text-sm font-bold text-[#F5F1ED]">Stacking Tower Boon</h4>
+                  <div className="space-y-1">
+                    {(
+                      [
+                        { id: 'damagePct', label: '+15% All Damage' },
+                        { id: 'dodgePct', label: '+10% Dodge Chance' },
+                        { id: 'maxWardPct', label: '+20% Max Ward' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSelectedBlessingStat(opt.id)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-mono border cursor-pointer ${
+                          selectedBlessingStat === opt.id
+                            ? 'bg-[#3B1F5E] border-[#C084FC] text-[#F3E8FF] font-bold'
+                            : 'bg-[#141013] border-white/10 text-[#B5AAA4]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChooseSanctuaryBoon({ kind: 'blessing', stat: selectedBlessingStat })}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#6D28D9] hover:bg-[#7C3AED] border border-[#C084FC]/60 text-xs font-bold text-white cursor-pointer"
+                >
+                  Claim Astral Blessing
+                </button>
+              </div>
+
+              {/* 3. Gamble of Fate */}
+              <div className="rpg-frame-stone rounded-xl p-4 flex flex-col justify-between gap-3 border-[#F59E0B]/45">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-mono uppercase text-[#FBBF24] inline-flex items-center gap-1.5">
+                    <PixelSoulFlameIcon className="w-4 h-4 shrink-0" /> 3. Gamble of Fate
+                  </p>
+                  <h4 className="text-sm font-bold text-[#F5F1ED]">Elite Ambusher</h4>
+                  <p className="text-xs text-[#C8BEB4] leading-relaxed">
+                    Fight an immediate Elite guardian for a <strong>guaranteed Boss Rune</strong> &amp; bonus Gold before continuing.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChooseSanctuaryBoon({ kind: 'gamble' })}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl rpg-btn-gold text-xs font-bold cursor-pointer"
+                >
+                  Accept Gamble of Fate
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : runState?.active ? (
+          /* Active Gauntlet Climb View */
+          <div className="space-y-4">
+            <div className={`rounded-xl border p-4 space-y-2 ${spec.isBossFloor ? 'bg-[#2B1215] border-[#EF4444]/60' : 'bg-[#171224] border-[#C084FC]/45'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-xs font-mono uppercase tracking-wider font-bold ${spec.isBossFloor ? 'text-[#FCA5A5]' : 'text-[#E9D5FF]'}`}>
+                  {spec.isBossFloor ? '10th Floor Apex Guardian' : `Current Climb · Floor ${runState.floor}`}
+                </span>
+                <span className="text-xs font-mono text-[#FBBF24] tabular-nums">
+                  Scaled Lv.{spec.enemyLevel} (T{spec.scaledTier}) · {spec.statMultiplier}× Power
+                </span>
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-[#F6E2B3] flex items-center gap-2">
+                {spec.isBossFloor && <PixelCrownIcon className="w-4 h-4 shrink-0" />}
+                {spec.floorTitle}
+              </h3>
+              {bossTpl && (
+                <p className="text-xs text-[#E2DBD4]">
+                  Guardian: <strong>{bossTpl.name}</strong> · Mythic Drop Chance:{' '}
+                  <span className="font-mono text-[#C084FC]">{spec.mythicDropChancePct.toFixed(0)}%</span> · Rare+ Floor Bonus:{' '}
+                  <span className="font-mono text-[#38BDF8]">+{spec.rareDropFloorBoostPct.toFixed(0)}%</span>
+                </p>
+              )}
+            </div>
+
+            {/* Carried Over State Summary */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rpg-frame-stone rounded-xl p-3.5 space-y-2">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[#38BDF8] inline-flex items-center gap-1.5">
+                  <PixelSkillRoleIcon role="guard" className="w-4 h-4 shrink-0" /> Carried-Over Vitals &amp; Statuses
+                </p>
+                <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
+                  <div className="rounded-lg bg-[#141012] border border-white/10 p-2">
+                    <div className="text-[10px] text-[#A69C96]">HP</div>
+                    <div className="font-bold text-[#FCA5A5]">{Math.max(1, Math.round(carryover?.hp ?? hero.hp))}</div>
+                  </div>
+                  <div className="rounded-lg bg-[#141012] border border-white/10 p-2">
+                    <div className="text-[10px] text-[#A69C96]">Resource</div>
+                    <div className="font-bold text-[#7DD3FC]">{Math.round(carryover?.resource ?? hero.resource ?? 100)}</div>
+                  </div>
+                  <div className="rounded-lg bg-[#141012] border border-white/10 p-2">
+                    <div className="text-[10px] text-[#A69C96]">Ward</div>
+                    <div className="font-bold text-[#C084FC]">{Math.round(carryover?.ward ?? 0)}</div>
+                  </div>
+                </div>
+                {carryover && (carryover.statuses.length > 0 || carryover.statMods.length > 0) ? (
+                  <div className="text-[11px] text-[#E2DBD4] space-y-1 pt-1">
+                    {carryover.statuses.length > 0 && (
+                      <p className="font-mono text-[#FBBF24]">
+                        Active Statuses:{' '}
+                        {carryover.statuses
+                          .map((s) => `${STATUS_EFFECT_CATALOG[s.id]?.label ?? s.id} (${s.turnsLeft}T)`)
+                          .join(', ')}
+                      </p>
+                    )}
+                    {carryover.statMods.length > 0 && (
+                      <p className="font-mono text-[#7DD3FC]">
+                        Carried Modifiers:{' '}
+                        {carryover.statMods
+                          .map((m) => `${m.stat.toUpperCase()} ${m.direction === 'up' ? '+' : '-'}${m.pct}% (${m.turnsLeft}T)`)
+                          .join(', ')}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#A69C96]">No lingering debuffs or turn timers carried over.</p>
+                )}
+              </div>
+
+              <div className="rpg-frame-stone rounded-xl p-3.5 space-y-2">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[#C084FC] inline-flex items-center gap-1.5">
+                  <PixelBuffAuraIcon className="w-4 h-4 shrink-0" /> Stacked Sanctuary Blessings &amp; Spoils
+                </p>
+                <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
+                  <div className="rounded-lg bg-[#141012] border border-white/10 p-2">
+                    <div className="text-[10px] text-[#A69C96]">Damage</div>
+                    <div className="font-bold text-[#FBBF24]">+{runState.blessings.damagePct}%</div>
+                  </div>
+                  <div className="rounded-lg bg-[#141012] border border-white/10 p-2">
+                    <div className="text-[10px] text-[#A69C96]">Dodge</div>
+                    <div className="font-bold text-[#34D399]">+{runState.blessings.dodgePct}%</div>
+                  </div>
+                  <div className="rounded-lg bg-[#141012] border border-white/10 p-2">
+                    <div className="text-[10px] text-[#A69C96]">Max Ward</div>
+                    <div className="font-bold text-[#C084FC]">+{runState.blessings.maxWardPct}%</div>
+                  </div>
+                </div>
+                <p className="text-[11px] font-mono text-[#C8BEB4] tabular-nums pt-1">
+                  Run Spoils: {runState.earnedGold.toLocaleString()} G · {runState.earnedXp.toLocaleString()} XP · {runState.runesEarned} Boss Runes
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                onClick={onAbandonRun}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#241618] hover:bg-[#331B1E] border border-[#EF4444]/40 text-xs font-semibold text-[#FCA5A5] cursor-pointer"
+              >
+                Retreat from Spire
+              </button>
+              <button
+                type="button"
+                onClick={onFightCurrentFloor}
+                className="min-h-[44px] px-6 py-2.5 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <PixelEquipmentIcon className="w-4 h-4 shrink-0" />
+                {spec.isBossFloor ? `Challenge Floor ${runState.floor} Apex Guardian` : `Engage Floor ${runState.floor}`}
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Fresh Tower Entry View */
+          <div className="space-y-4">
+            <div className="rpg-frame-stone rounded-xl p-4 space-y-2 text-xs text-[#E2DBD4]">
+              <p>
+                Ascend the endless <strong>Shattered Gauntlet</strong> from Floor 1 upward. Enemy level, tier, Gold, XP, and Mythic drop rates scale relentlessly with depth.
+              </p>
+              <ul className="list-disc pl-4 space-y-1 text-[#C8BEB4]">
+                <li><strong>Carryover Survival:</strong> HP, Mana/Resource, Ward, Buffs (Shrines, Stances, Spirit Blades, Flow) &amp; Debuffs persist across floors until cleansed or expired.</li>
+                <li><strong>Every 5th Floor:</strong> Astral Sanctuary 3-card choice (60% Spring + Cleanse, Stacking Blessing, or Elite Gamble for a Boss Rune).</li>
+                <li><strong>Every 10th Floor:</strong> Apex Guardian Raid/World Boss with escalated Rare &amp; Mythic loot odds.</li>
+              </ul>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {highestFloor >= 11 && (
+                <button
+                  type="button"
+                  onClick={() => onStartNewRun(Math.max(1, Math.floor((highestFloor - 1) / 10) * 10 + 1))}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#261B3A] hover:bg-[#34244F] border border-[#C084FC]/50 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 cursor-pointer tabular-nums"
+                >
+                  <PixelResetCompassIcon className="w-4 h-4 shrink-0" /> Checkpoint Floor {Math.max(1, Math.floor((highestFloor - 1) / 10) * 10 + 1)}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onStartNewRun(1)}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <PixelEquipmentIcon className="w-4 h-4 shrink-0" /> Begin Ascent (Floor 1)
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
