@@ -140,10 +140,24 @@ export interface CombatInviteInfo {
 
 export type PeerWireMessage =
   | {
+      type: 'ping';
+      ts: number;
+    }
+  | {
+      type: 'pong';
+      ts: number;
+    }
+  | {
       type: 'hello';
       role: 'p1' | 'p2';
       presence: RemotePlayerPresence;
       heroSnapshot: HeroBuildState;
+      inGame?: boolean;
+    }
+  | {
+      type: 'player_pos';
+      seq: number;
+      presence: RemotePlayerPresence;
     }
   | {
       type: 'world_snap';
@@ -151,7 +165,8 @@ export type PeerWireMessage =
       hostPresence: RemotePlayerPresence;
       timeOfDay: 'day' | 'night';
       weatherId: CombatWeatherId;
-      entities: RoamingEntity[];
+      entities?: RoamingEntity[];
+      entitiesPartial?: boolean;
       openedChestIds: string[];
       inBattleEntityIds: string[];
     }

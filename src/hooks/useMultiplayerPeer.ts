@@ -15,6 +15,14 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
+const VOLATILE_WIRE_TYPES = new Set<PeerWireMessage['type']>([
+  'world_snap',
+  'player_pos',
+  'guest_pos',
+  'ping',
+  'pong',
+]);
+
 export type MultiplayerTransport = 'peerjs' | 'relay';
 
 export function generateShortRoomId(): string {
@@ -67,8 +75,12 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   const connRef = useRef<PeerDataConnection | null>(null);
   const connectTimerRef = useRef<number | null>(null);
   const iceFallbackTimerRef = useRef<number | null>(null);
+  const keepaliveTimerRef = useRef<number | null>(null);
+  const hostDisconnectGraceTimerRef = useRef<number | null>(null);
+  const lastPeerDataAtRef = useRef<number>(0);
+  const guestFailoverInProgressRef = useRef<boolean>(false);
 
-  // Fallback HTTPS relay state (auto-activated if strict NAT blocks PeerJS WebRTC)
+  // Fallback HTTPS relay state (auto-activated if strict NAT blocks or drops PeerJS WebRTC)
   const relayTokenRef = useRef<string | null>(null);
   const relayRoleRef = useRef<'host' | 'guest' | null>(null);
   const relayRoomRef = useRef<string>('');
@@ -94,6 +106,20 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     if (iceFallbackTimerRef.current !== null) {
       window.clearTimeout(iceFallbackTimerRef.current);
       iceFallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const stopKeepalive = useCallback(() => {
+    if (keepaliveTimerRef.current !== null) {
+      window.clearInterval(keepaliveTimerRef.current);
+      keepaliveTimerRef.current = null;
+    }
+  }, []);
+
+  const clearHostGraceTimer = useCallback(() => {
+    if (hostDisconnectGraceTimerRef.current !== null) {
+      window.clearTimeout(hostDisconnectGraceTimerRef.current);
+      hostDisconnectGraceTimerRef.current = null;
     }
   }, []);
 
@@ -124,7 +150,10 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
   const cleanupPeerResources = useCallback(() => {
     intentionalCloseRef.current = true;
+    guestFailoverInProgressRef.current = false;
     clearTimers();
+    stopKeepalive();
+    clearHostGraceTimer();
     stopRelayLoop(true);
     if (connRef.current) {
       try {
@@ -143,7 +172,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       peerRef.current = null;
     }
     setConnectedPeerId(null);
-  }, [clearTimers, stopRelayLoop]);
+  }, [clearHostGraceTimer, clearTimers, stopKeepalive, stopRelayLoop]);
 
   useEffect(() => {
     return () => {
@@ -194,17 +223,53 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     }, delayMs);
   }, []);
 
+  const safeSendOverConn = useCallback(
+    (conn: PeerDataConnection, msg: PeerWireMessage): boolean => {
+      if (!conn.open) return false;
+      const dc = conn.dataChannel;
+      if (dc) {
+        if (dc.readyState !== 'open') return false;
+        // Drop redundant volatile updates if WebRTC SCTP buffer is congested
+        if (dc.bufferedAmount > 65536 && VOLATILE_WIRE_TYPES.has(msg.type)) {
+          return false;
+        }
+      }
+      try {
+        conn.send(msg);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
+  const startWebRtcKeepalive = useCallback(
+    (conn: PeerDataConnection) => {
+      stopKeepalive();
+      lastPeerDataAtRef.current = Date.now();
+      keepaliveTimerRef.current = window.setInterval(() => {
+        if (connRef.current !== conn || !conn.open || transportRef.current !== 'peerjs') {
+          stopKeepalive();
+          return;
+        }
+        safeSendOverConn(conn, { type: 'ping', ts: Date.now() });
+      }, 4000);
+    },
+    [safeSendOverConn, stopKeepalive]
+  );
+
   runRelayTickRef.current = () => {
     const room = relayRoomRef.current;
     const role = relayRoleRef.current;
     const token = relayTokenRef.current;
     if (!room || !role || !token || intentionalCloseRef.current) return;
     if (relayInFlightRef.current) {
-      scheduleRelayTick(80);
+      scheduleRelayTick(70);
       return;
     }
 
-    // While Host has an active direct PeerJS connection, keep relay registration warm slowly (6s)
+    // While Host has an active direct PeerJS connection, keep relay registration warm slowly (4s)
     const usingDirectWebRtc =
       transportRef.current === 'peerjs' && Boolean(connRef.current?.open);
     if (usingDirectWebRtc) {
@@ -248,18 +313,21 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           const raw = env.msg as { type?: unknown } | null;
           if (!raw || typeof raw !== 'object') continue;
           if (raw.type === '__relay_peer_joined' && role === 'host') {
-            // Guest could not use WebRTC P2P cleanly; transparently connect over HTTPS relay
-            if (connRef.current) {
-              try {
-                connRef.current.close();
-              } catch {
-                // ignore
-              }
-              connRef.current = null;
-            }
+            // Guest connected or seamlessly failed over to HTTPS relay
+            clearHostGraceTimer();
+            stopKeepalive();
             relayActiveConnRef.current = true;
             transportRef.current = 'relay';
             setTransport('relay');
+            if (connRef.current) {
+              const oldConn = connRef.current;
+              connRef.current = null;
+              try {
+                oldConn.close();
+              } catch {
+                // ignore
+              }
+            }
             setStatus('connected');
             setStatusDetail('Connected (HTTPS Relay)');
             setErrorMsg(null);
@@ -275,6 +343,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
               onPeerDisconnectedRef.current?.('Player 2 disconnected.', 'host');
             }
           } else if (typeof raw.type === 'string') {
+            if (raw.type === 'ping' || raw.type === 'pong') continue;
+            clearHostGraceTimer();
             if (transportRef.current !== 'relay') {
               relayActiveConnRef.current = true;
               transportRef.current = 'relay';
@@ -318,12 +388,17 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       .finally(() => {
         relayInFlightRef.current = false;
         if (!intentionalCloseRef.current && relayTokenRef.current === token) {
-          const nextDelay =
-            transportRef.current === 'relay' && relayActiveConnRef.current
-              ? 100
+          const hasQueued = relayOutboxRef.current.length > 0;
+          const isHostInGrace = hostDisconnectGraceTimerRef.current !== null;
+          const nextDelay = isHostInGrace
+            ? 220
+            : transportRef.current === 'relay' && relayActiveConnRef.current
+              ? hasQueued
+                ? 30
+                : 120
               : usingDirectWebRtc
-                ? 5000
-                : 1400;
+                ? 3500
+                : 1100;
           scheduleRelayTick(nextDelay);
         }
       });
@@ -345,7 +420,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         relayTokenRef.current = data.token;
         relaySinceSeqRef.current = 0;
         relayActiveConnRef.current = false;
-        scheduleRelayTick(1200);
+        scheduleRelayTick(900);
         return true;
       } catch {
         return false;
@@ -355,14 +430,25 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   );
 
   const tryGuestRelayFallback = useCallback(
-    async (targetId: string, failureReason: string) => {
-      if (intentionalCloseRef.current) return;
-      setStatusDetail('Switching to HTTPS relay fallback...');
+    async (
+      targetId: string,
+      failureReason: string,
+      opts?: { forceFailover?: boolean; wasConnected?: boolean }
+    ): Promise<boolean> => {
+      if (intentionalCloseRef.current) return false;
+      if (guestFailoverInProgressRef.current) return false;
+      guestFailoverInProgressRef.current = true;
+      if (!opts?.wasConnected) {
+        setStatusDetail('Switching to HTTPS relay...');
+      }
       try {
         const res = await fetch('/api/coop/join', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomId: targetId }),
+          body: JSON.stringify({
+            roomId: targetId,
+            forceFailover: Boolean(opts?.forceFailover),
+          }),
         });
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean;
@@ -371,60 +457,69 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           error?: string;
         } | null;
 
-        if (intentionalCloseRef.current) return;
+        if (intentionalCloseRef.current) return false;
 
         if (!res.ok || !data?.ok || !data.token) {
-          setStatus('error');
-          setStatusDetail('Connection Failed');
-          setErrorMsg(
-            data?.error
-              ? `${failureReason} (${data.error})`
-              : failureReason
-          );
-          return;
+          if (!opts?.wasConnected) {
+            setStatus('error');
+            setStatusDetail('Connection Failed');
+            setErrorMsg(
+              data?.error ? `${failureReason} (${data.error})` : failureReason
+            );
+          }
+          return false;
         }
 
-        // Destroy stalled PeerJS WebRTC attempt cleanly now that relay succeeded
+        // Destroy stalled/dropped PeerJS WebRTC handle cleanly now that relay succeeded
         clearTimers();
+        stopKeepalive();
+        relayActiveConnRef.current = true;
+        transportRef.current = 'relay';
+        setTransport('relay');
+
         if (connRef.current) {
+          const oldConn = connRef.current;
+          connRef.current = null;
           try {
-            connRef.current.close();
+            oldConn.close();
           } catch {
             // ignore
           }
-          connRef.current = null;
         }
         if (peerRef.current) {
+          const oldPeer = peerRef.current;
+          peerRef.current = null;
           try {
-            peerRef.current.destroy();
+            oldPeer.destroy();
           } catch {
             // ignore
           }
-          peerRef.current = null;
         }
 
         relayRoomRef.current = targetId;
         relayRoleRef.current = 'guest';
         relayTokenRef.current = data.token;
         relaySinceSeqRef.current = 0;
-        relayActiveConnRef.current = true;
-        transportRef.current = 'relay';
-        setTransport('relay');
         setRoomId(targetId);
         setStatus('connected');
         setStatusDetail('Connected (HTTPS Relay)');
         setErrorMsg(null);
         setConnectedPeerId(`${targetId}:relay-p1`);
         onConnectedRef.current?.('guest');
-        scheduleRelayTick(90);
+        scheduleRelayTick(60);
+        return true;
       } catch {
-        if (intentionalCloseRef.current) return;
-        setStatus('error');
-        setStatusDetail('Connection Failed');
-        setErrorMsg(failureReason);
+        if (!intentionalCloseRef.current && !opts?.wasConnected) {
+          setStatus('error');
+          setStatusDetail('Connection Failed');
+          setErrorMsg(failureReason);
+        }
+        return false;
+      } finally {
+        guestFailoverInProgressRef.current = false;
       }
     },
-    [clearTimers, scheduleRelayTick]
+    [clearTimers, scheduleRelayTick, stopKeepalive]
   );
 
   const attachConnection = useCallback(
@@ -440,9 +535,13 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         }
       }
       connRef.current = conn;
+      let didOpen = false;
 
       const handleOpen = () => {
+        if (connRef.current !== conn || didOpen) return;
+        didOpen = true;
         clearTimers();
+        clearHostGraceTimer();
         relayActiveConnRef.current = false;
         transportRef.current = 'peerjs';
         setTransport('peerjs');
@@ -450,6 +549,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         setStatusDetail('Connected (P2P WebRTC)');
         setErrorMsg(null);
         setConnectedPeerId(conn.peer);
+        startWebRtcKeepalive(conn);
         onConnectedRef.current?.(activeRole);
       };
 
@@ -460,8 +560,16 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       }
 
       conn.on('data', (raw: unknown) => {
+        lastPeerDataAtRef.current = Date.now();
         if (!raw || typeof raw !== 'object') return;
         const msg = raw as PeerWireMessage;
+        if (msg.type === 'ping') {
+          safeSendOverConn(conn, { type: 'pong', ts: msg.ts });
+          return;
+        }
+        if (msg.type === 'pong') {
+          return;
+        }
         if (typeof msg.type === 'string') {
           onMessageRef.current?.(msg);
         }
@@ -470,42 +578,96 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       conn.on('close', () => {
         if (connRef.current !== conn) return;
         connRef.current = null;
+        stopKeepalive();
         if (transportRef.current === 'relay' && relayActiveConnRef.current) {
           return;
         }
-        setConnectedPeerId(null);
         if (intentionalCloseRef.current) return;
+
         const prevRole = modeRef.current;
-        if (prevRole === 'host') {
-          setStatus('disconnected');
-          setStatusDetail('Disconnected');
-          setErrorMsg('Player 2 disconnected from the session.');
-          onPeerDisconnectedRef.current?.('Player 2 disconnected.', prevRole);
-        } else if (prevRole === 'guest') {
+        if (prevRole === 'guest') {
+          // Seamlessly fail over to same-origin HTTPS relay if PeerJS WebRTC drops!
+          const targetRoom = roomIdRef.current;
+          if (targetRoom) {
+            void tryGuestRelayFallback(
+              targetRoom,
+              'PeerJS WebRTC closed unexpectedly.',
+              { forceFailover: true, wasConnected: didOpen }
+            ).then((recovered) => {
+              if (recovered || intentionalCloseRef.current) return;
+              setConnectedPeerId(null);
+              setMode('solo');
+              setStatus('disconnected');
+              setStatusDetail('Disconnected');
+              setErrorMsg('Host disconnected. Switched to Solo Play.');
+              onPeerDisconnectedRef.current?.('Host disconnected.', prevRole);
+            });
+            return;
+          }
+          setConnectedPeerId(null);
           setMode('solo');
           setStatus('disconnected');
           setStatusDetail('Disconnected');
           setErrorMsg('Host disconnected. Switched to Solo Play.');
           onPeerDisconnectedRef.current?.('Host disconnected.', prevRole);
+        } else if (prevRole === 'host') {
+          // Give Guest a 4.5s grace window to seamlessly fail over onto our HTTPS relay room
+          if (relayTokenRef.current && relayRoomRef.current && didOpen) {
+            setStatusDetail('Stabilizing connection (relay)...');
+            clearHostGraceTimer();
+            scheduleRelayTick(80);
+            hostDisconnectGraceTimerRef.current = window.setTimeout(() => {
+              hostDisconnectGraceTimerRef.current = null;
+              if (
+                intentionalCloseRef.current ||
+                (transportRef.current === 'relay' && relayActiveConnRef.current) ||
+                connRef.current?.open
+              ) {
+                return;
+              }
+              setConnectedPeerId(null);
+              setStatus('disconnected');
+              setStatusDetail('Disconnected');
+              setErrorMsg('Player 2 disconnected from the session.');
+              onPeerDisconnectedRef.current?.('Player 2 disconnected.', 'host');
+            }, 4500);
+            return;
+          }
+          setConnectedPeerId(null);
+          setStatus('disconnected');
+          setStatusDetail('Disconnected');
+          setErrorMsg('Player 2 disconnected from the session.');
+          onPeerDisconnectedRef.current?.('Player 2 disconnected.', prevRole);
         }
       });
 
       conn.on('error', (err: any) => {
         if (intentionalCloseRef.current || transportRef.current === 'relay') return;
         const text = err?.message ? String(err.message) : 'Peer connection error.';
-        if (activeRole === 'guest' && statusRef.current === 'connecting') {
+        if (activeRole === 'guest' && roomIdRef.current) {
           void tryGuestRelayFallback(
             roomIdRef.current,
-            `WebRTC connection error: ${text}`
+            `WebRTC connection error: ${text}`,
+            { forceFailover: didOpen, wasConnected: didOpen }
           );
           return;
         }
-        setErrorMsg(text);
-        setStatus('error');
-        setStatusDetail('Connection Error');
+        if (!didOpen) {
+          setErrorMsg(text);
+          setStatus('error');
+          setStatusDetail('Connection Error');
+        }
       });
     },
-    [clearTimers, tryGuestRelayFallback]
+    [
+      clearHostGraceTimer,
+      clearTimers,
+      safeSendOverConn,
+      scheduleRelayTick,
+      startWebRtcKeepalive,
+      stopKeepalive,
+      tryGuestRelayFallback,
+    ]
   );
 
   const hostGame = useCallback(() => {
@@ -517,7 +679,6 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
     const hasPeerJs = typeof window.Peer === 'function';
     if (!hasPeerJs) {
-      // Pure server relay fallback if CDN script blocked by offline/adblocker
       const fallbackId = generateShortRoomId();
       setMode('host');
       setRoomId('');
@@ -613,6 +774,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           tryCreateHostPeer(attempt + 1);
           return;
         }
+        // If already connected over relay or WebRTC, don't clobber active connection on broker blip
+        if (statusRef.current === 'connected') return;
         void registerHostOnRelay(candidateId).then((ok) => {
           if (intentionalCloseRef.current) return;
           if (ok) {
@@ -671,7 +834,6 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       });
       peerRef.current = peer;
 
-      // Phase 1 watchdog: if signaling broker takes >7s, fall back to same-origin relay check
       connectTimerRef.current = window.setTimeout(() => {
         if (
           peerRef.current === peer &&
@@ -683,7 +845,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             `Timed out connecting to ${targetId}. Verify the Room ID and make sure the Host is open and waiting.`
           );
         }
-      }, 10500);
+      }, 9500);
 
       peer.on('open', () => {
         if (peerRef.current !== peer || intentionalCloseRef.current) return;
@@ -695,19 +857,27 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         });
 
         conn.on('iceStateChanged', (iceState: RTCIceConnectionState) => {
-          if (peerRef.current !== peer || connRef.current !== conn || conn.open) return;
-          if (iceState === 'checking') {
-            setStatusDetail(`Negotiating P2P WebRTC with ${targetId}...`);
-          } else if (iceState === 'failed') {
-            clearTimers();
+          if (peerRef.current !== peer || connRef.current !== conn) return;
+          if (!conn.open) {
+            if (iceState === 'checking') {
+              setStatusDetail(`Negotiating P2P WebRTC with ${targetId}...`);
+            } else if (iceState === 'failed') {
+              clearTimers();
+              void tryGuestRelayFallback(
+                targetId,
+                `WebRTC NAT traversal to ${targetId} failed.`
+              );
+            }
+          } else if (iceState === 'failed' || iceState === 'disconnected') {
+            // Active WebRTC tunnel lost NAT path -> fail over seamlessly to HTTPS relay
             void tryGuestRelayFallback(
               targetId,
-              `WebRTC NAT traversal to ${targetId} failed.`
+              'WebRTC path interrupted.',
+              { forceFailover: true, wasConnected: true }
             );
           }
         });
 
-        // Early ICE stall check at 7s so strict NAT falls back cleanly instead of hanging blindly
         iceFallbackTimerRef.current = window.setTimeout(() => {
           if (
             peerRef.current === peer &&
@@ -720,7 +890,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
               `P2P tunnel to ${targetId} timed out (strict Wi-Fi/NAT firewall or Host went inactive).`
             );
           }
-        }, 7500);
+        }, 6500);
 
         attachConnection(conn, 'guest');
       });
@@ -728,6 +898,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       peer.on('error', (err: any) => {
         clearTimers();
         if (intentionalCloseRef.current || peerRef.current !== peer) return;
+        if (statusRef.current === 'connected') return;
         const errType = String(err?.type ?? '');
         const reason =
           errType === 'peer-unavailable'
@@ -759,35 +930,43 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     setCopied(false);
   }, [cleanupPeerResources]);
 
-  const send = useCallback((msg: PeerWireMessage): boolean => {
-    if (transportRef.current === 'relay' && relayActiveConnRef.current && relayTokenRef.current) {
-      // Coalesce high-frequency position/snapshot packets in the outbound queue
-      if (msg.type === 'world_snap' || msg.type === 'guest_pos') {
-        const idx = relayOutboxRef.current.findIndex((m) => m.type === msg.type);
-        if (idx !== -1) {
-          relayOutboxRef.current[idx] = msg;
+  const send = useCallback(
+    (msg: PeerWireMessage): boolean => {
+      if (
+        transportRef.current === 'relay' &&
+        relayActiveConnRef.current &&
+        relayTokenRef.current
+      ) {
+        if (
+          msg.type === 'world_snap' ||
+          msg.type === 'player_pos' ||
+          msg.type === 'guest_pos'
+        ) {
+          const idx = relayOutboxRef.current.findIndex((m) => m.type === msg.type);
+          if (idx !== -1) {
+            relayOutboxRef.current[idx] = msg;
+          } else {
+            relayOutboxRef.current.push(msg);
+          }
+          // Flush movement updates promptly over HTTPS relay so partner sees smooth motion on input
+          if (msg.type === 'player_pos' && !relayInFlightRef.current) {
+            scheduleRelayTick(25);
+          }
         } else {
           relayOutboxRef.current.push(msg);
+          if (!relayInFlightRef.current) {
+            scheduleRelayTick(15);
+          }
         }
-      } else {
-        relayOutboxRef.current.push(msg);
-        // Flush discrete combat/invite/chest messages quickly
-        if (!relayInFlightRef.current) {
-          scheduleRelayTick(15);
-        }
+        return true;
       }
-      return true;
-    }
 
-    const conn = connRef.current;
-    if (!conn || !conn.open) return false;
-    try {
-      conn.send(msg);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [scheduleRelayTick]);
+      const conn = connRef.current;
+      if (!conn || !conn.open) return false;
+      return safeSendOverConn(conn, msg);
+    },
+    [safeSendOverConn, scheduleRelayTick]
+  );
 
   const copyRoomId = useCallback(async () => {
     if (!roomId) return;

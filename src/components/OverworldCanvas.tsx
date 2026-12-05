@@ -3987,10 +3987,11 @@ export function OverworldCanvas({
         const curFy = heroFloatRef.current.y;
         const lastEmit = lastFloatEmitRef.current;
         const moved =
+          lastEmit.ms === 0 ||
           Math.abs(curFx - lastEmit.fx) > 0.004 ||
           Math.abs(curFy - lastEmit.fy) > 0.004 ||
           s.heroDir !== lastEmit.dir;
-        if (moved && nowMs - lastEmit.ms >= 35) {
+        if (moved && (lastEmit.ms === 0 || nowMs - lastEmit.ms >= 45)) {
           lastFloatEmitRef.current = { ms: nowMs, fx: curFx, fy: curFy, dir: s.heroDir };
           s.onLocalFloatChange(curFx, curFy, s.heroDir);
         }
@@ -5542,7 +5543,7 @@ export function OverworldCanvas({
         },
       });
 
-      // Remote Co-Op Partner (Smoothly Interpolated)
+      // Remote Co-Op Partner (Smoothly Interpolated — always visible on same map/town)
       const rp = s.remotePlayer;
       const sameRemoteScope =
         Boolean(rp) &&
@@ -5552,12 +5553,12 @@ export function OverworldCanvas({
         remoteLerpRef.current.active = false;
       } else {
         const rpScopeKey = `${rp.mapId}:${rp.townId ?? ''}`;
-        const lerpAlpha = Math.min(1, 16 * dt);
+        const lerpAlpha = Math.min(1, 18 * dt);
         const rl = remoteLerpRef.current;
         if (
           !rl.active ||
           rl.prevMapKey !== rpScopeKey ||
-          Math.hypot(rp.fx - rl.fx, rp.fy - rl.fy) > 8
+          Math.hypot(rp.fx - rl.fx, rp.fy - rl.fy) > 10
         ) {
           rl.fx = rp.fx;
           rl.fy = rp.fy;
@@ -5567,15 +5568,21 @@ export function OverworldCanvas({
           rl.fx += (rp.fx - rl.fx) * lerpAlpha;
           rl.fy += (rp.fy - rl.fy) * lerpAlpha;
         }
-        const rpDist = Math.hypot(rl.fx - heroFloatX, rl.fy - heroFloatY);
-        if (rpDist <= maxViewRadius * 1.35) {
-          const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+        const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+        const rpScreenX = rpWorld.x - camX;
+        const rpScreenY = rpWorld.y - camY;
+        const rpOnScreen =
+          rpScreenX >= -TILE_PX * 2 &&
+          rpScreenX <= effW + TILE_PX * 2 &&
+          rpScreenY >= -TILE_PX * 2 &&
+          rpScreenY <= effH + TILE_PX * 2;
+        if (rpOnScreen) {
           const rpVisual = (rp.spriteKey || heroVisual) as SpriteKey;
           const rpSpriteSize = isHdHeroSpriteKey(rpVisual) ? 18 : 15;
           const rpOffset = Math.floor((TILE_PX - rpSpriteSize) / 2);
           const rpx = rpWorld.x - TILE_PX / 2 - camX;
           const rpy = rpWorld.y - TILE_PX / 2 - camY;
-          const rpIsMoving = Math.hypot(rp.fx - rl.fx, rp.fy - rl.fy) > 0.03;
+          const rpIsMoving = Math.hypot(rp.fx - rl.fx, rp.fy - rl.fy) > 0.025;
           const rpBob = s.prefersReducedMotion
             ? 0
             : rpIsMoving
@@ -5589,12 +5596,12 @@ export function OverworldCanvas({
           actorQueue.push({
             sortY: rpWorld.y,
             draw: () => {
-              ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+              ctx.fillStyle = 'rgba(56, 189, 248, 0.38)';
               ctx.beginPath();
               ctx.ellipse(rpWorld.x - camX, rpy + rpOffset + rpSpriteSize - 1.5, 6.8, 2.3, 0, 0, Math.PI * 2);
               ctx.fill();
-              ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-              ctx.lineWidth = 0.8;
+              ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+              ctx.lineWidth = 0.85;
               ctx.stroke();
 
               if (rp.dir === 'left') {
@@ -5741,12 +5748,18 @@ export function OverworldCanvas({
         ctx.fillText(labelText, cx, boxY + boxH / 2 + 0.15);
       }
 
-      // Remote Co-Op Player Overhead Nameplate
+      // Remote Co-Op Player Overhead Nameplate (always visible on screen for same map/town)
       if (sameRemoteScope && rp && remoteLerpRef.current.active) {
         const rl = remoteLerpRef.current;
-        const rpDist = Math.hypot(rl.fx - heroFloatX, rl.fy - heroFloatY);
-        if (rpDist <= maxViewRadius * 1.35) {
-          const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+        const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+        const rpScreenX = rpWorld.x - camX;
+        const rpScreenY = rpWorld.y - camY;
+        if (
+          rpScreenX >= -TILE_PX * 2 &&
+          rpScreenX <= effW + TILE_PX * 2 &&
+          rpScreenY >= -TILE_PX * 2 &&
+          rpScreenY <= effH + TILE_PX * 2
+        ) {
           const rpVisual = (rp.spriteKey || heroVisual) as SpriteKey;
           const rpSpriteSize = isHdHeroSpriteKey(rpVisual) ? 18 : 15;
           const rpOffset = Math.floor((TILE_PX - rpSpriteSize) / 2);
@@ -6210,6 +6223,129 @@ export function OverworldCanvas({
           ctx.stroke();
         }
         ctx.restore();
+      }
+
+      // PASS 9: Co-Op Partner Unexplored-Tile Reveal & Off-Screen Edge Compass
+      if (sameRemoteScope && rp && remoteLerpRef.current.active) {
+        const rl = remoteLerpRef.current;
+        const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+        const rpViewX = (rpWorld.x - camX) * zoom;
+        const rpViewY = (rpWorld.y - camY) * zoom;
+        const padX = 28;
+        const padY = 58;
+        const isInsideViewport =
+          rpViewX >= 12 &&
+          rpViewX <= s.viewport.width - 12 &&
+          rpViewY >= 12 &&
+          rpViewY <= s.viewport.height - 12;
+
+        const rpTileX = Math.floor(rl.fx);
+        const rpTileY = Math.floor(rl.fy);
+        const rpInFog = !s.isTownMap && (s.fogGrid[rpTileY]?.[rpTileX] ?? 0) === 0;
+
+        if (isInsideViewport && rpInFog) {
+          // Draw partner cleanly above the unexplored shroud so Fog-of-War never hides P1/P2
+          ctx.save();
+          ctx.scale(zoom, zoom);
+          const rpVisual = (rp.spriteKey || heroVisual) as SpriteKey;
+          const rpSpriteSize = isHdHeroSpriteKey(rpVisual) ? 18 : 15;
+          const rpOffset = Math.floor((TILE_PX - rpSpriteSize) / 2);
+          const rpx = rpWorld.x - TILE_PX / 2 - camX;
+          const rpy = rpWorld.y - TILE_PX / 2 - camY;
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+          ctx.beginPath();
+          ctx.arc(rpWorld.x - camX, rpWorld.y - camY, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+          if (rp.dir === 'left') {
+            ctx.save();
+            ctx.translate(Math.round(rpx + rpOffset + rpSpriteSize), Math.round(rpy + rpOffset));
+            ctx.scale(-1, 1);
+            drawPixelSprite(ctx, rpVisual, 0, 0, rpSpriteSize, rp.crownAccessory);
+            ctx.restore();
+          } else {
+            drawPixelSprite(
+              ctx,
+              rpVisual,
+              Math.round(rpx + rpOffset),
+              Math.round(rpy + rpOffset),
+              rpSpriteSize,
+              rp.crownAccessory
+            );
+          }
+          const rpTag = `${rp.role.toUpperCase()} · ${rp.name}`;
+          ctx.font = ELITE_BADGE_FONT;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const rpTw = ctx.measureText(rpTag).width;
+          const rpBw = Math.ceil(rpTw) + 3.2;
+          const rpBh = 5.4;
+          const rpCx = Math.round(rpWorld.x - camX);
+          const rpBx = Math.round(rpCx - rpBw / 2);
+          const rpBy = Math.round(rpy + rpOffset - rpBh - 2.2);
+          ctx.fillStyle = 'rgba(7, 13, 24, 0.94)';
+          ctx.fillRect(rpBx, rpBy, rpBw, rpBh);
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 0.65;
+          ctx.strokeRect(rpBx, rpBy, rpBw, rpBh);
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillText(rpTag, rpCx, rpBy + rpBh / 2 + 0.15);
+          ctx.restore();
+        } else if (!isInsideViewport) {
+          // Off-screen partner compass indicator clamped cleanly along viewport edges
+          const cx = s.viewport.width / 2;
+          const cy = s.viewport.height / 2;
+          const angle = Math.atan2(rpViewY - cy, rpViewX - cx);
+          const maxRx = Math.max(40, cx - padX - 42);
+          const maxRy = Math.max(40, cy - padY - 16);
+          const cosA = Math.cos(angle);
+          const sinA = Math.sin(angle);
+          const scaleToEdge = Math.min(
+            Math.abs(cosA) > 0.001 ? maxRx / Math.abs(cosA) : Infinity,
+            Math.abs(sinA) > 0.001 ? maxRy / Math.abs(sinA) : Infinity
+          );
+          const ix = cx + cosA * scaleToEdge;
+          const iy = cy + sinA * scaleToEdge;
+          const distTiles = Math.max(1, Math.round(Math.hypot(rl.fx - heroFloatX, rl.fy - heroFloatY)));
+          const label = `${rp.role.toUpperCase()} · ${rp.name} (${distTiles}t)`;
+
+          ctx.save();
+          ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+          const tw = ctx.measureText(label).width;
+          const bw = Math.ceil(tw) + 22;
+          const bh = 22;
+          const bx = Math.max(12, Math.min(s.viewport.width - bw - 12, ix - bw / 2));
+          const by = Math.max(54, Math.min(s.viewport.height - bh - 54, iy - bh / 2));
+
+          ctx.fillStyle = 'rgba(7, 14, 28, 0.92)';
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Directional arrow triangle pointing toward partner
+          ctx.save();
+          ctx.translate(bx + 10, by + bh / 2);
+          ctx.rotate(angle);
+          ctx.fillStyle = '#38BDF8';
+          ctx.beginPath();
+          ctx.moveTo(5, 0);
+          ctx.lineTo(-4, -4);
+          ctx.lineTo(-4, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          ctx.fillStyle = '#E0F2FE';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, bx + 18, by + bh / 2 + 0.5);
+          ctx.restore();
+        }
       }
     };
 

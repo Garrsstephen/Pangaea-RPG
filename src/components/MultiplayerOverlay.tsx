@@ -4,6 +4,7 @@ import {
   Copy,
   Link2,
   Loader2,
+  Navigation,
   Swords,
   Unplug,
   UserPlus,
@@ -27,6 +28,7 @@ interface MultiplayerConnectionBarProps {
   errorMsg: string | null;
   copied: boolean;
   partnerName?: string | null;
+  partnerCoords?: { x: number; y: number; mapId: string } | null;
   isOnTitleScreen?: boolean;
   onHostGame: () => void;
   onJoinGame: (roomId: string) => void;
@@ -34,6 +36,7 @@ interface MultiplayerConnectionBarProps {
   onCopyRoomId: () => void;
   onPlaySolo: () => void;
   onEnterWorldWithHost?: () => void;
+  onWarpToPartner?: () => void;
   onClose?: () => void;
 }
 
@@ -45,6 +48,7 @@ export function MultiplayerConnectionBar({
   errorMsg,
   copied,
   partnerName,
+  partnerCoords,
   isOnTitleScreen = false,
   onHostGame,
   onJoinGame,
@@ -52,6 +56,7 @@ export function MultiplayerConnectionBar({
   onCopyRoomId,
   onPlaySolo,
   onEnterWorldWithHost,
+  onWarpToPartner,
   onClose,
 }: MultiplayerConnectionBarProps) {
   const [joinInput, setJoinInput] = useState('');
@@ -232,6 +237,26 @@ export function MultiplayerConnectionBar({
             >
               <Users className="w-3.5 h-3.5" />
               <span>Enter Host&apos;s World</span>
+            </button>
+          )}
+
+          {/* In-Game One-Click Warp to Partner */}
+          {!isOnTitleScreen && status === 'connected' && onWarpToPartner && (
+            <button
+              type="button"
+              onClick={onWarpToPartner}
+              title={
+                partnerCoords
+                  ? `Warp beside ${partnerName ?? 'partner'} (${partnerCoords.x}, ${partnerCoords.y})`
+                  : 'Warp beside partner'
+              }
+              className="min-h-[34px] px-3 py-1 rounded-[5px] bg-sky-800 hover:bg-sky-700 border border-sky-300/70 text-sky-50 text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow transition-colors"
+            >
+              <Navigation className="w-3.5 h-3.5 text-sky-200" />
+              <span>
+                Warp to {partnerName ? partnerName : mode === 'guest' ? 'Host' : 'P2'}
+                {partnerCoords ? ` (${partnerCoords.x},${partnerCoords.y})` : ''}
+              </span>
             </button>
           )}
 

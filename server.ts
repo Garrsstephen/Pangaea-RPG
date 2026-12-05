@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -35,7 +36,6 @@ const HAS_BUILT_DIST = fs.existsSync(path.join(DIST_DIR, 'index.html'));
 const IS_TSX_RUNTIME = process.execArgv.some((arg) => arg.includes('tsx'));
 const IS_DEV_COMMAND =
   process.env.npm_lifecycle_event === 'dev' ||
-  process.env.DISABLE_HMR === 'true' ||
   IS_TSX_RUNTIME;
 const IS_PRODUCTION =
   process.env.NODE_ENV === 'production' ||
@@ -43,15 +43,17 @@ const IS_PRODUCTION =
 
 const CLI_PORT = Number(getCliFlagValue('--port'));
 const ENV_PORT = Number(process.env.PORT);
+const HAS_NGINX_PROXY = Boolean(process.env.NGINX_PORT) || Boolean(process.env.DEFAULT_APP_PORT);
 const NGINX_PORT = Number(process.env.NGINX_PORT) || 8080;
+const DEFAULT_PORT = Number(process.env.DEFAULT_APP_PORT) || 3000;
 const PORT =
   Number.isFinite(CLI_PORT) && CLI_PORT > 0
     ? CLI_PORT
-    : !IS_PRODUCTION && (!Number.isFinite(ENV_PORT) || ENV_PORT <= 0 || ENV_PORT === NGINX_PORT)
-      ? Number(process.env.DEFAULT_APP_PORT) || 3000
+    : HAS_NGINX_PROXY && (!Number.isFinite(ENV_PORT) || ENV_PORT <= 0 || ENV_PORT === NGINX_PORT)
+      ? DEFAULT_PORT
       : Number.isFinite(ENV_PORT) && ENV_PORT > 0
         ? ENV_PORT
-        : 3000;
+        : DEFAULT_PORT;
 const HOST = getCliFlagValue('--host') || '0.0.0.0';
 
 // Runtime-only HMAC signing key for short-lived Bearer tokens.
@@ -609,17 +611,18 @@ async function startServer() {
   app.post('/api/coop/join', (req: Request, res: Response) => {
     pruneStaleCoopRooms();
     const roomId = normalizeCoopRoomKey(req.body?.roomId);
+    const forceFailover = Boolean(req.body?.forceFailover);
     if (!roomId) {
       res.status(400).json({ error: 'Invalid roomId.' });
       return;
     }
     const room = coopRelayRooms.get(roomId);
     const now = Date.now();
-    if (!room || now - room.hostLastSeenAt > 45000) {
+    if (!room || now - room.hostLastSeenAt > 180000) {
       res.status(404).json({ error: `Room "${roomId}" was not found or Host is offline.` });
       return;
     }
-    if (room.guestToken && now - room.guestLastSeenAt < 12000) {
+    if (!forceFailover && room.guestToken && now - room.guestLastSeenAt < 25000) {
       res.status(409).json({ error: `Room "${roomId}" already has 2 players connected.` });
       return;
     }
@@ -676,8 +679,12 @@ async function startServer() {
       for (const m of body.messages.slice(0, 24)) {
         if (!m || typeof m !== 'object') continue;
         const msgObj = m as { type?: unknown };
-        // Coalesce high-frequency overworld snapshots inside the server queue
-        if (msgObj.type === 'world_snap' || msgObj.type === 'guest_pos') {
+        // Coalesce high-frequency overworld position/snapshot packets inside the server queue
+        if (
+          msgObj.type === 'world_snap' ||
+          msgObj.type === 'player_pos' ||
+          msgObj.type === 'guest_pos'
+        ) {
           const existingIdx = outboundQueue.findIndex(
             (env) =>
               env.msg &&
@@ -713,8 +720,8 @@ async function startServer() {
 
     const peerAlive =
       role === 'host'
-        ? Boolean(room.guestToken && now - room.guestLastSeenAt < 18000)
-        : now - room.hostLastSeenAt < 18000;
+        ? Boolean(room.guestToken && now - room.guestLastSeenAt < 45000)
+        : now - room.hostLastSeenAt < 45000;
 
     res.json({
       ok: true,
@@ -749,9 +756,7 @@ async function startServer() {
     res.status(404).json({ error: 'Not found.' });
   });
 
-  const httpServer = app.listen(PORT, HOST, () => {
-    console.log(`Server listening on http://${HOST}:${PORT}`);
-  });
+  const httpServer = http.createServer(app);
 
   if (!IS_PRODUCTION) {
     const disableHmr = process.env.DISABLE_HMR === 'true';
@@ -790,6 +795,12 @@ async function startServer() {
       }
     });
   }
+
+  httpServer.listen(PORT, HOST, () => {
+    console.log(
+      `Server listening on http://${HOST}:${PORT} (${IS_PRODUCTION ? 'production' : 'development'})`
+    );
+  });
 }
 
 startServer().catch((err) => {

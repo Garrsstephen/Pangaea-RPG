@@ -2,6 +2,7 @@ export interface PeerDataConnection {
   readonly peer: string;
   readonly open: boolean;
   readonly peerConnection?: RTCPeerConnection;
+  readonly dataChannel?: RTCDataChannel;
   send: (data: unknown) => void;
   close: () => void;
   on: (event: string, listener: (...args: any[]) => void) => void;
