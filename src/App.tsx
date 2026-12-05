@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
-import { CombatArena } from './components/CombatArena';
+import { Users, Wifi, WifiOff, X } from 'lucide-react';
+import { CombatArena, CombatArenaCoopConfig } from './components/CombatArena';
+import { CombatInviteBanner, MultiplayerConnectionBar } from './components/MultiplayerOverlay';
+import { useMultiplayerPeer } from './hooks/useMultiplayerPeer';
+import { computeCoopScaledEnemyHp } from './utils/coopCombatHelper';
+import { resolveHeroVisualKey } from './utils/tileArtRenderer';
+import type {
+  CombatInviteInfo,
+  CoopCombatPlayerAction,
+  CoopCombatStateSyncPayload,
+  PeerWireMessage,
+  RemotePlayerPresence,
+} from './types/multiplayer';
 import {
   PixelFloppyIcon,
   PixelGalleonShipIcon,
@@ -65,6 +76,7 @@ import {
   CombatWeatherId,
   ENEMY_BESTIARY,
   EnemyTemplate,
+  WEATHER_CATALOG,
   WeatherDefinition,
   rollBossRuneSummonSpec,
   rollDynamicRegionalWeather,
@@ -2401,6 +2413,8 @@ export default function App() {
   timeOfDayRef.current = timeOfDay;
   const [heroPos, setHeroPos] = useState<{ x: number; y: number }>(() => ({ ...DEFAULT_SPAWN }));
   const [heroDir, setHeroDir] = useState<Direction4>('down');
+  const heroDirRef = useRef<Direction4>(heroDir);
+  heroDirRef.current = heroDir;
   const [fogGrid, setFogGrid] = useState<number[][]>(() => createEmptyFog());
   const [permanentRevealCenters, setPermanentRevealCenters] = useState<
     { x: number; y: number; r: number }[]
@@ -3069,6 +3083,512 @@ export default function App() {
       }),
     [biomeWeatherMap, currentBiome.id, heroTerrainCtx.isCoastal, heroTerrainCtx.isHighland, timeOfDay]
   );
+  const activeWeatherRef = useRef<WeatherDefinition>(activeWeather);
+  activeWeatherRef.current = activeWeather;
+
+  // ============================================================
+  // 2-PLAYER PEERJS P2P MULTIPLAYER STATE & WORLD/COMBAT SYNC
+  // ============================================================
+  const [showHudMpPanel, setShowHudMpPanel] = useState(false);
+  const [remotePresence, setRemotePresence] = useState<RemotePlayerPresence | null>(null);
+  const [remoteHeroSnapshot, setRemoteHeroSnapshot] = useState<HeroBuildState | null>(null);
+  const [inBattleEntityIds, setInBattleEntityIds] = useState<string[]>([]);
+  const inBattleEntityIdsRef = useRef<string[]>([]);
+  inBattleEntityIdsRef.current = inBattleEntityIds;
+  const [pendingCombatInvite, setPendingCombatInvite] = useState<CombatInviteInfo | null>(null);
+  const pendingInviteStarterHeroRef = useRef<{
+    battleId: string;
+    starterHero: HeroBuildState;
+    initialEnemyHp?: number;
+  } | null>(null);
+  const [disconnectNotice, setDisconnectNotice] = useState<string | null>(null);
+  const disconnectNoticeTimerRef = useRef<number | null>(null);
+  const [coopSession, setCoopSession] = useState<{
+    battleId: string;
+    mode: 'solo' | 'host' | 'guest';
+    localRole: 'p1' | 'p2';
+    partnerHero: HeroBuildState | null;
+    enemyMaxHpOverride?: number;
+    initialEnemyHp?: number;
+    partnerDisconnected?: boolean;
+    incomingSync?: CoopCombatStateSyncPayload | null;
+    incomingGuestAction?: CoopCombatPlayerAction | null;
+  } | null>(null);
+  const coopSessionRef = useRef(coopSession);
+  coopSessionRef.current = coopSession;
+  const activeCombatEntityRef = useRef<RoamingEntity | null>(activeCombatEntity);
+  activeCombatEntityRef.current = activeCombatEntity;
+  const lastLocalFloatRef = useRef<{ fx: number; fy: number; dir: Direction4 } | null>(null);
+  const worldSnapSeqRef = useRef(0);
+  const guestPosSeqRef = useRef(0);
+  const lastSnapSentAtRef = useRef(0);
+  const lastGuestPosSentAtRef = useRef(0);
+  const lastGuestAppliedSeqRef = useRef(0);
+  const coopClaimedBattleIdsRef = useRef<Set<string>>(new Set());
+  const mpModeRef = useRef<'solo' | 'host' | 'guest'>('solo');
+  const mpIsConnectedRef = useRef(false);
+  const mpSendRef = useRef<(msg: PeerWireMessage) => boolean>(() => false);
+  const mpResumeWaitingRef = useRef<() => void>(() => {});
+
+  const showTemporaryDisconnectNotice = useCallback((text: string) => {
+    setDisconnectNotice(text);
+    if (disconnectNoticeTimerRef.current !== null) {
+      window.clearTimeout(disconnectNoticeTimerRef.current);
+    }
+    disconnectNoticeTimerRef.current = window.setTimeout(() => {
+      disconnectNoticeTimerRef.current = null;
+      setDisconnectNotice(null);
+    }, 6500);
+  }, []);
+
+  const buildLocalPresence = useCallback((): RemotePlayerPresence => {
+    const curHero = heroRef.current;
+    const isInTown = Boolean(activeTownIdRef.current);
+    const tilePos = isInTown ? townHeroPosRef.current : heroPosRef.current;
+    const liveFloat = lastLocalFloatRef.current;
+    const fx =
+      liveFloat && Math.hypot(liveFloat.fx - tilePos.x, liveFloat.fy - tilePos.y) <= 1.8
+        ? liveFloat.fx
+        : tilePos.x;
+    const fy =
+      liveFloat && Math.hypot(liveFloat.fx - tilePos.x, liveFloat.fy - tilePos.y) <= 1.8
+        ? liveFloat.fy
+        : tilePos.y;
+    return {
+      role: mpModeRef.current === 'guest' ? 'p2' : 'p1',
+      name: curHero.name,
+      archetype: curHero.archetype,
+      ascensionId: getEffectiveAscensionId(curHero) ?? null,
+      level: curHero.level,
+      tier: curHero.tier,
+      spriteKey: resolveHeroVisualKey(
+        curHero.archetype,
+        curHero.equippedSpriteSkin,
+        curHero.tier,
+        getEffectiveAscensionId(curHero),
+        curHero.druidForm,
+        curHero.equippedSpecialisationId,
+        curHero.unlockedSpecialisationIds
+      ),
+      crownAccessory: curHero.equippedCrownAccessory,
+      mapId: activeMapIdRef.current,
+      townId: activeTownIdRef.current,
+      x: tilePos.x,
+      y: tilePos.y,
+      fx,
+      fy,
+      dir: liveFloat?.dir ?? heroDirRef.current,
+      inCombatEntityId: activeCombatEntityRef.current?.id ?? null,
+    };
+  }, []);
+
+  const buildHostWorldSnapMessage = useCallback((): PeerWireMessage => {
+    return {
+      type: 'world_snap',
+      seq: ++worldSnapSeqRef.current,
+      hostPresence: buildLocalPresence(),
+      timeOfDay: timeOfDayRef.current,
+      weatherId: activeWeatherRef.current.id,
+      entities: entitiesRef.current,
+      openedChestIds: heroRef.current.openedChestIds ?? [],
+      inBattleEntityIds: inBattleEntityIdsRef.current,
+    };
+  }, [buildLocalPresence]);
+
+  const handlePeerMessage = useCallback(
+    (msg: PeerWireMessage) => {
+      switch (msg.type) {
+        case 'hello': {
+          setRemotePresence(msg.presence);
+          setRemoteHeroSnapshot(msg.heroSnapshot);
+          setWorldMessage(
+            `${msg.presence.name} (${msg.role === 'p1' ? 'Host P1' : 'Player 2'}) connected to your session!`
+          );
+          if (mpModeRef.current === 'host') {
+            mpSendRef.current(buildHostWorldSnapMessage());
+          }
+          break;
+        }
+        case 'world_snap': {
+          if (msg.seq <= lastGuestAppliedSeqRef.current && Math.abs(lastGuestAppliedSeqRef.current - msg.seq) < 500) {
+            return;
+          }
+          lastGuestAppliedSeqRef.current = msg.seq;
+          setRemotePresence(msg.hostPresence);
+          setInBattleEntityIds(msg.inBattleEntityIds);
+          if (msg.hostPresence.mapId === activeMapIdRef.current) {
+            setEntities(msg.entities);
+          }
+          const curBiomeId =
+            activeMapGrid[heroPosRef.current.y]?.[heroPosRef.current.x]?.biome ?? 'uk';
+          const syncedWeather = WEATHER_CATALOG[msg.weatherId];
+          if (syncedWeather) {
+            setBiomeWeatherMap((prev) =>
+              prev[curBiomeId]?.id === syncedWeather.id
+                ? prev
+                : { ...prev, [curBiomeId]: syncedWeather }
+            );
+          }
+          if (msg.openedChestIds.length > 0) {
+            setHero((prev) => {
+              const existing = prev.openedChestIds ?? [];
+              const missing = msg.openedChestIds.filter((id) => !existing.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, openedChestIds: [...existing, ...missing] };
+            });
+          }
+          break;
+        }
+        case 'guest_pos': {
+          setRemotePresence(msg.presence);
+          if (msg.heroSnapshot) {
+            setRemoteHeroSnapshot(msg.heroSnapshot);
+          }
+          break;
+        }
+        case 'chest_open': {
+          setHero((prev) => {
+            if ((prev.openedChestIds ?? []).includes(msg.chestId)) return prev;
+            return {
+              ...prev,
+              openedChestIds: [...(prev.openedChestIds ?? []), msg.chestId],
+            };
+          });
+          setWorldMessage(
+            `${remotePresence?.name ?? 'Partner'} discovered & opened ${msg.label}!`
+          );
+          break;
+        }
+        case 'chest_claimed': {
+          setHero((prev) => {
+            const already = (prev.openedChestIds ?? []).includes(msg.chestId);
+            if (already) return prev;
+            return {
+              ...prev,
+              openedChestIds: [...(prev.openedChestIds ?? []), msg.chestId],
+              gold: prev.gold + msg.gold,
+              souls: (prev.souls ?? 150) + msg.souls,
+            };
+          });
+          if (msg.gold > 0 || msg.souls > 0) {
+            setWorldMessage(
+              `Co-op Chest Shared (${msg.label}): +${msg.gold.toLocaleString()}g${
+                msg.souls > 0 ? `, +${msg.souls} Souls` : ''
+              }!`
+            );
+          }
+          break;
+        }
+        case 'combat_lock': {
+          setInBattleEntityIds((prev) => {
+            if (msg.locked) {
+              return prev.includes(msg.entityId) ? prev : [...prev, msg.entityId];
+            }
+            return prev.filter((id) => id !== msg.entityId);
+          });
+          break;
+        }
+        case 'combat_invite': {
+          setInBattleEntityIds((prev) =>
+            prev.includes(msg.invite.entity.id) ? prev : [...prev, msg.invite.entity.id]
+          );
+          pendingInviteStarterHeroRef.current = {
+            battleId: msg.invite.battleId,
+            starterHero: msg.starterHero,
+            initialEnemyHp: msg.currentEnemyHp,
+          };
+          setPendingCombatInvite(msg.invite);
+          soundFx.playEncounter();
+          break;
+        }
+        case 'combat_invite_reply': {
+          if (!msg.accepted) {
+            setWorldMessage(
+              `${remotePresence?.name ?? 'Partner'} declined the co-op battle invite.`
+            );
+            return;
+          }
+          if (
+            mpModeRef.current === 'host' &&
+            activeCombatEntityRef.current &&
+            coopSessionRef.current?.battleId === msg.battleId &&
+            msg.responderHero
+          ) {
+            const partner = msg.responderHero;
+            setCoopSession((prev) =>
+              prev && prev.battleId === msg.battleId
+                ? {
+                    ...prev,
+                    mode: 'host',
+                    localRole: 'p1',
+                    partnerHero: partner,
+                    partnerDisconnected: false,
+                  }
+                : prev
+            );
+            mpSendRef.current({
+              type: 'combat_coop_start',
+              battleId: msg.battleId,
+              entity: activeCombatEntityRef.current,
+              scaledEnemyMaxHp: 0,
+              initialEnemyHp: 0,
+              hostHero: heroRef.current,
+              guestHero: partner,
+            });
+          }
+          break;
+        }
+        case 'combat_coop_start': {
+          setPendingCombatInvite(null);
+          pendingInviteStarterHeroRef.current = null;
+          setPlayerScreenOpen(false);
+          setShowPortsDirectory(false);
+          setActivePortModal(null);
+          setActiveShopBiome(null);
+          setCustomCombatTemplate(undefined);
+          setActiveCombatEntity(msg.entity);
+          setCoopSession({
+            battleId: msg.battleId,
+            mode: 'guest',
+            localRole: 'p2',
+            partnerHero: msg.hostHero,
+            enemyMaxHpOverride: msg.scaledEnemyMaxHp > 0 ? msg.scaledEnemyMaxHp : undefined,
+            initialEnemyHp: msg.initialEnemyHp > 0 ? msg.initialEnemyHp : undefined,
+            partnerDisconnected: false,
+            incomingSync: null,
+            incomingGuestAction: null,
+          });
+          break;
+        }
+        case 'combat_state_sync': {
+          setCoopSession((prev) => {
+            if (!prev || prev.battleId !== msg.payload.battleId) return prev;
+            return {
+              ...prev,
+              incomingSync: msg.payload,
+            };
+          });
+          break;
+        }
+        case 'combat_guest_action': {
+          setCoopSession((prev) => {
+            if (!prev || prev.battleId !== msg.battleId) return prev;
+            return {
+              ...prev,
+              incomingGuestAction: msg.action,
+            };
+          });
+          break;
+        }
+        case 'combat_end': {
+          const end = msg.payload;
+          setInBattleEntityIds((prev) => prev.filter((id) => id !== end.entityId));
+          setPendingCombatInvite((prev) =>
+            prev?.battleId === end.battleId ? null : prev
+          );
+          if (end.outcome === 'victory') {
+            setEntities((prev) =>
+              prev.map((e) => (e.id === end.entityId ? { ...e, defeated: true } : e))
+            );
+          }
+          const wasParticipatingGuest =
+            mpModeRef.current === 'guest' && coopSessionRef.current?.battleId === end.battleId;
+          if (wasParticipatingGuest) {
+            if (end.outcome === 'flee' || end.outcome === 'defeat') {
+              setActiveBattleSnapshot(null);
+              setActiveCombatEntity(null);
+              setCoopSession(null);
+              setWorldMessage(
+                end.outcome === 'defeat'
+                  ? `Defeated alongside Host against ${end.enemyName}.`
+                  : `Party retreated from ${end.enemyName}.`
+              );
+            }
+          }
+          break;
+        }
+        case 'combat_player_left': {
+          setPendingCombatInvite((prev) =>
+            prev?.battleId === msg.battleId ? null : prev
+          );
+          setCoopSession((prev) =>
+            prev && prev.battleId === msg.battleId
+              ? { ...prev, partnerDisconnected: true }
+              : prev
+          );
+          setWorldMessage('Co-op partner withdrew from combat — continuing solo.');
+          break;
+        }
+      }
+    },
+    [activeMapGrid, buildHostWorldSnapMessage, remotePresence?.name, setWorldMessage]
+  );
+
+  const mp = useMultiplayerPeer({
+    onMessage: handlePeerMessage,
+    onConnected: (role) => {
+      setDisconnectNotice(null);
+      const localPresence = buildLocalPresence();
+      mpSendRef.current({
+        type: 'hello',
+        role: role === 'host' ? 'p1' : 'p2',
+        presence: {
+          ...localPresence,
+          role: role === 'host' ? 'p1' : 'p2',
+        },
+        heroSnapshot: heroRef.current,
+      });
+      if (role === 'host' && screenStateRef.current === 'playing') {
+        mpSendRef.current(buildHostWorldSnapMessage());
+      }
+    },
+    onPeerDisconnected: (_reason, prevMode) => {
+      setPendingCombatInvite(null);
+      setInBattleEntityIds([]);
+      setRemotePresence(null);
+      setRemoteHeroSnapshot(null);
+      if (coopSessionRef.current) {
+        setCoopSession((prev) => (prev ? { ...prev, partnerDisconnected: true } : null));
+      }
+      showTemporaryDisconnectNotice(
+        prevMode === 'host'
+          ? 'Player 2 disconnected — continuing solo cleanly.'
+          : 'Host disconnected — switched safely to Solo Play.'
+      );
+      if (prevMode === 'host') {
+        window.setTimeout(() => {
+          mpResumeWaitingRef.current();
+        }, 50);
+      }
+    },
+  });
+
+  mpModeRef.current = mp.mode;
+  mpIsConnectedRef.current = mp.isConnected;
+  mpSendRef.current = mp.send;
+  mpResumeWaitingRef.current = mp.resumeWaitingAfterDisconnect;
+
+  // Broadcast authoritative world state ~25 times per second when Host is playing & connected
+  useEffect(() => {
+    if (screenState !== 'playing' || mp.mode !== 'host' || !mp.isConnected) return;
+    const intervalId = window.setInterval(() => {
+      lastSnapSentAtRef.current = Date.now();
+      mpSendRef.current(buildHostWorldSnapMessage());
+    }, 40);
+    return () => window.clearInterval(intervalId);
+  }, [buildHostWorldSnapMessage, mp.isConnected, mp.mode, screenState]);
+
+  const handleLocalFloatChange = useCallback(
+    (fx: number, fy: number, dir: Direction4) => {
+      lastLocalFloatRef.current = { fx, fy, dir };
+      if (!mpIsConnectedRef.current || screenStateRef.current !== 'playing') return;
+      const now = Date.now();
+      if (mpModeRef.current === 'guest') {
+        if (now - lastGuestPosSentAtRef.current >= 40) {
+          lastGuestPosSentAtRef.current = now;
+          const presence = buildLocalPresence();
+          mpSendRef.current({
+            type: 'guest_pos',
+            seq: ++guestPosSeqRef.current,
+            presence: { ...presence, fx, fy, dir },
+          });
+        }
+      } else if (mpModeRef.current === 'host') {
+        if (now - lastSnapSentAtRef.current >= 40) {
+          lastSnapSentAtRef.current = now;
+          mpSendRef.current(buildHostWorldSnapMessage());
+        }
+      }
+    },
+    [buildHostWorldSnapMessage, buildLocalPresence]
+  );
+
+  const handleHostSyncCombatState = useCallback((payload: CoopCombatStateSyncPayload) => {
+    mpSendRef.current({ type: 'combat_state_sync', payload });
+  }, []);
+
+  const handleGuestSendCombatAction = useCallback(
+    (battleId: string, action: CoopCombatPlayerAction) => {
+      mpSendRef.current({ type: 'combat_guest_action', battleId, action });
+    },
+    []
+  );
+
+  const handleClearGuestCombatAction = useCallback(() => {
+    setCoopSession((prev) => (prev ? { ...prev, incomingGuestAction: null } : null));
+  }, []);
+
+  const handleAcceptCombatInvite = useCallback(() => {
+    const invite = pendingCombatInvite;
+    if (!invite) return;
+    const starterInfo = pendingInviteStarterHeroRef.current;
+    setPendingCombatInvite(null);
+    pendingInviteStarterHeroRef.current = null;
+    setPlayerScreenOpen(false);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setCustomCombatTemplate(undefined);
+
+    const isHostAccepting = mpModeRef.current === 'host';
+    mpSendRef.current({
+      type: 'combat_invite_reply',
+      battleId: invite.battleId,
+      accepted: true,
+      responderRole: isHostAccepting ? 'p1' : 'p2',
+      responderHero: heroRef.current,
+    });
+
+    if (isHostAccepting) {
+      const partner = starterInfo?.starterHero ?? remoteHeroSnapshot ?? null;
+      setActiveCombatEntity(invite.entity);
+      setCoopSession({
+        battleId: invite.battleId,
+        mode: 'host',
+        localRole: 'p1',
+        partnerHero: partner,
+        partnerDisconnected: false,
+        incomingSync: null,
+        incomingGuestAction: null,
+      });
+      if (partner) {
+        mpSendRef.current({
+          type: 'combat_coop_start',
+          battleId: invite.battleId,
+          entity: invite.entity,
+          scaledEnemyMaxHp: 0,
+          initialEnemyHp: starterInfo?.initialEnemyHp ?? 0,
+          hostHero: heroRef.current,
+          guestHero: partner,
+        });
+      }
+    } else {
+      const partner = starterInfo?.starterHero ?? remoteHeroSnapshot ?? null;
+      setActiveCombatEntity(invite.entity);
+      setCoopSession({
+        battleId: invite.battleId,
+        mode: 'guest',
+        localRole: 'p2',
+        partnerHero: partner,
+        initialEnemyHp: starterInfo?.initialEnemyHp,
+        partnerDisconnected: false,
+        incomingSync: null,
+        incomingGuestAction: null,
+      });
+    }
+  }, [pendingCombatInvite, remoteHeroSnapshot]);
+
+  const handleDeclineCombatInvite = useCallback(() => {
+    if (!pendingCombatInvite) return;
+    mpSendRef.current({
+      type: 'combat_invite_reply',
+      battleId: pendingCombatInvite.battleId,
+      accepted: false,
+      responderRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+    });
+    setPendingCombatInvite(null);
+    pendingInviteStarterHeroRef.current = null;
+  }, [pendingCombatInvite]);
 
   // Sync rare-weather World Event Bosses & Blood Moon unique night bosses with active biome weather
   useEffect(() => {
@@ -4045,7 +4565,7 @@ export default function App() {
           nextSteps - lastHippocampusEmergeStepRef.current >= 14 &&
           nextSteps % 4 === 0 &&
           Math.random() < 0.42;
-        if (nextSteps % 2 === 0 || shouldCheckCoastalBoss) {
+        if (mpModeRef.current !== 'guest' && (nextSteps % 2 === 0 || shouldCheckCoastalBoss)) {
           setEntities((ents) => {
             const occupied = new Set<string>([`${nextPos.x},${nextPos.y}`]);
             for (const node of activeNodes) {
@@ -4919,6 +5439,18 @@ export default function App() {
           biomeLabel: BIOMES[biomeId]?.name,
         });
         setWorldMessage(`${notice.title} — ${notice.detail}`);
+      }
+      if (mpIsConnectedRef.current) {
+        const sharedGold = Math.round((spoils.gold + chestSalvagePreview.salvagedGold) * 0.5);
+        const sharedSouls = Math.round(soulsGained * 0.5);
+        mpSendRef.current({
+          type: 'chest_claimed',
+          chestId,
+          label,
+          biomeId,
+          gold: sharedGold,
+          souls: sharedSouls,
+        });
       }
     },
     [appendLiveFeed, setWorldMessage]
@@ -9342,6 +9874,10 @@ export default function App() {
       );
       setActiveBattleSnapshot(null);
       setActiveCombatEntity(null);
+      if (currentCombat) {
+        setInBattleEntityIds((prev) => prev.filter((id) => id !== currentCombat.id));
+      }
+      setCoopSession(null);
       setDungeonIntermissionMode(dungeonWave >= DUNGEON_TOTAL_WAVES ? 'complete' : 'intermission');
       setWorldMessage(
         `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${xpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
@@ -9412,6 +9948,38 @@ export default function App() {
       });
       setWorldMessage(`${notice.title} — ${notice.detail}`);
     }
+    if (currentCombat) {
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== currentCombat.id));
+      if (mpIsConnectedRef.current) {
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: currentCombat.id,
+          locked: false,
+          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        });
+        const activeCoop = coopSessionRef.current;
+        if (activeCoop && mpModeRef.current === 'host') {
+          coopClaimedBattleIdsRef.current.add(activeCoop.battleId);
+          mpSendRef.current({
+            type: 'combat_end',
+            payload: {
+              battleId: activeCoop.battleId,
+              outcome: 'victory',
+              entityId: currentCombat.id,
+              enemyId,
+              enemyName: currentCombat.name,
+              wasBoss,
+              xpShare: Math.round(xpGained * 0.5),
+              goldShare: Math.round(totalGoldGain * 0.5),
+              soulsShare: Math.round(soulsGained * 0.5),
+              biomeId: combatBiomeId,
+              enemyTier: currentCombat.tier,
+            },
+          });
+        }
+      }
+    }
+    setCoopSession(null);
     setActiveBattleSnapshot(null);
     setActiveCombatEntity(null);
   };
@@ -9419,6 +9987,11 @@ export default function App() {
   // Automated Save Trigger #2: Persist state at exact moment combat or boss fight begins
   const initiateCombat = useCallback(
     (ent: RoamingEntity, opts?: { closeModals?: boolean; customTemplate?: EnemyTemplate }) => {
+      if (!opts?.customTemplate && inBattleEntityIdsRef.current.includes(ent.id)) {
+        soundFx.playLockedLatch();
+        setWorldMessage(`${ent.name} is currently engaged in battle!`);
+        return;
+      }
       setCustomCombatTemplate(opts?.customTemplate);
       persistGameState('combat_start');
       if (opts?.closeModals) {
@@ -9440,6 +10013,10 @@ export default function App() {
         verified.terrainTile ??
         activeMapGrid[verified.y]?.[verified.x]?.tile ??
         activeMapGrid[heroPosRef.current.y]?.[heroPosRef.current.x]?.tile;
+      const combatEntityWithTerrain: RoamingEntity = {
+        ...verified,
+        terrainTile: exactTerrain,
+      };
       appendLiveFeed({
         category: 'combat',
         title: verified.isRaid
@@ -9452,12 +10029,43 @@ export default function App() {
         detail: `Engaged ${verified.name} (Tier ${verified.tier} · Lv.${verified.level}) at (${verified.x},${verified.y}).`,
         biomeLabel: BIOMES[verified.biome]?.name,
       });
-      setActiveCombatEntity({
-        ...verified,
-        terrainTile: exactTerrain,
-      });
+
+      const battleId = `coop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setInBattleEntityIds((prev) => (prev.includes(verified.id) ? prev : [...prev, verified.id]));
+      if (mpIsConnectedRef.current && !opts?.customTemplate) {
+        const isHostStarter = mpModeRef.current === 'host';
+        setCoopSession({
+          battleId,
+          mode: isHostStarter ? 'host' : 'solo',
+          localRole: isHostStarter ? 'p1' : 'p2',
+          partnerHero: null,
+          partnerDisconnected: false,
+          incomingSync: null,
+          incomingGuestAction: null,
+        });
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: verified.id,
+          locked: true,
+          byRole: isHostStarter ? 'p1' : 'p2',
+        });
+        mpSendRef.current({
+          type: 'combat_invite',
+          invite: {
+            battleId,
+            fromName: heroRef.current.name,
+            fromRole: isHostStarter ? 'p1' : 'p2',
+            entity: combatEntityWithTerrain,
+          },
+          starterHero: heroRef.current,
+        });
+      } else {
+        setCoopSession(null);
+      }
+
+      setActiveCombatEntity(combatEntityWithTerrain);
     },
-    [activeMapGrid, appendLiveFeed, persistGameState]
+    [activeMapGrid, appendLiveFeed, persistGameState, setWorldMessage]
   );
 
   const handleUpdateRecentCasts = useCallback((skillIds: string[]) => {
@@ -10083,6 +10691,37 @@ export default function App() {
       setCameraPan({ x: 0, y: 0 });
       setActiveTownId(null);
     }
+    const defeatedCombat = activeCombatEntityRef.current;
+    if (defeatedCombat) {
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== defeatedCombat.id));
+      if (mpIsConnectedRef.current) {
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: defeatedCombat.id,
+          locked: false,
+          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        });
+        if (mpModeRef.current === 'host' && coopSessionRef.current) {
+          mpSendRef.current({
+            type: 'combat_end',
+            payload: {
+              battleId: coopSessionRef.current.battleId,
+              outcome: 'defeat',
+              entityId: defeatedCombat.id,
+              enemyId: defeatedCombat.enemyId,
+              enemyName: defeatedCombat.name,
+              wasBoss: defeatedCombat.isBoss,
+              xpShare: 0,
+              goldShare: 0,
+              soulsShare: 0,
+              biomeId: defeatedCombat.biome,
+              enemyTier: defeatedCombat.tier,
+            },
+          });
+        }
+      }
+    }
+    setCoopSession(null);
     setCustomCombatTemplate(undefined);
     setGauntletActiveRun(null);
     setDungeonCarryover(null);
@@ -10101,6 +10740,7 @@ export default function App() {
     remainingResource: number,
     raidState?: PersistentRaidState
   ) => {
+    const fledCombat = activeCombatEntityRef.current;
     const wasDungeon = Boolean(activeDungeonRunRef.current);
     const wasGauntlet = Boolean(activeCombatEntity?.id.startsWith('gauntlet-'));
     if (raidState) {
@@ -10110,6 +10750,46 @@ export default function App() {
         )
       );
     }
+    if (fledCombat) {
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== fledCombat.id));
+      if (mpIsConnectedRef.current) {
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: fledCombat.id,
+          locked: false,
+          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        });
+        const activeCoop = coopSessionRef.current;
+        if (activeCoop) {
+          if (activeCoop.partnerHero && !activeCoop.partnerDisconnected) {
+            mpSendRef.current({
+              type: 'combat_player_left',
+              battleId: activeCoop.battleId,
+              leaverRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+              reason: 'fled',
+            });
+          } else if (mpModeRef.current === 'host') {
+            mpSendRef.current({
+              type: 'combat_end',
+              payload: {
+                battleId: activeCoop.battleId,
+                outcome: 'flee',
+                entityId: fledCombat.id,
+                enemyId: fledCombat.enemyId,
+                enemyName: fledCombat.name,
+                wasBoss: fledCombat.isBoss,
+                xpShare: 0,
+                goldShare: 0,
+                soulsShare: 0,
+                biomeId: fledCombat.biome,
+                enemyTier: fledCombat.tier,
+              },
+            });
+          }
+        }
+      }
+    }
+    setCoopSession(null);
     setHero((prev) => {
       const isReaverMage = getEffectiveAscensionId(prev) === 'blood_mage_reaver';
       const fleeDmgPct = 0.05 + Math.random() * 0.10; // 5% to 15% max HP damage
@@ -10864,6 +11544,16 @@ export default function App() {
     persistGameState('exit_to_title');
     sessionStartMsRef.current = null;
     regionalMusic.stopAmbient();
+    if (coopSessionRef.current && mpIsConnectedRef.current) {
+      mpSendRef.current({
+        type: 'combat_player_left',
+        battleId: coopSessionRef.current.battleId,
+        leaverRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        reason: 'fled',
+      });
+    }
+    setCoopSession(null);
+    setPendingCombatInvite(null);
     setShowOptionsModal(false);
     setPlayerScreenOpen(false);
     setActiveCombatEntity(null);
@@ -10883,6 +11573,16 @@ export default function App() {
     setMaritimeWarning(null);
     setTitleSubView('menu');
     setScreenState('title');
+  };
+
+  const handleEnterWorldWithHost = () => {
+    const existing = saveSlotSummaries.find((s) => !s.isEmpty);
+    if (existing) {
+      handleLoadSaveSlot(existing.slot);
+      return;
+    }
+    setPreferredNewGameSlot(1);
+    setScreenState('character_select');
   };
 
   const handleOpenOptionsModal = () => {
@@ -11435,6 +12135,24 @@ export default function App() {
           onOpenOptions={() => setShowOptionsModal(true)}
           muted={muted}
           onToggleMute={toggleMute}
+          multiplayerBar={
+            <MultiplayerConnectionBar
+              mode={mp.mode}
+              status={mp.status}
+              statusDetail={mp.statusDetail}
+              roomId={mp.roomId}
+              errorMsg={mp.errorMsg}
+              copied={mp.copied}
+              partnerName={remotePresence?.name ?? null}
+              isOnTitleScreen
+              onHostGame={mp.hostGame}
+              onJoinGame={mp.joinGame}
+              onRetryJoin={mp.retryJoin}
+              onCopyRoomId={mp.copyRoomId}
+              onPlaySolo={mp.playSolo}
+              onEnterWorldWithHost={handleEnterWorldWithHost}
+            />
+          }
         />
         {optionsModalElement}
         {devModeModalElement}
@@ -11539,6 +12257,12 @@ export default function App() {
         onInteractStygianRift={() => {
           if (hero.tier >= 10) setShowStygianRiftModal(true);
         }}
+        remotePlayer={mp.isConnected ? remotePresence : null}
+        currentMapScopeId={activeMapId}
+        currentTownScopeId={activeTownArea?.town.id ?? null}
+        inBattleEntityIds={inBattleEntityIds}
+        isMultiplayerGuest={mp.mode === 'guest' && mp.isConnected}
+        onLocalFloatChange={handleLocalFloatChange}
       />
 
       {/* LAYER 0.5: Subtle Screen-Edge Weather VFX & Blood Moon Rim Overlay (hidden in Combat, where CombatArena renders its own) */}
@@ -11617,7 +12341,88 @@ export default function App() {
           onExitToTitle={handleExitToTitle}
           devModeActive={Boolean(devSession)}
           onOpenDevMode={() => setShowDevModeModal(true)}
+          multiplayerHudSlot={
+            <div className="relative pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playUiConfirm();
+                  setShowHudMpPanel((v) => !v);
+                }}
+                title="2-Player P2P Co-Op Settings"
+                className={`h-8 px-2.5 rounded-[5px] border text-[11px] font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  mp.isConnected
+                    ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200 hover:bg-emerald-900/90'
+                    : mp.status === 'waiting' || mp.status === 'connecting'
+                      ? 'bg-sky-950/85 border-sky-400/70 text-sky-200 hover:bg-sky-900/90'
+                      : 'rpg-btn-stone border-[#D4A24C]/50 text-[#F6E2B3] hover:border-[#FDE68A]'
+                }`}
+              >
+                {mp.isConnected ? (
+                  <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Users className="w-3.5 h-3.5 text-[#D4A24C]" />
+                )}
+                <span>
+                  {mp.isConnected
+                    ? remotePresence?.name
+                      ? `2P · ${remotePresence.name}`
+                      : '2P Connected'
+                    : mp.mode === 'host' && mp.roomId
+                      ? mp.roomId
+                      : '2P Co-Op'}
+                </span>
+              </button>
+              {showHudMpPanel && (
+                <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[62] w-[min(95vw,820px)]">
+                  <MultiplayerConnectionBar
+                    mode={mp.mode}
+                    status={mp.status}
+                    statusDetail={mp.statusDetail}
+                    roomId={mp.roomId}
+                    errorMsg={mp.errorMsg}
+                    copied={mp.copied}
+                    partnerName={remotePresence?.name ?? null}
+                    onHostGame={mp.hostGame}
+                    onJoinGame={mp.joinGame}
+                    onRetryJoin={mp.retryJoin}
+                    onCopyRoomId={mp.copyRoomId}
+                    onPlaySolo={mp.playSolo}
+                    onClose={() => setShowHudMpPanel(false)}
+                  />
+                </div>
+              )}
+            </div>
+          }
         />
+      )}
+
+      {/* Non-blocking Co-op Battle Invite Notification */}
+      {pendingCombatInvite && !activeCombatEntity && (
+        <CombatInviteBanner
+          invite={pendingCombatInvite}
+          onAccept={handleAcceptCombatInvite}
+          onDecline={handleDeclineCombatInvite}
+        />
+      )}
+
+      {/* Non-blocking Disconnection Notification Banner */}
+      {disconnectNotice && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[70] max-w-md rpg-frame-bronze border border-rose-400/70 rounded-lg px-3.5 py-2 shadow-2xl flex items-center gap-2 text-xs font-semibold text-rose-100"
+        >
+          <WifiOff className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{disconnectNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDisconnectNotice(null)}
+            aria-label="Dismiss notice"
+            className="text-rose-200/80 hover:text-white ml-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
 
       {/* TAWERET CORE MECHANICS & LORE GUIDE MODAL */}
@@ -12186,7 +12991,7 @@ export default function App() {
         >
           <div className="w-full h-full flex-1 flex flex-col">
             <CombatArena
-              key={activeCombatEntity.id}
+              key={`${activeCombatEntity.id}:${coopSession?.mode ?? 'solo'}:${coopSession?.battleId ?? ''}`}
               hero={hero}
               entity={activeCombatEntity}
               forgeEndgame={forgeEndgame}
@@ -12201,6 +13006,24 @@ export default function App() {
               customEnemyTemplate={customCombatTemplate}
               activeWeather={activeWeather}
               timeOfDay={timeOfDay}
+              coopConfig={
+                coopSession
+                  ? ({
+                      battleId: coopSession.battleId,
+                      mode: coopSession.mode,
+                      localRole: coopSession.localRole,
+                      partnerHero: coopSession.partnerHero,
+                      enemyMaxHpOverride: coopSession.enemyMaxHpOverride,
+                      initialEnemyHp: coopSession.initialEnemyHp,
+                      incomingSync: coopSession.incomingSync,
+                      incomingGuestAction: coopSession.incomingGuestAction,
+                      partnerDisconnected: coopSession.partnerDisconnected,
+                      onHostSyncState: handleHostSyncCombatState,
+                      onGuestSendAction: handleGuestSendCombatAction,
+                      onClearGuestAction: handleClearGuestCombatAction,
+                    } satisfies CombatArenaCoopConfig)
+                  : undefined
+              }
               onRecentCastsChange={handleUpdateRecentCasts}
               onOpenLogOverlay={(snapshot) => {
                 setActiveBattleSnapshot(snapshot);

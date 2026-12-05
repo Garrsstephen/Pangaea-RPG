@@ -52,6 +52,7 @@ interface TitleScreenProps {
   onOpenOptions?: () => void;
   muted?: boolean;
   onToggleMute?: () => void;
+  multiplayerBar?: React.ReactNode;
 }
 
 function PangaeaLogoEmblem() {
@@ -243,6 +244,7 @@ export function TitleScreen({
   onOpenOptions,
   muted = false,
   onToggleMute,
+  multiplayerBar,
 }: TitleScreenProps) {
   const [subView, setSubView] = useState<'press_start' | 'menu' | 'load' | 'exited'>(
     initialSubView
@@ -356,7 +358,12 @@ export function TitleScreen({
           </button>
         </div>
       ) : (
-        <div className="relative z-10 w-full max-w-2xl flex flex-col items-center gap-6 sm:gap-7 my-auto">
+        <div className="relative z-10 w-full max-w-4xl flex flex-col items-center gap-5 sm:gap-6 my-auto pt-10 sm:pt-4">
+          {multiplayerBar && (
+            <div className="w-full" onClick={(e) => e.stopPropagation()}>
+              {multiplayerBar}
+            </div>
+          )}
           {/* Centered Pangaea Title Logo */}
           <PangaeaLogoEmblem />
 

@@ -81,6 +81,7 @@ interface GameHudProps {
   onOpenTownWaystone?: () => void;
   devModeActive?: boolean;
   onOpenDevMode?: () => void;
+  multiplayerHudSlot?: React.ReactNode;
 }
 
 export function GameHud({
@@ -136,6 +137,7 @@ export function GameHud({
   onOpenTownWaystone,
   devModeActive = false,
   onOpenDevMode,
+  multiplayerHudSlot,
 }: GameHudProps) {
   const [endgameMenuOpen, setEndgameMenuOpen] = useState(false);
   const hudScale = hero.hudScale ?? 1.0;
@@ -318,6 +320,8 @@ export function GameHud({
                   )}
                 </div>
               )}
+
+            {multiplayerHudSlot}
           </div>
         </div>
 

@@ -44,6 +44,7 @@ import {
   EUROPEAN_COLOSSEUMS,
   StygianRiftState,
 } from '../data/forgeEndgameData';
+import type { RemotePlayerPresence } from '../types/multiplayer';
 import { drawPixelSprite, SpriteKey } from '../utils/pixelSprites';
 import { isHdHeroSpriteKey } from '../utils/sprites/hdHeroSprites';
 import { getHdMobOrBossCanvas } from '../utils/sprites/hdMobSprites';
@@ -147,6 +148,12 @@ interface OverworldCanvasProps {
   onInteractGatesTartarus?: () => void;
   onInteractColosseum?: (arenaId: ColosseumArenaDef['id']) => void;
   onInteractStygianRift?: () => void;
+  remotePlayer?: RemotePlayerPresence | null;
+  currentMapScopeId?: string;
+  currentTownScopeId?: string | null;
+  inBattleEntityIds?: string[];
+  isMultiplayerGuest?: boolean;
+  onLocalFloatChange?: (fx: number, fy: number, dir: Direction4) => void;
 }
 
 export const TILE_PX = 28;
@@ -3091,6 +3098,12 @@ export function OverworldCanvas({
   onInteractGatesTartarus,
   onInteractColosseum,
   onInteractStygianRift,
+  remotePlayer = null,
+  currentMapScopeId = 'world',
+  currentTownScopeId = null,
+  inBattleEntityIds = [],
+  isMultiplayerGuest = false,
+  onLocalFloatChange,
 }: OverworldCanvasProps) {
   const resolvedNodes = activeNodes ?? WORLD_NODES;
   const resolvedPorts = activePorts ?? WORLD_PORTS;
@@ -3133,6 +3146,19 @@ export function OverworldCanvas({
   const pressCircleRef = useRef<{ wx: number; wy: number; startMs: number } | null>(null);
   const stepSoundLastMsRef = useRef(0);
   const isWalkingRef = useRef(false);
+  const remoteLerpRef = useRef<{ fx: number; fy: number; active: boolean; prevMapKey: string }>({
+    fx: 0,
+    fy: 0,
+    active: false,
+    prevMapKey: '',
+  });
+  const entityLerpMapRef = useRef<Map<string, { fx: number; fy: number }>>(new Map());
+  const lastFloatEmitRef = useRef<{ ms: number; fx: number; fy: number; dir: Direction4 }>({
+    ms: 0,
+    fx: -1,
+    fy: -1,
+    dir: heroDir,
+  });
 
   const pointerDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const dragLastRef = useRef<{ x: number; y: number; didDrag: boolean } | null>(null);
@@ -3277,6 +3303,12 @@ export function OverworldCanvas({
     viewport,
     prefersReducedMotion,
     perfSettings,
+    remotePlayer,
+    currentMapScopeId,
+    currentTownScopeId,
+    inBattleEntityIds,
+    isMultiplayerGuest,
+    onLocalFloatChange,
   });
   stateRef.current = {
     mapGrid,
@@ -3333,6 +3365,12 @@ export function OverworldCanvas({
     viewport,
     prefersReducedMotion,
     perfSettings,
+    remotePlayer,
+    currentMapScopeId,
+    currentTownScopeId,
+    inBattleEntityIds,
+    isMultiplayerGuest,
+    onLocalFloatChange,
   };
 
   const attemptSingleTileStep = (dx: number, dy: number) => {
@@ -3620,6 +3658,7 @@ export function OverworldCanvas({
       const nearestMob = s.entities
         .filter((ent) => {
           if (ent.defeated) return false;
+          if (s.inBattleEntityIds?.includes(ent.id)) return false;
           if ((s.fogGrid[ent.y]?.[ent.x] ?? 0) === 0) return false;
           return distTo(ent.x, ent.y) <= interactRadius;
         })
@@ -3942,9 +3981,23 @@ export function OverworldCanvas({
           s.setHeroPos({ x: newTx, y: newTy });
         }
       }
+
+      if (s.onLocalFloatChange) {
+        const curFx = heroFloatRef.current.x;
+        const curFy = heroFloatRef.current.y;
+        const lastEmit = lastFloatEmitRef.current;
+        const moved =
+          Math.abs(curFx - lastEmit.fx) > 0.004 ||
+          Math.abs(curFy - lastEmit.fy) > 0.004 ||
+          s.heroDir !== lastEmit.dir;
+        if (moved && nowMs - lastEmit.ms >= 35) {
+          lastFloatEmitRef.current = { ms: nowMs, fx: curFx, fy: curFy, dir: s.heroDir };
+          s.onLocalFloatChange(curFx, curFy, s.heroDir);
+        }
+      }
     };
 
-    const renderScene = (nowMs: number) => {
+    const renderScene = (nowMs: number, dt: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -4541,6 +4594,7 @@ export function OverworldCanvas({
       }
 
       // Visible Mobs & Bosses (Raid 48px & Boss 34px/24px unchanged; normal mobs shrunk to 16px/14px)
+      const entityLerpAlpha = Math.min(1, 14 * dt);
       for (const ent of s.entities) {
         if (ent.defeated) continue;
         const entFog = s.fogGrid[ent.y]?.[ent.x] ?? 0;
@@ -4551,7 +4605,20 @@ export function OverworldCanvas({
         const inProximity = entDist <= proximityRadius;
 
         const motion = getMobAsyncMotion(ent, nowMs, TILE_PX, s.prefersReducedMotion);
-        const mPos = getMobWorldPos(ent, TILE_PX, isTileWalkable);
+        let mPos = getMobWorldPos(ent, TILE_PX, isTileWalkable);
+        if (s.isMultiplayerGuest) {
+          const targetFx = ent.x + 0.5;
+          const targetFy = ent.y + 0.5;
+          const prevLerp = entityLerpMapRef.current.get(ent.id);
+          if (!prevLerp || Math.hypot(targetFx - prevLerp.fx, targetFy - prevLerp.fy) > 6) {
+            entityLerpMapRef.current.set(ent.id, { fx: targetFx, fy: targetFy });
+          } else {
+            prevLerp.fx += (targetFx - prevLerp.fx) * entityLerpAlpha;
+            prevLerp.fy += (targetFy - prevLerp.fy) * entityLerpAlpha;
+          }
+          const lerped = entityLerpMapRef.current.get(ent.id)!;
+          mPos = getContinuousWorldPos(lerped.fx, lerped.fy, TILE_PX);
+        }
         const drawCx = mPos.x + motion.dx;
         const drawCy = mPos.y + motion.dy;
         const spriteSize = getEntityOverworldSpriteSize(ent);
@@ -5475,6 +5542,85 @@ export function OverworldCanvas({
         },
       });
 
+      // Remote Co-Op Partner (Smoothly Interpolated)
+      const rp = s.remotePlayer;
+      const sameRemoteScope =
+        Boolean(rp) &&
+        rp!.mapId === s.currentMapScopeId &&
+        (rp!.townId ?? null) === (s.currentTownScopeId ?? null);
+      if (!rp || !sameRemoteScope) {
+        remoteLerpRef.current.active = false;
+      } else {
+        const rpScopeKey = `${rp.mapId}:${rp.townId ?? ''}`;
+        const lerpAlpha = Math.min(1, 16 * dt);
+        const rl = remoteLerpRef.current;
+        if (
+          !rl.active ||
+          rl.prevMapKey !== rpScopeKey ||
+          Math.hypot(rp.fx - rl.fx, rp.fy - rl.fy) > 8
+        ) {
+          rl.fx = rp.fx;
+          rl.fy = rp.fy;
+          rl.active = true;
+          rl.prevMapKey = rpScopeKey;
+        } else {
+          rl.fx += (rp.fx - rl.fx) * lerpAlpha;
+          rl.fy += (rp.fy - rl.fy) * lerpAlpha;
+        }
+        const rpDist = Math.hypot(rl.fx - heroFloatX, rl.fy - heroFloatY);
+        if (rpDist <= maxViewRadius * 1.35) {
+          const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+          const rpVisual = (rp.spriteKey || heroVisual) as SpriteKey;
+          const rpSpriteSize = isHdHeroSpriteKey(rpVisual) ? 18 : 15;
+          const rpOffset = Math.floor((TILE_PX - rpSpriteSize) / 2);
+          const rpx = rpWorld.x - TILE_PX / 2 - camX;
+          const rpy = rpWorld.y - TILE_PX / 2 - camY;
+          const rpIsMoving = Math.hypot(rp.fx - rl.fx, rp.fy - rl.fy) > 0.03;
+          const rpBob = s.prefersReducedMotion
+            ? 0
+            : rpIsMoving
+              ? Math.floor(nowMs / 120) % 2 === 1
+                ? -1.4
+                : 0
+              : Math.floor(tick / 6) % 2 === 0
+                ? 0
+                : -0.7;
+
+          actorQueue.push({
+            sortY: rpWorld.y,
+            draw: () => {
+              ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+              ctx.beginPath();
+              ctx.ellipse(rpWorld.x - camX, rpy + rpOffset + rpSpriteSize - 1.5, 6.8, 2.3, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+              ctx.lineWidth = 0.8;
+              ctx.stroke();
+
+              if (rp.dir === 'left') {
+                ctx.save();
+                ctx.translate(
+                  Math.round(rpx + rpOffset + rpSpriteSize),
+                  Math.round(rpy + rpOffset + rpBob)
+                );
+                ctx.scale(-1, 1);
+                drawPixelSprite(ctx, rpVisual, 0, 0, rpSpriteSize, rp.crownAccessory);
+                ctx.restore();
+              } else {
+                drawPixelSprite(
+                  ctx,
+                  rpVisual,
+                  Math.round(rpx + rpOffset),
+                  Math.round(rpy + rpOffset + rpBob),
+                  rpSpriteSize,
+                  rp.crownAccessory
+                );
+              }
+            },
+          });
+        }
+      }
+
       actorQueue.sort((a, b) => a.sortY - b.sortY);
       for (const item of actorQueue) {
         item.draw();
@@ -5509,7 +5655,8 @@ export function OverworldCanvas({
           : scaledTpl
             ? scaledTpl.level
             : ent.level;
-        const labelText = !inProximity
+        const isMobInBattle = Boolean(s.inBattleEntityIds?.includes(ent.id));
+        const baseLabelText = !inProximity
           ? ent.isRaid
             ? '??? ★'
             : ent.isWorldEvent
@@ -5526,8 +5673,9 @@ export function OverworldCanvas({
                 : ent.isBoss
                   ? `Lv.${displayLevel} ★`
                   : `Lv.${displayLevel}`;
+        const labelText = isMobInBattle ? `${baseLabelText} · IN BATTLE` : baseLabelText;
 
-        const isEliteBadge = Boolean((ent.isRaid || ent.isBoss || ent.isWorldEvent) && inProximity);
+        const isEliteBadge = Boolean((ent.isRaid || ent.isBoss || ent.isWorldEvent || isMobInBattle) && inProximity);
         ctx.font = isEliteBadge ? ELITE_BADGE_FONT : NORMAL_BADGE_FONT;
         const textW = ctx.measureText(labelText).width;
         const boxW = Math.ceil(textW) + ((ent.isRaid || ent.isWorldEvent || ent.isBloodMoonBossSpawn) && inProximity ? 3 : ent.isBoss ? 2.5 : 2.2);
@@ -5547,7 +5695,10 @@ export function OverworldCanvas({
         const levelDiff = displayLevel - s.hero.level;
         let textColor = '#4ADE80';
         let borderColor = 'rgba(74, 222, 128, 0.55)';
-        if (!inProximity) {
+        if (isMobInBattle) {
+          textColor = '#FDE047';
+          borderColor = 'rgba(245, 158, 11, 0.96)';
+        } else if (!inProximity) {
           textColor = '#64748B';
           borderColor = 'rgba(100, 116, 139, 0.35)';
         } else if (ent.isRaid) {
@@ -5588,6 +5739,33 @@ export function OverworldCanvas({
         ctx.strokeRect(boxX + 0.25, boxY + 0.25, boxW - 0.5, boxH - 0.5);
         ctx.fillStyle = textColor;
         ctx.fillText(labelText, cx, boxY + boxH / 2 + 0.15);
+      }
+
+      // Remote Co-Op Player Overhead Nameplate
+      if (sameRemoteScope && rp && remoteLerpRef.current.active) {
+        const rl = remoteLerpRef.current;
+        const rpDist = Math.hypot(rl.fx - heroFloatX, rl.fy - heroFloatY);
+        if (rpDist <= maxViewRadius * 1.35) {
+          const rpWorld = getContinuousWorldPos(rl.fx, rl.fy, TILE_PX);
+          const rpVisual = (rp.spriteKey || heroVisual) as SpriteKey;
+          const rpSpriteSize = isHdHeroSpriteKey(rpVisual) ? 18 : 15;
+          const rpOffset = Math.floor((TILE_PX - rpSpriteSize) / 2);
+          const rpTag = `${rp.role.toUpperCase()} · ${rp.name}${rp.inCombatEntityId ? ' [BATTLING]' : ''}`;
+          ctx.font = ELITE_BADGE_FONT;
+          const rpTw = ctx.measureText(rpTag).width;
+          const rpBw = Math.ceil(rpTw) + 3.2;
+          const rpBh = 5.4;
+          const rpCx = Math.round(rpWorld.x - camX);
+          const rpBx = Math.round(rpCx - rpBw / 2);
+          const rpBy = Math.round(rpWorld.y - TILE_PX / 2 - camY + rpOffset - rpBh - 2.2);
+          ctx.fillStyle = 'rgba(7, 13, 24, 0.92)';
+          ctx.fillRect(rpBx, rpBy, rpBw, rpBh);
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 0.65;
+          ctx.strokeRect(rpBx, rpBy, rpBw, rpBh);
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillText(rpTag, rpCx, rpBy + rpBh / 2 + 0.15);
+        }
       }
 
       // Unopened Treasure Chest Overhead Badges inside Proximity Ring
@@ -6039,7 +6217,7 @@ export function OverworldCanvas({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       stepPhysics(dt, now);
-      renderScene(Date.now());
+      renderScene(Date.now(), dt);
       rafId = requestAnimationFrame(loop);
     };
 
@@ -6474,6 +6652,7 @@ export function OverworldCanvas({
     const nowMs = Date.now();
     const tappedMob = s.entities.find((ent) => {
       if (ent.defeated) return false;
+      if (s.inBattleEntityIds?.includes(ent.id)) return false;
       if ((s.fogGrid[ent.y]?.[ent.x] ?? 0) === 0) return false;
       if (heroDistToTile(ent.x, ent.y) > proximityRadius) return false;
       if (ent.x === tx && ent.y === ty) return true;

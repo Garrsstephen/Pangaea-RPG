@@ -245,6 +245,34 @@ import {
   useConnectedGamepad,
 } from '../utils/gamepad';
 import { soundFx } from '../utils/soundFx';
+import type {
+  CoopCombatFxEvent,
+  CoopCombatPlayerAction,
+  CoopCombatPopup,
+  CoopCombatStateSyncPayload,
+  CoopCombatUnitSnapshot,
+} from '../types/multiplayer';
+import {
+  buildCoopUnitSnapshot,
+  computeCoopScaledEnemyHp,
+  executePartnerActionOnHost,
+  resolveEnemyHitAgainstPartner,
+} from '../utils/coopCombatHelper';
+
+export interface CombatArenaCoopConfig {
+  battleId: string;
+  mode: 'solo' | 'host' | 'guest';
+  localRole: 'p1' | 'p2';
+  partnerHero: HeroBuildState | null;
+  enemyMaxHpOverride?: number;
+  initialEnemyHp?: number;
+  incomingSync?: CoopCombatStateSyncPayload | null;
+  incomingGuestAction?: CoopCombatPlayerAction | null;
+  partnerDisconnected?: boolean;
+  onHostSyncState?: (payload: CoopCombatStateSyncPayload) => void;
+  onGuestSendAction?: (battleId: string, action: CoopCombatPlayerAction) => void;
+  onClearGuestAction?: () => void;
+}
 
 interface CombatArenaProps {
   hero: HeroBuildState;
@@ -255,6 +283,7 @@ interface CombatArenaProps {
   customEnemyTemplate?: EnemyTemplate;
   activeWeather?: WeatherDefinition;
   timeOfDay?: 'day' | 'night';
+  coopConfig?: CombatArenaCoopConfig;
   onRecentCastsChange?: (skillIds: string[]) => void;
   onOpenLogOverlay?: (snapshot: ActiveBattleSnapshot) => void;
   onSyncActiveBattle?: (snapshot: ActiveBattleSnapshot) => void;
@@ -299,7 +328,7 @@ interface CombatArenaProps {
 
 interface FloatingPopup {
   id: number;
-  target: 'hero' | 'enemy';
+  target: 'hero' | 'partner' | 'enemy';
   text: string;
   color: string;
   kind?: 'damage' | 'crit' | 'synergy' | 'status' | 'heal' | 'ward' | 'info';
@@ -339,7 +368,7 @@ interface CombatUnitAnimState {
 
 interface CombatFxOverlay {
   id: number;
-  target: 'hero' | 'enemy';
+  target: 'hero' | 'partner' | 'enemy';
   kind: 'physical' | 'magic' | 'status' | 'synergy' | 'wave' | 'kelp';
   color: string;
   element?: ElementType;
@@ -1715,6 +1744,7 @@ export function CombatArena({
   customEnemyTemplate,
   activeWeather: propWeather,
   timeOfDay: propTimeOfDay = 'day',
+  coopConfig,
   onRecentCastsChange,
   onOpenLogOverlay,
   onSyncActiveBattle,
@@ -1832,6 +1862,26 @@ export function CombatArena({
   const isInfiniteHpBoss = Boolean(
     raidDef?.isInfiniteHp || enemyTemplate.isInfiniteHp || enemyTemplate.isImmortalTrial || immortalDef
   );
+  const [coopMode, setCoopMode] = useState<'solo' | 'host' | 'guest'>(() => coopConfig?.mode ?? 'solo');
+  const coopModeRef = useRef(coopMode);
+  coopModeRef.current = coopMode;
+  const [coopPartnerUnit, setCoopPartnerUnit] = useState<CoopCombatUnitSnapshot | null>(() => {
+    if (!coopConfig?.partnerHero || coopConfig.partnerDisconnected) return null;
+    return buildCoopUnitSnapshot(coopConfig.partnerHero, undefined, forgeEndgame);
+  });
+  const coopPartnerUnitRef = useRef(coopPartnerUnit);
+  coopPartnerUnitRef.current = coopPartnerUnit;
+  const effectiveEnemyMaxHp = useMemo(() => {
+    if (isInfiniteHpBoss) return enemyTemplate.hp;
+    if (coopConfig?.enemyMaxHpOverride && coopConfig.enemyMaxHpOverride > 0) {
+      return coopConfig.enemyMaxHpOverride;
+    }
+    if (coopMode !== 'solo' && coopPartnerUnit) {
+      return computeCoopScaledEnemyHp(enemyTemplate.hp, isInfiniteHpBoss);
+    }
+    return enemyTemplate.hp;
+  }, [isInfiniteHpBoss, enemyTemplate.hp, coopConfig?.enemyMaxHpOverride, coopMode, coopPartnerUnit]);
+  const [guestActionPending, setGuestActionPending] = useState(false);
   const isHellCombat = Boolean(raidDef?.isHellThemed || enemyTemplate.isHellThemed);
   const isMythicRaid = Boolean(isRaidEncounter && activeRaidIntensity === 'mythic');
   const computeEnrageMultiplier = (stacks: number): number => {
@@ -3063,9 +3113,12 @@ export function CombatArena({
     setUnitDetailModal(target);
   };
 
-  const [enemyHp, setEnemyHp] = useState(() =>
-    initialRaidState ? initialRaidState.currentHp : enemyTemplate.hp
-  );
+  const [enemyHp, setEnemyHp] = useState(() => {
+    if (typeof coopConfig?.initialEnemyHp === 'number' && coopConfig.initialEnemyHp > 0) {
+      return Math.min(effectiveEnemyMaxHp, coopConfig.initialEnemyHp);
+    }
+    return initialRaidState ? initialRaidState.currentHp : effectiveEnemyMaxHp;
+  });
   const [enemyWard, setEnemyWard] = useState(0);
   const [enemyMaxWard, setEnemyMaxWard] = useState(() =>
     Math.max(40, Math.round(enemyTemplate.hp * 0.28))
@@ -3171,7 +3224,9 @@ export function CombatArena({
   const [turnNumber, setTurnNumber] = useState(1);
   const turnNumberRef = useRef(1);
   turnNumberRef.current = turnNumber;
-  const [turnActor, setTurnActor] = useState<'hero' | 'pet' | 'summons' | 'enemy'>('hero');
+  const [turnActor, setTurnActor] = useState<'hero' | 'partner' | 'pet' | 'summons' | 'enemy'>('hero');
+  const turnActorRef = useRef(turnActor);
+  turnActorRef.current = turnActor;
   const [isBusy, setIsBusy] = useState(false);
   const [combatEnded, setCombatEnded] = useState<'victory' | 'defeat' | null>(null);
   const [outcomeTransition, setOutcomeTransition] = useState<'victory' | 'defeat' | null>(null);
@@ -3248,9 +3303,11 @@ export function CombatArena({
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const popupLaneTrackerRef = useRef<{
     hero: { lanes: number[]; lastSpawnAt: number; burstCount: number };
+    partner: { lanes: number[]; lastSpawnAt: number; burstCount: number };
     enemy: { lanes: number[]; lastSpawnAt: number; burstCount: number };
   }>({
     hero: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
+    partner: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
     enemy: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
   });
   const [damageDealt, setDamageDealt] = useState(0);
@@ -3738,6 +3795,9 @@ export function CombatArena({
     return entries;
   });
 
+  const combatLogRef = useRef<CombatLogEntry[]>(combatLog);
+  combatLogRef.current = combatLog;
+
   const getStatusDamageType = (statusId?: StatusEffectId): ElementType => {
     switch (statusId) {
       case 'burning':
@@ -3764,7 +3824,9 @@ export function CombatArena({
       id: logIdRef.current++,
       turn: turnNumber,
     };
-    setCombatLog((prev) => [nextEntry, ...prev]);
+    const nextList = [nextEntry, ...combatLogRef.current];
+    combatLogRef.current = nextList;
+    setCombatLog(nextList);
     onCombatLogStreamEntry?.(nextEntry, {
       enemyName: enemyTemplate.name,
       biomeName: regionInfo.name,
@@ -3885,7 +3947,7 @@ export function CombatArena({
   };
 
   const spawnPopup = (
-    target: 'hero' | 'enemy',
+    target: 'hero' | 'partner' | 'enemy',
     text: string,
     color: string,
     options?: {
@@ -3953,6 +4015,352 @@ export function CombatArena({
       setPopups((prev) => prev.filter((p) => p.id !== id));
     }, totalLifetimeMs + 100);
   };
+
+  // --- 2-Player Co-op Sync & Host Authoritative Resolution ---
+  const resolveEnemyTurnRef = useRef<((...args: any[]) => void) | null>(null);
+  const pendingPartnerTurnCtxRef = useRef<{
+    currentHeroHp: number;
+    currentEnemyHp: number;
+    currentEnemyStatusList: ActiveStatusEffect[];
+    currentHeroStatusList: ActiveStatusEffect[];
+    currentGuard: number;
+    currentEvade: number;
+    killDelayMs: number;
+    currentHeroStatMods: ActiveStatModifier[];
+    currentEnemyStatMods: ActiveStatModifier[];
+    currentSummons: ActiveCompanion[];
+    extraCompanionVolley: boolean;
+    turnOverrides: any;
+  } | null>(null);
+  const lastHandledGuestActionIdRef = useRef<string | null>(null);
+  const lastAppliedSyncKeyRef = useRef<string | null>(null);
+
+  const buildHostHeroSnapshot = (overrides?: Partial<CoopCombatUnitSnapshot>): CoopCombatUnitSnapshot => {
+    const hp = Math.max(0, overrides?.hp ?? heroHpRef.current);
+    const ward = Math.max(0, overrides?.ward ?? heroWardRef.current);
+    const res = Math.max(0, overrides?.resource ?? heroResourceRef.current);
+    const statuses = overrides?.statuses ?? heroStatusListRef.current;
+    const statMods = overrides?.statMods ?? heroStatModsRef.current;
+    return {
+      name: hero.name,
+      archetype: hero.archetype,
+      ascensionId,
+      level: hero.level,
+      tier: hero.tier,
+      spriteKey: SpriteManager.resolveActiveSprite(hero),
+      crownAccessory: hero.equippedCrownAccessory,
+      hp,
+      maxHp: effectiveHeroMaxHp,
+      resource: res,
+      maxResource: maxHeroResource,
+      ward,
+      maxWard: maxHeroWard,
+      statuses,
+      statMods,
+      guardTurns: overrides?.guardTurns ?? heroGuardTurnsRef.current,
+      evadeTurns: overrides?.evadeTurns ?? heroEvadeTurnsRef.current,
+      isStunned:
+        overrides?.isStunned ??
+        (crimsonSelfStunActive || (ascensionId !== 'warrior_dreadnought' && statuses.some((s) => s.id === 'stunned'))),
+    };
+  };
+
+  const emitHostCoopSync = (
+    overrides?: Partial<CoopCombatStateSyncPayload> & {
+      popups?: CoopCombatPopup[];
+      fx?: CoopCombatFxEvent[];
+    }
+  ) => {
+    if (coopModeRef.current !== 'host' || !coopConfig?.onHostSyncState || !coopPartnerUnitRef.current) {
+      return;
+    }
+    coopConfig.onHostSyncState({
+      battleId: coopConfig.battleId,
+      entity,
+      enemyHp: overrides?.enemyHp ?? enemyHpRef.current,
+      enemyMaxHp: effectiveEnemyMaxHp,
+      enemyWard: overrides?.enemyWard ?? enemyWardRef.current,
+      enemyMaxWard,
+      enemyStatuses: overrides?.enemyStatuses ?? enemyStatusListRef.current,
+      enemyStatMods: overrides?.enemyStatMods ?? enemyStatModsRef.current,
+      turnNumber: overrides?.turnNumber ?? turnNumberRef.current,
+      turnActor: overrides?.turnActor ?? turnActorRef.current,
+      isBusy: overrides?.isBusy ?? false,
+      p1: overrides?.p1 ?? buildHostHeroSnapshot(),
+      p2: overrides?.p2 ?? coopPartnerUnitRef.current,
+      combatLog: (overrides?.combatLog ?? combatLogRef.current).slice(0, 45),
+      popups: overrides?.popups ?? [],
+      fx: overrides?.fx ?? [],
+      damageDealt: overrides?.damageDealt ?? damageDealtRef.current,
+      combatEnded: overrides?.combatEnded ?? combatEnded,
+    });
+  };
+
+  const sendGuestCombatAction = (action: CoopCombatPlayerAction) => {
+    if (coopModeRef.current !== 'guest' || !coopConfig?.onGuestSendAction) return;
+    setGuestActionPending(true);
+    coopConfig.onGuestSendAction(coopConfig.battleId, action);
+  };
+
+  const isLocalCoopTurn =
+    coopMode === 'solo'
+      ? true
+      : coopMode === 'host'
+        ? turnActor === 'hero' && heroHp > 0
+        : turnActor === 'partner' && heroHp > 0 && !guestActionPending;
+  const uiCommandLocked =
+    coopMode === 'guest'
+      ? Boolean(combatEnded) || !isLocalCoopTurn
+      : isBusy || Boolean(combatEnded) || !isLocalCoopTurn;
+
+  const syncedPartnerJoinRef = useRef(false);
+  // Host: initialize/sync Partner when partnerHero arrives or joins mid-battle
+  useEffect(() => {
+    if (coopMode !== 'host') return;
+    if (!coopConfig?.partnerHero || coopConfig.partnerDisconnected) return;
+    if (!coopPartnerUnitRef.current) {
+      const snap = buildCoopUnitSnapshot(coopConfig.partnerHero, undefined, forgeEndgame);
+      coopPartnerUnitRef.current = snap;
+      setCoopPartnerUnit(snap);
+      syncedPartnerJoinRef.current = true;
+      appendLog({
+        kind: 'system',
+        action: `${snap.name} Joined Co-op!`,
+        detail: `${snap.name} enters the battle alongside ${hero.name}! Enemy Max HP is now ${effectiveEnemyMaxHp.toLocaleString()}.`,
+      });
+      emitHostCoopSync({
+        enemyMaxHp: effectiveEnemyMaxHp,
+        turnActor: turnActorRef.current,
+      });
+    } else if (!syncedPartnerJoinRef.current) {
+      syncedPartnerJoinRef.current = true;
+      appendLog({
+        kind: 'system',
+        action: `2P Co-op Engaged!`,
+        detail: `${coopPartnerUnitRef.current.name} and ${hero.name} face ${enemyTemplate.name} together!`,
+      });
+      emitHostCoopSync({
+        enemyMaxHp: effectiveEnemyMaxHp,
+        turnActor: turnActorRef.current,
+      });
+    }
+  }, [coopMode, coopConfig?.partnerHero, coopConfig?.partnerDisconnected, effectiveEnemyMaxHp]);
+
+  // Partner disconnect fallback (safe continuation solo without crashing)
+  useEffect(() => {
+    if (!coopConfig?.partnerDisconnected) return;
+    if (coopModeRef.current === 'host') {
+      const leaverName = coopPartnerUnitRef.current?.name ?? 'Player 2';
+      coopPartnerUnitRef.current = null;
+      setCoopPartnerUnit(null);
+      pendingPartnerTurnCtxRef.current = null;
+      appendLog({
+        kind: 'system',
+        action: `${leaverName} Left Battle`,
+        detail: `${leaverName} disconnected — continuing encounter solo!`,
+      });
+      if (turnActorRef.current === 'partner') {
+        setTurnActor('hero');
+        setIsBusy(false);
+      }
+    } else if (coopModeRef.current === 'guest') {
+      coopModeRef.current = 'solo';
+      setCoopMode('solo');
+      coopPartnerUnitRef.current = null;
+      setCoopPartnerUnit(null);
+      setGuestActionPending(false);
+      setIsBusy(false);
+      setTurnActor('hero');
+      appendLog({
+        kind: 'system',
+        action: 'Host Disconnected · Solo Mode',
+        detail: `Connection lost with Host — continuing the encounter solo!`,
+      });
+    }
+  }, [coopConfig?.partnerDisconnected]);
+
+  // Guest: apply authoritative state sync from Host
+  useEffect(() => {
+    if (coopMode !== 'guest' || !coopConfig?.incomingSync) return;
+    const sync = coopConfig.incomingSync;
+    if (sync.battleId !== coopConfig.battleId) return;
+    const syncKey = `${sync.turnNumber}:${sync.turnActor}:${sync.enemyHp}:${sync.p1.hp}:${sync.p2.hp}:${sync.combatLog[0]?.id ?? 0}:${sync.combatEnded ?? 'open'}`;
+    if (lastAppliedSyncKeyRef.current === syncKey) return;
+    lastAppliedSyncKeyRef.current = syncKey;
+
+    enemyHpRef.current = sync.enemyHp;
+    setEnemyHp(sync.enemyHp);
+    syncEnemyWard(sync.enemyWard);
+    setEnemyMaxWard(sync.enemyMaxWard);
+    enemyStatusListRef.current = sync.enemyStatuses;
+    setEnemyStatusList(sync.enemyStatuses);
+    enemyStatModsRef.current = sync.enemyStatMods;
+    setEnemyStatMods(sync.enemyStatMods);
+    setTurnNumber(sync.turnNumber);
+    turnNumberRef.current = sync.turnNumber;
+    turnActorRef.current = sync.turnActor;
+    setTurnActor(sync.turnActor);
+    setIsBusy(sync.turnActor !== 'partner');
+    if (sync.turnActor === 'partner' || sync.combatEnded) {
+      setGuestActionPending(false);
+    }
+    heroHpRef.current = sync.p2.hp;
+    setHeroHp(sync.p2.hp);
+    heroResourceRef.current = sync.p2.resource;
+    setHeroResource(sync.p2.resource);
+    heroWardRef.current = sync.p2.ward;
+    setHeroWard(sync.p2.ward);
+    heroStatusListRef.current = sync.p2.statuses;
+    setHeroStatusList(sync.p2.statuses);
+    heroStatModsRef.current = sync.p2.statMods;
+    setHeroStatMods(sync.p2.statMods);
+    heroGuardTurnsRef.current = sync.p2.guardTurns;
+    setHeroGuardTurns(sync.p2.guardTurns);
+    heroEvadeTurnsRef.current = sync.p2.evadeTurns;
+    setHeroEvadeTurns(sync.p2.evadeTurns);
+
+    coopPartnerUnitRef.current = sync.p1;
+    setCoopPartnerUnit(sync.p1);
+    setDamageDealt(sync.damageDealt);
+
+    if (sync.combatLog.length > 0) {
+      combatLogRef.current = sync.combatLog;
+      setCombatLog(sync.combatLog);
+    }
+    for (const pp of sync.popups) {
+      // On Guest: Host ('hero' in host terms) is rendered in coopPartnerUnit ('partner'),
+      // and Guest ('partner' in host terms) is rendered as local 'hero'.
+      const localTarget =
+        pp.target === 'enemy' ? 'enemy' : pp.target === 'partner' ? 'hero' : 'partner';
+      spawnPopup(localTarget, pp.text, pp.color, { kind: pp.kind });
+    }
+    if (sync.combatEnded === 'victory' && !victoryResolvedRef.current) {
+      scheduleVictoryAfterAnimation(`${enemyTemplate.name} defeated in co-op battle!`, 420);
+    } else if (sync.combatEnded === 'defeat' && !defeatResolvedRef.current) {
+      triggerDefeatWithTransition('Party Defeated', 'Your party fell in co-op combat.');
+    }
+  }, [coopMode, coopConfig?.incomingSync]);
+
+  // Host: execute Guest action when Guest takes their turn
+  useEffect(() => {
+    if (coopMode !== 'host' || !coopConfig?.incomingGuestAction || !coopPartnerUnitRef.current) return;
+    if (turnActorRef.current !== 'partner') return;
+    const action = coopConfig.incomingGuestAction;
+    if (lastHandledGuestActionIdRef.current === action.actionId) return;
+    lastHandledGuestActionIdRef.current = action.actionId;
+    coopConfig.onClearGuestAction?.();
+
+    const partnerHeroObj = coopConfig.partnerHero ?? hero;
+    const res = executePartnerActionOnHost({
+      partnerHero: partnerHeroObj,
+      partnerSnap: coopPartnerUnitRef.current,
+      action,
+      enemyTemplate,
+      enemyHp: enemyHpRef.current,
+      enemyWard: enemyWardRef.current,
+      enemyStatuses: enemyStatusListRef.current,
+      activeWeather,
+      turnNumber: turnNumberRef.current,
+      forgeEndgame,
+    });
+
+    if (res.fled) {
+      coopPartnerUnitRef.current = null;
+      setCoopPartnerUnit(null);
+      res.logs.forEach((l) => appendLog({ kind: l.kind, action: l.action, detail: l.detail }));
+      const ctx = pendingPartnerTurnCtxRef.current;
+      pendingPartnerTurnCtxRef.current = null;
+      if (ctx && resolveEnemyTurnRef.current) {
+        resolveEnemyTurnRef.current(
+          ctx.currentHeroHp,
+          enemyHpRef.current,
+          enemyStatusListRef.current,
+          ctx.currentHeroStatusList,
+          ctx.currentGuard,
+          ctx.currentEvade,
+          ctx.killDelayMs,
+          ctx.currentHeroStatMods,
+          ctx.currentEnemyStatMods,
+          ctx.currentSummons,
+          ctx.extraCompanionVolley,
+          { ...(ctx.turnOverrides ?? {}), fromPartnerPhase: true }
+        );
+      } else {
+        setTurnActor('hero');
+        setIsBusy(false);
+      }
+      return;
+    }
+
+    coopPartnerUnitRef.current = res.nextPartner;
+    setCoopPartnerUnit(res.nextPartner);
+    enemyHpRef.current = res.nextEnemyHp;
+    setEnemyHp(res.nextEnemyHp);
+    syncEnemyWard(res.nextEnemyWard);
+    enemyStatusListRef.current = res.nextEnemyStatuses;
+    setEnemyStatusList(res.nextEnemyStatuses);
+    if (res.damageToEnemy > 0) {
+      setDamageDealt((d) => d + res.damageToEnemy);
+    }
+    res.popups.forEach((pp) => {
+      spawnPopup(pp.target, pp.text, pp.color, { kind: pp.kind });
+    });
+    res.logs.forEach((l) => {
+      appendLog({
+        kind: l.kind,
+        action: l.action,
+        damage: l.damage,
+        damageType: l.damageType,
+        heal: l.heal,
+        isCrit: l.isCrit,
+        detail: l.detail,
+      });
+    });
+
+    const ctx = pendingPartnerTurnCtxRef.current;
+    pendingPartnerTurnCtxRef.current = null;
+    emitHostCoopSync({
+      enemyHp: res.nextEnemyHp,
+      enemyWard: res.nextEnemyWard,
+      enemyStatuses: res.nextEnemyStatuses,
+      p2: res.nextPartner,
+      popups: res.popups,
+      fx: res.fx,
+      turnActor: 'enemy',
+      isBusy: true,
+    });
+
+    if (res.nextEnemyHp <= 0) {
+      scheduleVictoryAfterAnimation(
+        `${enemyTemplate.name} felled by ${res.nextPartner.name}!`,
+        720
+      );
+      return;
+    }
+
+    scheduleTurnStep(() => {
+      if (ctx && resolveEnemyTurnRef.current) {
+        resolveEnemyTurnRef.current(
+          ctx.currentHeroHp,
+          res.nextEnemyHp,
+          res.nextEnemyStatuses,
+          ctx.currentHeroStatusList,
+          ctx.currentGuard,
+          ctx.currentEvade,
+          ctx.killDelayMs,
+          ctx.currentHeroStatMods,
+          ctx.currentEnemyStatMods,
+          ctx.currentSummons,
+          ctx.extraCompanionVolley,
+          { ...(ctx.turnOverrides ?? {}), fromPartnerPhase: true }
+        );
+      } else {
+        setTurnActor('hero');
+        setIsBusy(false);
+        emitHostCoopSync({ turnActor: 'hero', isBusy: false });
+      }
+    }, 850);
+  }, [coopMode, coopConfig?.incomingGuestAction]);
 
   const activeBossPhase = useMemo(() => {
     if (!enemyTemplate.bossPhases) return null;
@@ -5254,8 +5662,40 @@ export function CombatArena({
     }
 
     defendedThisTurnRef.current = false;
+    if (
+      coopModeRef.current === 'host' &&
+      coopPartnerUnitRef.current &&
+      coopPartnerUnitRef.current.hp > 0 &&
+      heroHpRef.current <= 0 &&
+      !defeatResolvedRef.current &&
+      !victoryResolvedRef.current
+    ) {
+      pendingPartnerTurnCtxRef.current = {
+        currentHeroHp: 0,
+        currentEnemyHp: enemyHpRef.current,
+        currentEnemyStatusList: enemyStatusListRef.current,
+        currentHeroStatusList: heroStatusListRef.current,
+        currentGuard: heroGuardTurnsRef.current,
+        currentEvade: heroEvadeTurnsRef.current,
+        killDelayMs: 660,
+        currentHeroStatMods: heroStatModsRef.current,
+        currentEnemyStatMods: enemyStatModsRef.current,
+        currentSummons: activeSummonsRef.current,
+        extraCompanionVolley: false,
+        turnOverrides: { ward: heroWardRef.current },
+      };
+      turnActorRef.current = 'partner';
+      setTurnActor('partner');
+      setIsBusy(true);
+      emitHostCoopSync({ turnActor: 'partner', isBusy: true });
+      return;
+    }
+    turnActorRef.current = 'hero';
     setTurnActor('hero');
     setIsBusy(false);
+    if (coopModeRef.current === 'host') {
+      emitHostCoopSync({ turnActor: 'hero', isBusy: false });
+    }
   };
 
   const tryTriggerMythicCheatDeath = (
@@ -5843,6 +6283,9 @@ export function CombatArena({
     }
     setCombatEnded('victory');
     finishTurnToHero();
+    if (coopModeRef.current === 'host') {
+      emitHostCoopSync({ combatEnded: 'victory', isBusy: false, enemyHp: 0 });
+    }
     appendLog({
       kind: 'system',
       action: isRaidEncounter ? 'Raid Vanquished' : 'Victory Achieved',
@@ -5957,6 +6400,21 @@ export function CombatArena({
     logAction = 'Expedition Fallen',
     logDetail = `${hero.name} succumbed to afflictions.`
   ) => {
+    if (
+      coopModeRef.current === 'host' &&
+      coopPartnerUnitRef.current &&
+      coopPartnerUnitRef.current.hp > 0
+    ) {
+      heroHpRef.current = 0;
+      setHeroHp(0);
+      spawnPopup('hero', 'FALLEN!', '#F87171', { kind: 'info' });
+      appendLog({
+        kind: 'system',
+        action: `${hero.name} Fallen`,
+        detail: `${hero.name} fell in battle — ${coopPartnerUnitRef.current.name} fights on!`,
+      });
+      return;
+    }
     if (defeatResolvedRef.current || victoryResolvedRef.current) return;
     defeatResolvedRef.current = true;
     setIsBusy(true);
@@ -6052,6 +6510,9 @@ export function CombatArena({
         if (isUnmountedRef.current) return;
         setCombatEnded('defeat');
         finishTurnToHero(false);
+        if (coopModeRef.current === 'host') {
+          emitHostCoopSync({ combatEnded: 'defeat', isBusy: false });
+        }
       }, fadeDurationMs);
     }, preFadeDelayMs);
   };
@@ -6221,6 +6682,7 @@ export function CombatArena({
       defendedThisTurn?: boolean;
       wardAbsorbPct?: number;
       wardAbsorbTurns?: number;
+      fromPartnerPhase?: boolean;
     }
   ) => {
     if (currentEnemyHp <= 0) {
@@ -6228,6 +6690,47 @@ export function CombatArena({
         `${enemyTemplate.name} defeated in ${turnNumber} turn${turnNumber === 1 ? '' : 's'}.`,
         Math.max(killDelayMs, 1100)
       );
+      return;
+    }
+
+    if (
+      coopModeRef.current === 'host' &&
+      coopPartnerUnitRef.current &&
+      coopPartnerUnitRef.current.hp > 0 &&
+      !turnOverrides?.fromPartnerPhase
+    ) {
+      pendingPartnerTurnCtxRef.current = {
+        currentHeroHp,
+        currentEnemyHp,
+        currentEnemyStatusList,
+        currentHeroStatusList,
+        currentGuard,
+        currentEvade,
+        killDelayMs,
+        currentHeroStatMods,
+        currentEnemyStatMods,
+        currentSummons,
+        extraCompanionVolley,
+        turnOverrides,
+      };
+      turnActorRef.current = 'partner';
+      setTurnActor('partner');
+      setIsBusy(true);
+      emitHostCoopSync({
+        enemyHp: currentEnemyHp,
+        enemyStatuses: currentEnemyStatusList,
+        enemyStatMods: currentEnemyStatMods,
+        turnActor: 'partner',
+        isBusy: true,
+        p1: buildHostHeroSnapshot({
+          hp: currentHeroHp,
+          ward: turnOverrides?.ward ?? heroWardRef.current,
+          statuses: currentHeroStatusList,
+          statMods: currentHeroStatMods,
+          guardTurns: currentGuard,
+          evadeTurns: currentEvade,
+        }),
+      });
       return;
     }
 
@@ -9055,6 +9558,75 @@ export function CombatArena({
           ? 0
           : Math.max(4, Math.round(postWardSpellDmg));
 
+      // Co-op Aggro Split: route enemy attacks to Partner ~48% of the time (or 100% if P1 is down)
+      if (
+        coopModeRef.current === 'host' &&
+        coopPartnerUnitRef.current &&
+        coopPartnerUnitRef.current.hp > 0 &&
+        (runningHeroHpForTurn <= 0 || Math.random() < 0.48)
+      ) {
+        const hitPartnerRes = resolveEnemyHitAgainstPartner({
+          partnerSnap: coopPartnerUnitRef.current,
+          enemyTemplate,
+          rawIncomingDmg: rawFinalDmg,
+          attackName: isSpecial ? activeSigSkill.name : 'Attack',
+          attackElement: incomingEl,
+          appliesStatus: isSpecial ? activeSigSkill.appliesStatus : undefined,
+          turnNumber,
+        });
+        coopPartnerUnitRef.current = hitPartnerRes.nextPartner;
+        setCoopPartnerUnit(hitPartnerRes.nextPartner);
+        hitPartnerRes.popups.forEach((pp) => {
+          spawnPopup(pp.target, pp.text, pp.color, { kind: pp.kind });
+        });
+        appendLog({
+          kind: hitPartnerRes.logEntry.kind,
+          action: hitPartnerRes.logEntry.action,
+          damage: hitPartnerRes.logEntry.damage,
+          detail: hitPartnerRes.logEntry.detail,
+        });
+        if (runningHeroHpForTurn <= 0 && hitPartnerRes.nextPartner.hp <= 0) {
+          finalizeTurnEndMods(appliedSilenceThisTurn);
+          triggerDefeatWithTransition('Party Defeated', `Both ${hero.name} and ${hitPartnerRes.nextPartner.name} have fallen.`);
+          return;
+        }
+        const heroTickRes =
+          runningHeroHpForTurn > 0
+            ? applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, effectiveGuardForHit, undefined, {
+                enemyHp: nextEnemyHp,
+                enemyStatuses: runningEnemyStatuses,
+                currentWard: runningWardForTurn,
+              })
+            : { nextHp: 0, nextStatuses: runningHeroStatusList, nextWard: runningWardForTurn, nextEnemyHp };
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
+        let survivedDot = runningHeroHpForTurn > 0;
+        if (runningHeroHpForTurn > 0 && afterHeroDot <= 0) {
+          const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
+          if (!saved.survived) {
+            survivedDot = false;
+            triggerDefeatWithTransition('Expedition Fallen', `${hero.name} succumbed to afflictions.`);
+          }
+        }
+        finalizeTurnEndMods(appliedSilenceThisTurn);
+        setHeroGuardTurns(Math.max(0, effectiveGuardForHit - 1));
+        tickWardSpellDuration();
+        setHeroEvadeTurns(Math.max(0, effectiveEvadeForHit - 1));
+        setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
+        setTurnNumber((t) => t + 1);
+        if (nextEnemyHp <= 0) {
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by Blood-Ward explosion!`,
+            Math.max(killDelayMs, 1100)
+          );
+        } else {
+          scheduleFinishTurnToHero(survivedDot);
+        }
+        return;
+      }
+
       // Ascension Parry checks (Crimson Duelist 25% parry counter; Master Ansei autonomous Spirit Blade parry + 50%/100% reflect)
       if (ascensionId === 'rogue_crimson_duelist' && rawFinalDmg > 0 && Math.random() < 0.25) {
         let bleedDetonationDmg = 0;
@@ -10222,6 +10794,9 @@ export function CombatArena({
           }
         } else {
           triggerDefeatWithTransition('Expedition Fallen', `${hero.name} has fallen in battle.`);
+          if (!defeatResolvedRef.current) {
+            scheduleFinishTurnToHero(false);
+          }
         }
       } else if (nextEnemyHp <= 0) {
         scheduleVictoryAfterAnimation(
@@ -10254,6 +10829,7 @@ export function CombatArena({
       scheduleTurnStep(runEnemyPhase, TURN_PACE_AFTER_DIRECT_MS);
     }
   };
+  resolveEnemyTurnRef.current = resolveEnemyTurn;
 
   const handleShiftDruidForm = (nextForm: DruidFormId | null) => {
     if (ascensionId !== 'warden_druid' || isBusy || combatEnded || heroIsStunned) return;
@@ -10826,7 +11402,11 @@ export function CombatArena({
   };
 
   const executeHeroStrike = () => {
-    if (isBusy || combatEnded || heroIsStunned) return;
+    if (uiCommandLocked || heroIsStunned) return;
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'strike' });
+      return;
+    }
     defendedThisTurnRef.current = false;
     setIsBusy(true);
 
@@ -12026,13 +12606,21 @@ export function CombatArena({
   };
 
   const executeHeroSkill = (skill: SkillDefinition) => {
-    if (isBusy || combatEnded || heroIsStunned) return;
+    if (uiCommandLocked || heroIsStunned) return;
     if (!isBattleAllowedSkill(skill)) return;
     if (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) return;
     if (skill.minSpiritBladesRequired && hero.archetype === 'sword_dancer' && spiritBladesRef.current < skill.minSpiritBladesRequired) return;
     const cost = getSkillCostInHeroResource(skill);
     const hpCost = getSkillHpCostAmount(skill);
     if (heroResource < cost || (hpCost > 0 && heroHp <= hpCost)) return;
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({
+        actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'skill',
+        skillId: skill.id,
+      });
+      return;
+    }
 
     defendedThisTurnRef.current = false;
     setIsBusy(true);
@@ -14726,13 +15314,16 @@ export function CombatArena({
 
   const executeEchoSurge = () => {
     if (
-      isBusy ||
-      combatEnded ||
+      uiCommandLocked ||
       heroIsStunned ||
       heroEchoSilencedTurns > 0 ||
       !echoSurgeSpec ||
       soulResonance <= 0
     ) {
+      return;
+    }
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'strike' });
       return;
     }
 
@@ -15298,12 +15889,15 @@ export function CombatArena({
 
   const executeDefend = () => {
     if (
-      isBusy ||
-      combatEnded ||
+      uiCommandLocked ||
       heroIsStunned ||
       !hasEquippedShield ||
       ascensionId === 'warrior_berserker'
     ) {
+      return;
+    }
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'defend' });
       return;
     }
     setIsBusy(true);
@@ -15396,11 +15990,14 @@ export function CombatArena({
       hero.archetype !== 'blood_mage' ||
       isWardForbidden ||
       maxHeroWard <= 0 ||
-      isBusy ||
-      combatEnded ||
+      uiCommandLocked ||
       heroIsStunned ||
       heroHp <= bloodWardHpCost
     ) {
+      return;
+    }
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'blood_ward' });
       return;
     }
     defendedThisTurnRef.current = false;
@@ -15451,11 +16048,14 @@ export function CombatArena({
     if (
       (hero.archetype !== 'monk' && hero.archetype !== 'sword_dancer') ||
       ascensionId === 'monk_astral' ||
-      isBusy ||
-      combatEnded ||
+      uiCommandLocked ||
       heroIsStunned ||
       meditateTurnsRef.current > 0
     ) {
+      return;
+    }
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'meditate' });
       return;
     }
     defendedThisTurnRef.current = false;
@@ -15595,7 +16195,11 @@ export function CombatArena({
   };
 
   const executeStunnedSkipTurn = () => {
-    if (isBusy || combatEnded || !heroIsStunned) return;
+    if (uiCommandLocked || !heroIsStunned) return;
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'recover' });
+      return;
+    }
     defendedThisTurnRef.current = false;
     setIsBusy(true);
     syncCrimsonSelfStun(false);
@@ -15615,8 +16219,7 @@ export function CombatArena({
 
   const executePotion = () => {
     if (
-      isBusy ||
-      combatEnded ||
+      uiCommandLocked ||
       potionsLeft <= 0 ||
       ascensionId === 'blood_mage_crimson_lord' ||
       astralBonuses.hasHemorrhagicPact
@@ -15624,6 +16227,12 @@ export function CombatArena({
       if (astralBonuses.hasHemorrhagicPact) {
         spawnPopup('hero', 'HEMORRHAGIC PACT BLOCKS HEALING!', '#FB7185');
       }
+      return;
+    }
+    if (coopModeRef.current === 'guest') {
+      setPotionsLeft((p) => Math.max(0, p - 1));
+      onUseBattleConsumable?.('health');
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'potion' });
       return;
     }
     defendedThisTurnRef.current = false;
@@ -15673,7 +16282,13 @@ export function CombatArena({
   };
 
   const executeCleansingPotion = () => {
-    if (isBusy || combatEnded || cleansingPotionsLeft <= 0) return;
+    if (uiCommandLocked || cleansingPotionsLeft <= 0) return;
+    if (coopModeRef.current === 'guest') {
+      setCleansingPotionsLeft((p) => Math.max(0, p - 1));
+      onUseBattleConsumable?.('cleansing');
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'cleansing_potion' });
+      return;
+    }
     defendedThisTurnRef.current = false;
     setIsBusy(true);
     setLastUsedItem('cleansing');
@@ -15738,7 +16353,13 @@ export function CombatArena({
   };
 
   const executeManaPotion = () => {
-    if (!manaPotionCfg.usesManaPotion || isBusy || combatEnded || manaPotionsLeft <= 0) return;
+    if (!manaPotionCfg.usesManaPotion || uiCommandLocked || manaPotionsLeft <= 0) return;
+    if (coopModeRef.current === 'guest') {
+      setManaPotionsLeft((p) => Math.max(0, p - 1));
+      onUseBattleConsumable?.('mana');
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'mana_potion' });
+      return;
+    }
     defendedThisTurnRef.current = false;
     setIsBusy(true);
     setLastUsedItem('mana');
@@ -15948,7 +16569,7 @@ export function CombatArena({
         return;
       }
       if (e.key === 's' || e.key === 'S') {
-        if (!isBusy && !heroIsStunned) {
+        if (!uiCommandLocked && !heroIsStunned) {
           e.preventDefault();
           setUnitDetailModal(null);
           setIsCombatLogExpanded(false);
@@ -15957,7 +16578,7 @@ export function CombatArena({
         return;
       }
       if (e.key === 'm' || e.key === 'M') {
-        if (summonSkills.length > 0 && !isBusy && !heroIsStunned) {
+        if (summonSkills.length > 0 && !uiCommandLocked && !heroIsStunned) {
           e.preventDefault();
           setUnitDetailModal(null);
           setIsCombatLogExpanded(false);
@@ -15970,7 +16591,7 @@ export function CombatArena({
           hero.archetype === 'blood_mage' &&
           !isWardForbidden &&
           maxHeroWard > 0 &&
-          !isBusy &&
+          !uiCommandLocked &&
           !heroIsStunned
         ) {
           e.preventDefault();
@@ -15981,7 +16602,7 @@ export function CombatArena({
         return;
       }
       if (e.key === 'i' || e.key === 'I') {
-        if (!isBusy) {
+        if (!uiCommandLocked) {
           e.preventDefault();
           setUnitDetailModal(null);
           setIsCombatLogExpanded(false);
@@ -15990,7 +16611,7 @@ export function CombatArena({
         return;
       }
       if (e.key === 'r' || e.key === 'R') {
-        if (!isBusy && lastUsedItemSpec && lastUsedItemSpec.count > 0) {
+        if (!uiCommandLocked && lastUsedItemSpec && lastUsedItemSpec.count > 0) {
           e.preventDefault();
           setIsCombatLogExpanded(false);
           setActiveOverlay(null);
@@ -15998,7 +16619,7 @@ export function CombatArena({
         }
         return;
       }
-      if (!/^[1-3]$/.test(e.key)) return;
+      if (!/^[1-3]$/.test(e.key) || uiCommandLocked) return;
       const slotIdx = Number(e.key) - 1;
       const targetSkill = quickBarSkills[slotIdx];
       if (!targetSkill) return;
@@ -16009,7 +16630,7 @@ export function CombatArena({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [combatEnded, quickBarSkills, lastUsedItemSpec, isBusy, heroIsStunned, unitDetailModal, isCombatLogExpanded, summonSkills.length, hero.archetype, isWardForbidden, maxHeroWard]);
+  }, [combatEnded, quickBarSkills, lastUsedItemSpec, uiCommandLocked, heroIsStunned, unitDetailModal, isCombatLogExpanded, summonSkills.length, hero.archetype, isWardForbidden, maxHeroWard]);
 
   const totalConsumables =
     potionsLeft + manaPotionsLeft + cleansingPotionsLeft;
@@ -16122,7 +16743,7 @@ export function CombatArena({
   combatGamepadStateRef.current = {
     combatEnded,
     activeOverlay,
-    isBusy,
+    isBusy: uiCommandLocked,
     heroIsStunned,
     hasEquippedShield,
     heroResource,
@@ -16603,28 +17224,75 @@ export function CombatArena({
                         ? 'text-rose-300'
                         : turnActor === 'hero'
                           ? 'text-[#F6E2B3]'
-                          : turnActor === 'pet'
-                            ? 'text-sky-300'
-                            : turnActor === 'summons'
-                              ? 'text-teal-300'
-                              : 'text-[#FCA5A5]'
+                          : turnActor === 'partner'
+                            ? 'text-cyan-300'
+                            : turnActor === 'pet'
+                              ? 'text-sky-300'
+                              : turnActor === 'summons'
+                                ? 'text-teal-300'
+                                : 'text-[#FCA5A5]'
                   }`}
                 >
                   {combatEnded === 'victory'
                     ? 'Victory'
                     : combatEnded === 'defeat'
                       ? 'Defeated'
-                      : turnActor === 'pet'
-                        ? `${equippedPetName || equippedPet?.name || 'Pet'}'s Turn`
-                        : turnActor === 'summons'
-                          ? activeSummons.length === 1
-                            ? `${activeSummons[0].name}'s Turn`
-                            : "Summons' Turn"
-                          : turnActor === 'enemy'
-                            ? `${enemyTemplate.name}'s Turn`
-                            : `${hero.name}'s Turn`}
+                      : turnActor === 'partner'
+                        ? coopMode === 'guest'
+                          ? `${hero.name}'s Turn (Your Action!)`
+                          : `${coopPartnerUnit?.name ?? 'Partner'}'s Turn`
+                        : turnActor === 'hero'
+                          ? coopMode === 'guest'
+                            ? `${coopPartnerUnit?.name ?? 'Host'}'s Turn`
+                            : `${hero.name}'s Turn`
+                          : turnActor === 'pet'
+                            ? `${equippedPetName || equippedPet?.name || 'Pet'}'s Turn`
+                            : turnActor === 'summons'
+                              ? activeSummons.length === 1
+                                ? `${activeSummons[0].name}'s Turn`
+                                : "Summons' Turn"
+                              : `${enemyTemplate.name}'s Turn`}
                 </span>
               </div>
+
+              {coopPartnerUnit && (
+                <div className="hidden sm:flex items-center gap-1 rpg-frame-stone rounded-[6px] px-2 py-1 text-[9px] font-mono shrink-0">
+                  <span className="text-[#94A3B8] uppercase">Order:</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-[3px] font-bold ${
+                      (coopMode === 'guest' ? turnActor === 'partner' : turnActor === 'hero')
+                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+                        : heroHp <= 0
+                          ? 'text-slate-500 line-through'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    {hero.name}
+                  </span>
+                  <span className="text-slate-500">→</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-[3px] font-bold ${
+                      (coopMode === 'guest' ? turnActor === 'hero' : turnActor === 'partner')
+                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/60'
+                        : coopPartnerUnit.hp <= 0
+                          ? 'text-slate-500 line-through'
+                          : 'text-cyan-300/80'
+                    }`}
+                  >
+                    {coopPartnerUnit.name}
+                  </span>
+                  <span className="text-slate-500">→</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-[3px] font-bold ${
+                      turnActor === 'enemy'
+                        ? 'bg-rose-500/25 text-rose-200 border border-rose-400/60'
+                        : 'text-rose-300/80'
+                    }`}
+                  >
+                    Foe
+                  </span>
+                </div>
+              )}
 
               {entity.isDungeonEncounter && dungeonThemeMeta && (
                 <span
@@ -16667,7 +17335,7 @@ export function CombatArena({
                   style={{
                     width: isInfiniteHpBoss
                       ? '100%'
-                      : `${Math.max(0, Math.min(100, (enemyHp / enemyTemplate.hp) * 100))}%`,
+                      : `${Math.max(0, Math.min(100, (enemyHp / Math.max(1, effectiveEnemyMaxHp)) * 100))}%`,
                   }}
                 >
                   <div className="absolute inset-x-0 top-0 h-[2px] bg-white/30" />
@@ -16677,7 +17345,7 @@ export function CombatArena({
                     ? `∞ / ∞ (IMMORTAL) · DMG ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} / ${immortalDef.sealDamageThreshold.toLocaleString()} · TURN ${turnNumber}/${immortalDef.enrageTurn}`
                     : isInfiniteHpBoss
                       ? `∞ / ∞ (IMMORTAL) · DMG DEALT: ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} · ENRAGE ×${raidState?.enrageStacks ?? 0}`
-                      : `${enemyHp.toLocaleString()} / ${enemyTemplate.hp.toLocaleString()}`}
+                      : `${enemyHp.toLocaleString()} / ${effectiveEnemyMaxHp.toLocaleString()}`}
                 </div>
               </div>
 
@@ -17398,6 +18066,104 @@ export function CombatArena({
                 </button>
               </div>
             </div>
+
+            {/* 2. Co-op Ally Sprite & Bars Beside Primary Hero */}
+            {coopPartnerUnit && (
+              <div className="relative z-[11] flex flex-col items-center shrink-0 translate-y-[6px] sm:translate-y-[8px] ml-0.5 sm:ml-2">
+                {popups
+                  .filter((p) => p.target === 'partner')
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        transform: `translate(calc(-50% + ${p.xOffsetPx}px), ${p.yOffsetPx}px)`,
+                      }}
+                      className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 z-30"
+                    >
+                      <span
+                        style={{
+                          color: p.color,
+                          ...(p.kind === 'status' || p.kind === 'crit' || p.kind === 'synergy'
+                            ? { borderColor: `${p.color}88` }
+                            : {}),
+                          ...(p.staggerDelayMs > 0 ? { animationDelay: `${p.staggerDelayMs}ms` } : {}),
+                        }}
+                        className="inline-flex items-center gap-1 whitespace-nowrap font-mono font-extrabold animate-float-damage text-[11px] sm:text-xs px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/85 border border-cyan-500/40 drop-shadow-[0_2px_3px_rgba(0,0,0,0.96)]"
+                      >
+                        <span>{p.text}</span>
+                      </span>
+                    </div>
+                  ))}
+                <div className="mb-0.5 px-1.5 py-0.5 rounded bg-[#07111A]/88 border border-cyan-400/60 text-[8px] sm:text-[9px] font-mono font-bold text-cyan-200 whitespace-nowrap shadow">
+                  {coopMode === 'guest' ? 'P1 · ' : 'P2 · '}
+                  {coopPartnerUnit.name} · Lv.{coopPartnerUnit.level}
+                </div>
+                <div
+                  className={`relative flex flex-col items-center max-sm:scale-[0.8] origin-bottom animate-float-slow transition-all duration-500 ${
+                    coopPartnerUnit.hp <= 0 ? 'opacity-35 scale-90 -rotate-6 grayscale' : ''
+                  }`}
+                >
+                  <PixelSprite
+                    sprite={coopPartnerUnit.spriteKey as SpriteKey}
+                    size={96}
+                    crownAccessory={coopPartnerUnit.crownAccessory}
+                    showAura={true}
+                    ascensionId={coopPartnerUnit.ascensionId ?? undefined}
+                    hpRatio={coopPartnerUnit.hp / Math.max(1, coopPartnerUnit.maxHp)}
+                    animateAscension={!perfSettings.reduceAnimations}
+                  />
+                  <div className="relative z-0 flex items-center justify-center -mt-3">
+                    {((coopMode === 'guest' && turnActor === 'hero') ||
+                      (coopMode === 'host' && turnActor === 'partner')) &&
+                      !combatEnded && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute w-28 h-6 rounded-full border-2 border-cyan-400/85 shadow-[0_0_16px_rgba(34,211,238,0.55)] animate-arena-turn-ring"
+                        />
+                      )}
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse at center, rgba(4,6,11,0.88) 0%, rgba(4,6,11,0.45) 60%, transparent 100%)',
+                      }}
+                      className="w-20 h-3.5 rounded-full"
+                    />
+                  </div>
+                </div>
+                <div className="mt-0.5 w-[96px] sm:w-[118px] rpg-frame-stone rounded-[5px] p-[3px] space-y-[2px]">
+                  <div className="h-2.5 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-cyan-400/45 relative">
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-700 via-cyan-500 to-emerald-400 transition-all duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (coopPartnerUnit.hp / Math.max(1, coopPartnerUnit.maxHp)) * 100))}%`,
+                      }}
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center text-[7.5px] font-mono font-bold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                      {coopPartnerUnit.hp.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="h-2 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-sky-400/35 relative">
+                    <div
+                      className="h-full bg-gradient-to-r from-sky-700 to-sky-400 transition-all duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (coopPartnerUnit.resource / Math.max(1, coopPartnerUnit.maxResource)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  {coopPartnerUnit.maxWard > 0 && (
+                    <div className="h-2 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-purple-400/35 relative">
+                      <div
+                        className="h-full bg-gradient-to-r from-purple-800 to-purple-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (coopPartnerUnit.ward / Math.max(1, coopPartnerUnit.maxWard)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* 3. Active Summoned Entities Staged Around Bottom & Right of Hero on the Arena Floor */}
             {activeSummons.length > 0 && (
@@ -19190,6 +19956,16 @@ export function CombatArena({
               />
             )}
 
+            {coopPartnerUnit && !isLocalCoopTurn && !combatEnded && (
+              <div className="w-full px-3 py-1.5 rounded-[6px] border border-cyan-400/55 bg-[#071522]/92 text-center text-[11px] font-mono font-bold text-cyan-200 shadow-lg">
+                {heroHp <= 0
+                  ? `${hero.name} has fallen — Waiting for ${coopPartnerUnit.name}...`
+                  : turnActor === 'enemy'
+                    ? `${enemyTemplate.name} is acting...`
+                    : `Waiting for ${coopPartnerUnit.name}'s turn...`}
+              </div>
+            )}
+
             {/* Quick Cast Hotbar: 3 Quick Skills + 1 Quick Consumable */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
               {quickBarSkills.map((memSkill, slotIndex) => {
@@ -19217,7 +19993,7 @@ export function CombatArena({
                   <button
                     key={`qbar-skill-${memSkill.id}-${slotIndex}`}
                     type="button"
-                    disabled={isBusy || heroIsStunned || !qAfford}
+                    disabled={uiCommandLocked || heroIsStunned || !qAfford}
                     onClick={() => executeHeroSkill(memSkill)}
                     title={`Cast [${slotIndex + 1}]: ${memSkill.name} (${qInfo.kindLabel} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})`}
                     className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] text-left flex items-center gap-1.5 disabled:opacity-40 cursor-pointer transition-all ${
@@ -19259,7 +20035,7 @@ export function CombatArena({
               {lastUsedItemSpec && lastUsedItemSpec.count > 0 ? (
                 <button
                   type="button"
-                  disabled={isBusy}
+                  disabled={uiCommandLocked}
                   onClick={() => runQuickConsumable(lastUsedItemSpec.id)}
                   title={`Quick-Use [R]: ${lastUsedItemSpec.name} (×${lastUsedItemSpec.count})`}
                   className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] rpg-btn-stone text-left flex items-center gap-1.5 disabled:opacity-40 cursor-pointer transition-all ${lastUsedItemSpec.accentBorder} ${
@@ -19282,7 +20058,7 @@ export function CombatArena({
               ) : (
                 <button
                   type="button"
-                  disabled={isBusy}
+                  disabled={uiCommandLocked}
                   onClick={() => setActiveOverlay('items')}
                   title="Open Consumable Items (I)"
                   className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] rpg-panel-recessed border border-dashed border-[#6B5D61] hover:border-[#D4A24C]/75 flex items-center gap-1.5 text-left text-[11px] font-mono text-[#CBD5E1] hover:text-[#F3F4F6] disabled:opacity-40 cursor-pointer transition-colors ${
@@ -19303,7 +20079,7 @@ export function CombatArena({
               {heroIsStunned && (
                 <button
                   type="button"
-                  disabled={isBusy}
+                  disabled={uiCommandLocked}
                   onClick={executeStunnedSkipTurn}
                   className={`min-h-[44px] sm:min-h-[46px] px-3 py-2 rounded-[6px] rpg-btn-bronze text-xs sm:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     isGpActionFocused('recover') ? 'gamepad-focus-ring' : ''
@@ -19315,7 +20091,7 @@ export function CombatArena({
 
               <button
                 type="button"
-                disabled={isBusy || heroIsStunned}
+                disabled={uiCommandLocked || heroIsStunned}
                 onClick={executeHeroStrike}
                 title={
                   ascensionId === 'blood_mage_reaver'
@@ -19375,7 +20151,7 @@ export function CombatArena({
 
               <button
                 type="button"
-                disabled={isBusy || heroIsStunned}
+                disabled={uiCommandLocked || heroIsStunned}
                 onClick={() => setActiveOverlay('skills')}
                 title="Open Skills (S)"
                 className={`min-h-[44px] sm:min-h-[46px] px-3 py-2 rounded-[6px] text-xs sm:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 ${
@@ -19396,7 +20172,7 @@ export function CombatArena({
               {summonSkills.length > 0 && (
                 <button
                   type="button"
-                  disabled={isBusy || heroIsStunned}
+                  disabled={uiCommandLocked || heroIsStunned}
                   onClick={() => setActiveOverlay('summons')}
                   title={`Open Summons (M) · ${activeSummons.length}/${maxSummons} active`}
                   className={`min-h-[44px] sm:min-h-[46px] px-3 py-2 rounded-[6px] rpg-btn-stone outline-teal-400/70 text-teal-200 text-xs sm:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 ${
@@ -19421,7 +20197,7 @@ export function CombatArena({
 
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={uiCommandLocked}
                 onClick={() => setActiveOverlay('items')}
                 title="Open Consumable Items (I)"
                 className={`min-h-[44px] sm:min-h-[46px] px-3 py-2 rounded-[6px] rpg-btn-stone text-xs sm:text-sm font-bold uppercase tracking-wider text-[#F3F4F6] flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
@@ -19448,7 +20224,7 @@ export function CombatArena({
                 return (
                   <button
                     type="button"
-                    disabled={isBusy || heroIsStunned || !canCastEcho}
+                    disabled={uiCommandLocked || heroIsStunned || !canCastEcho}
                     onClick={executeEchoSurge}
                     title={
                       heroEchoSilencedTurns > 0
@@ -19482,7 +20258,7 @@ export function CombatArena({
               {hero.archetype === 'blood_mage' && !isWardForbidden && maxHeroWard > 0 && (
                 <button
                   type="button"
-                  disabled={isBusy || heroIsStunned || heroHp <= bloodWardHpCost}
+                  disabled={uiCommandLocked || heroIsStunned || heroHp <= bloodWardHpCost}
                   onClick={executeCastBloodWardBarrier}
                   title={
                     isCrimsonLord
@@ -19504,7 +20280,7 @@ export function CombatArena({
               {ascensionId !== 'warrior_berserker' && (
                 <button
                   type="button"
-                  disabled={isBusy || heroIsStunned || !hasEquippedShield}
+                  disabled={uiCommandLocked || heroIsStunned || !hasEquippedShield}
                   onClick={executeDefend}
                   title={
                     !hasEquippedShield
@@ -19531,7 +20307,7 @@ export function CombatArena({
               {canUseMeditate && (
                 <button
                   type="button"
-                  disabled={isBusy || heroIsStunned || meditateTurnsRemaining > 0}
+                  disabled={uiCommandLocked || heroIsStunned || meditateTurnsRemaining > 0}
                   onClick={executeMeditate}
                   title={
                     ascensionId === 'monk_eight_limb'
@@ -19555,7 +20331,7 @@ export function CombatArena({
 
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={coopMode === 'guest' ? Boolean(combatEnded) || guestActionPending : isBusy}
                 onClick={() => {
                   emitBattleArchive('fled');
                   onFlee(
@@ -19588,7 +20364,7 @@ export function CombatArena({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={isBusy || heroIsStunned}
+                  disabled={uiCommandLocked || heroIsStunned}
                   onClick={() => setActiveOverlay('skills')}
                   className={`min-h-[40px] px-3 py-1.5 rounded-[5px] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
                     activeOverlay === 'skills'
@@ -19602,7 +20378,7 @@ export function CombatArena({
                 {summonSkills.length > 0 && (
                   <button
                     type="button"
-                    disabled={isBusy || heroIsStunned}
+                    disabled={uiCommandLocked || heroIsStunned}
                     onClick={() => setActiveOverlay('summons')}
                     className={`min-h-[40px] px-3 py-1.5 rounded-[5px] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
                       activeOverlay === 'summons'
@@ -19624,7 +20400,7 @@ export function CombatArena({
                 )}
                 <button
                   type="button"
-                  disabled={isBusy}
+                  disabled={uiCommandLocked}
                   onClick={() => setActiveOverlay('items')}
                   className={`min-h-[40px] px-3 py-1.5 rounded-[5px] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
                     activeOverlay === 'items'
@@ -19679,7 +20455,7 @@ export function CombatArena({
                     >
                       <button
                         type="button"
-                        disabled={isBusy || heroIsStunned || !canAfford}
+                        disabled={uiCommandLocked || heroIsStunned || !canAfford}
                         onClick={() => {
                           setActiveOverlay(null);
                           executeHeroSkill(skill);
@@ -19792,7 +20568,7 @@ export function CombatArena({
                       >
                         <button
                           type="button"
-                          disabled={isBusy || heroIsStunned || !canAfford}
+                          disabled={uiCommandLocked || heroIsStunned || !canAfford}
                           onClick={() => {
                             setActiveOverlay(null);
                             executeHeroSkill(skill);
@@ -19849,7 +20625,7 @@ export function CombatArena({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  disabled={isBusy || potionsLeft <= 0 || ascensionId === 'blood_mage_crimson_lord'}
+                  disabled={uiCommandLocked || potionsLeft <= 0 || ascensionId === 'blood_mage_crimson_lord'}
                   onClick={() => {
                     setActiveOverlay(null);
                     executePotion();
@@ -19885,7 +20661,7 @@ export function CombatArena({
 
                 <button
                   type="button"
-                  disabled={isBusy || !manaPotionCfg.usesManaPotion || manaPotionsLeft <= 0}
+                  disabled={uiCommandLocked || !manaPotionCfg.usesManaPotion || manaPotionsLeft <= 0}
                   onClick={() => {
                     setActiveOverlay(null);
                     executeManaPotion();
@@ -19928,7 +20704,7 @@ export function CombatArena({
 
                 <button
                   type="button"
-                  disabled={isBusy || cleansingPotionsLeft <= 0}
+                  disabled={uiCommandLocked || cleansingPotionsLeft <= 0}
                   onClick={() => {
                     setActiveOverlay(null);
                     executeCleansingPotion();
