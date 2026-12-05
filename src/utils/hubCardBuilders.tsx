@@ -364,26 +364,33 @@ export function buildSalvageMaterialCardData(
   };
 }
 
-export function buildBossRuneCardData(heroTier: number, ownedCount: number): EncyclopaediaCardData {
-  const minT = Math.max(1, Math.min(10, heroTier - 1));
-  const maxT = Math.max(1, Math.min(10, heroTier + 1));
+export function buildBossRuneCardData(
+  heroTier: number,
+  ownedCount: number,
+  isAscended = false
+): EncyclopaediaCardData {
+  const minT = isAscended ? 12 : Math.max(1, Math.min(10, heroTier - 1));
+  const maxT = isAscended ? 12 : Math.max(1, Math.min(10, heroTier + 1));
+  const tierLabel = isAscended ? 'T12 (Lv.300)' : `T${minT}–T${maxT}`;
   return {
     id: 'inv_boss_rune',
     title: 'Boss Summoning Rune',
-    subtitle: `Automated Tier-Scaled Encounter · T${minT}–T${maxT}`,
-    romanTier: toRomanNumeral(heroTier),
+    subtitle: `Automated Tier-Scaled Encounter · ${tierLabel}`,
+    romanTier: toRomanNumeral(isAscended ? 12 : heroTier),
     gemTheme: 'blood',
     statusText: `Owned: ×${ownedCount}`,
     hangTagValue: `×${ownedCount}`,
     visual: { kind: 'sprite', sprite: 'item_boss_rune', aura: ownedCount > 0 },
     frontStatCells: [
-      { label: 'Tier Band', value: `T${minT}–T${maxT}`, tone: 'crimson' },
+      { label: 'Tier Band', value: tierLabel, tone: 'crimson' },
       { label: 'Owned', value: `×${ownedCount}`, tone: 'amber' },
     ],
     frontBullets: [
       {
-        label: 'Auto-Scaled Summon',
-        text: `Computes your Character Tier (T${heroTier}) and manifests a Regional or Common Boss within Tier ${minT}–${maxT} adjacent to you.`,
+        label: isAscended ? 'Ascension Tier 12 Summon' : 'Auto-Scaled Summon',
+        text: isAscended
+          ? 'Ascension Awakening scales every Boss Rune summon to Apex Tier 12 (Level 300) adjacent to you.'
+          : `Computes your Character Tier (T${heroTier}) and manifests a Regional or Common Boss within Tier ${minT}–${maxT} adjacent to you.`,
       },
       {
         label: 'Reward Balancing',
@@ -405,28 +412,32 @@ export function buildBossRuneCardData(heroTier: number, ownedCount: number): Enc
 export function buildRaidRuneCardData(
   heroTier: number,
   ownedCount: number,
-  intensity: RaidIntensity
+  intensity: RaidIntensity,
+  isAscended = false
 ): EncyclopaediaCardData {
-  const minT = clampValidRaidEncounterTier(heroTier - 1);
-  const maxT = clampValidRaidEncounterTier(heroTier + 1);
+  const minT = isAscended ? 12 : clampValidRaidEncounterTier(heroTier - 1);
+  const maxT = isAscended ? 12 : clampValidRaidEncounterTier(heroTier + 1);
+  const tierLabel = isAscended ? 'T12 (Lv.300)' : `T${minT}–T${maxT}`;
   const cfg = getRaidIntensityConfig(intensity);
   return {
     id: 'inv_raid_rune',
     title: 'Pantheon Raid Summoning Rune',
-    subtitle: `Automated Pantheon Siege · T${minT}–T${maxT}`,
+    subtitle: `Automated Pantheon Siege · ${tierLabel}`,
     romanTier: toRomanNumeral(Math.max(1, minT)),
     gemTheme: 'astral',
     statusText: `Owned: ×${ownedCount}`,
     hangTagValue: `×${ownedCount}`,
     visual: { kind: 'sprite', sprite: 'item_raid_rune', aura: ownedCount > 0 },
     frontStatCells: [
-      { label: 'Tier Band', value: `T${minT}–T${maxT}`, tone: 'violet' },
+      { label: 'Tier Band', value: tierLabel, tone: 'violet' },
       { label: 'Intensity', value: cfg.shortLabel, tone: 'amber' },
     ],
     frontBullets: [
       {
-        label: 'Automated Siege',
-        text: `Computes your Tier (${heroTier}) automatically and summons a Pantheon Raid Boss within Tier ${minT}–${maxT}.`,
+        label: isAscended ? 'Ascension Apex Siege (Tier 12)' : 'Automated Siege',
+        text: isAscended
+          ? 'Playing an Ascension class elevates all summoned Pantheon Raids to Tier 12 (Level 300) with massively empowered stats and extra Ornate spoils.'
+          : `Computes your Tier (${heroTier}) automatically and summons a Pantheon Raid Boss within Tier ${minT}–${maxT}.`,
       },
       {
         label: `Active Mode: ${cfg.label}`,

@@ -5,10 +5,10 @@ import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
 import { HeroBuildState } from '../types/game';
 import { SpriteManager } from '../utils/SpriteManager';
 import { SpriteKey } from '../utils/pixelSprites';
+import { preloadHdUiIconSheets } from '../utils/sprites/hdUiIcons';
 import { PixelSprite } from './PixelSprite';
 import {
   PixelAetherMarkIcon,
-  PixelAstralSpireIcon,
   PixelAtlasMapIcon,
   PixelBackpackIcon,
   PixelBossSkullIcon,
@@ -19,7 +19,6 @@ import {
   PixelFloppyIcon,
   PixelGoldCoinIcon,
   PixelLineageCrestIcon,
-  PixelPaleBastionIcon,
   PixelPetIcon,
   PixelRuneCrestIcon,
   PixelSkillsStaffScrollIcon,
@@ -39,9 +38,7 @@ interface PlayerRadialMenuProps {
   onClose: () => void;
   onManualSave?: () => void;
   onOpenOptions?: () => void;
-  onOpenShatteredGauntlet?: () => void;
   onOpenDeathsLedger?: () => void;
-  onOpenPaleBastion?: () => void;
   onOpenStygianRift?: () => void;
 }
 
@@ -69,20 +66,20 @@ interface OrbitalNodeDef {
 
 const ORBITAL_NODES: OrbitalNodeDef[] = [
   { id: 'equipment', tab: 'equipment', label: 'Equipment', iconKind: 'equipment', angleDeg: -90 },
-  { id: 'inventory', tab: 'item_bag', label: 'Inventory', iconKind: 'inventory', angleDeg: -57 },
-  { id: 'skills', tab: 'skills', label: 'Skills', iconKind: 'skills', angleDeg: -25 },
-  { id: 'pets', tab: 'pets', label: 'Pets', iconKind: 'pets', angleDeg: 8 },
-  { id: 'deck_builder', tab: 'deck_builder', label: 'Deck Builder', iconKind: 'deck_builder', angleDeg: 41 },
+  { id: 'inventory', tab: 'item_bag', label: 'Inventory', iconKind: 'inventory', angleDeg: -53 },
+  { id: 'skills', tab: 'skills', label: 'Skills', iconKind: 'skills', angleDeg: -22 },
+  { id: 'pets', tab: 'pets', label: 'Pets', iconKind: 'pets', angleDeg: 11 },
+  { id: 'deck_builder', tab: 'deck_builder', label: 'Deck Builder', iconKind: 'deck_builder', angleDeg: 42 },
   { id: 'wardrobe', tab: 'appearance', label: 'Wardrobe', iconKind: 'wardrobe', angleDeg: 74 },
   { id: 'settings', label: 'Settings', isSettings: true, iconKind: 'settings', angleDeg: 106 },
-  { id: 'atlas', tab: 'atlas', label: 'World Atlas', iconKind: 'atlas', angleDeg: 139 },
-  { id: 'class', tab: 'loadout', label: 'Classes', iconKind: 'lineages', angleDeg: 172 },
-  { id: 'bounties', tab: 'bounties', label: 'Achievements', iconKind: 'achievements', angleDeg: 205 },
-  { id: 'encyclopaedia', tab: 'encyclopaedia', label: 'Encyclopaedia', iconKind: 'encyclopaedia', angleDeg: 237 },
+  { id: 'atlas', tab: 'atlas', label: 'World Atlas', iconKind: 'atlas', angleDeg: 138 },
+  { id: 'class', tab: 'loadout', label: 'Classes', iconKind: 'lineages', angleDeg: 169 },
+  { id: 'bounties', tab: 'bounties', label: 'Achievements', iconKind: 'achievements', angleDeg: 202 },
+  { id: 'encyclopaedia', tab: 'encyclopaedia', label: 'Encyclopaedia', iconKind: 'encyclopaedia', angleDeg: 233 },
 ];
 
 function renderOrbitalMenuIcon(kind: OrbitalIconKind) {
-  const iconCls = 'w-7 h-7 sm:w-9 sm:h-9';
+  const iconCls = 'w-8 h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]';
   switch (kind) {
     case 'equipment':
       return <PixelEquipmentIcon className={iconCls} />;
@@ -118,9 +115,7 @@ export function PlayerRadialMenu({
   onClose,
   onManualSave,
   onOpenOptions,
-  onOpenShatteredGauntlet,
   onOpenDeathsLedger,
-  onOpenPaleBastion,
   onOpenStygianRift,
 }: PlayerRadialMenuProps) {
   const [savedFlash, setSavedFlash] = useState(false);
@@ -140,6 +135,7 @@ export function PlayerRadialMenu({
 
   useEffect(() => {
     if (!isOpen) return;
+    preloadHdUiIconSheets();
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -156,25 +152,43 @@ export function PlayerRadialMenu({
   };
 
   const activeHeroSprite = SpriteManager.resolveActiveSprite(hero) as SpriteKey;
-
-  // Orbital geometry clamped cleanly inside both viewport width & height (including short landscape screens)
-  const isCompactViewport = viewport.w < 640 || viewport.h < 620;
-  const orbitRadiusX = isCompactViewport
-    ? Math.max(102, Math.min(132, Math.floor((viewport.w - 112) / 2)))
-    : Math.min(196, Math.floor((viewport.w - 140) / 2));
-  const orbitRadiusY = isCompactViewport
-    ? Math.max(108, Math.min(148, Math.floor((viewport.h - 156) / 2)))
-    : Math.min(196, Math.floor((viewport.h - 164) / 2));
-  const stageWidth = Math.min(viewport.w - 8, orbitRadiusX * 2 + (isCompactViewport ? 92 : 120));
-  const stageHeight = orbitRadiusY * 2 + (isCompactViewport ? 96 : 116);
-  const orbitalSpriteSize = isCompactViewport ? 28 : 38;
-  // Central Status Icon rendered ~3x larger than orbital navigation sprites
-  const centerSpriteSize = isCompactViewport ? 76 : orbitalSpriteSize * 3;
   const soulsTotal = hero.souls ?? 150;
   const isTier10Endgame = hero.tier >= 10;
   const hasLiveRift = Boolean(
     isTier10Endgame && activeStygianRift && !activeStygianRift.completed
   );
+
+  // Orbital geometry computed independently per axis so portraits maximize vertical orbit
+  // while leaving generous outer edge clearance for wider chips (Encyclopaedia / Achievements / Deck Builder)
+  const isNarrowWidth = viewport.w < 640;
+  const isShortHeight = viewport.h < 620;
+  const isCompactRadius = isNarrowWidth || isShortHeight;
+
+  const horizontalMargin = isNarrowWidth ? 104 : 144;
+  const orbitRadiusX = isNarrowWidth
+    ? Math.max(114, Math.min(168, Math.floor((viewport.w - horizontalMargin) / 2)))
+    : Math.max(150, Math.min(208, Math.floor((viewport.w - horizontalMargin) / 2)));
+
+  const reservedTopH = viewport.w < 520 ? (isTier10Endgame ? 108 : 88) : 72;
+  const reservedBottomH = isTier10Endgame ? (viewport.w < 520 ? 84 : 60) : 16;
+  const stageVerticalOverhang = isNarrowWidth ? 114 : 136;
+  const maxOrbitYFromViewport = Math.floor(
+    (viewport.h - reservedTopH - reservedBottomH - stageVerticalOverhang) / 2
+  );
+  const orbitRadiusY = isNarrowWidth
+    ? Math.max(122, Math.min(188, maxOrbitYFromViewport))
+    : Math.max(138, Math.min(208, maxOrbitYFromViewport));
+
+  const stageWidth = Math.min(
+    viewport.w - 8,
+    orbitRadiusX * 2 + (isNarrowWidth ? 96 : 132)
+  );
+  const stageHeight = orbitRadiusY * 2 + stageVerticalOverhang;
+
+  const centerHubDiameter = isCompactRadius
+    ? (orbitRadiusY < 142 ? 92 : 108)
+    : (orbitRadiusY < 176 ? 138 : 164);
+  const centerSpriteSize = Math.round(centerHubDiameter * 0.72);
 
   return (
     <div
@@ -307,9 +321,9 @@ export function PlayerRadialMenu({
       </div>
 
       {/* Circular Orbital Hub Stage */}
-      <div className="flex-1 flex items-center justify-center py-3 sm:py-4">
+      <div className="flex-1 flex items-center justify-center py-2 sm:py-3">
         <div
-          className="relative flex items-center justify-center pointer-events-auto select-none shrink-0"
+          className="relative flex items-center justify-center pointer-events-auto select-none shrink-0 overflow-visible"
           style={{
             width: stageWidth,
             height: stageHeight,
@@ -340,18 +354,18 @@ export function PlayerRadialMenu({
             onClick={() => onSelectTab('status')}
             aria-label="Open Hero Status"
             style={{
+              width: centerHubDiameter,
+              height: centerHubDiameter,
               background:
                 'radial-gradient(circle at 36% 24%, #4B3D30 0%, #241D18 64%, #110E0C 100%)',
             }}
-            className={`group rounded-full border-[3px] border-[#D4A24C] hover:border-[#FEF08A] ring-2 ring-[#090708] shadow-[0_0_42px_rgba(212,162,76,0.28),0_18px_38px_rgba(0,0,0,0.92),inset_0_2px_4px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none ${
-              isCompactViewport ? 'w-[104px] h-[104px]' : 'w-[164px] h-[164px]'
-            }`}
+            className="group rounded-full border-[3px] border-[#D4A24C] hover:border-[#FEF08A] ring-2 ring-[#090708] shadow-[0_0_42px_rgba(212,162,76,0.28),0_18px_38px_rgba(0,0,0,0.92),inset_0_2px_4px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none"
           >
             <PixelSprite
               sprite={activeHeroSprite}
               size={centerSpriteSize}
               crownAccessory={hero.equippedCrownAccessory}
-              showAura={true}
+              showAura={false}
             />
           </button>
 
@@ -369,11 +383,12 @@ export function PlayerRadialMenu({
           </button>
         </div>
 
-        {/* ORBITAL SUB-MENU NODES AROUND THE CENTRAL 3x STATUS HUB */}
+        {/* ORBITAL SUB-MENU NODES CENTERED EXACTLY ON THE ORBIT RING */}
         {ORBITAL_NODES.map((node) => {
           const rad = (node.angleDeg * Math.PI) / 180;
           const x = Math.round(Math.cos(rad) * orbitRadiusX);
           const y = Math.round(Math.sin(rad) * orbitRadiusY);
+          const placeLabelAbove = node.angleDeg < -45 || node.angleDeg > 225;
 
           return (
             <button
@@ -394,19 +409,23 @@ export function PlayerRadialMenu({
                 top: `calc(50% + ${y}px)`,
                 transform: 'translate(-50%, -50%)',
               }}
-              className="group absolute z-10 min-w-[44px] min-h-[44px] flex flex-col items-center text-center cursor-pointer focus:outline-none"
+              className="group absolute z-10 w-[50px] h-[50px] sm:w-[70px] sm:h-[70px] flex items-center justify-center cursor-pointer focus:outline-none"
             >
               <div
                 style={{
                   background:
                     'radial-gradient(circle at 34% 26%, #4A4039 0%, #26201C 68%, #151210 100%)',
                 }}
-                className="w-[52px] h-[52px] sm:w-[68px] sm:h-[68px] rounded-full border-2 border-[#C4B5A3]/90 ring-2 ring-[#090708] shadow-[0_10px_24px_rgba(0,0,0,0.88),inset_0_1px_2px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 group-hover:scale-110 group-hover:border-[#F6E2B3] group-active:scale-95"
+                className="w-full h-full p-1.5 sm:p-2 rounded-full border-2 border-[#C4B5A3]/90 ring-2 ring-[#090708] shadow-[0_10px_24px_rgba(0,0,0,0.88),inset_0_1px_2px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 group-hover:scale-110 group-hover:border-[#F6E2B3] group-active:scale-95"
               >
                 {renderOrbitalMenuIcon(node.iconKind)}
               </div>
 
-              <span className="-mt-1 rpg-chip-stone px-1.5 py-[1px] text-[10.5px] sm:text-xs font-semibold text-[#F5F5F4] tracking-tight whitespace-nowrap group-hover:text-[#F6E2B3] transition-colors">
+              <span
+                className={`absolute left-1/2 -translate-x-1/2 ${
+                  placeLabelAbove ? 'bottom-full mb-1.5 sm:mb-2' : 'top-full mt-1.5 sm:mt-2'
+                } rpg-chip-stone px-1.5 sm:px-2 py-[2px] text-[10px] sm:text-xs font-semibold text-[#F5F5F4] tracking-tight whitespace-nowrap group-hover:text-[#F6E2B3] transition-colors shadow-[0_4px_12px_rgba(0,0,0,0.85)]`}
+              >
                 {node.label}
               </span>
             </button>
@@ -426,23 +445,6 @@ export function PlayerRadialMenu({
               <PixelStygianRiftIcon className="w-4 h-4" />
               <span>Astral Web ({(hero.astralConstellation?.unlockedNodeIds ?? ['core_origin']).length} Nodes)</span>
             </button>
-            {onOpenShatteredGauntlet && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenShatteredGauntlet();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] rpg-btn-stone outline-purple-400/65 hover:outline-purple-300 text-xs font-mono font-bold text-[#E9D5FF] cursor-pointer"
-              >
-                <PixelAstralSpireIcon className="w-4 h-4" />
-                <span>
-                  {hero.gauntletActiveRun?.active
-                    ? `Shattered Gauntlet · F${hero.gauntletActiveRun.floor}`
-                    : 'Astral Spire'}
-                </span>
-              </button>
-            )}
             {onOpenDeathsLedger && (
               <button
                 type="button"
@@ -454,19 +456,6 @@ export function PlayerRadialMenu({
               >
                 <PixelBossSkullIcon className="w-4 h-4" />
                 <span>Death&apos;s Ledger ({forgeEndgame?.reapedSouls ?? 0})</span>
-              </button>
-            )}
-            {onOpenPaleBastion && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenPaleBastion();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] rpg-btn-stone outline-cyan-400/60 hover:outline-cyan-300 text-xs font-mono font-bold text-cyan-200 cursor-pointer"
-              >
-                <PixelPaleBastionIcon className="w-4 h-4" />
-                <span>Pale Bastion</span>
               </button>
             )}
             {hasLiveRift && onOpenStygianRift && (

@@ -28,6 +28,7 @@ import {
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import { SpriteManager } from '../utils/SpriteManager';
 import { ActiveWorldMapId } from '../utils/saveSystem';
+import type { ImmortalId, OuterRealmId, OuterRealmProgressState } from '../data/realmImmortalData';
 import { SpriteKey } from '../utils/pixelSprites';
 import { PixelSprite } from './PixelSprite';
 import {
@@ -127,9 +128,7 @@ interface PlayerScreenModalProps {
   onSocketAstralGlyph?: (socketNodeId: string, glyphId: AstralGlyphId | null) => void;
   onUpgradeAstralGlyph?: (glyphId: AstralGlyphId) => void;
   onResetConstellationWeb?: () => void;
-  onOpenShatteredGauntlet?: () => void;
   onOpenDeathsLedger?: () => void;
-  onOpenPaleBastion?: () => void;
   onOpenStygianRift?: () => void;
   onEquipSpriteSkin: (skinId: HeroSpriteSkinId) => void;
   onEquipCrownAccessory: (crownId: CrownAccessoryId) => void;
@@ -169,6 +168,10 @@ interface PlayerScreenModalProps {
   onOpenOptions?: () => void;
   onEquipPet?: (petId: string | null) => void;
   onRenamePet?: (petId: string, customName: string) => void;
+  outerRealmProgress?: OuterRealmProgressState;
+  isDevRealmsUnlocked?: boolean;
+  onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
+  onChallengeImmortal?: (immortalId: ImmortalId) => void;
 }
 
 const TAB_TITLES: Record<Exclude<PlayerMenuTab, 'menu'>, string> = {
@@ -265,9 +268,7 @@ export function PlayerScreenModal({
   onSocketAstralGlyph,
   onUpgradeAstralGlyph,
   onResetConstellationWeb,
-  onOpenShatteredGauntlet,
   onOpenDeathsLedger,
-  onOpenPaleBastion,
   onOpenStygianRift,
   onEquipSpriteSkin,
   onEquipCrownAccessory,
@@ -302,6 +303,10 @@ export function PlayerScreenModal({
   onOpenOptions,
   onEquipPet,
   onRenamePet,
+  outerRealmProgress,
+  isDevRealmsUnlocked,
+  onEnterOuterRealm,
+  onChallengeImmortal,
 }: PlayerScreenModalProps) {
   const [savedFlash, setSavedFlash] = useState(false);
   const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
@@ -335,9 +340,7 @@ export function PlayerScreenModal({
         onClose={onClose}
         onManualSave={onManualSave}
         onOpenOptions={onOpenOptions}
-        onOpenShatteredGauntlet={onOpenShatteredGauntlet}
         onOpenDeathsLedger={onOpenDeathsLedger}
-        onOpenPaleBastion={onOpenPaleBastion}
         onOpenStygianRift={onOpenStygianRift}
       />
     );
@@ -703,6 +706,24 @@ export function PlayerScreenModal({
               greeceFogGrid={greeceFogGrid}
               greeceHeroPos={greeceHeroPos}
               discoveredTownIds={hero.discoveredTownIds}
+              outerRealmProgress={outerRealmProgress}
+              isDevRealmsUnlocked={isDevRealmsUnlocked}
+              onEnterOuterRealm={
+                onEnterOuterRealm
+                  ? (realmId, source) => {
+                      onClose();
+                      onEnterOuterRealm(realmId, source);
+                    }
+                  : undefined
+              }
+              onChallengeImmortal={
+                onChallengeImmortal
+                  ? (immortalId) => {
+                      onClose();
+                      onChallengeImmortal(immortalId);
+                    }
+                  : undefined
+              }
               onTeleportToTown={
                 onTeleportToTown
                   ? (townId) => {

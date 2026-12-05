@@ -786,11 +786,11 @@ export function isTownCenterTile(x: number, y: number): SafeTownDef | undefined 
 // =============================================================================
 
 export const ASTRAL_SPIRE_COORDS = {
-  id: 'astral-spire-europe',
-  x: 244,
-  y: 65,
-  biome: 'europe' as BiomeId,
-  label: 'Astral Spire — The Shattered Gauntlet',
+  id: 'astral-spire-japan',
+  x: 410,
+  y: 58,
+  biome: 'japan' as BiomeId,
+  label: 'Astral Archive Realm & Celestial Spire (Teleport Gate in Japan)',
 };
 
 export interface GauntletEncounterSpec {
@@ -852,30 +852,36 @@ export function getGauntletEnemySprite(enemyId: string): SpriteKey {
 
 export function buildGauntletEncounterSpec(
   floor: number,
-  options?: { isEliteGamble?: boolean }
+  options?: { isEliteGamble?: boolean; isAscended?: boolean }
 ): GauntletEncounterSpec {
   const f = Math.max(1, Math.floor(floor));
   const isEliteGamble = Boolean(options?.isEliteGamble);
+  const isAscended = Boolean(options?.isAscended);
   const isBossFloor = !isEliteGamble && f % 10 === 0;
-  const scaledTier = Math.max(1, Math.min(10, Math.ceil(f / 10)));
+  const scaledTier = isAscended ? 12 : Math.max(1, Math.min(10, Math.ceil(f / 10)));
   const bounds = getTierLevelBounds(scaledTier);
   const posInBand = ((f - 1) % 10) / 9;
-  const enemyLevel = Math.min(
-    260 + Math.max(0, f - 100) * 2,
-    Math.round(bounds.minLevel + (bounds.maxLevel - bounds.minLevel) * posInBand)
-  );
+  const enemyLevel = isAscended
+    ? Math.max(300, 300 + Math.max(0, f - 100) * 2)
+    : Math.min(
+        260 + Math.max(0, f - 100) * 2,
+        Math.round(bounds.minLevel + (bounds.maxLevel - bounds.minLevel) * posInBand)
+      );
 
   // Depth scaling beyond floor 50 ramps cleanly
-  const statMultiplier = Number((1 + (f - 1) * 0.045 + (f > 50 ? (f - 50) * 0.02 : 0) + (isEliteGamble ? 0.28 : 0)).toFixed(2));
-  const goldMultiplier = Number((1 + f * 0.055 + (isBossFloor ? 0.8 : 0) + (isEliteGamble ? 0.6 : 0)).toFixed(2));
-  const xpMultiplier = Number((1 + f * 0.06 + (isBossFloor ? 0.9 : 0) + (isEliteGamble ? 0.4 : 0)).toFixed(2));
-  const rareDropFloorBoostPct = Math.min(85, 15 + f * 0.7);
+  const ascStatBoost = isAscended ? 1.45 : 1;
+  const ascRewardBoost = isAscended ? 1.75 : 1;
+  const statMultiplier = Number(((1 + (f - 1) * 0.045 + (f > 50 ? (f - 50) * 0.02 : 0) + (isEliteGamble ? 0.28 : 0)) * ascStatBoost).toFixed(2));
+  const goldMultiplier = Number(((1 + f * 0.055 + (isBossFloor ? 0.8 : 0) + (isEliteGamble ? 0.6 : 0)) * ascRewardBoost).toFixed(2));
+  const xpMultiplier = Number(((1 + f * 0.06 + (isBossFloor ? 0.9 : 0) + (isEliteGamble ? 0.4 : 0)) * ascRewardBoost).toFixed(2));
+  const rareDropFloorBoostPct = Math.min(90, (isAscended ? 25 : 15) + f * 0.7);
   const mythicDropChancePct = isBossFloor
     ? Math.min(60, 10 + Math.floor(f / 10) * 5)
     : Math.min(18, Math.max(0, Math.floor((f - 20) / 10) * 2.5));
 
   if (isBossFloor) {
-    const candidates = GAUNTLET_BOSS_POOL.filter((b) => Math.abs(b.tier - scaledTier) <= 2);
+    const poolMatchTier = Math.min(10, scaledTier);
+    const candidates = GAUNTLET_BOSS_POOL.filter((b) => Math.abs(b.tier - poolMatchTier) <= 2);
     const pool = candidates.length > 0 ? candidates : GAUNTLET_BOSS_POOL;
     const picked = pool[(Math.floor(f / 10) - 1 + Math.floor(Math.random() * pool.length)) % pool.length];
     return {
@@ -890,11 +896,12 @@ export function buildGauntletEncounterSpec(
       xpMultiplier,
       rareDropFloorBoostPct,
       mythicDropChancePct,
-      floorTitle: `Floor ${f} · Apex Guardian (${picked.name})`,
+      floorTitle: `Floor ${f}${isAscended ? ' · T12' : ''} · Apex Guardian (${picked.name})`,
     };
   }
 
-  const tierCandidates = GAUNTLET_STANDARD_POOL.filter((m) => Math.abs(m.tier - scaledTier) <= 1);
+  const poolMatchTier = Math.min(10, scaledTier);
+  const tierCandidates = GAUNTLET_STANDARD_POOL.filter((m) => Math.abs(m.tier - poolMatchTier) <= 1);
   const pool = tierCandidates.length > 0 ? tierCandidates : GAUNTLET_STANDARD_POOL;
   const picked = pool[Math.floor(Math.random() * pool.length)];
 
@@ -910,7 +917,9 @@ export function buildGauntletEncounterSpec(
     xpMultiplier,
     rareDropFloorBoostPct,
     mythicDropChancePct,
-    floorTitle: isEliteGamble ? `Sanctuary Gamble · Elite Ambusher (F${f})` : `Shattered Gauntlet · Floor ${f}`,
+    floorTitle: isEliteGamble
+      ? `Sanctuary Gamble${isAscended ? ' (T12)' : ''} · Elite Ambusher (F${f})`
+      : `Shattered Gauntlet · Floor ${f}${isAscended ? ' · T12' : ''}`,
   };
 }
 

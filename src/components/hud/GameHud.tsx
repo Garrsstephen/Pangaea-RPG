@@ -12,13 +12,11 @@ import { WeatherDefinition, rollWeatherForBiome } from '../../data/combatData';
 import { Direction4 } from '../../data/artSpecData';
 import { HeroBuildState, RoamingEntity } from '../../types/game';
 import {
-  PixelAstralSpireIcon,
   PixelBossSkullIcon,
   PixelBuffAuraIcon,
   PixelChronicleLogIcon,
   PixelExitGateIcon,
   PixelLockPadlockIcon,
-  PixelPaleBastionIcon,
   PixelPortAnchorIcon,
   PixelSoulFlameIcon,
   PixelStygianRiftIcon,
@@ -66,11 +64,9 @@ interface GameHudProps {
   onHoldDirection?: (dx: number, dy: number) => void;
   onOpenPlayerTab: (tab: PlayerMenuTab) => void;
   onOpenWorldEvents?: () => void;
-  onOpenShatteredGauntlet?: () => void;
   forgeEndgame?: LocalForgeEndgameSave;
   activeStygianRift?: StygianRiftState | null;
   onOpenDeathsLedger?: () => void;
-  onOpenPaleBastion?: () => void;
   onOpenStygianRift?: () => void;
   onOpenPortModal: (port: WorldPort) => void;
   onToggleCollision: () => void;
@@ -123,11 +119,9 @@ export function GameHud({
   onHoldDirection,
   onOpenPlayerTab,
   onOpenWorldEvents,
-  onOpenShatteredGauntlet,
   forgeEndgame,
   activeStygianRift,
   onOpenDeathsLedger,
-  onOpenPaleBastion,
   onOpenStygianRift,
   onOpenPortModal,
   onToggleCollision,
@@ -222,11 +216,21 @@ export function GameHud({
                 <button
                   type="button"
                   onClick={onExitTown}
-                  title={`Exit ${activeTownName} back to the Overworld`}
+                  title={
+                    activeTownName === 'The Pale Bastion'
+                      ? 'Return through the gate back to Iceland'
+                      : activeTownName === 'The Astral Spire'
+                        ? 'Return through the gate back to Japan'
+                        : `Exit ${activeTownName} back to the Overworld`
+                  }
                   className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone outline-teal-400/65 text-[10px] font-mono font-bold text-teal-200 transition-colors cursor-pointer"
                 >
                   <PixelExitGateIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Exit Town</span>
+                  <span>
+                    {activeTownName === 'The Pale Bastion' || activeTownName === 'The Astral Spire'
+                      ? 'Exit Realm'
+                      : 'Exit Town'}
+                  </span>
                 </button>
               </>
             )}
@@ -243,95 +247,56 @@ export function GameHud({
               </button>
             )}
 
-            {isTier10EndgameUnlocked &&
-              (onOpenShatteredGauntlet || onOpenDeathsLedger || onOpenPaleBastion || hasLiveRift) && (
-                <div className="relative pointer-events-auto">
-                  <button
-                    type="button"
-                    onClick={() => setEndgameMenuOpen((v) => !v)}
-                    aria-expanded={endgameMenuOpen}
-                    title="Tier 10 Endgame Hubs (Astral Spire, Death's Ledger, Pale Bastion & Soul-Rifts)"
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-                      hasLiveRift
-                        ? 'outline-fuchsia-400/80 text-fuchsia-200 animate-pulse motion-reduce:animate-none'
-                        : 'outline-purple-400/60 hover:outline-purple-300 text-[#E9D5FF]'
+            {isTier10EndgameUnlocked && (onOpenDeathsLedger || hasLiveRift) && (
+              <div className="relative pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => setEndgameMenuOpen((v) => !v)}
+                  aria-expanded={endgameMenuOpen}
+                  title="Tier 10 Endgame Ledger & Stygian Soul-Rifts"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] rpg-btn-stone text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                    hasLiveRift
+                      ? 'outline-fuchsia-400/80 text-fuchsia-200 animate-pulse motion-reduce:animate-none'
+                      : 'outline-purple-400/60 hover:outline-purple-300 text-[#E9D5FF]'
+                  }`}
+                >
+                  <PixelBuffAuraIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {hero.gauntletActiveRun?.active
+                      ? `Endgame · F${hero.gauntletActiveRun.floor}`
+                      : hasLiveRift
+                        ? 'Endgame · Rift'
+                        : 'Endgame'}
+                  </span>
+                  <ChevronDown
+                    className={`w-3 h-3 transition-transform shrink-0 ${
+                      endgameMenuOpen ? 'rotate-180' : ''
                     }`}
-                  >
-                    <PixelBuffAuraIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {hero.gauntletActiveRun?.active
-                        ? `Endgame · F${hero.gauntletActiveRun.floor}`
-                        : hasLiveRift
-                          ? 'Endgame · Rift'
-                          : 'Endgame'}
-                    </span>
-                    <ChevronDown
-                      className={`w-3 h-3 transition-transform shrink-0 ${
-                        endgameMenuOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
+                  />
+                </button>
 
-                  {endgameMenuOpen && (
-                    <div className="absolute left-0 top-full mt-1.5 z-30 min-w-[210px] rpg-frame-bronze rounded-[6px] p-1.5 space-y-1 shadow-2xl">
-                      {onOpenShatteredGauntlet && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEndgameMenuOpen(false);
-                            onOpenShatteredGauntlet();
-                          }}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-purple-500/20 text-[11px] font-mono font-bold text-[#E9D5FF] cursor-pointer text-left"
-                        >
-                          <span className="inline-flex items-center gap-1.5">
-                            <PixelAstralSpireIcon className="w-4 h-4 shrink-0" />
-                            <span>Astral Spire</span>
-                          </span>
-                          <span className="text-[10px] text-purple-300/85 tabular-nums">
-                            {hero.gauntletActiveRun?.active
-                              ? `F${hero.gauntletActiveRun.floor}`
-                              : hero.gauntletHighestFloor
-                                ? `Best F${hero.gauntletHighestFloor}`
-                                : 'T10'}
-                          </span>
-                        </button>
-                      )}
-                      {onOpenDeathsLedger && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEndgameMenuOpen(false);
-                            onOpenDeathsLedger();
-                          }}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-500/20 text-[11px] font-mono font-bold text-slate-200 cursor-pointer text-left"
-                        >
-                          <span className="inline-flex items-center gap-1.5">
-                            <PixelBossSkullIcon className="w-3.5 h-3.5 shrink-0" />
-                            <span>Death&apos;s Ledger</span>
-                          </span>
-                          <span className="text-[10px] text-amber-300 tabular-nums inline-flex items-center gap-1">
-                            <PixelSoulFlameIcon className="w-3 h-3 shrink-0" />
-                            {forgeEndgame?.reapedSouls ?? 0}
-                          </span>
-                        </button>
-                      )}
-                      {onOpenPaleBastion && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEndgameMenuOpen(false);
-                            onOpenPaleBastion();
-                          }}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-cyan-500/20 text-[11px] font-mono font-bold text-cyan-200 cursor-pointer text-left"
-                        >
-                          <span className="inline-flex items-center gap-1.5">
-                            <PixelPaleBastionIcon className="w-4 h-4 shrink-0" />
-                            <span>Pale Bastion</span>
-                          </span>
-                          <span className="text-[10px] text-cyan-300/85">Stronghold</span>
-                        </button>
-                      )}
-                      {onOpenStygianRift && hasLiveRift && activeStygianRift && (
+                {endgameMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 z-30 min-w-[210px] rpg-frame-bronze rounded-[6px] p-1.5 space-y-1 shadow-2xl">
+                    {onOpenDeathsLedger && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEndgameMenuOpen(false);
+                          onOpenDeathsLedger();
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-500/20 text-[11px] font-mono font-bold text-slate-200 cursor-pointer text-left"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <PixelBossSkullIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>Death&apos;s Ledger</span>
+                        </span>
+                        <span className="text-[10px] text-amber-300 tabular-nums inline-flex items-center gap-1">
+                          <PixelSoulFlameIcon className="w-3 h-3 shrink-0" />
+                          {forgeEndgame?.reapedSouls ?? 0}
+                        </span>
+                      </button>
+                    )}
+                    {onOpenStygianRift && hasLiveRift && activeStygianRift && (
                         <button
                           type="button"
                           onClick={() => {

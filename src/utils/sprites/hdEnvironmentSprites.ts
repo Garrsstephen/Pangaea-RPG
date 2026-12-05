@@ -36,7 +36,50 @@ export type HdEnvPropKey =
   | 'prop_cactus'
   | 'prop_wildflowers'
   | 'prop_reeds_marsh'
-  | 'prop_boulder_snow';
+  | 'prop_boulder_snow'
+  | 'struct_town_citadel'
+  | 'struct_portal_aegean'
+  | 'struct_portal_hell'
+  | 'struct_astral_spire'
+  | 'struct_pale_bastion'
+  | 'struct_gates_tartarus'
+  | 'struct_colosseum'
+  | 'prop_waystone'
+  | 'prop_merchant_wagon'
+  | 'bldg_civic_keep'
+  | 'bldg_inn'
+  | 'bldg_smithy'
+  | 'bldg_provisioner'
+  | 'bldg_scriptorium'
+  | 'bldg_bounty_hall'
+  | 'bldg_duelist_pavilion'
+  | 'bldg_apothecary'
+  | 'bldg_garrison'
+  | 'bldg_cottage'
+  | 'bldg_storehouse'
+  | 'bldg_watchtower'
+  | 'bldg_windmill'
+  | 'bldg_chapel'
+  | 'bldg_corner_watchtower'
+  | 'bldg_curtain_wall_h'
+  | 'bldg_curtain_wall_v'
+  | 'bldg_citadel_gate'
+  | 'portal_pale_bastion_gate'
+  | 'bastion_throne_keep'
+  | 'bastion_gothic_wing'
+  | 'bastion_wall_h'
+  | 'bastion_wall_v'
+  | 'bastion_corner_tower'
+  | 'bastion_pale_altar_bldg'
+  | 'bastion_crafting_forge_bldg'
+  | 'bastion_death_throne'
+  | 'portal_astral_spire_gate'
+  | 'astral_archive_citadel'
+  | 'astral_spire_tower'
+  | 'astral_wall_h'
+  | 'astral_wall_v'
+  | 'astral_corner_tower'
+  | 'astral_aquarius_leader';
 
 export type HdTerrainSwatchKey =
   | 'terrain_meadow'
@@ -50,7 +93,11 @@ export type HdTerrainSwatchKey =
   | 'terrain_prairie'
   | 'terrain_ruin_stone'
   | 'terrain_mountain_rock'
-  | 'terrain_arcane_slate';
+  | 'terrain_arcane_slate'
+  | 'terrain_savathun_flagstone'
+  | 'terrain_savathun_water'
+  | 'terrain_astral_flagstone'
+  | 'terrain_astral_void';
 
 interface EnvPropSheetSpec {
   url: string;
@@ -59,7 +106,7 @@ interface EnvPropSheetSpec {
 
 const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
   {
-    url: '/src/assets/images/env_sheet_structures_1_1795795316338.jpg',
+    url: '/src/assets/images/env_sheet_structures_1_1795795316338.webp',
     slots: [
       'struct_port_house',
       'struct_spell_shop',
@@ -73,7 +120,7 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/env_sheet_structures_2_1795795317959.jpg',
+    url: '/src/assets/images/env_sheet_structures_2_1795795317959.webp',
     slots: [
       'struct_pagoda',
       'struct_labyrinth',
@@ -87,7 +134,7 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/env_sheet_trees_flora_1795795319425.jpg',
+    url: '/src/assets/images/env_sheet_trees_flora_1795795319425.webp',
     slots: [
       'tree_pine',
       'tree_oak',
@@ -98,6 +145,48 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
       'prop_wildflowers',
       'prop_reeds_marsh',
       'prop_boulder_snow',
+    ],
+  },
+  {
+    url: '/src/assets/images/env_sheet_landmarks_1796400503323.webp',
+    slots: [
+      'struct_town_citadel',
+      'struct_portal_aegean',
+      'struct_portal_hell',
+      'struct_astral_spire',
+      'struct_pale_bastion',
+      'struct_gates_tartarus',
+      'struct_colosseum',
+      'prop_waystone',
+      'prop_merchant_wagon',
+    ],
+  },
+  {
+    url: '/src/assets/images/env_sheet_buildings_guild_1796400505448.webp',
+    slots: [
+      'bldg_civic_keep',
+      'bldg_inn',
+      'bldg_smithy',
+      'bldg_provisioner',
+      'bldg_scriptorium',
+      'bldg_bounty_hall',
+      'bldg_duelist_pavilion',
+      'bldg_apothecary',
+      'bldg_garrison',
+    ],
+  },
+  {
+    url: '/src/assets/images/env_sheet_buildings_world_1796400506034.webp',
+    slots: [
+      'bldg_cottage',
+      'bldg_storehouse',
+      'bldg_watchtower',
+      'bldg_windmill',
+      'bldg_chapel',
+      'bldg_corner_watchtower',
+      'bldg_curtain_wall_h',
+      'bldg_curtain_wall_v',
+      'bldg_citadel_gate',
     ],
   },
 ];
@@ -115,10 +204,35 @@ const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
   'terrain_ruin_stone',
   'terrain_mountain_rock',
   'terrain_arcane_slate',
+  'terrain_savathun_flagstone',
+  'terrain_savathun_water',
+  'terrain_astral_flagstone',
+  'terrain_astral_void',
 ];
+
+const SINGLE_ENV_PROP_URLS: Partial<Record<HdEnvPropKey, string>> = {
+  portal_pale_bastion_gate: '/src/assets/images/portal_iceland_bastion_1796419628085.webp',
+  bastion_throne_keep: '/src/assets/images/pale_bastion_throne_keep_1796419629426.webp',
+  bastion_gothic_wing: '/src/assets/images/pale_bastion_gothic_wing_1796419629880.webp',
+  struct_pale_bastion: '/src/assets/images/pale_bastion_throne_keep_1796419629426.webp',
+  bastion_wall_h: '/src/assets/images/bastion_wall_h_1796421501839.webp',
+  bastion_wall_v: '/src/assets/images/bastion_wall_v_1796421503037.webp',
+  bastion_corner_tower: '/src/assets/images/bastion_corner_tower_1796421504246.webp',
+  bastion_pale_altar_bldg: '/src/assets/images/bastion_pale_altar_bldg_1796421503796.webp',
+  bastion_crafting_forge_bldg: '/src/assets/images/bastion_crafting_forge_bldg_1796421504894.webp',
+  bastion_death_throne: '/src/assets/images/bastion_death_throne_1796421505368.webp',
+  portal_astral_spire_gate: '/src/assets/images/astral_portal_japan_1796421865677.webp',
+  astral_archive_citadel: '/src/assets/images/astral_archive_citadel_1796421865837.webp',
+  astral_spire_tower: '/src/assets/images/astral_spire_tower_1796421866447.webp',
+  astral_wall_h: '/src/assets/images/astral_wall_h_1796421867141.webp',
+  astral_wall_v: '/src/assets/images/astral_wall_v_1796421867348.webp',
+  astral_corner_tower: '/src/assets/images/astral_corner_tower_1796421884289.webp',
+  astral_aquarius_leader: '/src/assets/images/astral_aquarius_leader_1796421866431.webp',
+};
 
 export const ALL_HD_ENV_SHEET_URLS: readonly string[] = [
   ...ENV_PROP_SHEETS.map((s) => s.url),
+  ...Array.from(new Set(Object.values(SINGLE_ENV_PROP_URLS))),
 ];
 
 interface PropSlotRef {
@@ -139,6 +253,7 @@ GROUND_TILE_SLOTS.forEach((key, idx) => {
 });
 
 const slicedPropSheetCache = new Map<string, HTMLCanvasElement[]>();
+const singlePropUrlCache = new Map<string, HTMLCanvasElement>();
 const slicedGroundTilesCache = new Map<HdTerrainSwatchKey, HTMLCanvasElement>();
 const terrainPatternWeakCache = new WeakMap<
   CanvasRenderingContext2D,
@@ -765,6 +880,51 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
           b = lerpNum(56, 86, slabMask) + shade + shimmer * 34 + grain * 5;
           break;
         }
+        case 'terrain_savathun_flagstone': {
+          // Pale sulfur-yellow & bone-ivory Throne World ashlar flagstones with refined warm mortar seams and subtle lucent glints
+          const cell = periodicStoneWorley(u + warpX * 0.1, v + warpY * 0.1, 7, 7, 0.24, 1297);
+          const slabMask = smoothStep(0.025, 0.095, cell.edgeDist);
+          const glyphShimmer = smoothStep(0.7, 0.93, mid) * (1 - slabMask * 0.85);
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6 + (mid - 0.5) * 8;
+          r = lerpNum(146, 214, slabMask) + shade + glyphShimmer * 12 + grain * 4;
+          g = lerpNum(142, 204, slabMask) + shade + glyphShimmer * 30 + grain * 4;
+          b = lerpNum(98, 136, slabMask) + shade * 0.85 + glyphShimmer * 22 + grain * 4;
+          break;
+        }
+        case 'terrain_savathun_water': {
+          // Deep obsidian-emerald reflecting pool waters of the Pale Bastion courtyard
+          const flowA = periodicFbm(u + 0.06 * Math.sin(v * TAU), v + 0.04 * Math.cos(u * TAU), 5, 3, 1409);
+          const flowB = periodicFbm(wu * 1.1, wv * 1.1, 8, 2, 1511);
+          const lucent = Math.pow(1 - Math.abs(flowB * 2 - 1), 2.5);
+          const depth = smoothStep(0.25, 0.80, broad * 0.55 + flowA * 0.45);
+          r = lerpNum(14, 24, depth) + lucent * 24 + grain * 3;
+          g = lerpNum(34, 56, depth) + lucent * 68 + grain * 4;
+          b = lerpNum(38, 60, depth) + lucent * 58 + grain * 4;
+          break;
+        }
+        case 'terrain_astral_flagstone': {
+          // ESO Craglorn Aetherian Archive Nedic carved twilight-stone & glowing violet constellation veins
+          const cell = periodicStoneWorley(u + warpX * 0.14, v + warpY * 0.14, 7, 7, 0.28, 1607);
+          const slabMask = smoothStep(0.025, 0.1, cell.edgeDist);
+          const runeGlow = smoothStep(0.68, 0.93, mid) * (1 - slabMask * 0.85);
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6 + (mid - 0.5) * 9;
+          r = lerpNum(88, 126, slabMask) + shade + runeGlow * 48 + grain * 4;
+          g = lerpNum(68, 108, slabMask) + shade + runeGlow * 18 + grain * 4;
+          b = lerpNum(92, 118, slabMask) + shade + runeGlow * 76 + grain * 5;
+          break;
+        }
+        case 'terrain_astral_void': {
+          // Deep purple space-magic cosmos & nebula starlight chasm surrounding Aetherian Archive islands
+          const nebA = periodicFbm(u + 0.07 * Math.sin(v * TAU), v + 0.05 * Math.cos(u * TAU), 5, 3, 1721);
+          const nebB = periodicFbm(wu * 1.25, wv * 1.25, 9, 2, 1847);
+          const ribbon = Math.pow(1 - Math.abs(nebB * 2 - 1), 2.4);
+          const star = hashLattice2D(px, py, 1993) > 0.992 ? 1 : 0;
+          const depth = smoothStep(0.24, 0.82, broad * 0.55 + nebA * 0.45);
+          r = lerpNum(20, 48, depth) + ribbon * 64 + star * 130 + grain * 3;
+          g = lerpNum(12, 24, depth) + ribbon * 22 + star * 100 + grain * 3;
+          b = lerpNum(44, 96, depth) + ribbon * 98 + star * 155 + grain * 4;
+          break;
+        }
       }
 
       data[idx] = clampByte(r);
@@ -813,9 +973,52 @@ function ensureSeamlessTerrainBaked(key: HdTerrainSwatchKey): HTMLCanvasElement 
   return canvas;
 }
 
+function ensureSinglePropLoaded(url: string): void {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  if (singlePropUrlCache.has(url) || loadingUrls.has(url)) return;
+
+  loadingUrls.add(url);
+  enqueueImageLoad(
+    url,
+    (img) => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const work = document.createElement('canvas');
+        work.width = w;
+        work.height = h;
+        const wctx = work.getContext('2d', { willReadFrequently: true });
+        if (wctx) {
+          wctx.drawImage(img, 0, 0, w, h);
+          const srcData = wctx.getImageData(0, 0, w, h).data;
+          const cut = processEnvCellCutout(srcData, w, 0, 0, w, h);
+          singlePropUrlCache.set(url, cut);
+        }
+        disposeCanvas(work);
+      } catch {
+        // ignore read failure
+      } finally {
+        loadingUrls.delete(url);
+        notifyLoadListeners();
+      }
+    },
+    () => {
+      loadingUrls.delete(url);
+    }
+  );
+}
+
 const envDataUrlCache = new Map<HdEnvPropKey, string>();
 
 export function getHdEnvCanvas(key: HdEnvPropKey): HTMLCanvasElement | null {
+  const singleUrl = SINGLE_ENV_PROP_URLS[key];
+  if (singleUrl) {
+    const cut = singlePropUrlCache.get(singleUrl);
+    if (cut) return cut;
+    ensureSinglePropLoaded(singleUrl);
+    return null;
+  }
+
   const ref = PROP_KEY_TO_SLOT.get(key);
   if (!ref) return null;
 
@@ -894,11 +1097,10 @@ export function mapTileTypeToTerrainSwatch(tile: TileType): HdTerrainSwatchKey {
   }
 }
 
-export function getHdTerrainPattern(
-  tile: TileType,
+export function getHdTerrainPatternByKey(
+  key: HdTerrainSwatchKey,
   ctx: CanvasRenderingContext2D
 ): CanvasPattern | null {
-  const key = mapTileTypeToTerrainSwatch(tile);
   if (!TERRAIN_KEY_TO_SLOT.has(key)) return null;
 
   let ctxMap = terrainPatternWeakCache.get(ctx);
@@ -918,4 +1120,11 @@ export function getHdTerrainPattern(
   }
   ctxMap.set(key, pat);
   return pat;
+}
+
+export function getHdTerrainPattern(
+  tile: TileType,
+  ctx: CanvasRenderingContext2D
+): CanvasPattern | null {
+  return getHdTerrainPatternByKey(mapTileTypeToTerrainSwatch(tile), ctx);
 }

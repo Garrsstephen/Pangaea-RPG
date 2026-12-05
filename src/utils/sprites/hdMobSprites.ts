@@ -20,12 +20,14 @@ import {
 interface SheetSpec {
   url: string;
   hasCaptions: boolean;
+  cols?: number;
+  rows?: number;
   slots: readonly (string | null)[];
 }
 
 const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
   {
-    url: '/src/assets/images/mob_sheet_uk_arctic_1795793583666.jpg',
+    url: '/src/assets/images/mob_sheet_uk_arctic_1795793583666.webp',
     hasCaptions: true,
     slots: [
       'celtic_woad_raider',
@@ -40,7 +42,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_norse_1795793586213.jpg',
+    url: '/src/assets/images/mob_sheet_norse_1795793586213.webp',
     hasCaptions: false,
     slots: [
       'glacier_wight',
@@ -55,7 +57,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_europe_na_1795793588212.jpg',
+    url: '/src/assets/images/mob_sheet_europe_na_1795793588212.webp',
     hasCaptions: true,
     slots: [
       'gaul_iron_chieftain',
@@ -70,7 +72,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_americas_1795793590575.jpg',
+    url: '/src/assets/images/mob_sheet_americas_1795793590575.webp',
     hasCaptions: false,
     slots: [
       'purepecha_copper_axeman',
@@ -85,7 +87,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_med_africa_1795793593360.jpg',
+    url: '/src/assets/images/mob_sheet_med_africa_1795793593360.webp',
     hasCaptions: false,
     slots: [
       'spartan_bronze_hoplite',
@@ -100,7 +102,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_africa_asia_1795793595481.jpg',
+    url: '/src/assets/images/mob_sheet_africa_asia_1795793595481.webp',
     hasCaptions: true,
     slots: [
       'songhai_sofa_shieldman',
@@ -115,7 +117,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_japan_aus_1795793597947.jpg',
+    url: '/src/assets/images/mob_sheet_japan_aus_1795793597947.webp',
     hasCaptions: true,
     slots: [
       'jomon_clay_dogu',
@@ -130,7 +132,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/boss_sheet_aus_myth_1795793600669.jpg',
+    url: '/src/assets/images/boss_sheet_aus_myth_1795793600669.webp',
     hasCaptions: true,
     slots: [
       'billabong_bunyip',
@@ -145,7 +147,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/boss_sheet_world_1_1795793602964.jpg',
+    url: '/src/assets/images/boss_sheet_world_1_1795793602964.webp',
     hasCaptions: true,
     slots: [
       'torngarsuk_boss',
@@ -160,7 +162,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/boss_sheet_world_2_1795793606202.jpg',
+    url: '/src/assets/images/boss_sheet_world_2_1795793606202.webp',
     hasCaptions: false,
     slots: [
       'apedemak_boss',
@@ -175,7 +177,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/boss_sheet_raids_specials_1795793608492.jpg',
+    url: '/src/assets/images/boss_sheet_raids_specials_1795793608492.webp',
     hasCaptions: false,
     slots: [
       'raid_knucker_lyminster',
@@ -190,7 +192,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/npc_and_minion_sheet_1795793609599.jpg',
+    url: '/src/assets/images/npc_and_minion_sheet_1795793609599.webp',
     hasCaptions: true,
     slots: [
       'raid_minion_knucker_eft',
@@ -205,7 +207,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/boss_sheet_tier_avatars_1795793611064.jpg',
+    url: '/src/assets/images/boss_sheet_tier_avatars_1795793611064.webp',
     hasCaptions: true,
     slots: [
       'gilgamesh',
@@ -220,7 +222,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_hounds_beasts_1795811540084.jpg',
+    url: '/src/assets/images/mob_sheet_hounds_beasts_1795811540084.webp',
     hasCaptions: false,
     slots: [
       'cairn_hound_beast',
@@ -235,7 +237,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_aquatic_dragons_1795811541459.jpg',
+    url: '/src/assets/images/mob_sheet_aquatic_dragons_1795811541459.webp',
     hasCaptions: false,
     slots: [
       'triton_merfolk_warrior',
@@ -250,7 +252,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/mob_sheet_avian_mystic_1795811541388.jpg',
+    url: '/src/assets/images/mob_sheet_avian_mystic_1795811541388.webp',
     hasCaptions: false,
     slots: [
       'storm_raven_raptor',
@@ -265,22 +267,22 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_warrior_tiers_1795794519505.jpg',
+    url: '/src/assets/images/class_sheet_warrior_tiers_1795794519505.webp',
     hasCaptions: false,
     slots: [
-      'warrior_t2_hoplite',
+      'warrior_t1_conscript',
       'warrior_t3_vanguard',
       'warrior_t4_centurion',
       'warrior_t5_mandate',
       'warrior_t6_spartan',
       'warrior_t7_berserker',
-      'warrior_t8_paladin',
+      'warrior_t8_paladin_asc_base',
       'warrior_t9_conqueror',
       'warrior_t10_deicide',
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_mage_tiers_1795794521853.jpg',
+    url: '/src/assets/images/class_sheet_mage_tiers_1795794521853.webp',
     hasCaptions: false,
     slots: [
       'mage_t2_starreader',
@@ -289,13 +291,13 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'mage_t5_archon',
       'mage_t6_chronomancer',
       'mage_t7_astral_weaver',
-      'mage_t8_calamity',
-      'mage_t9_celestial',
-      'mage_t10_pangaean',
+      'mage_t8_calamity_orig',
+      'mage_t9_celestial_orig',
+      'mage_t10_pangaean_asc_base',
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_rogue_tiers_1795794524269.jpg',
+    url: '/src/assets/images/class_sheet_rogue_tiers_1795794524269.webp',
     hasCaptions: false,
     slots: [
       'rogue_t2_jaguar',
@@ -310,7 +312,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_warden_tiers_1795794527412.jpg',
+    url: '/src/assets/images/class_sheet_warden_tiers_1795794527412.webp',
     hasCaptions: true,
     slots: [
       'warden_t2_beastcaller',
@@ -320,12 +322,12 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'warden_t6_hydra_tamer',
       'warden_t7_dragon_bonded',
       'warden_t8_titan_caller',
-      'warden_t9_primordial_druid',
+      'warden_t9_primordial_druid_orig',
       'warden_t10_gaia_avatar',
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_regalia_tiers_1795794528180.jpg',
+    url: '/src/assets/images/class_sheet_regalia_tiers_1795794528180.webp',
     hasCaptions: true,
     slots: [
       'regalia_t6_starforged_diadem',
@@ -340,13 +342,13 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/blood_mage_revenant_sheet_1795813389608.jpg',
+    url: '/src/assets/images/blood_mage_revenant_sheet_1795813389608.webp',
     hasCaptions: false,
     slots: [
       'blood_mage_t7_sanguimancer',
       'blood_mage_t8_hemomancer',
       'blood_mage_t9_revenant_lord',
-      'blood_mage_t10_nosferatu_archon',
+      'blood_mage_t10_nosferatu_archon_asc_base',
       'npc_van_helsing',
       'carpathian_vampire_stalker',
       'wallachian_strigoi_knight',
@@ -355,7 +357,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/eastern_europe_russia_sheet_1795813390789.jpg',
+    url: '/src/assets/images/eastern_europe_russia_sheet_1795813390789.webp',
     hasCaptions: true,
     slots: [
       'dracul_sovereign_boss',
@@ -370,7 +372,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_shadowmancer_tiers_1795874282986.jpg',
+    url: '/src/assets/images/class_sheet_shadowmancer_tiers_1795874282986.webp',
     hasCaptions: true,
     slots: [
       'shadowmancer_t2_spectral_adept',
@@ -385,7 +387,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/sheet_shadowmancer_ghosts_1795874284729.jpg',
+    url: '/src/assets/images/sheet_shadowmancer_ghosts_1795874284729.webp',
     hasCaptions: true,
     slots: [
       'ghost_lantern_wisp',
@@ -400,7 +402,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_monk_tiers_1795940213846.jpg',
+    url: '/src/assets/images/class_sheet_monk_tiers_1795940213846.webp',
     hasCaptions: false,
     slots: [
       'monk_t2_iron_palm',
@@ -410,12 +412,12 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'monk_t6_thunder_fist',
       'monk_t7_vajra_mystic',
       'monk_t8_celestial_sifu',
-      'monk_t9_astral_bodhisattva',
-      'monk_t10_nirvana_sovereign',
+      'monk_t9_astral_bodhisattva_asc_base',
+      'monk_t10_nirvana_sovereign_orig',
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_sword_dancer_tiers_1796151031462.jpg',
+    url: '/src/assets/images/class_sheet_sword_dancer_tiers_1796151031462.webp',
     hasCaptions: true,
     slots: [
       'sword_dancer_t2_sand_blade',
@@ -424,13 +426,13 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'sword_dancer_t5_star_fencer',
       'sword_dancer_t6_eclipse',
       'sword_dancer_t7_duelist',
-      'sword_dancer_t8_astral',
+      'sword_dancer_t8_astral_orig',
       'sword_dancer_t9_star_forged',
-      'sword_dancer_t10_ansei',
+      'sword_dancer_t10_ansei_orig',
     ],
   },
   {
-    url: '/src/assets/images/greece_rome_heroes_sheet_1795973296645.jpg',
+    url: '/src/assets/images/greece_rome_heroes_sheet_1795973296645.webp',
     hasCaptions: false,
     slots: [
       'greece_spartan_hoplite',
@@ -445,7 +447,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/greece_bosses_monsters_sheet_1795973296162.jpg',
+    url: '/src/assets/images/greece_bosses_monsters_sheet_1795973296162.webp',
     hasCaptions: false,
     slots: [
       'greek_boss_t4_python',
@@ -457,6 +459,94 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'greek_boss_t10_typhon',
       'chiron_centaur_sage',
       'event_abyssal_morrigan',
+    ],
+  },
+  {
+    url: '/src/assets/images/lineage_redesigned_sheet_1796430642571.jpg',
+    hasCaptions: false,
+    cols: 3,
+    rows: 3,
+    slots: [
+      'monk_t10_nirvana_sovereign',
+      'monk_t9_astral_bodhisattva',
+      'warden_t9_primordial_druid',
+      'warrior_t8_paladin',
+      'mage_t8_calamity',
+      'mage_t9_celestial',
+      'mage_t10_pangaean',
+      'sword_dancer_t8_astral',
+      'sword_dancer_t10_ansei',
+    ],
+  },
+  {
+    url: '/src/assets/images/specs_pack_a_sheet_1796430642059.jpg',
+    hasCaptions: false,
+    cols: 4,
+    rows: 3,
+    slots: [
+      'blood_mage_t10_nosferatu_archon',
+      'spec_t1_bulwark',
+      'spec_t1_arcanist',
+      'spec_t1_skirmisher',
+      'spec_t3_sequencer',
+      'spec_t3_tactician',
+      'spec_t3_alchemist',
+      'spec_t3_hexer',
+      'spec_t3_houndkeeper',
+      'spec_t5_spellblade',
+      'spec_t5_nightblade',
+      'spec_t5_beastbinder',
+    ],
+  },
+  {
+    url: '/src/assets/images/specs_pack_b_sheet_1796430644649.jpg',
+    hasCaptions: false,
+    cols: 3,
+    rows: 3,
+    slots: [
+      'spec_t5_runeguard',
+      'spec_t5_starweaver',
+      'spec_t5_bloodsworn',
+      'spec_t5_aegis',
+      'spec_t7_chronomancer',
+      'spec_t7_sunderer',
+      'spec_t7_catalyst',
+      'spec_t7_echoist',
+      'spec_t7_windrunner',
+    ],
+  },
+  {
+    url: '/src/assets/images/specs_pack_c_sheet_1796430645326.jpg',
+    hasCaptions: false,
+    cols: 3,
+    rows: 3,
+    slots: [
+      'spec_t7_reaper',
+      'spec_t7_packmaster',
+      'spec_t9_juggernaut',
+      'spec_t9_executioner',
+      'spec_t9_grove_sage',
+      'spec_t9_judicator',
+      'spec_t9_houndmaster',
+      'spec_t9_phantom',
+      'spec_t9_paragon',
+    ],
+  },
+  {
+    url: '/src/assets/images/immortals_gods_a_sheet_1796430648601.jpg',
+    hasCaptions: false,
+    cols: 3,
+    rows: 3,
+    slots: [
+      'immortal_poseidon',
+      'immortal_odin',
+      'immortal_rainbow_snake',
+      'immortal_orion',
+      'immortal_wendigo',
+      'immortal_nyx',
+      'immortal_war',
+      'immortal_dagda',
+      'immortal_khonsu',
     ],
   },
 ];
@@ -477,6 +567,10 @@ for (const sheet of MOB_BOSS_SHEETS) {
 const bmT7 = BASE_KEY_TO_SLOT.get('blood_mage_t7_sanguimancer');
 if (bmT7) {
   BASE_KEY_TO_SLOT.set('blood_mage', bmT7);
+}
+const bmCount = BASE_KEY_TO_SLOT.get('blood_mage_t10_nosferatu_archon');
+if (bmCount) {
+  BASE_KEY_TO_SLOT.set('blood_mage_t10_count', bmCount);
 }
 
 interface HdVariantSeed {
@@ -507,97 +601,28 @@ const DUELIST_HD_VARIANTS = new Map<string, HdVariantSeed>([
       palette: { E: '#059669', T: '#10B981', G: '#FBBF24' },
     },
   ],
-  [
-    'duelist_imperial_tactician',
-    {
-      id: 'duelist_imperial_tactician',
-      baseSprite: 'warrior_t8_paladin',
-      palette: { B: '#B91C1C', C: '#EF4444', G: '#F59E0B' },
-    },
-  ],
-  [
-    'duelist_obsidian_oracle',
-    {
-      id: 'duelist_obsidian_oracle',
-      baseSprite: 'mage_t7_astral_weaver',
-      palette: { P: '#0F766E', V: '#14B8A6', C: '#2DD4BF' },
-    },
-  ],
-  [
-    'duelist_duat_croupier',
-    {
-      id: 'duelist_duat_croupier',
-      baseSprite: 'mage_t6_chronomancer',
-      palette: { B: '#1D4ED8', C: '#60A5FA', G: '#F59E0B' },
-    },
-  ],
-  [
-    'duelist_celestial_master',
-    {
-      id: 'duelist_celestial_master',
-      baseSprite: 'rogue_t6_shinobi',
-      palette: { R: '#DB2777', P: '#F472B6', G: '#FDE047' },
-    },
-  ],
-  [
-    'duelist_dreamtime_sovereign',
-    {
-      id: 'duelist_dreamtime_sovereign',
-      baseSprite: 'warden_t9_primordial_druid',
-      palette: { E: '#EA580C', T: '#F97316', B: '#38BDF8' },
-    },
-  ],
-  [
-    'duelist_aurora_seer',
-    {
-      id: 'duelist_aurora_seer',
-      baseSprite: 'mage_t9_celestial',
-      palette: { B: '#0284C7', C: '#38BDF8', V: '#6EE7B7' },
-    },
-  ],
-  [
-    'duelist_skald_champion',
-    {
-      id: 'duelist_skald_champion',
-      baseSprite: 'warden_t7_dragon_bonded',
-      palette: { R: '#1E40AF', F: '#38BDF8', T: '#5EEAD4' },
-    },
-  ],
-  [
-    'duelist_legion_tactician',
-    {
-      id: 'duelist_legion_tactician',
-      baseSprite: 'warrior_t6_spartan',
-      palette: { R: '#DC2626', P: '#F87171', G: '#F59E0B' },
-    },
-  ],
-  [
-    'duelist_mound_watcher',
-    {
-      id: 'duelist_mound_watcher',
-      baseSprite: 'mage_t10_pangaean',
-      palette: { E: '#059669', T: '#2DD4BF', G: '#D4A24C' },
-    },
-  ],
-  [
-    'duelist_serapeum_scholar',
-    {
-      id: 'duelist_serapeum_scholar',
-      baseSprite: 'mage_t9_celestial',
-      palette: { B: '#1D4ED8', C: '#60A5FA', G: '#F59E0B' },
-    },
-  ],
-  [
-    'duelist_kurama_onmyo',
-    {
-      id: 'duelist_kurama_onmyo',
-      baseSprite: 'mage_t7_astral_weaver',
-      palette: { P: '#991B1B', V: '#EF4444', C: '#F59E0B' },
-    },
-  ],
+  ['duelist_imperial_tactician', { id: 'duelist_imperial_tactician', baseSprite: 'warrior_t8_paladin_asc_base', palette: { B: '#B91C1C', C: '#EF4444', G: '#F59E0B' } }],
+  ['duelist_obsidian_oracle', { id: 'duelist_obsidian_oracle', baseSprite: 'mage_t7_astral_weaver', palette: { P: '#0F766E', V: '#14B8A6', C: '#2DD4BF' } }],
+  ['duelist_duat_croupier', { id: 'duelist_duat_croupier', baseSprite: 'mage_t6_chronomancer', palette: { B: '#1D4ED8', C: '#60A5FA', G: '#F59E0B' } }],
+  ['duelist_celestial_master', { id: 'duelist_celestial_master', baseSprite: 'rogue_t6_shinobi', palette: { R: '#DB2777', P: '#F472B6', G: '#FDE047' } }],
+  ['duelist_dreamtime_sovereign', { id: 'duelist_dreamtime_sovereign', baseSprite: 'warden_t9_primordial_druid_orig', palette: { E: '#EA580C', T: '#F97316', B: '#38BDF8' } }],
+  ['duelist_aurora_seer', { id: 'duelist_aurora_seer', baseSprite: 'mage_t9_celestial_orig', palette: { B: '#0284C7', C: '#38BDF8', V: '#6EE7B7' } }],
+  ['duelist_skald_champion', { id: 'duelist_skald_champion', baseSprite: 'warden_t7_dragon_bonded', palette: { R: '#1E40AF', F: '#38BDF8', T: '#5EEAD4' } }],
+  ['duelist_legion_tactician', { id: 'duelist_legion_tactician', baseSprite: 'warrior_t6_spartan', palette: { R: '#DC2626', P: '#F87171', G: '#F59E0B' } }],
+  ['duelist_mound_watcher', { id: 'duelist_mound_watcher', baseSprite: 'mage_t10_pangaean_asc_base', palette: { E: '#059669', T: '#2DD4BF', G: '#D4A24C' } }],
+  ['duelist_serapeum_scholar', { id: 'duelist_serapeum_scholar', baseSprite: 'mage_t9_celestial_orig', palette: { B: '#1D4ED8', C: '#60A5FA', G: '#F59E0B' } }],
+  ['duelist_kurama_onmyo', { id: 'duelist_kurama_onmyo', baseSprite: 'mage_t7_astral_weaver', palette: { P: '#991B1B', V: '#EF4444', C: '#F59E0B' } }],
 ]);
 
 const SPECIAL_BOSS_HD_VARIANTS = new Map<string, HdVariantSeed>([
+  // Outer-Realm Immortals (Slots 10-16 rendered via HD Boss Variants; 1-9 via immortals_gods_a_sheet)
+  ['immortal_ymir', { id: 'immortal_ymir', baseSprite: 'mountain_snow_yeti', palette: { B: '#0284C7', C: '#38BDF8', W: '#E0F2FE' } }],
+  ['immortal_mars', { id: 'immortal_mars', baseSprite: 'mars_champion_boss', palette: { R: '#DC2626', G: '#F59E0B', B: '#991B1B' } }],
+  ['immortal_jupiter', { id: 'immortal_jupiter', baseSprite: 'greece_athenian_strategos', palette: { B: '#2563EB', W: '#F8FAFC', G: '#FACC15' } }],
+  ['immortal_krampus', { id: 'immortal_krampus', baseSprite: 'shuten_doji_boss', palette: { D: '#1F2937', R: '#E11D48', G: '#94A3B8' } }],
+  ['immortal_quetzalcoatl', { id: 'immortal_quetzalcoatl', baseSprite: 'amaru_cloud_serpent', palette: { E: '#10B981', G: '#F59E0B', C: '#34D399' } }],
+  ['immortal_shiva', { id: 'immortal_shiva', baseSprite: 'vedic_yaksha_monk', palette: { B: '#60A5FA', R: '#F97316', P: '#A855F7' } }],
+  ['immortal_sun_wukong', { id: 'immortal_sun_wukong', baseSprite: 'jiuding_general_boss', palette: { G: '#FBBF24', R: '#DC2626', E: '#34D399' } }],
   // 15 Megalithic Dungeon Archons
   ['stonehenge_trilithon_boss', { id: 'stonehenge_trilithon_boss', baseSprite: 'standing_stone_warden', palette: { G: '#4ADE80', C: '#2DD4BF', B: '#38BDF8' } }],
   ['avebury_solstice_boss', { id: 'avebury_solstice_boss', baseSprite: 'cernunnos_boss', palette: { G: '#5EEAD4', C: '#2DD4BF', H: '#FDE68A' } }],
@@ -642,10 +667,10 @@ const SPECIAL_BOSS_HD_VARIANTS = new Map<string, HdVariantSeed>([
   ['stygian_rift_add', { id: 'stygian_rift_add', baseSprite: 'ghost_spectral_knight', palette: { P: '#D946EF', C: '#818CF8', D: '#0F172A' } }],
   // Endgame & Wandering Peddler Player Skins / Town Provisioner NPC
   ['hades_pale_reaper', { id: 'hades_pale_reaper', baseSprite: 'rogue_t9_reaper', palette: { C: '#38BDF8', B: '#94A3B8', G: '#E2E8F0' } }],
-  ['rift_stygian_harbinger', { id: 'rift_stygian_harbinger', baseSprite: 'blood_mage_t10_nosferatu_archon', palette: { P: '#C026D3', V: '#E879F9', G: '#F59E0B' } }],
+  ['rift_stygian_harbinger', { id: 'rift_stygian_harbinger', baseSprite: 'blood_mage_t10_nosferatu_archon_asc_base', palette: { P: '#C026D3', V: '#E879F9', G: '#F59E0B' } }],
   ['peddler_highland_ranger', { id: 'peddler_highland_ranger', baseSprite: 'warden_t4_packlord', palette: { G: '#10B981', E: '#047857', H: '#D4A24C' } }],
   ['peddler_valkyrie_skald', { id: 'peddler_valkyrie_skald', baseSprite: 'valkyrie_shieldmaiden', palette: { B: '#38BDF8', W: '#E0F2FE', G: '#FACC15' } }],
-  ['peddler_alpine_templar', { id: 'peddler_alpine_templar', baseSprite: 'warrior_t8_paladin', palette: { R: '#DC2626', W: '#E2E8F0', G: '#FBBF24' } }],
+  ['peddler_alpine_templar', { id: 'peddler_alpine_templar', baseSprite: 'warrior_t8_paladin_asc_base', palette: { R: '#DC2626', W: '#E2E8F0', G: '#FBBF24' } }],
   ['peddler_venetian_masquerade', { id: 'peddler_venetian_masquerade', baseSprite: 'sword_dancer_t7_duelist', palette: { R: '#BE123C', G: '#FBBF24', P: '#7E22CE' } }],
   ['peddler_wallachian_voivode', { id: 'peddler_wallachian_voivode', baseSprite: 'dracul_sovereign_boss', palette: { R: '#991B1B', P: '#E11D48', G: '#D4A24C' } }],
   // Regional Named Overworld / Quest Mobs
@@ -657,18 +682,24 @@ const SPECIAL_BOSS_HD_VARIANTS = new Map<string, HdVariantSeed>([
   ['black_shuck_phantom', { id: 'black_shuck_phantom', baseSprite: 'shuck_phantom_hound', palette: { D: '#111827', R: '#EF4444', P: '#7E22CE' } }],
 ]);
 
+const WARDEN_DRUID_MORPH_SHEET_URL =
+  '/src/assets/images/warden_druid_morphs_sheet_1796408576544.webp';
+
+const WARDEN_DRUID_MORPH_SLOT_INDEX: Record<string, number> = {
+  asc_warden_druid: 0,
+  asc_warden_druid_bear: 1,
+  asc_warden_druid_dire_wolf: 2,
+  asc_warden_druid_storm_eagle: 3,
+};
+
 const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>([
-  // Warden
+  // Warden Spirit (composite with Spectral Stag)
   ['asc_warden_spirit', { id: 'asc_warden_spirit', baseSprite: 'warden_t10_gaia_avatar', palette: { G: '#10B981', C: '#22D3EE', L: '#A7F3D0' } }],
-  ['asc_warden_druid', { id: 'asc_warden_druid', baseSprite: 'warden_t9_primordial_druid', palette: { P: '#D97706', G: '#10B981', Y: '#FDE68A' } }],
-  ['asc_warden_druid_bear', { id: 'asc_warden_druid_bear', baseSprite: 'polar_spirit_bear', palette: { P: '#D97706', S: '#92400E', G: '#4ADE80' } }],
-  ['asc_warden_druid_dire_wolf', { id: 'asc_warden_druid_dire_wolf', baseSprite: 'fenrir_boss', palette: { R: '#EF4444', O: '#F97316', S: '#E2E8F0' } }],
-  ['asc_warden_druid_storm_eagle', { id: 'asc_warden_druid_storm_eagle', baseSprite: 'piasa_thunderbird_boss', palette: { B: '#38BDF8', C: '#0284C7', Y: '#E0F2FE' } }],
   // Warrior
-  ['asc_warrior_dreadnought', { id: 'asc_warrior_dreadnought', baseSprite: 'warrior_t8_paladin', palette: { G: '#F59E0B', Y: '#FDE047', D: '#334155' } }],
+  ['asc_warrior_dreadnought', { id: 'asc_warrior_dreadnought', baseSprite: 'warrior_t8_paladin_asc_base', palette: { G: '#F59E0B', Y: '#FDE047', D: '#334155' } }],
   ['asc_warrior_berserker', { id: 'asc_warrior_berserker', baseSprite: 'warrior_t7_berserker', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
   // Mage / Omnimancer
-  ['asc_mage_astral_omnimancer', { id: 'asc_mage_astral_omnimancer', baseSprite: 'mage_t10_pangaean', palette: { V: '#A855F7', G: '#FBBF24', C: '#C084FC' } }],
+  ['asc_mage_astral_omnimancer', { id: 'asc_mage_astral_omnimancer', baseSprite: 'mage_t10_pangaean_asc_base', palette: { V: '#A855F7', G: '#FBBF24', C: '#C084FC' } }],
   ['asc_mage_shadow_weaver', { id: 'asc_mage_shadow_weaver', baseSprite: 'mage_t7_astral_weaver', palette: { I: '#6366F1', T: '#2DD4BF', C: '#A5B4FC' } }],
   // Rogue
   ['asc_rogue_nightblade', { id: 'asc_rogue_nightblade', baseSprite: 'rogue_t6_shinobi', palette: { V: '#8B5CF6', L: '#84CC16', C: '#A78BFA' } }],
@@ -677,13 +708,9 @@ const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>([
   ['asc_shadowmancer_necro_sovereign', { id: 'asc_shadowmancer_necro_sovereign', baseSprite: 'shadowmancer_t8_nether_sovereign', palette: { C: '#67E8F9', S: '#CBD5E1', D: '#1E293B' } }],
   ['asc_shadowmancer_void_channeler', { id: 'asc_shadowmancer_void_channeler', baseSprite: 'shadowmancer_t10_astral_shadowlord', palette: { I: '#6366F1', C: '#818CF8', D: '#1E1B4B' } }],
   // Monk
-  ['asc_monk_eight_limb', { id: 'asc_monk_eight_limb', baseSprite: 'monk_t10_nirvana_sovereign', palette: { G: '#F59E0B', Y: '#FEF08A', J: '#10B981' } }],
-  ['asc_monk_astral', { id: 'asc_monk_astral', baseSprite: 'monk_t9_astral_bodhisattva', palette: { C: '#22D3EE', B: '#38BDF8', W: '#E0F2FE' } }],
-  // Sword-Dancer
-  ['asc_sword_dancer_master_ansei', { id: 'asc_sword_dancer_master_ansei', baseSprite: 'sword_dancer_t10_ansei', palette: { B: '#38BDF8', G: '#FDE047', W: '#E0F2FE' } }],
-  ['asc_sword_dancer_astral', { id: 'asc_sword_dancer_astral', baseSprite: 'sword_dancer_t8_astral', palette: { I: '#818CF8', C: '#67E8F9', P: '#C084FC' } }],
+  ['asc_monk_astral', { id: 'asc_monk_astral', baseSprite: 'monk_t9_astral_bodhisattva_asc_base', palette: { C: '#22D3EE', B: '#38BDF8', W: '#E0F2FE' } }],
   // Blood Mage
-  ['asc_blood_mage_crimson_lord', { id: 'asc_blood_mage_crimson_lord', baseSprite: 'blood_mage_t10_nosferatu_archon', palette: { R: '#DC2626', G: '#FBBF24', P: '#F43F5E' } }],
+  ['asc_blood_mage_crimson_lord', { id: 'asc_blood_mage_crimson_lord', baseSprite: 'blood_mage_t10_nosferatu_archon_asc_base', palette: { R: '#DC2626', G: '#FBBF24', P: '#F43F5E' } }],
   ['asc_blood_mage_reaver', { id: 'asc_blood_mage_reaver', baseSprite: 'blood_mage_t9_revenant_lord', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
 ]);
 
@@ -693,12 +720,14 @@ const loadingSheetUrls = new Set<string>();
 const loadListeners = new Set<() => void>();
 
 export function isHdMobOrBossKey(key: string): boolean {
-  if (BASE_KEY_TO_SLOT.has(key)) return true;
+  const lookupKey = key === 'warrior' ? 'warrior_t1_conscript' : key;
+  if (BASE_KEY_TO_SLOT.has(lookupKey)) return true;
+  if (lookupKey in WARDEN_DRUID_MORPH_SLOT_INDEX) return true;
   const exp =
-    EXPANDED_MOB_BY_ID.get(key) ??
-    DUELIST_HD_VARIANTS.get(key) ??
-    SPECIAL_BOSS_HD_VARIANTS.get(key) ??
-    ASCENSION_HD_VARIANTS.get(key);
+    EXPANDED_MOB_BY_ID.get(lookupKey) ??
+    DUELIST_HD_VARIANTS.get(lookupKey) ??
+    SPECIAL_BOSS_HD_VARIANTS.get(lookupKey) ??
+    ASCENSION_HD_VARIANTS.get(lookupKey);
   return exp ? BASE_KEY_TO_SLOT.has(exp.baseSprite) : false;
 }
 
@@ -1197,7 +1226,12 @@ function processCellCutout(
   return out;
 }
 
-function sliceGridSheet3x3(img: HTMLImageElement, hasCaptions: boolean): HTMLCanvasElement[] {
+function sliceGridSheet(
+  img: HTMLImageElement,
+  hasCaptions: boolean,
+  cols = 3,
+  rows = 3
+): HTMLCanvasElement[] {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
 
@@ -1224,25 +1258,24 @@ function sliceGridSheet3x3(img: HTMLImageElement, hasCaptions: boolean): HTMLCan
     rowDensity[y] = cnt;
   }
 
-  const splitY1 = findValleySplit(
-    rowDensity,
-    Math.floor(h * 0.24),
-    Math.floor(h * 0.42),
-    Math.round(h / 3),
-    hasCaptions
-  );
-  const splitY2 = findValleySplit(
-    rowDensity,
-    Math.floor(h * 0.58),
-    Math.floor(h * 0.76),
-    Math.round((h * 2) / 3),
-    hasCaptions
-  );
-  const rowBounds = [0, splitY1, splitY2, h];
+  const rowBounds: number[] = [0];
+  for (let r = 1; r < rows; r++) {
+    const frac = r / rows;
+    rowBounds.push(
+      findValleySplit(
+        rowDensity,
+        Math.floor(h * (frac - 0.09)),
+        Math.floor(h * (frac + 0.09)),
+        Math.round(h * frac),
+        hasCaptions
+      )
+    );
+  }
+  rowBounds.push(h);
 
   const cells: HTMLCanvasElement[] = [];
 
-  for (let r = 0; r < 3; r++) {
+  for (let r = 0; r < rows; r++) {
     const ry0 = rowBounds[r];
     const ry1 = rowBounds[r + 1];
     // Scan only upper 72% of row band on captioned sheets so wide or 2-line text labels do not pollute column gaps
@@ -1259,11 +1292,21 @@ function sliceGridSheet3x3(img: HTMLImageElement, hasCaptions: boolean): HTMLCan
       colDensity[x] = cnt;
     }
 
-    const splitX1 = findValleySplit(colDensity, Math.floor(w * 0.24), Math.floor(w * 0.42), Math.round(w / 3));
-    const splitX2 = findValleySplit(colDensity, Math.floor(w * 0.58), Math.floor(w * 0.76), Math.round((w * 2) / 3));
-    const colBounds = [0, splitX1, splitX2, w];
+    const colBounds: number[] = [0];
+    for (let c = 1; c < cols; c++) {
+      const frac = c / cols;
+      colBounds.push(
+        findValleySplit(
+          colDensity,
+          Math.floor(w * (frac - 0.09)),
+          Math.floor(w * (frac + 0.09)),
+          Math.round(w * frac)
+        )
+      );
+    }
+    colBounds.push(w);
 
-    for (let c = 0; c < 3; c++) {
+    for (let c = 0; c < cols; c++) {
       const cx0 = colBounds[c];
       const cx1 = colBounds[c + 1];
       cells.push(processCellCutout(sheetData, w, cx0, ry0, cx1, ry1, hasCaptions));
@@ -1272,6 +1315,75 @@ function sliceGridSheet3x3(img: HTMLImageElement, hasCaptions: boolean): HTMLCan
 
   disposeCanvas(work);
   return cells;
+}
+
+function sliceGridSheet2x2WithInset(img: HTMLImageElement): HTMLCanvasElement[] {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  if (!wctx) return [];
+
+  wctx.drawImage(img, 0, 0, w, h);
+  const sheetData = wctx.getImageData(0, 0, w, h).data;
+
+  const halfX = Math.floor(w / 2);
+  const halfY = Math.floor(h / 2);
+  const padX = Math.max(8, Math.round(halfX * 0.045));
+  const padY = Math.max(8, Math.round(halfY * 0.045));
+
+  const quads: Array<[number, number, number, number]> = [
+    [padX, padY, halfX - padX, halfY - padY],
+    [halfX + padX, padY, w - padX, halfY - padY],
+    [padX, halfY + padY, halfX - padX, h - padY],
+    [halfX + padX, halfY + padY, w - padX, h - padY],
+  ];
+
+  const cells = quads.map(([x0, y0, x1, y1]) =>
+    processCellCutout(sheetData, w, x0, y0, x1, y1, false)
+  );
+  disposeCanvas(work);
+  return cells;
+}
+
+function getDruidMorphCellCanvas(key: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return null;
+  }
+  const slotIdx = WARDEN_DRUID_MORPH_SLOT_INDEX[key];
+  if (slotIdx === undefined) return null;
+
+  const cells = slicedSheetCache.get(WARDEN_DRUID_MORPH_SHEET_URL);
+  if (cells && cells[slotIdx]) {
+    return cells[slotIdx];
+  }
+
+  if (!loadingSheetUrls.has(WARDEN_DRUID_MORPH_SHEET_URL)) {
+    loadingSheetUrls.add(WARDEN_DRUID_MORPH_SHEET_URL);
+    enqueueImageLoad(
+      WARDEN_DRUID_MORPH_SHEET_URL,
+      (img) => {
+        try {
+          const sliced = sliceGridSheet2x2WithInset(img);
+          if (sliced.length === 4) {
+            slicedSheetCache.set(WARDEN_DRUID_MORPH_SHEET_URL, sliced);
+          }
+        } catch {
+          // fallback cleanly
+        } finally {
+          loadingSheetUrls.delete(WARDEN_DRUID_MORPH_SHEET_URL);
+          notifyLoadListeners();
+        }
+      },
+      () => {
+        loadingSheetUrls.delete(WARDEN_DRUID_MORPH_SHEET_URL);
+      }
+    );
+  }
+  return null;
 }
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
@@ -1453,8 +1565,10 @@ function getBaseCellCanvas(slotRef: SheetSlotRef): HTMLCanvasElement | null {
       sheet.url,
       (img) => {
         try {
-          const sliced = sliceGridSheet3x3(img, sheet.hasCaptions);
-          if (sliced.length === 9) {
+          const cols = sheet.cols ?? 3;
+          const rows = sheet.rows ?? 3;
+          const sliced = sliceGridSheet(img, sheet.hasCaptions, cols, rows);
+          if (sliced.length === cols * rows) {
             slicedSheetCache.set(sheet.url, sliced);
           }
         } catch {
@@ -1511,16 +1625,21 @@ function buildCompositeAscensionCanvas(
     ctx.imageSmoothingQuality = 'high';
   }
   const spectral = tintSpectralCompanion(companionCanvas, companionTint);
-  // Draw luminous spectral companion behind-left, primary Ascendant hero cleanly centered-right
-  ctx.drawImage(spectral, 2, 34, 146, 146);
-  ctx.drawImage(primaryCanvas, 52, 16, 200, 200);
+  // Draw luminous spectral companion behind-left, primary Ascendant hero cleanly centered-right with clean padding
+  ctx.drawImage(spectral, 6, 36, 138, 138);
+  ctx.drawImage(primaryCanvas, 56, 20, 192, 192);
   if (spectral !== companionCanvas) {
     disposeCanvas(spectral);
   }
   return out;
 }
 
-export function getHdMobOrBossCanvas(key: string): HTMLCanvasElement | null {
+export function getHdMobOrBossCanvas(rawKey: string): HTMLCanvasElement | null {
+  const key = rawKey === 'warrior' ? 'warrior_t1_conscript' : rawKey;
+  if (key in WARDEN_DRUID_MORPH_SLOT_INDEX) {
+    return getDruidMorphCellCanvas(key);
+  }
+
   const directSlot = BASE_KEY_TO_SLOT.get(key);
   if (directSlot) {
     const baseCell = getBaseCellCanvas(directSlot);

@@ -12,6 +12,7 @@ export type BiomeId =
   | 'asia'
   | 'japan'
   | 'australia'
+  | 'iceland'
   | 'ancient_greece';
 
 export type TileType =
@@ -87,7 +88,17 @@ export type TownNpcRole =
   | 'rune_forge'
   | 'bounties'
   | 'guide_taweret'
-  | 'waystone';
+  | 'waystone'
+  | 'bastion_altar'
+  | 'bastion_wings'
+  | 'bastion_crafting'
+  | 'bastion_death_throne'
+  | 'bastion_training_dummy'
+  | 'bastion_war_pinnacle'
+  | 'astral_aquarius'
+  | 'astral_gauntlet'
+  | 'astral_constellation'
+  | 'astral_rift_orrery';
 
 export interface WorldNode {
   id: string;
@@ -101,8 +112,10 @@ export interface WorldNode {
   zoneQuestId?: string;
   portalTargetMap?: 'world' | 'ancient_greece';
   portalTargetPos?: { x: number; y: number };
-  portalTheme?: 'aether' | 'hell';
+  portalTargetRealmId?: string;
+  portalTheme?: 'aether' | 'hell' | 'pale_bastion' | 'astral_spire';
   portalRaidBossId?: string;
+  outerRealmId?: string;
   townNpcRole?: TownNpcRole;
   townId?: string;
   npcSprite?: string;
@@ -174,6 +187,28 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     explorationHazard: 'Bitter glacial squalls chill stamina across northern ice-shelf ridges.',
     spawnTile: { x: sc(66), y: sc(16) },
     portId: 'port_greenland',
+  },
+  iceland: {
+    id: 'iceland',
+    name: 'Iceland — Basalt Gate-Isle',
+    countryLabel: 'Iceland',
+    civilization: 'Secluded North Atlantic Threshold',
+    tierRange: 'Tier 10 Threshold Gate (No Mobs)',
+    minTier: 1,
+    maxTier: 1,
+    climate: 'Obsidian Volcanic Ridges, Basalt Cliffs & Lucent Mist',
+    accentHex: '#A7F3D0',
+    groundHex: '#2B3642',
+    deities: ['The Pale Rider (Architect of the Bastion)', 'Lucent Threshold'],
+    historicalCollapse:
+      'Kept devoid of roaming beasts so only the Pale Bastion Teleport Gate and coastal basalt harbor endure amid North Atlantic mists.',
+    overarchingQuest:
+      'Sail from Albion, Greenland, or Scandinavia to Reykjavík Basalt Harbor and step through the Pale Bastion Teleport Gate once you reach Tier 10.',
+    landmarks: ['Pale Bastion Teleport Gate (Tier 10)', 'Reykjavík Basalt Harbor'],
+    encounterTable: ['No Mobs (Peaceful Sanctuary Isle)'],
+    explorationHazard: 'The Pale Bastion Teleport Gate stays sealed until Tier 10 (Lv. 225+).',
+    spawnTile: { x: 196, y: 31 },
+    portId: 'port_iceland',
   },
   scandinavia: {
     id: 'scandinavia',
@@ -249,12 +284,12 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     historicalCollapse:
       'Fracturing of the Appian roads and eruption of Vesuvian forge-vents, leaving golden portals humming along the shores of Brundisium.',
     overarchingQuest:
-      'Restore the Circus Maximus Triumphal Pillar, aid Praetor Cassius and Sibyl Octavia, and step through the Aegean Rift Archway at Brundisium into Ancient Greece.',
+      'Restore the Circus Maximus Triumphal Pillar, aid Praetor Cassius and Sibyl Octavia, and step through the Aegean Rift Archway at Brundisium into Atlantis.',
     landmarks: [
       'Circus Maximus Triumphal Pillar',
       'Vestal Eternal Fountain',
       'Port of Ostia & Brundisium',
-      'Aegean Rift Archway (Portal to Ancient Greece)',
+      'Aegean Rift Archway (Portal to Atlantis)',
     ],
     encounterTable: [
       'Roman Centurion (T4 · Warrior)',
@@ -459,7 +494,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
       'Volcanic caldera eruptions along the Pacific Rim that buried early Jomon shrine-villages beneath obsidian ash.',
     overarchingQuest:
       'Purify the Ise Grand Spring and light the Mount Fuji Torii Beacon across the volcanic archipelago.',
-    landmarks: ['Mount Fuji Torii Beacon', 'Ise Grand Spring', 'Port of Nagasaki & Sakai'],
+    landmarks: ['Mount Fuji Torii Beacon', 'Ise Grand Spring', 'Port of Nagasaki & Sakai', 'Astral Spire Teleport Gate (Tier 10)'],
     encounterTable: [
       'Clay Dogu (T7 · Myth)',
       'Emishi Rider (T7 · Warrior)',
@@ -504,35 +539,35 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   ancient_greece: {
     id: 'ancient_greece',
-    name: 'Mythic Archipelago of Ancient Greece',
-    countryLabel: 'Ancient Greece',
-    civilization: 'Achaean Heroes, Athenian Strategoi, Spartan Agema & Olympian Oracles',
+    name: 'Sunken Mythic Archipelago of Atlantis',
+    countryLabel: 'Atlantis',
+    civilization: 'Abyssal Hoplites, Orichalcum Architects, Tide-Callers & Sea-King Court',
     tierRange: 'Tier 1 – Tier 10 (Lv. 1–250)',
     minTier: 1,
     maxTier: 10,
-    climate: 'Sun-Drenched Aegean Isles, Marble Acropoles, Volcanic Tartarus & Olympus Summit',
-    accentHex: '#38BDF8',
-    groundHex: '#4A5D3F',
-    deities: ['Athena (Pallas Aegis)', 'Apollo (Delphic Light)', 'Zeus (Storm of Olympus)'],
+    climate: 'Sunken White-and-Gold Marble Plazas, Fractured Aqueducts, Bioluminescent Coral Ruins & Abyssal-Teal Tidal Pools',
+    accentHex: '#2DD4BF',
+    groundHex: '#0F766E',
+    deities: ['Poseidon (Lord of the Abyssal Tides)', 'Athena (Orichalcum Aegis)', 'Amphitrite (Bioluminescent Queen)'],
     historicalCollapse:
-      'An astral rift beneath the Aegean sealed the ten sacred islands of myth—from humble Ithaca (Tier 1) up to Mount Olympus (Tier 10)—into an eternal Heroic Age.',
+      'When Atlantis sank beneath abyssal-teal tides, Poseidon’s orichalcum seals preserved ten sunken marble terraces—from the Outer Reef Plazas (Tier 1) to Poseidon’s Abyssal Throne (Tier 10).',
     overarchingQuest:
-      'Journey across all ten tiered islands from Ithaca (T1) to Mount Olympus (T10), defeat their guardians to unlock Athenian, Spartan, Oracle & Nemean armor skins, and banish Typhon.',
+      'Traverse the sunken white-and-gold marble plazas and fractured aqueducts of Atlantis (T1–T10), defeat Abyssal Hoplites, Coral-Bound Leviathans, and Tide-Callers, and challenge Immortal Poseidon.',
     landmarks: [
-      'Ithaca Arrival Portal (T1)',
-      'Acropolis Stoa of Athens (T3)',
-      'Castalian Spring of Delphi (T4)',
-      'Labyrinth of Knossos (T7)',
-      'Summit of Mount Olympus (T10)',
+      'Outer Sunken Marble Harbor (T1)',
+      'Central Orichalcum Plaza & Fractured Aqueducts (T3)',
+      'Bioluminescent Coral Oracle Basin (T4)',
+      'Flooded Labyrinth & Orichalcum Vaults (T7)',
+      'Poseidon’s Sunken Tidal Citadel (T10)',
     ],
     encounterTable: [
-      'Ithacan Suitor & Harpy (T1)',
-      'Delian Satyr & Athenian Hoplite (T2–T3)',
-      'Delphi Sphinx & Spartan Phalanx (T4–T5)',
-      'Nemean Beast & Cretan Minotaur (T6–T7)',
-      'Stygian Cerberus-Hound & Olympus Storm-Giant (T8–T10)',
+      'Abyssal Hoplite Vanguard (T1–T5)',
+      'Tide-Caller Sorceress (T3–T8)',
+      'Coral-Bound Leviathan (T4–T10)',
+      'Orichalcum Palladium & Tidal Minotaur (T6–T9)',
+      'Poseidon, Lord of the Abyssal Tides (Immortal Trial)',
     ],
-    explorationHazard: 'Each island is strictly locked to its Mythic Tier (T1 Ithaca → T10 Olympus); cross marble causeways carefully.',
+    explorationHazard: 'Each sunken terrace is locked to its Tier (T1 Outer Plazas → T10 Abyssal Citadel); Poseidon awaits challengers atop the upper terrace.',
     spawnTile: { x: 36, y: 86 },
     portId: 'port_ancient_greece',
   },
@@ -551,6 +586,16 @@ export function checkMaritimeTierGate(
   heroTier: number,
   destBiomeId: BiomeId
 ): MaritimeGateStatus {
+  if (destBiomeId === 'iceland') {
+    return {
+      allowed: true,
+      heroTier,
+      requiredMinTier: 1,
+      maxAllowedTier: Math.min(10, heroTier + 2),
+      requiredHeroTierToUnlock: 1,
+      tiersOver: 0,
+    };
+  }
   const destBiome = BIOMES[destBiomeId];
   const maxAllowedTier = Math.min(10, heroTier + 2);
   const requiredMinTier = destBiome.minTier;
@@ -583,6 +628,15 @@ export const WORLD_PORTS: WorldPort[] = [
     x: sc(67),
     y: sc(21) + 2,
     seaLabel: 'Labrador & Irminger Sea',
+  },
+  {
+    id: 'port_iceland',
+    name: 'Reykjavík Basalt Harbor',
+    countryLabel: 'Iceland',
+    biome: 'iceland',
+    x: 196,
+    y: 34,
+    seaLabel: 'Irminger & Norwegian Sea',
   },
   {
     id: 'port_scandinavia',
@@ -716,6 +770,18 @@ export const WORLD_NODES: WorldNode[] = [
   { id: 'shop-uk', x: sc(92), y: sc(30), kind: 'spell_shop', biome: 'uk', label: 'Avalon Cauldrons & Ogham Scriptorium' },
   { id: 'boss-cernunnos', x: sc(94), y: sc(27), kind: 'boss', biome: 'uk', label: 'Cernunnos', enemyId: 'cernunnos_boss' },
   { id: 'boss-balor', x: sc(91), y: sc(19), kind: 'boss', biome: 'uk', label: 'Balor', enemyId: 'balor_boss' },
+  // Iceland (Pale Bastion Teleport Gate only — zero mobs)
+  {
+    id: 'portal-to-pale-bastion',
+    x: 196,
+    y: 28,
+    kind: 'portal',
+    biome: 'iceland',
+    label: 'The Pale Bastion Pinnacle Gate (Requires Tier 10 & 15 Outer Seals)',
+    portalTheme: 'pale_bastion',
+    portalTargetRealmId: 'realm_pale_bastion',
+    outerRealmId: 'pale_bastion',
+  },
   // Greenland (1 boss)
   { id: 'ob-greenland', x: sc(68), y: sc(12), kind: 'obelisk', biome: 'greenland', label: 'Thule Aurora Pillar' },
   { id: 'sh-greenland', x: sc(64), y: sc(8), kind: 'shrine', biome: 'greenland', label: 'Saqqaq Hearth-Shrine' },
@@ -772,13 +838,24 @@ export const WORLD_NODES: WorldNode[] = [
   { id: 'shop-asia', x: sc(160), y: sc(44), kind: 'spell_shop', biome: 'asia', label: 'Nalanda Lotus Sutrarium' },
   { id: 'boss-vrtra', x: sc(165), y: sc(40), kind: 'boss', biome: 'asia', label: 'Vritra', enemyId: 'vrtra_boss' },
   { id: 'boss-jiuding', x: sc(163), y: sc(47), kind: 'boss', biome: 'asia', label: 'Jiuding General', enemyId: 'jiuding_general_boss' },
-  // Japan (2 bosses)
+  // Japan (2 bosses + Tier 10 Astral Spire / Astral Archive Teleport Gate)
+  {
+    id: 'portal-to-astral-spire',
+    x: 410,
+    y: 58,
+    kind: 'portal',
+    biome: 'japan',
+    label: 'Astral Archive Portal — Celestial Spire (Requires Tier 10)',
+    portalTheme: 'astral_spire',
+    portalTargetRealmId: 'realm_astral_spire',
+    outerRealmId: 'astral_archive',
+  },
   { id: 'ob-japan', x: sc(182), y: sc(34), kind: 'obelisk', biome: 'japan', label: 'Mount Fuji Torii Beacon' },
   { id: 'sh-japan', x: sc(184), y: sc(28), kind: 'shrine', biome: 'japan', label: 'Ise Grand Spring' },
   { id: 'shop-japan', x: sc(182), y: sc(32), kind: 'spell_shop', biome: 'japan', label: 'Kurama Onmyō Shrine & Dojo' },
   { id: 'boss-shutendoji', x: sc(185), y: sc(38), kind: 'boss', biome: 'japan', label: 'Shuten-Dōji', enemyId: 'shuten_doji_boss' },
   { id: 'boss-orochi', x: sc(177), y: sc(45), kind: 'boss', biome: 'japan', label: 'Yamata-no-Orochi', enemyId: 'yamata_orochi_boss' },
-  // Australia (2 bosses)
+  // Australia (2 bosses + Hell & Uluru Outer Realm Anchors)
   { id: 'ob-aus', x: sc(164), y: sc(82), kind: 'obelisk', biome: 'australia', label: 'Uluru Songline Monolith' },
   { id: 'sh-aus', x: sc(156), y: sc(78), kind: 'shrine', biome: 'australia', label: 'Kimberley Wandjina Spring' },
   { id: 'shop-aus', x: sc(162), y: sc(82), kind: 'spell_shop', biome: 'australia', label: 'Uluru Songline Dreaming-Vault' },
@@ -790,10 +867,25 @@ export const WORLD_NODES: WorldNode[] = [
     y: sc(76),
     kind: 'portal',
     biome: 'australia',
-    label: 'Infernal Abyss Portal — Beelzebub (∞ HP Raid)',
+    label: 'Hell Rift Anchor — Beelzebub (Requires Tier 10)',
     portalTheme: 'hell',
     portalRaidBossId: 'raid_beelzebub',
+    outerRealmId: 'hell',
   },
+  // Remaining 13 Outer Realm Portal Anchors (Tier 10 Gate + Attunement Fast Travel)
+  { id: 'portal-realm-niflheim', x: 151, y: 28, kind: 'portal', biome: 'greenland', label: "Niflheim's Portal Anchor — Ymir (Requires Tier 10)", portalTheme: 'aether', outerRealmId: 'niflheim' },
+  { id: 'portal-realm-valhalla', x: 245, y: 26, kind: 'portal', biome: 'scandinavia', label: 'Valhalla Portal Anchor — Odin (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'valhalla' },
+  { id: 'portal-realm-winter-dark', x: 318, y: 36, kind: 'portal', biome: 'eastern_europe', label: 'Winter-Dark Portal Anchor — Krampus (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'winter_dark' },
+  { id: 'portal-realm-the-jade', x: 372, y: 88, kind: 'portal', biome: 'asia', label: 'The Jade Portal Anchor — Sun Wukong (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'the_jade' },
+  { id: 'portal-realm-sanctum', x: 332, y: 98, kind: 'portal', biome: 'asia', label: 'Sanctum Portal Anchor — Shiva (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'sanctum' },
+  { id: 'portal-realm-uluru', x: 374, y: 185, kind: 'portal', biome: 'australia', label: 'Uluru Monolith Anchor — Rainbow Snake (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'uluru' },
+  { id: 'portal-realm-overvoid', x: 278, y: 96, kind: 'portal', biome: 'mediterranean', label: 'Overvoid Portal Anchor — Khonsu (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'overvoid' },
+  { id: 'portal-realm-caverns', x: 245, y: 144, kind: 'portal', biome: 'africa', label: 'The Caverns Portal Anchor — Nyx (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'caverns' },
+  { id: 'portal-realm-xibalba', x: 120, y: 174, kind: 'portal', biome: 'south_america', label: "Xibalba's Threshold Anchor — Quetzalcoatl (Requires Tier 10)", portalTheme: 'aether', outerRealmId: 'xibalba' },
+  { id: 'portal-realm-hunting-grounds', x: 84, y: 74, kind: 'portal', biome: 'north_america', label: 'The Hunting Grounds Anchor — The Wendigo (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'hunting_grounds' },
+  { id: 'portal-realm-stonehenge', x: 202, y: 59, kind: 'portal', biome: 'uk', label: 'Stonehenge Ley Anchor — Dagda (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'stonehenge' },
+  { id: 'portal-realm-iron-wood', x: 244, y: 62, kind: 'portal', biome: 'europe', label: 'The Iron-Wood Anchor — Mars (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'iron_wood' },
+  { id: 'portal-realm-marble-pantheon', x: 259, y: 75, kind: 'portal', biome: 'southern_europe', label: 'The Marble Pantheon Anchor — Jupiter (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'marble_pantheon' },
   // Regional Gear & Provision Treasure Chests (All 11 Biomes)
   { id: 'chest-uk-downs', x: sc(92), y: sc(28), kind: 'chest', biome: 'uk', label: 'Albion Barrow Supply Chest' },
   { id: 'chest-uk-ridge', x: sc(88), y: sc(24), kind: 'chest', biome: 'uk', label: 'Druidic Sarsen Reliquary' },
@@ -822,7 +914,7 @@ export const WORLD_NODES: WorldNode[] = [
   { id: 'duelist-asia', x: sc(159), y: sc(44), kind: 'npc', biome: 'asia', label: 'Aryabhata — Lotus Card Duelist', duelistId: 'duelist-asia' },
   { id: 'duelist-japan', x: sc(183), y: sc(32), kind: 'npc', biome: 'japan', label: 'Abe no Seimei — Kurama Card Duelist', duelistId: 'duelist-japan' },
   { id: 'duelist-aus', x: sc(163), y: sc(82), kind: 'npc', biome: 'australia', label: 'Kaelen — Songline Card Duelist', duelistId: 'duelist-aus' },
-  // Southern Europe (Roman Italy + Portal to Ancient Greece)
+  // Southern Europe (Roman Italy + Portal to Atlantis)
   { id: 'ob-southern-europe', x: 256, y: 74, kind: 'obelisk', biome: 'southern_europe', label: 'Circus Maximus Triumphal Pillar' },
   { id: 'sh-southern-europe', x: 260, y: 74, kind: 'shrine', biome: 'southern_europe', label: 'Vestal Eternal Fountain' },
   { id: 'shop-southern-europe', x: 258, y: 78, kind: 'spell_shop', biome: 'southern_europe', label: 'Schola Romana & Sibylline Archive' },
@@ -836,7 +928,7 @@ export const WORLD_NODES: WorldNode[] = [
     y: 83,
     kind: 'portal',
     biome: 'southern_europe',
-    label: 'Aegean Rift Archway (Portal to Ancient Greece)',
+    label: 'Aegean Rift Archway (Portal to Atlantis)',
     portalTargetMap: 'ancient_greece',
     portalTargetPos: { x: 36, y: 86 },
   },
@@ -898,9 +990,9 @@ const WORLD_ASCII_MAP: string[] = [
   '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGG~~~~~~~~~~~~~~~VVVVVV~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~', // 02
   '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGGGG~~~~~~~~~~~~VVVVVVVVV~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~', // 03
   '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGGGG~~~~~~~~~~~~VVVVVVVVVVVVRRRRRRRRRRRRRRRRRR~~~~~~~~~~~~~', // 04
-  '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGGG~~~~~~~~~~~~VVVVVVVVVVVVRRRRRRRRRRRRRRRRRRRRR~~~~~~~~~~~', // 05
-  '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGG~~~~~~~~~~~~VVVVVV~VVVV~RRRRRRRRRRRRRRRRRRRRRRR~~~~~~~~~~', // 06
-  '~NNNNN~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGG~~~~~~~~~~~~~VVVVV~~VVVV~RRRRRRRRRRRRRRRRRRRRRRR~~~~~~~~~~', // 07
+  '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGGG~~LLL~~~~~~~VVVVVVVVVVVVRRRRRRRRRRRRRRRRRRRRR~~~~~~~~~~~', // 05
+  '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGGG~~LLLLL~~~~~~VVVVVV~VVVV~RRRRRRRRRRRRRRRRRRRRRRR~~~~~~~~~~', // 06
+  '~NNNNN~~~~~~~~~~~~~~~~~~~~~~~GGGGGGGGG~~~~LLL~~~~~~~VVVVV~~VVVV~RRRRRRRRRRRRRRRRRRRRRRR~~~~~~~~~~', // 07
   'NNNNNNNNN~~~~~~~~~~~~~~~~~~~~GGGGGGGG~~~~~~~~~~~~~~VVVV~~~~VVV~RRRRRRRRRRRRRRRAAAAAAA~~~~~~~~~~~', // 08
   'NNNNNNNNNNNN~~~~~~NNNNNN~~~~~~GGGGGG~~~~~~~UUU~~~~~~VVV~~~~~~~~RRRRRRRRRRRRAAAAAAAAAAAA~~~~~~~~~', // 09
   '~~~~NNNNNNNNNNNN~~NNNNNNN~~~~~~GGGG~~~~~~~~UUU~~~~~~~~EE~~~~EEERRRRRRRRRRRRAAAAAAAAAAAA~~~~~~~~~', // 10
@@ -958,6 +1050,7 @@ const CHAR_TO_BIOME: Record<string, BiomeId> = {
   I: 'southern_europe',
   R: 'eastern_europe',
   G: 'greenland',
+  L: 'iceland',
   N: 'north_america',
   S: 'south_america',
   M: 'mediterranean',
@@ -1034,6 +1127,7 @@ export function getBiomeAt(x: number, y: number): BiomeId {
     if (bx >= 28 && by <= 13) return 'greenland';
     return by < 31 ? 'north_america' : 'south_america';
   }
+  if (bx >= 40 && bx <= 47 && by >= 4 && by <= 8) return 'iceland';
   if (bx <= 49 && by <= 16) return 'uk';
   if (bx >= 50 && bx <= 62 && by <= 9) return 'scandinavia';
   if (bx >= 50 && bx <= 62 && by <= 17) return 'europe';
@@ -1060,9 +1154,9 @@ export function getTierForLevel(level: number): number {
 }
 
 export function getTierLevelBounds(tier: number): { minLevel: number; maxLevel: number } {
-  const t = Math.max(1, Math.min(10, Math.round(tier)));
+  const t = Math.max(1, Math.min(12, Math.round(tier)));
   const minLevel = t === 1 ? 1 : (t - 1) * 25;
-  const maxLevel = t >= 10 ? MAX_HERO_LEVEL : t * 25 - 1;
+  const maxLevel = t >= 11 ? t * 25 : t >= 10 ? MAX_HERO_LEVEL : t * 25 - 1;
   return { minLevel, maxLevel };
 }
 
@@ -1191,7 +1285,12 @@ export function generateWorldMap(): MapTileCell[][] {
       const biome = getBiomeAt(x, y);
 
       if (ch === '~') {
-        row.push({ x, y, biome, tile: 'water', walkable: false });
+        const waterPortal = WORLD_NODES.find((n) => n.x === x && n.y === y && n.kind === 'portal');
+        if (waterPortal) {
+          row.push({ x, y, biome: waterPortal.biome, tile: 'portal', walkable: true });
+        } else {
+          row.push({ x, y, biome, tile: 'water', walkable: false });
+        }
         continue;
       }
 
@@ -1282,6 +1381,21 @@ export function generateWorldMap(): MapTileCell[][] {
         ) {
           tile = 'mountain';
           walkable = false;
+        }
+      } else if (biome === 'iceland') {
+        tile = 'tundra';
+        walkable = true;
+        if (
+          (x <= 188 && y <= 29) ||
+          (x >= 203 && y <= 29) ||
+          (x === 190 && y === 24) ||
+          (x === 201 && y === 24)
+        ) {
+          tile = 'mountain';
+          walkable = false;
+        } else if (Math.abs(x - 196) <= 1 && Math.abs(y - 28) <= 1) {
+          tile = 'forum';
+          walkable = true;
         }
       } else if (biome === 'north_america') {
         if (by >= 21) {
@@ -1524,14 +1638,13 @@ export function generateWorldMap(): MapTileCell[][] {
         }
       }
 
-      // Stamp Astral Spire, Pale Bastion, Gates of Tartarus & Town road connectors
+      // Stamp Japan Astral Spire Teleport Road, Iceland Teleport Road, Gates of Tartarus & Town road connectors
       const isSpireAndTownRoad =
-        (biome === 'europe' &&
-          (onExactSeg(248, 63, 248, 68) ||
-            onExactSeg(244, 65, 248, 65) ||
-            onExactSeg(240, 65, 244, 65))) ||
+        (biome === 'europe' && onExactSeg(248, 63, 248, 68)) ||
         (biome === 'southern_europe' &&
-          (onExactSeg(257, 77, 258, 77) || onExactSeg(269, 80, 269, 82)));
+          (onExactSeg(257, 77, 258, 77) || onExactSeg(269, 80, 269, 82))) ||
+        (biome === 'iceland' && onExactSeg(196, 28, 196, 34)) ||
+        (biome === 'japan' && onExactSeg(410, 58, 410, 63));
 
       if (isRegionalRoad || isSpireAndTownRoad) {
         tile = 'road';
@@ -1559,18 +1672,6 @@ export function generateWorldMap(): MapTileCell[][] {
       const townCenter = SAFE_TOWN_FOOTPRINTS.find((t) => t.centerX === x && t.centerY === y);
       if (townCenter) {
         tile = 'town';
-        walkable = true;
-      }
-
-      // Endless Shattered Gauntlet Astral Spire overrides terrain
-      if (x === 244 && y === 65) {
-        tile = 'astral_spire';
-        walkable = true;
-      }
-
-      // Stronghold of the Pale Rider ("Pale Bastion")
-      if (x === 240 && y === 65) {
-        tile = 'pale_bastion';
         walkable = true;
       }
 
@@ -1603,8 +1704,7 @@ export function generateWorldMap(): MapTileCell[][] {
         Boolean(node) ||
         Boolean(port) ||
         Boolean(townCenter) ||
-        (x === 244 && y === 65) ||
-        (x === 240 && y === 65) ||
+        biome === 'iceland' ||
         (x === 269 && y === 80) ||
         isColosseumTile ||
         isRegionalRoad ||
@@ -1780,7 +1880,7 @@ export function getBiomeThreatInfo(biome: BiomeDefinition, heroTier: number): Th
 }
 
 // =============================================================================
-// ANCIENT GREECE MYTHOLOGICAL ARCHIPELAGO (SEPARATE PORTAL REALM · TIER 1–10)
+// SUNKEN ARCHIPELAGO OF ATLANTIS (SEPARATE PORTAL REALM · TIER 1–10 · POSEIDON)
 // =============================================================================
 
 export const GREECE_MAP_WIDTH = 288;
@@ -1803,8 +1903,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_ithaca',
     tier: 1,
-    name: 'Isle of Ithaca',
-    subtitle: 'Homecoming Harbor & Arrival Sanctuary',
+    name: 'Outer Marble Plaza',
+    subtitle: 'Sunken Arrival Terrace & Tidal Basin',
     x1: 18,
     y1: 68,
     x2: 62,
@@ -1814,8 +1914,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_delos',
     tier: 2,
-    name: 'Sacred Isle of Delos',
-    subtitle: 'Sunlit Sanctuary of Apollo & Artemis',
+    name: 'Fractured Aqueduct Terrace',
+    subtitle: 'White-and-Gold Arches & Glowing Kelp Pools',
     x1: 64,
     y1: 42,
     x2: 96,
@@ -1825,8 +1925,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_athens',
     tier: 3,
-    name: 'Attica & Acropolis of Athens',
-    subtitle: 'Citadel of Wisdom & Civic Stoa',
+    name: 'Grand Orichalcum Forum',
+    subtitle: 'Sunken Marble Stoa & Hoplite Garrison',
     x1: 98,
     y1: 60,
     x2: 138,
@@ -1837,8 +1937,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_delphi',
     tier: 4,
-    name: 'Parnassus & Delphi',
-    subtitle: 'Prophetic Ridge of the Pythia',
+    name: 'Bioluminescent Coral Trench',
+    subtitle: 'Tide-Caller Oracle Spires & Orichalcum Vents',
     x1: 78,
     y1: 14,
     x2: 118,
@@ -1849,8 +1949,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_sparta',
     tier: 5,
-    name: 'Sparta & Laconia',
-    subtitle: 'Iron Barracks of the Agema Phalanx',
+    name: 'Abyssal Hoplite Causeway',
+    subtitle: 'Flooded Colonnades & Phalanx Bastion',
     x1: 58,
     y1: 106,
     x2: 102,
@@ -1861,8 +1961,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_nemea',
     tier: 6,
-    name: 'Nemean Crags & Pelion',
-    subtitle: 'Proving Grounds of Heracles & Chiron',
+    name: 'Coral-Reef Amphitheater',
+    subtitle: 'Sunken Orichalcum Ring & Sea-Beast Ruins',
     x1: 114,
     y1: 98,
     x2: 158,
@@ -1873,8 +1973,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_crete',
     tier: 7,
-    name: 'Crete & Knossos',
-    subtitle: 'Brazen Labyrinth of Asterion',
+    name: 'Flooded Orichalcum Labyrinth',
+    subtitle: 'Submerged Vaults & Spiral Tidal Channels',
     x1: 96,
     y1: 142,
     x2: 158,
@@ -1884,8 +1984,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_aeaea',
     tier: 8,
-    name: 'Aeaea & Siren Strait',
-    subtitle: 'Enchanted Cliffs of Circe & Scylla',
+    name: 'Luminous Coral Sanctuary',
+    subtitle: 'Abyssal-Teal Tidal Pools & Tide-Caller Choir',
     x1: 168,
     y1: 78,
     x2: 208,
@@ -1895,8 +1995,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_tartarus',
     tier: 9,
-    name: 'Asphodel & Styx Rift',
-    subtitle: 'Black Basalt Threshold of Tartarus',
+    name: 'Deep Trench Aqueduct',
+    subtitle: 'Fractured Obsidian-Marble Threshold',
     x1: 214,
     y1: 104,
     x2: 258,
@@ -1906,8 +2006,8 @@ export const ANCIENT_GREECE_ISLANDS: GreeceIslandDef[] = [
   {
     id: 'island_olympus',
     tier: 10,
-    name: 'Mount Olympus Summit',
-    subtitle: 'Celestial Throne & Typhon’s Tempest Peak',
+    name: "Poseidon's Sunken Palace",
+    subtitle: 'White-and-Gold Citadel · Lord of the Abyssal Tides',
     x1: 196,
     y1: 14,
     x2: 262,
@@ -1939,12 +2039,12 @@ export function getGreeceIslandAt(x: number, y: number): GreeceIslandDef {
 export const GREECE_PORTS: WorldPort[] = [
   {
     id: 'port_ancient_greece',
-    name: 'Port of Piraeus, Athens',
-    countryLabel: 'Ancient Greece',
+    name: 'Orichalcum Grand Harbor, Atlantis',
+    countryLabel: 'Atlantis',
     biome: 'ancient_greece',
     x: 105,
     y: 94,
-    seaLabel: 'Aegean Archipelago',
+    seaLabel: 'Atlantis Archipelago',
   },
 ];
 
@@ -1959,30 +2059,31 @@ export const GREECE_NODES: WorldNode[] = [
     portalTargetMap: 'world',
     portalTargetPos: { x: 268, y: 83 },
   },
-  { id: 'sh-greece-ithaca', x: 40, y: 82, kind: 'shrine', biome: 'ancient_greece', label: 'Athena’s Olive Spring (Ithaca · T1)' },
-  { id: 'ob-greece-delos', x: 75, y: 58, kind: 'obelisk', biome: 'ancient_greece', label: 'Sun-Obelisk of Apollo (Delos · T2)' },
-  { id: 'shop-greece', x: 110, y: 78, kind: 'spell_shop', biome: 'ancient_greece', label: 'Stoa of Athens & Lyceum' },
-  { id: 'duelist-greece', x: 114, y: 78, kind: 'npc', biome: 'ancient_greece', label: 'Nikias of the Stoa — Aegean Card Duelist', duelistId: 'duelist-greece' },
-  { id: 'sh-greece-delphi', x: 90, y: 32, kind: 'shrine', biome: 'ancient_greece', label: 'Castalian Oracle Spring (Delphi · T4)' },
-  { id: 'chest-greece-sparta', x: 74, y: 124, kind: 'chest', biome: 'ancient_greece', label: 'Agema Armory Strongbox (Sparta · T5)' },
-  { id: 'ob-greece-knossos', x: 114, y: 156, kind: 'obelisk', biome: 'ancient_greece', label: 'Knossos Daedalus Stele (Crete · T7)' },
-  { id: 'chest-greece-aeaea', x: 182, y: 100, kind: 'chest', biome: 'ancient_greece', label: 'Circe’s Moly Coffer (Aeaea · T8)' },
-  { id: 'sh-greece-styx', x: 234, y: 132, kind: 'shrine', biome: 'ancient_greece', label: 'Fountain of Lethe & Styx (Tartarus · T9)' },
-  { id: 'ob-greece-olympus', x: 216, y: 44, kind: 'obelisk', biome: 'ancient_greece', label: 'Celestial Pillar of Olympus (T10)' },
-  // 2 Greek 5-Stage Zone Quest NPCs
-  { id: 'zq-greece-eurycleia', x: 39, y: 88, kind: 'npc', biome: 'ancient_greece', label: 'Eurycleia — Aegean Odyssey Quest (5 Stages)', zoneQuestId: 'zq_greece_eurycleia' },
-  { id: 'zq-greece-chiron', x: 126, y: 114, kind: 'npc', biome: 'ancient_greece', label: 'Chiron the Centaur — Olympian Labors Quest (5 Stages)', zoneQuestId: 'zq_greece_chiron' },
-  // Tier 1 – Tier 10 Greek Island Bosses
-  { id: 'boss-greece-t1', x: 48, y: 84, kind: 'boss', biome: 'ancient_greece', label: 'Antinous of Ithaca (T1)', enemyId: 'greek_boss_t1_antinous' },
-  { id: 'boss-greece-t2', x: 80, y: 56, kind: 'boss', biome: 'ancient_greece', label: 'Marsyas of Delos (T2)', enemyId: 'greek_boss_t2_marsyas' },
-  { id: 'boss-greece-t3', x: 120, y: 74, kind: 'boss', biome: 'ancient_greece', label: 'Athenian Palladium Sentinel (T3)', enemyId: 'greek_boss_t3_palladium' },
-  { id: 'boss-greece-t4', x: 96, y: 28, kind: 'boss', biome: 'ancient_greece', label: 'Python of Parnassus (T4)', enemyId: 'greek_boss_t4_python' },
-  { id: 'boss-greece-t5', x: 82, y: 122, kind: 'boss', biome: 'ancient_greece', label: 'Polemarch Leonidas Echo (T5)', enemyId: 'greek_boss_t5_leonidas' },
-  { id: 'boss-greece-t6', x: 135, y: 114, kind: 'boss', biome: 'ancient_greece', label: 'The Nemean Lion (T6)', enemyId: 'greek_boss_t6_nemean_lion' },
-  { id: 'boss-greece-t7', x: 132, y: 156, kind: 'boss', biome: 'ancient_greece', label: 'Asterion the Minotaur (T7)', enemyId: 'greek_boss_t7_asterion' },
-  { id: 'boss-greece-t8', x: 190, y: 96, kind: 'boss', biome: 'ancient_greece', label: 'Circe of Aeaea (T8)', enemyId: 'greek_boss_t8_circe' },
-  { id: 'boss-greece-t9', x: 242, y: 126, kind: 'boss', biome: 'ancient_greece', label: 'Titan Krios of Styx (T9)', enemyId: 'greek_boss_t9_krios' },
-  { id: 'boss-greece-t10', x: 228, y: 38, kind: 'boss', biome: 'ancient_greece', label: 'Typhon, Storm-Father (T10)', enemyId: 'greek_boss_t10_typhon' },
+  { id: 'sh-greece-ithaca', x: 40, y: 82, kind: 'shrine', biome: 'ancient_greece', label: 'Orichalcum Basin Spring (Outer Plaza · T1)' },
+  { id: 'ob-greece-delos', x: 75, y: 58, kind: 'obelisk', biome: 'ancient_greece', label: 'Fractured Aqueduct Obelisk (T2)' },
+  { id: 'shop-greece', x: 110, y: 78, kind: 'spell_shop', biome: 'ancient_greece', label: 'Grand Marble Plaza & Tide-Scriptorium' },
+  { id: 'duelist-greece', x: 114, y: 78, kind: 'npc', biome: 'ancient_greece', label: 'Nikias of Atlantis — Tidal Card Duelist', duelistId: 'duelist-greece' },
+  { id: 'sh-greece-delphi', x: 90, y: 32, kind: 'shrine', biome: 'ancient_greece', label: 'Bioluminescent Coral Font (T4)' },
+  { id: 'chest-greece-sparta', x: 74, y: 124, kind: 'chest', biome: 'ancient_greece', label: 'Abyssal Hoplite Coffer (T5)' },
+  { id: 'ob-greece-knossos', x: 114, y: 156, kind: 'obelisk', biome: 'ancient_greece', label: 'Flooded Vault Orichalcum Stele (T7)' },
+  { id: 'chest-greece-aeaea', x: 182, y: 100, kind: 'chest', biome: 'ancient_greece', label: 'Tide-Caller Coral Reliquary (T8)' },
+  { id: 'sh-greece-styx', x: 234, y: 132, kind: 'shrine', biome: 'ancient_greece', label: 'Abyssal-Teal Tidal Well (T9)' },
+  { id: 'ob-greece-olympus', x: 216, y: 44, kind: 'obelisk', biome: 'ancient_greece', label: 'Orichalcum Pillar of Poseidon (T10)' },
+  // 2 Atlantis 5-Stage Zone Quest NPCs
+  { id: 'zq-greece-eurycleia', x: 39, y: 88, kind: 'npc', biome: 'ancient_greece', label: 'Eurycleia — Sunken Atlantis Quest (5 Stages)', zoneQuestId: 'zq_greece_eurycleia' },
+  { id: 'zq-greece-chiron', x: 126, y: 114, kind: 'npc', biome: 'ancient_greece', label: 'Chiron — Reef Labors Quest (5 Stages)', zoneQuestId: 'zq_greece_chiron' },
+  // Tier 1 – Tier 10 Atlantis Bosses + Immortal Leader Poseidon
+  { id: 'boss-greece-t1', x: 48, y: 84, kind: 'boss', biome: 'ancient_greece', label: 'Usurper Antinous (T1)', enemyId: 'greek_boss_t1_antinous' },
+  { id: 'boss-greece-t2', x: 80, y: 56, kind: 'boss', biome: 'ancient_greece', label: 'King Marsyas (T2)', enemyId: 'greek_boss_t2_marsyas' },
+  { id: 'boss-greece-t3', x: 120, y: 74, kind: 'boss', biome: 'ancient_greece', label: 'Orichalcum Palladium (T3)', enemyId: 'greek_boss_t3_palladium' },
+  { id: 'boss-greece-t4', x: 96, y: 28, kind: 'boss', biome: 'ancient_greece', label: 'Coral-Bound Leviathan Python (T4)', enemyId: 'greek_boss_t4_python' },
+  { id: 'boss-greece-t5', x: 82, y: 122, kind: 'boss', biome: 'ancient_greece', label: 'Abyssal Commander Leonidas (T5)', enemyId: 'greek_boss_t5_leonidas' },
+  { id: 'boss-greece-t6', x: 135, y: 114, kind: 'boss', biome: 'ancient_greece', label: 'Orichalcum Sea-Lion (T6)', enemyId: 'greek_boss_t6_nemean_lion' },
+  { id: 'boss-greece-t7', x: 132, y: 156, kind: 'boss', biome: 'ancient_greece', label: 'Tidal Minotaur Asterion (T7)', enemyId: 'greek_boss_t7_asterion' },
+  { id: 'boss-greece-t8', x: 190, y: 96, kind: 'boss', biome: 'ancient_greece', label: 'Tide-Caller Circe (T8)', enemyId: 'greek_boss_t8_circe' },
+  { id: 'boss-greece-t9', x: 242, y: 126, kind: 'boss', biome: 'ancient_greece', label: 'Abyssal Titan Krios (T9)', enemyId: 'greek_boss_t9_krios' },
+  { id: 'boss-greece-t10', x: 228, y: 38, kind: 'boss', biome: 'ancient_greece', label: 'Coral-Bound Leviathan Typhon (T10)', enemyId: 'greek_boss_t10_typhon' },
+  { id: 'immortal-poseidon-atlantis', x: 226, y: 42, kind: 'boss', biome: 'ancient_greece', label: 'Poseidon — Lord of the Abyssal Tides (Immortal Trial)', enemyId: 'immortal_poseidon' },
   { id: 'boss-greece-erebus-night', x: 130, y: 157, kind: 'boss', biome: 'ancient_greece', label: 'Erebus Shade-Titan (Night)', enemyId: 'nyx_erebus_boss' },
 ];
 
@@ -2080,31 +2181,16 @@ export function generateAncientGreeceMap(): MapTileCell[][] {
 
       const island = getGreeceIslandAt(x, y);
       const wave = Math.sin(x * 0.23 + y * 0.19) + Math.cos(x * 0.14 - y * 0.25);
-      let tile: TileType = 'meadow';
+      const landHash = Math.abs((x * 2654435761) ^ (y * 2246822519)) % 100;
+      let tile: TileType = 'forum';
       let walkable = true;
 
-      if (island.tier === 1) {
-        tile = wave > 0.55 ? 'pine' : 'meadow';
-      } else if (island.tier === 2) {
-        tile = wave > 0.35 ? 'sand' : 'forum';
-      } else if (island.tier === 3) {
-        tile = wave > 0.2 ? 'forum' : 'meadow';
-      } else if (island.tier === 4) {
-        tile = wave > 0.45 ? 'mountain' : 'plateau';
-        walkable = true;
-      } else if (island.tier === 5) {
-        tile = wave > 0.4 ? 'plateau' : 'prairie';
-      } else if (island.tier === 6) {
-        tile = wave > 0.45 ? 'pine' : 'savanna';
-      } else if (island.tier === 7) {
-        tile = wave > 0.15 ? 'labyrinth' : 'sand';
-      } else if (island.tier === 8) {
-        tile = wave > 0.3 ? 'jungle' : 'sand';
-      } else if (island.tier === 9) {
-        tile = wave > 0.35 ? 'clay_ruin' : 'plateau';
+      if (island.tier === 1 || island.tier === 3 || island.tier === 5 || island.tier === 10) {
+        tile = wave > -0.35 ? 'forum' : 'meadow';
+      } else if (island.tier === 2 || island.tier === 6 || island.tier === 8) {
+        tile = wave > 0.2 ? 'forum' : wave > -0.45 ? 'meadow' : 'sand';
       } else {
-        tile = wave > 0.3 ? 'mountain' : 'forum';
-        walkable = true;
+        tile = wave > 0.05 ? 'forum' : 'sand';
       }
 
       // Narrow 1-block causeways linking islands become marble causeway roads
@@ -2136,17 +2222,30 @@ export function generateAncientGreeceMap(): MapTileCell[][] {
         isCausewayRoad ||
         Boolean(node) ||
         Boolean(port) ||
-        GREECE_NODES.some((n) => Math.abs(n.x - x) <= 1 && Math.abs(n.y - y) <= 1) ||
-        GREECE_PORTS.some((p) => Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1);
-      if (
-        !nearGreeceNodeOrRoad &&
-        tile !== 'labyrinth' &&
-        x % 5 === 2 &&
-        y % 5 === 2 &&
-        Math.abs((x * 2654435761) ^ (y * 2246822519)) % 100 < 22
-      ) {
-        tile = 'building';
-        walkable = false;
+        GREECE_NODES.some((n) => Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2) ||
+        GREECE_PORTS.some((p) => Math.abs(p.x - x) <= 2 && Math.abs(p.y - y) <= 2);
+
+      // Guaranteed Labyrinth of Knossos entrance near center of Crete (Tier 7)
+      if (!nearGreeceNodeOrRoad && x === 126 && y === 158) {
+        tile = 'labyrinth';
+        walkable = true;
+      } else if (!nearGreeceNodeOrRoad) {
+        // Sparse scenic Atlantis ruins & sanctuaries (~1 per 16x16 grid, never overlapping)
+        if (x % 16 === 6 && y % 16 === 6 && landHash < 36) {
+          if (island.tier === 7) {
+            tile = 'labyrinth';
+          } else if (island.tier === 10) {
+            tile = 'ziggurat';
+          } else if (island.tier === 1 || island.tier === 3 || island.tier === 8) {
+            tile = 'stepwell';
+          } else {
+            tile = 'clay_ruin';
+          }
+          walkable = true;
+        } else if (x % 14 === 11 && y % 14 === 11 && landHash < 28) {
+          tile = 'building';
+          walkable = false;
+        }
       }
 
       row.push({ x, y, biome, tile, walkable });

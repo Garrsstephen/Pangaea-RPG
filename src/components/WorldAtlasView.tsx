@@ -28,6 +28,17 @@ import {
   getPortAt,
 } from '../data/worldData';
 import { SAFE_TOWNS, getSafeTownAt } from '../data/explorationGauntletData';
+import {
+  IMMORTAL_ENCOUNTERS,
+  ImmortalId,
+  OUTER_REALM_DEFS,
+  OUTER_REALM_MAP,
+  OuterRealmDef,
+  OuterRealmId,
+  OuterRealmProgressState,
+  countBrokenOuterSeals,
+  isPaleBastionPinnacleUnsealed,
+} from '../data/realmImmortalData';
 import { RoamingEntity } from '../types/game';
 import { ActiveWorldMapId } from '../utils/saveSystem';
 
@@ -49,6 +60,10 @@ interface WorldAtlasViewProps {
   greeceHeroPos?: { x: number; y: number };
   discoveredTownIds?: string[];
   onTeleportToTown?: (townId: string) => void;
+  outerRealmProgress?: OuterRealmProgressState;
+  isDevRealmsUnlocked?: boolean;
+  onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
+  onChallengeImmortal?: (immortalId: ImmortalId) => void;
 }
 
 type AtlasFilterLayer = 'all' | 'towns' | 'ports' | 'quests' | 'monuments' | 'bosses';
@@ -64,6 +79,7 @@ interface AtlasPin {
   subtitle: string;
   townId?: string;
   port?: WorldPort;
+  realmId?: OuterRealmId;
   isActivated?: boolean;
   isLocked?: boolean;
 }
@@ -71,8 +87,18 @@ interface AtlasPin {
 const CANVAS_W = 960;
 const CANVAS_H = 560;
 const ATLAS_TILE_PX = 2;
-const MIN_ZOOM = 1;
+const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 3.8;
+const OUTER_RING_RX_TILE = 415;
+const OUTER_RING_RY_TILE = 245;
+
+function getOuterRealmRingTileCoords(realm: OuterRealmDef): { rx: number; ry: number } {
+  const rad = (realm.ringAngleDeg * Math.PI) / 180;
+  return {
+    rx: MAP_WIDTH / 2 + Math.cos(rad) * OUTER_RING_RX_TILE,
+    ry: MAP_HEIGHT / 2 + Math.sin(rad) * OUTER_RING_RY_TILE,
+  };
+}
 
 const TILE_COLORS: Record<TileType, string> = {
   water: '#163D5C',
@@ -138,6 +164,10 @@ export function WorldAtlasView({
   greeceHeroPos,
   discoveredTownIds = [],
   onTeleportToTown,
+  outerRealmProgress,
+  isDevRealmsUnlocked = false,
+  onEnterOuterRealm,
+  onChallengeImmortal,
 }: WorldAtlasViewProps) {
   const [viewedMap, setViewedMap] = useState<ActiveWorldMapId>(activeMapId);
   const viewMapGrid =
@@ -169,6 +199,7 @@ export function WorldAtlasView({
 
   const currentTileBiome = mapGrid[heroPos.y]?.[heroPos.x]?.biome ?? 'uk';
   const [selectedBiome, setSelectedBiome] = useState<BiomeId>(currentTileBiome);
+  const [selectedOuterRealmId, setSelectedOuterRealmId] = useState<OuterRealmId | null>(null);
   const [filterLayer, setFilterLayer] = useState<AtlasFilterLayer>('all');
   const [sideTab, setSideTab] = useState<AtlasSideTab>('regions');
   const [zoom, setZoom] = useState<number>(1);
@@ -189,7 +220,34 @@ export function WorldAtlasView({
     lastY: number;
     didDrag: boolean;
   } | null>(null);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    worldMidX: number;
+    worldMidY: number;
+  } | null>(null);
+  const hadMultiTouchRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
+
+  const attunedRealmsSet = useMemo(
+    () => new Set<OuterRealmId>(outerRealmProgress?.attunedRealmIds ?? []),
+    [outerRealmProgress]
+  );
+  const brokenSealsSet = useMemo(
+    () => new Set<ImmortalId>(outerRealmProgress?.brokenSealImmortalIds ?? []),
+    [outerRealmProgress]
+  );
+  const brokenOuterSealsCount = useMemo(
+    () => (outerRealmProgress ? countBrokenOuterSeals(outerRealmProgress) : 0),
+    [outerRealmProgress]
+  );
+  const paleBastionSealsUnsealed = useMemo(
+    () =>
+      isDevRealmsUnlocked ||
+      (outerRealmProgress ? isPaleBastionPinnacleUnsealed(outerRealmProgress) : false),
+    [outerRealmProgress, isDevRealmsUnlocked]
+  );
 
   const biome = BIOMES[selectedBiome];
   const selectedPort = getBiomePort(selectedBiome);
@@ -197,7 +255,13 @@ export function WorldAtlasView({
   const selectedGate = checkMaritimeTierGate(heroTier, selectedBiome);
 
   const clampPan = (cx: number, cy: number, z: number) => {
-    if (z <= 1.001) return { x: 0.5, y: 0.5 };
+    if (z <= 1.001) {
+      const maxOffset = z < 1 ? Math.min(0.14, (1 / z - 1) * 0.12) : 0;
+      return {
+        x: Math.max(0.5 - maxOffset, Math.min(0.5 + maxOffset, cx)),
+        y: Math.max(0.5 - maxOffset, Math.min(0.5 + maxOffset, cy)),
+      };
+    }
     const halfSpan = 0.5 / z;
     return {
       x: Math.max(halfSpan, Math.min(1 - halfSpan, cx)),
@@ -228,6 +292,7 @@ export function WorldAtlasView({
       asia: { seen: 0, total: 0 },
       japan: { seen: 0, total: 0 },
       australia: { seen: 0, total: 0 },
+      iceland: { seen: 0, total: 0 },
       ancient_greece: { seen: 0, total: 0 },
     };
 
@@ -299,18 +364,47 @@ export function WorldAtlasView({
       if (fog === 0 && node.kind !== 'portal') continue;
 
       if (node.kind === 'portal') {
-        list.push({
-          id: `node:${node.id}`,
-          kind: 'portal',
-          x: node.x,
-          y: node.y,
-          biome: node.biome,
-          title: node.label,
-          subtitle:
-            node.portalTheme === 'hell'
-              ? 'Hell Portal · Endless Domain'
-              : 'Planar Rift Portal',
-        });
+        const matchedRealm =
+          node.outerRealmId
+            ? OUTER_REALM_MAP[node.outerRealmId as OuterRealmId]
+            : OUTER_REALM_DEFS.find((r) => r.portalNodeId === node.id);
+        if (matchedRealm) {
+          const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(matchedRealm.id);
+          const sealBroken = brokenSealsSet.has(matchedRealm.immortalId);
+          const pinnacleLocked = Boolean(matchedRealm.isPinnacle && !paleBastionSealsUnsealed);
+          const tierLocked = !isDevRealmsUnlocked && heroTier < 10;
+          list.push({
+            id: `node:${node.id}`,
+            kind: 'portal',
+            x: node.x,
+            y: node.y,
+            biome: node.biome,
+            title: `${matchedRealm.name} Anchor`,
+            subtitle: tierLocked
+              ? 'Locked — Requires Tier 10 & First Entry to Attune'
+              : pinnacleLocked
+                ? `Sealed Endgame Pinnacle · Break 15 Outer Realm Seals (${brokenOuterSealsCount}/15)`
+                : isAttuned
+                  ? `Attuned Portal · Fast Travel Ready${sealBroken ? ' · Realm Seal Broken' : ''}`
+                  : 'Tier 10 Anchor Ready · Step through anchor first to Attune Fast Travel',
+            realmId: matchedRealm.id,
+            isLocked: tierLocked || pinnacleLocked,
+          });
+        } else {
+          list.push({
+            id: `node:${node.id}`,
+            kind: 'portal',
+            x: node.x,
+            y: node.y,
+            biome: node.biome,
+            title: node.label,
+            subtitle:
+              node.portalTheme === 'hell'
+                ? 'Hell Portal · Endless Domain'
+                : 'Planar Rift Portal',
+            isLocked: false,
+          });
+        }
       } else if (node.kind === 'obelisk') {
         const active = activatedObeliskIds.includes(node.id);
         list.push({
@@ -395,6 +489,11 @@ export function WorldAtlasView({
     viewedMap,
     activeMapId,
     entities,
+    attunedRealmsSet,
+    brokenSealsSet,
+    brokenOuterSealsCount,
+    paleBastionSealsUnsealed,
+    isDevRealmsUnlocked,
   ]);
 
   const filteredPins = useMemo(() => {
@@ -565,17 +664,146 @@ export function WorldAtlasView({
     ctx.fillStyle = '#030508';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // Blit cropped portion of base terrain map
-    const sx = Math.max(0, minTileX * ATLAS_TILE_PX);
-    const sy = Math.max(0, minTileY * ATLAS_TILE_PX);
-    const sw = Math.min(baseW - sx, viewTileW * ATLAS_TILE_PX);
-    const sh = Math.min(baseH - sy, viewTileH * ATLAS_TILE_PX);
-    ctx.drawImage(baseOff, sx, sy, sw, sh, 0, 0, CANVAS_W, CANVAS_H);
+    // Subtle cosmic backdrop gradient + Celestial Overview Ring when zoomed out past 1.0x
+    if (!isViewingGreece && zoom < 1.0) {
+      const bgGrad = ctx.createRadialGradient(
+        tileToCanvasX(viewCols / 2),
+        tileToCanvasY(viewRows / 2),
+        60,
+        tileToCanvasX(viewCols / 2),
+        tileToCanvasY(viewRows / 2),
+        CANVAS_W * 0.56
+      );
+      bgGrad.addColorStop(0, '#07111F');
+      bgGrad.addColorStop(0.65, '#070918');
+      bgGrad.addColorStop(1, '#020308');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    }
+
+    // Blit cropped / zoomed portion of base terrain map cleanly (supports both <1.0x overview and >=1.0x zoom)
+    const visStartX = Math.max(0, minTileX);
+    const visStartY = Math.max(0, minTileY);
+    const visEndX = Math.min(viewCols, minTileX + viewTileW);
+    const visEndY = Math.min(viewRows, minTileY + viewTileH);
+    if (visEndX > visStartX && visEndY > visStartY) {
+      const sx = visStartX * ATLAS_TILE_PX;
+      const sy = visStartY * ATLAS_TILE_PX;
+      const sw = (visEndX - visStartX) * ATLAS_TILE_PX;
+      const sh = (visEndY - visStartY) * ATLAS_TILE_PX;
+      const dx = tileToCanvasX(visStartX);
+      const dy = tileToCanvasY(visStartY);
+      const dw = tileToCanvasX(visEndX) - dx;
+      const dh = tileToCanvasY(visEndY) - dy;
+      ctx.drawImage(baseOff, sx, sy, sw, sh, dx, dy, dw, dh);
+    }
+
+    // World Earth border + glowing Celestial Circular Overview Ring (< 1.0x)
+    if (!isViewingGreece && zoom < 1.0) {
+      const ex = tileToCanvasX(0);
+      const ey = tileToCanvasY(0);
+      const ew = tileToCanvasX(viewCols) - ex;
+      const eh = tileToCanvasY(viewRows) - ey;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(212, 162, 76, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(ex, ey, ew, eh);
+
+      const centerX = tileToCanvasX(viewCols / 2);
+      const centerY = tileToCanvasY(viewRows / 2);
+      const ringRx = Math.abs(tileToCanvasX(viewCols / 2 + OUTER_RING_RX_TILE) - centerX);
+      const ringRy = Math.abs(tileToCanvasY(viewRows / 2 + OUTER_RING_RY_TILE) - centerY);
+
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.25)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.ellipse(centerX, centerY, ringRx, ringRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.ellipse(centerX, centerY, ringRx, ringRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Persistent Branching Ley-Line Arms from all 16 outer Portal Anchors (visible at ALL zoom levels)
+    if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports')) {
+      ctx.save();
+      for (const realm of OUTER_REALM_DEFS) {
+        const ax = tileToCanvasX(realm.anchorX + 0.5);
+        const ay = tileToCanvasY(realm.anchorY + 0.5);
+        const { rx, ry } = getOuterRealmRingTileCoords(realm);
+        const bx = tileToCanvasX(rx);
+        const by = tileToCanvasY(ry);
+
+        const attuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
+        const unlocked = heroTier >= 10 || isDevRealmsUnlocked;
+        const alphaScale = attuned ? 0.85 : unlocked ? 0.52 : 0.28;
+
+        const mx = (ax + bx) / 2;
+        const my = (ay + by) / 2;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const nx = -dy / len;
+        const ny = dx / len;
+        const ctrlX = mx + nx * (zoom < 1 ? 16 : 24);
+        const ctrlY = my + ny * (zoom < 1 ? 16 : 24);
+
+        const grad = ctx.createLinearGradient(ax, ay, bx, by);
+        grad.addColorStop(0, realm.primaryHex);
+        grad.addColorStop(0.55, realm.glowHex);
+        grad.addColorStop(1, realm.secondaryHex);
+
+        ctx.globalAlpha = alphaScale * 0.35;
+        ctx.strokeStyle = realm.glowHex;
+        ctx.lineWidth = zoom < 1 ? 4.2 : 5.5;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+        ctx.stroke();
+
+        ctx.globalAlpha = alphaScale;
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = zoom < 1 ? 1.5 : 2.1;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+        ctx.stroke();
+
+        // Twin branching sub-tendrils near the physical Portal Anchor
+        const fLen = Math.min(34, len * 0.22);
+        const ux = dx / len;
+        const uy = dy / len;
+        ctx.globalAlpha = alphaScale * 0.65;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ax + ux * 4, ay + uy * 4);
+        ctx.lineTo(ax + ux * fLen + nx * 11, ay + uy * fLen + ny * 11);
+        ctx.moveTo(ax + ux * 6, ay + uy * 6);
+        ctx.lineTo(ax + ux * (fLen * 0.88) - nx * 10, ay + uy * (fLen * 0.88) - ny * 10);
+        ctx.stroke();
+
+        // Anchor jewel glow on terrain
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = realm.primaryHex;
+        ctx.beginPath();
+        ctx.arc(ax, ay, zoom < 1 ? 2.6 : 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Maritime Sea-Lanes
     if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports')) {
       const seaRoutes: [BiomeId, BiomeId][] = [
         ['uk', 'greenland'],
+        ['uk', 'iceland'],
+        ['greenland', 'iceland'],
+        ['iceland', 'scandinavia'],
         ['uk', 'scandinavia'],
         ['uk', 'europe'],
         ['greenland', 'north_america'],
@@ -671,15 +899,37 @@ export function WorldAtlasView({
         ctx.lineWidth = 1.2;
         ctx.strokeRect(cx - s, cy - s, s * 2, s * 2);
       } else if (pin.kind === 'portal') {
+        const linkedRealm = pin.realmId ? OUTER_REALM_MAP[pin.realmId] : null;
         const isHell = pin.title.toLowerCase().includes('hell');
+        const isPaleBastion = pin.title.toLowerCase().includes('pale bastion');
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(Math.PI / 4);
-        const s = Math.round(5.5 * pinScale);
-        ctx.fillStyle = isHell ? '#DC2626' : '#14B8A6';
+        const s = Math.round((linkedRealm ? 6.2 : 5.5) * pinScale);
+        ctx.fillStyle = linkedRealm
+          ? pin.isLocked
+            ? '#334155'
+            : linkedRealm.primaryHex
+          : isHell
+            ? '#DC2626'
+            : isPaleBastion
+              ? pin.isLocked
+                ? '#475569'
+                : '#D4C878'
+              : '#14B8A6';
         ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.strokeStyle = isHell ? '#FB923C' : '#FDE68A';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = linkedRealm
+          ? pin.isLocked
+            ? '#94A3B8'
+            : linkedRealm.secondaryHex
+          : isHell
+            ? '#FB923C'
+            : isPaleBastion
+              ? pin.isLocked
+                ? '#94A3B8'
+                : '#34D399'
+              : '#FDE68A';
+        ctx.lineWidth = 1.6;
         ctx.strokeRect(-s, -s, s * 2, s * 2);
         ctx.restore();
       } else if (pin.kind === 'boss') {
@@ -808,6 +1058,8 @@ export function WorldAtlasView({
     selectedPinId,
     hoveredTile,
     hoveredPin,
+    attunedRealmsSet,
+    isDevRealmsUnlocked,
     isViewingGreece,
     viewedMap,
     activeMapId,
@@ -832,8 +1084,47 @@ export function WorldAtlasView({
     return best;
   };
 
+  const beginPinchFromActivePointers = (rect: DOMRect) => {
+    const pts = Array.from(activePointersRef.current.values());
+    if (pts.length < 2) return;
+    const [p1, p2] = pts;
+    const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+    const midX = (p1.x + p2.x) / 2;
+    const midY = (p1.y + p2.y) / 2;
+    const fracX = (midX - rect.left) / Math.max(1, rect.width);
+    const fracY = (midY - rect.top) / Math.max(1, rect.height);
+    const { zoom: curZoom, panFrac: curPan } = zoomStateRef.current;
+    pinchRef.current = {
+      startDist: dist,
+      startZoom: curZoom,
+      worldMidX: curPan.x + (fracX - 0.5) / curZoom,
+      worldMidY: curPan.y + (fracY - 0.5) / curZoom,
+    };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    if (activePointersRef.current.size >= 2) {
+      hadMultiTouchRef.current = true;
+      dragRef.current = null;
+      setIsDragging(false);
+      setHoveredPin(null);
+      setHoveredTile(null);
+      const canvas = canvasRef.current;
+      if (canvas) {
+        beginPinchFromActivePointers(canvas.getBoundingClientRect());
+      }
+      return;
+    }
+
+    pinchRef.current = null;
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -842,46 +1133,80 @@ export function WorldAtlasView({
       didDrag: false,
     };
     setIsDragging(false);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
+
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (activePointersRef.current.size >= 2) {
+      hadMultiTouchRef.current = true;
+      if (!pinchRef.current) {
+        beginPinchFromActivePointers(rect);
+      }
+      const pts = Array.from(activePointersRef.current.values());
+      const pinch = pinchRef.current;
+      if (pts.length >= 2 && pinch) {
+        const [p1, p2] = pts;
+        const curDist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+        const scale = curDist / pinch.startDist;
+        const nextZoom = Math.max(
+          MIN_ZOOM,
+          Math.min(MAX_ZOOM, Math.round(pinch.startZoom * scale * 100) / 100)
+        );
+        const midX = (p1.x + p2.x) / 2;
+        const midY = (p1.y + p2.y) / 2;
+        const fracX = (midX - rect.left) / Math.max(1, rect.width);
+        const fracY = (midY - rect.top) / Math.max(1, rect.height);
+        setZoom(nextZoom);
+        setPanFrac(
+          clampPan(
+            pinch.worldMidX - (fracX - 0.5) / nextZoom,
+            pinch.worldMidY - (fracY - 0.5) / nextZoom,
+            nextZoom
+          )
+        );
+      }
+      return;
+    }
+
     const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * CANVAS_W;
     const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * CANVAS_H;
+    const curZoom = zoomStateRef.current.zoom;
 
     if (dragRef.current) {
       const moved = Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY);
-      if (moved > 5 && zoom > 1.001) {
+      if (moved > 5 && Math.abs(curZoom - 1) > 0.005) {
         dragRef.current.didDrag = true;
         setIsDragging(true);
         const dx = (e.clientX - dragRef.current.lastX) / Math.max(1, rect.width);
         const dy = (e.clientY - dragRef.current.lastY) / Math.max(1, rect.height);
-        setPanFrac((prev) => clampPan(prev.x - dx / zoom, prev.y - dy / zoom, zoom));
+        setPanFrac((prev) => clampPan(prev.x - dx / curZoom, prev.y - dy / curZoom, curZoom));
       }
       dragRef.current.lastX = e.clientX;
       dragRef.current.lastY = e.clientY;
     }
 
-    const pinHit = findNearestPinAtCanvasPoint(cx, cy);
-    setHoveredPin(pinHit);
-    const { canvasToTileX, canvasToTileY } = getViewportTransform();
-    const tx = Math.floor(canvasToTileX(cx));
-    const ty = Math.floor(canvasToTileY(cy));
-    if (tx >= 0 && ty >= 0 && tx < viewCols && ty < viewRows) {
-      setHoveredTile({ x: tx, y: ty });
-    } else {
-      setHoveredTile(null);
+    if (e.pointerType === 'mouse') {
+      const pinHit = findNearestPinAtCanvasPoint(cx, cy);
+      setHoveredPin(pinHit);
+      const { canvasToTileX, canvasToTileY } = getViewportTransform();
+      const tx = Math.floor(canvasToTileX(cx));
+      const ty = Math.floor(canvasToTileY(cy));
+      if (tx >= 0 && ty >= 0 && tx < viewCols && ty < viewRows) {
+        setHoveredTile({ x: tx, y: ty });
+      } else {
+        setHoveredTile(null);
+      }
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const cleanupEndedPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -889,10 +1214,36 @@ export function WorldAtlasView({
     } catch {
       // Ignore
     }
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    cleanupEndedPointer(e);
+
+    if (activePointersRef.current.size === 1 && hadMultiTouchRef.current) {
+      const rem = Array.from(activePointersRef.current.values())[0];
+      dragRef.current = {
+        startX: rem.x,
+        startY: rem.y,
+        lastX: rem.x,
+        lastY: rem.y,
+        didDrag: true,
+      };
+      setIsDragging(false);
+      return;
+    }
+
     const wasDrag = dragRef.current?.didDrag ?? false;
+    const wasMultiTouch = hadMultiTouchRef.current;
     dragRef.current = null;
     setIsDragging(false);
-    if (wasDrag) return;
+    if (activePointersRef.current.size === 0) {
+      hadMultiTouchRef.current = false;
+    }
+    if (wasDrag || wasMultiTouch) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -919,6 +1270,15 @@ export function WorldAtlasView({
     }
   };
 
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    cleanupEndedPointer(e);
+    if (activePointersRef.current.size === 0) {
+      hadMultiTouchRef.current = false;
+      dragRef.current = null;
+      setIsDragging(false);
+    }
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -929,8 +1289,15 @@ export function WorldAtlasView({
       const fracX = (e.clientX - rect.left) / Math.max(1, rect.width);
       const fracY = (e.clientY - rect.top) / Math.max(1, rect.height);
       const { zoom: curZoom, panFrac: curPan } = zoomStateRef.current;
-      const step = e.deltaY < 0 ? 0.35 : -0.35;
-      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round((curZoom + step) * 100) / 100));
+      const nextZoom = e.ctrlKey
+        ? Math.max(
+            MIN_ZOOM,
+            Math.min(MAX_ZOOM, Math.round(curZoom * Math.exp(-e.deltaY * 0.01) * 100) / 100)
+          )
+        : Math.max(
+            MIN_ZOOM,
+            Math.min(MAX_ZOOM, Math.round((curZoom + (e.deltaY < 0 ? 0.35 : -0.35)) * 100) / 100)
+          );
       if (nextZoom === curZoom) return;
 
       const viewSpanOld = 1 / curZoom;
@@ -946,8 +1313,24 @@ export function WorldAtlasView({
         )
       );
     };
+    const onTouchMoveMulti = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+      }
+    };
+    const onGesturePrevent = (e: Event) => {
+      e.preventDefault();
+    };
     canvas.addEventListener('wheel', onNativeWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', onNativeWheel);
+    canvas.addEventListener('touchmove', onTouchMoveMulti, { passive: false });
+    canvas.addEventListener('gesturestart', onGesturePrevent, { passive: false });
+    canvas.addEventListener('gesturechange', onGesturePrevent, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', onNativeWheel);
+      canvas.removeEventListener('touchmove', onTouchMoveMulti);
+      canvas.removeEventListener('gesturestart', onGesturePrevent);
+      canvas.removeEventListener('gesturechange', onGesturePrevent);
+    };
   }, []);
 
   const hoveredInfo = useMemo(() => {
@@ -1128,7 +1511,7 @@ export function WorldAtlasView({
                         : 'text-[#9AA4B2] hover:text-white'
                     }`}
                   >
-                    Ancient Greece
+                    Atlantis
                   </button>
                 </div>
               )}
@@ -1137,7 +1520,8 @@ export function WorldAtlasView({
                 <button
                   type="button"
                   onClick={() => {
-                    const nextZ = Math.max(MIN_ZOOM, Math.round((zoom - 0.5) * 100) / 100);
+                    const step = zoom <= 1.05 ? 0.25 : 0.4;
+                    const nextZ = Math.max(MIN_ZOOM, Math.round((zoom - step) * 100) / 100);
                     setZoom(nextZ);
                     setPanFrac((p) => clampPan(p.x, p.y, nextZ));
                   }}
@@ -1148,12 +1532,13 @@ export function WorldAtlasView({
                   −
                 </button>
                 <span className="px-2 py-1 text-[#F6E2B3] tabular-nums border-x border-white/10">
-                  {zoom.toFixed(1)}×
+                  {zoom.toFixed(2)}×
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    const nextZ = Math.min(MAX_ZOOM, Math.round((zoom + 0.5) * 100) / 100);
+                    const step = zoom < 1.0 ? 0.25 : 0.45;
+                    const nextZ = Math.min(MAX_ZOOM, Math.round((zoom + step) * 100) / 100);
                     setZoom(nextZ);
                     setPanFrac((p) => clampPan(p.x, p.y, nextZ));
                   }}
@@ -1165,6 +1550,46 @@ export function WorldAtlasView({
                 </button>
               </div>
 
+              {!isViewingGreece && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (zoom < 0.92) {
+                      setZoom(1);
+                      setPanFrac({ x: 0.5, y: 0.5 });
+                      setSelectedOuterRealmId(null);
+                    } else {
+                      setZoom(0.48);
+                      setPanFrac({ x: 0.5, y: 0.5 });
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    zoom < 0.92
+                      ? 'border-purple-400/75 bg-purple-950/65 text-purple-100'
+                      : 'border-indigo-400/40 bg-[#12162A] hover:bg-[#1B2240] text-indigo-200'
+                  }`}
+                >
+                  {zoom < 0.92 ? 'Earth View (1.0×)' : '16-Realm Ring (0.48×)'}
+                </button>
+              )}
+
+              {isViewingGreece && onChallengeImmortal && (
+                <button
+                  type="button"
+                  onClick={() => onChallengeImmortal('immortal_poseidon')}
+                  disabled={!isDevRealmsUnlocked && heroTier < 10}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    isDevRealmsUnlocked || heroTier >= 10
+                      ? 'border-teal-400/65 bg-teal-950/60 hover:bg-teal-900/70 text-teal-100'
+                      : 'border-white/10 bg-[#111620] text-slate-400 opacity-65 cursor-not-allowed'
+                  }`}
+                >
+                  {isDevRealmsUnlocked || heroTier >= 10
+                    ? 'Challenge Poseidon (Immortal)'
+                    : 'Poseidon Trial (Tier 10)'}
+                </button>
+              )}
+
               {viewedMap === activeMapId && (
                 <button
                   type="button"
@@ -1175,7 +1600,7 @@ export function WorldAtlasView({
                 </button>
               )}
 
-              {zoom > 1.01 && (
+              {Math.abs(zoom - 1) > 0.02 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1191,7 +1616,7 @@ export function WorldAtlasView({
 
             <span className="text-[11px] font-mono text-[#9AA4B2] flex items-center gap-1.5">
               <PixelEyeSightIcon className="w-3.5 h-3.5 shrink-0" />
-              Scroll to zoom · Drag to pan · Click pins
+              Scroll / Pinch (&lt;1× for Realms) · Drag · Click pins
             </span>
           </div>
 
@@ -1216,33 +1641,180 @@ export function WorldAtlasView({
             })}
           </div>
 
-          {/* Interactive Zoomable & Pannable Cartographic Canvas */}
-          <canvas
-            ref={canvasRef}
-            width={CANVAS_W}
-            height={CANVAS_H}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={() => {
-              setHoveredTile(null);
-              setHoveredPin(null);
-            }}
-            style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, touchAction: 'none' }}
-            className={`w-full rounded-lg border border-[#D4A24C]/30 block select-none ${
-              hoveredPin
-                ? 'cursor-pointer'
-                : zoom > 1.01
-                  ? isDragging
-                    ? 'cursor-grabbing'
-                    : 'cursor-grab'
-                  : 'cursor-crosshair'
-            }`}
-          />
+          {/* Interactive Zoomable & Pannable Cartographic Canvas + 16-Realm Circular VFX Ring */}
+          <div className="relative w-full overflow-hidden rounded-lg border border-[#D4A24C]/30 bg-[#030508]">
+            <canvas
+              ref={canvasRef}
+              width={CANVAS_W}
+              height={CANVAS_H}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerCancel}
+              onPointerLeave={() => {
+                setHoveredTile(null);
+                setHoveredPin(null);
+              }}
+              style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, touchAction: 'none' }}
+              className={`w-full block select-none ${
+                hoveredPin
+                  ? 'cursor-pointer'
+                  : Math.abs(zoom - 1) > 0.01
+                    ? isDragging
+                      ? 'cursor-grabbing'
+                      : 'cursor-grab'
+                    : 'cursor-crosshair'
+              }`}
+            />
 
-          {/* Selected Pin Inspector OR Live Hover Readout */}
+            {!isViewingGreece && zoom < 0.92 && (() => {
+              const { tileToCanvasX, tileToCanvasY } = getViewportTransform();
+              return (
+                <div className="pointer-events-none absolute inset-0">
+                  {OUTER_REALM_DEFS.map((realm, idx) => {
+                    const { rx, ry } = getOuterRealmRingTileCoords(realm);
+                    const cx = tileToCanvasX(rx);
+                    const cy = tileToCanvasY(ry);
+                    const leftPct = (cx / CANVAS_W) * 100;
+                    const topPct = (cy / CANVAS_H) * 100;
+                    const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
+                    const sealBroken = brokenSealsSet.has(realm.immortalId);
+                    const pinnacleLocked = Boolean(realm.isPinnacle && !paleBastionSealsUnsealed);
+                    const tierLocked = !isDevRealmsUnlocked && heroTier < 10;
+                    const isLocked = tierLocked || pinnacleLocked || !isAttuned;
+                    const isSelected = selectedOuterRealmId === realm.id;
+                    const tooltipText = tierLocked
+                      ? `${realm.name} — Locked — Requires Tier 10 & First Entry to Attune`
+                      : pinnacleLocked
+                        ? `${realm.name} — Sealed Pinnacle (Break 15 Outer Realm Seals: ${brokenOuterSealsCount}/15)`
+                        : !isAttuned
+                          ? `${realm.name} — Locked — Requires Tier 10 & First Entry to Attune (Click to locate ${realm.anchorLabel})`
+                          : `${realm.name} — Attuned Fast Travel Ready${sealBroken ? ' · Seal Broken' : ''}`;
+
+                    return (
+                      <button
+                        key={realm.id}
+                        type="button"
+                        title={tooltipText}
+                        onClick={() => {
+                          setSelectedOuterRealmId(realm.id);
+                          setSelectedPinId(null);
+                          if (!tierLocked && !pinnacleLocked && isAttuned && onEnterOuterRealm) {
+                            onEnterOuterRealm(realm.id, 'overview');
+                          }
+                        }}
+                        style={{
+                          left: `${leftPct}%`,
+                          top: `${topPct}%`,
+                        }}
+                        className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 group flex flex-col items-center cursor-pointer focus:outline-none"
+                      >
+                        <div
+                          className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-transform duration-200 group-hover:scale-110 ${
+                            isSelected ? 'ring-2 ring-amber-300 scale-110' : ''
+                          } ${isLocked ? 'opacity-70 saturate-50' : 'opacity-100'}`}
+                        >
+                          {/* GPU-composited animated outer vortex halo */}
+                          <div
+                            className="absolute inset-0 rounded-full realm-vortex-spin"
+                            style={{
+                              background: `conic-gradient(from ${(idx * 22.5).toFixed(1)}deg, ${realm.primaryHex}, transparent 35%, ${realm.secondaryHex}, transparent 75%, ${realm.glowHex})`,
+                              boxShadow: `0 0 12px ${realm.glowHex}99`,
+                            }}
+                          />
+                          {/* GPU-composited reverse inner spiral ring */}
+                          <div
+                            className="absolute inset-[4px] rounded-full realm-vortex-spin-reverse"
+                            style={{
+                              background: `conic-gradient(from 90deg, transparent, ${realm.secondaryHex}cc, transparent 55%, ${realm.primaryHex}dd)`,
+                            }}
+                          />
+                          {/* Dark celestial vortex core + pulse */}
+                          <div
+                            className="relative w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-[#05070D] border flex items-center justify-center realm-vortex-pulse"
+                            style={{ borderColor: realm.primaryHex }}
+                          >
+                            {isLocked ? (
+                              <PixelLockPadlockIcon className="w-2.5 h-2.5 text-slate-300" />
+                            ) : sealBroken ? (
+                              <span className="text-[9px] font-bold text-amber-300">★</span>
+                            ) : (
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: realm.primaryHex }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <span
+                          className={`mt-0.5 px-1.5 py-[1px] rounded bg-[#070910]/90 border text-[8.5px] sm:text-[9px] font-mono font-bold whitespace-nowrap leading-tight ${
+                            sealBroken
+                              ? 'border-amber-400/75 text-amber-200'
+                              : isAttuned
+                                ? 'border-white/30 text-white'
+                                : 'border-white/10 text-slate-400'
+                          }`}
+                        >
+                          {realm.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Selected Outer Ring Realm OR Selected Pin Inspector OR Live Hover Readout */}
           <div className="rounded-lg bg-[#111622] border border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
-            {selectedPin ? (
+            {selectedOuterRealmId ? (() => {
+              const realm = OUTER_REALM_MAP[selectedOuterRealmId];
+              const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
+              const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
+              const sealBroken = brokenSealsSet.has(realm.immortalId);
+              const pinnacleLocked = Boolean(realm.isPinnacle && !paleBastionSealsUnsealed);
+              const tierLocked = !isDevRealmsUnlocked && heroTier < 10;
+              return (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold leading-snug break-words" style={{ color: realm.primaryHex }}>
+                      {realm.name} · {realm.subtitle}
+                    </p>
+                    <p className="text-xs text-[#C8D0DC] leading-snug break-words mt-0.5">
+                      Immortal Guardian: <strong className="text-amber-200">{imm.name}</strong> ({imm.title}) ·{' '}
+                      {tierLocked
+                        ? 'Locked — Requires Tier 10 & First Entry to Attune'
+                        : pinnacleLocked
+                          ? `Sealed Pinnacle — Break 15 Outer Seals (${brokenOuterSealsCount}/15)`
+                          : isAttuned
+                            ? `Attuned${sealBroken ? ' · Seal Shattered' : ' · Seal Intact'}`
+                            : `Unattuned — Travel to ${realm.anchorLabel} (${realm.anchorX}, ${realm.anchorY}) first`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!tierLocked && !pinnacleLocked && isAttuned && onEnterOuterRealm && (
+                      <button
+                        type="button"
+                        onClick={() => onEnterOuterRealm(realm.id, 'overview')}
+                        className="px-3 py-1.5 rounded-md bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/65 text-xs font-semibold text-purple-100 cursor-pointer"
+                      >
+                        Enter Realm
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedOuterRealmId(null);
+                        focusMapCoord(realm.anchorX, realm.anchorY, 2.4);
+                      }}
+                      className="px-3 py-1.5 rounded-md bg-[#1C2333] hover:bg-[#252F44] border border-white/15 text-xs font-medium text-[#E5E7EB] cursor-pointer"
+                    >
+                      Locate Anchor ({realm.anchorX}, {realm.anchorY})
+                    </button>
+                  </div>
+                </>
+              );
+            })() : selectedPin ? (
               <>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-[#FDE68A] leading-snug break-words">
@@ -1256,6 +1828,20 @@ export function WorldAtlasView({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {selectedPin.realmId && onEnterOuterRealm && (
+                    <button
+                      type="button"
+                      disabled={selectedPin.isLocked}
+                      onClick={() => onEnterOuterRealm(selectedPin.realmId!, 'anchor')}
+                      className={`px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
+                        selectedPin.isLocked
+                          ? 'bg-slate-900/60 border-white/10 text-slate-400 cursor-not-allowed'
+                          : 'bg-purple-600/30 hover:bg-purple-600/45 border-purple-400/65 text-purple-100'
+                      }`}
+                    >
+                      {selectedPin.isLocked ? 'Realm Sealed' : 'Enter Realm'}
+                    </button>
+                  )}
                   {selectedPin.townId && onTeleportToTown && (
                     <button
                       type="button"
@@ -1294,7 +1880,9 @@ export function WorldAtlasView({
               </div>
             ) : (
               <p className="text-xs text-[#8892A0]">
-                Click any map pin or revealed region to inspect destinations, teleport to towns, or zoom in.
+                {zoom < 0.92
+                  ? `Celestial Realm Ring Active (${brokenOuterSealsCount}/15 Outer Seals Broken). Click an Attuned Portal to fast-travel or an Unattuned Portal to locate its Earth anchor.`
+                  : 'Zoom out past 1.0× to view the 16-Realm Celestial Ring, or click pins to inspect destinations.'}
               </p>
             )}
           </div>

@@ -19,6 +19,8 @@ interface UseSpriteAnimationOptions {
   equippedCrownAccessory?: CrownAccessoryId;
   ascensionId?: ClassAscensionId | null;
   druidForm?: DruidFormId | null;
+  equippedSpecialisationId?: string | null;
+  unlockedSpecialisationIds?: string[];
   tier: number;
   defaultDir?: Direction4;
   defaultState?: AnimState;
@@ -31,6 +33,8 @@ export function useSpriteAnimation({
   equippedCrownAccessory = 'none',
   ascensionId = null,
   druidForm = null,
+  equippedSpecialisationId = null,
+  unlockedSpecialisationIds,
   tier,
   defaultDir = 'down',
   defaultState = 'idle',
@@ -77,6 +81,8 @@ export function useSpriteAnimation({
     tier,
     ascensionId,
     druidForm,
+    equippedSpecialisationId,
+    unlockedSpecialisationIds,
   } as HeroBuildState);
 
   useEffect(() => {

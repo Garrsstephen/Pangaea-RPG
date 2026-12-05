@@ -43,6 +43,7 @@ export default defineConfig(() => {
           : {
               clientPort: 443,
             },
+      ws: process.env.DISABLE_HMR === 'true' ? (false as const) : undefined,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     preview: {

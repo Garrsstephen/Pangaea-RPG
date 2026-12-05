@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { CombatVictoryModal } from './CombatVictoryModal';
-import { CombatArenaDynamicBackdrop } from './CombatArenaDynamicBackdrop';
+import {
+  CombatArenaDynamicBackdrop,
+  OUTER_REALM_LANDSCAPES,
+  RealmLandscapeKey,
+} from './CombatArenaDynamicBackdrop';
 import { MonkStanceIndicator } from './MonkStanceIndicator';
 import {
   UnifiedModifierSymbol,
@@ -190,14 +194,27 @@ import {
 import { getDungeonThemeMeta } from '../data/dungeonData';
 import {
   RAID_BOSSES,
+  RAID_FULL_ENRAGE_STACKS,
   RAID_INTENSITY_CONFIG,
   RaidPhaseSpec,
   RaidSkillSpec,
+  computeRaidEnragePct,
+  computeRaidMissingHpDamageMultiplier,
   computeRaidWorldEventMarks,
   createInitialRaidState,
   getRaidIntensityConfig,
   scaleRaidBossForTier,
 } from '../data/raidData';
+import {
+  IMMORTAL_ENCOUNTERS,
+  ImmortalEncounterDef,
+  ImmortalSkillSpec,
+  OuterRealmProgressState,
+  buildImmortalEnemyTemplate,
+  isImmortalEnemyId,
+} from '../data/realmImmortalData';
+import { rollImmortalReckoningRewards } from '../data/immortalLootData';
+import { ImmortalSpriteSvg } from './ImmortalSpriteSvg';
 import {
   BeelzebubReckoningResult,
   CombatCarryoverSnapshot,
@@ -233,6 +250,7 @@ interface CombatArenaProps {
   hero: HeroBuildState;
   entity: RoamingEntity;
   forgeEndgame?: LocalForgeEndgameSave;
+  outerRealmProgress?: OuterRealmProgressState;
   carryover?: CombatCarryoverSnapshot | null;
   customEnemyTemplate?: EnemyTemplate;
   activeWeather?: WeatherDefinition;
@@ -504,7 +522,8 @@ function useBiomeCanvasBackground(
     disableWeatherOverlays?: boolean;
   },
   isBloodMoon = false,
-  isHellThemed = false
+  isHellThemed = false,
+  realmKey?: RealmLandscapeKey
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const optReduceAnim = Boolean(perfOpts?.reduceAnimations);
@@ -545,29 +564,47 @@ function useBiomeCanvasBackground(
     };
     window.addEventListener('resize', handleResize);
 
-    const isEasternEurope = biome === 'eastern_europe';
-    const isCold = biome === 'scandinavia' || biome === 'greenland' || terrainTile === 'tundra';
-    const isSouthernEurope = biome === 'southern_europe';
-    const isAncientGreece = biome === 'ancient_greece';
+    const realmSpec = realmKey ? OUTER_REALM_LANDSCAPES[realmKey] : undefined;
+    const isEasternEurope = !realmSpec && biome === 'eastern_europe';
+    const isCold = realmKey
+      ? realmKey === 'niflheim' || realmKey === 'winter_dark' || realmKey === 'valhalla'
+      : biome === 'scandinavia' || biome === 'greenland' || terrainTile === 'tundra';
+    const isSouthernEurope = !realmSpec && biome === 'southern_europe';
+    const isAncientGreece = !realmSpec && biome === 'ancient_greece';
     const isMediterranean =
-      biome === 'mediterranean' || terrainTile === 'labyrinth' || terrainTile === 'forum';
-    const isAfrica = biome === 'africa' || terrainTile === 'sun_temple';
-    const isAustralia = biome === 'australia' || terrainTile === 'red_outback';
+      !realmSpec && (biome === 'mediterranean' || terrainTile === 'labyrinth' || terrainTile === 'forum');
+    const isAfrica = !realmSpec && (biome === 'africa' || terrainTile === 'sun_temple');
+    const isAustralia = realmKey
+      ? realmKey === 'uluru'
+      : biome === 'australia' || terrainTile === 'red_outback';
     const isArid =
       isMediterranean ||
       isAfrica ||
       isAustralia ||
-      terrainTile === 'sand' ||
-      terrainTile === 'clay_ruin';
-    const isJungle = biome === 'south_america' || terrainTile === 'jungle' || terrainTile === 'ziggurat';
-    const isCherry = biome === 'japan' || terrainTile === 'cherry_grove' || terrainTile === 'pagoda';
-    const isAsia = biome === 'asia' || terrainTile === 'stepwell';
-    const isNorthAmerica = biome === 'north_america';
-    const isUk = biome === 'uk';
-    const isPort = terrainTile === 'port';
-    const isFountain = terrainTile === 'shrine';
+      (!realmSpec && (terrainTile === 'sand' || terrainTile === 'clay_ruin'));
+    const isJungle = realmKey
+      ? realmKey === 'xibalba' || realmKey === 'iron_wood'
+      : biome === 'south_america' || terrainTile === 'jungle' || terrainTile === 'ziggurat';
+    const isCherry = realmKey
+      ? realmKey === 'the_jade'
+      : biome === 'japan' || terrainTile === 'cherry_grove' || terrainTile === 'pagoda';
+    const isAsia = !realmSpec && (biome === 'asia' || terrainTile === 'stepwell');
+    const isNorthAmerica = !realmSpec && biome === 'north_america';
+    const isUk = !realmSpec && biome === 'uk';
+    const isPort = !realmSpec && terrainTile === 'port';
+    const isFountain = !realmSpec && terrainTile === 'shrine';
 
-    const baseParticleCount = isHellThemed ? 44 : isPort ? 28 : isFountain ? 36 : isEasternEurope ? 38 : 34;
+    const baseParticleCount = realmSpec
+      ? 42
+      : isHellThemed
+        ? 44
+        : isPort
+          ? 28
+          : isFountain
+            ? 36
+            : isEasternEurope
+              ? 38
+              : 34;
     const particleCount =
       optDisableWeather || optVfxQuality === 'minimal'
         ? 0
@@ -578,63 +615,83 @@ function useBiomeCanvasBackground(
     const particles = Array.from({ length: particleCount }, (_, idx) => ({
       rx: ((idx * 137 + 19) % 1000) / 1000,
       ry: ((idx * 251 + 43) % 1000) / 1000,
-      vx: isHellThemed
-        ? ((idx % 5) - 2) * 0.25
-        : isCold
-          ? ((idx % 5) - 2) * 0.28
-          : isCherry
-            ? -0.45 - (idx % 3) * 0.16
-            : isUk
-              ? -0.32
-              : ((idx % 3) - 1) * 0.2,
-      vy: isHellThemed
-        ? -0.55 - (idx % 4) * 0.22
-        : isPort
-          ? 0.22 + (idx % 3) * 0.12
-          : isFountain
-            ? -0.35 - (idx % 4) * 0.15
-            : isUk
-              ? 1.9 + (idx % 3) * 0.45
-              : isCold
-                ? 0.65 + (idx % 3) * 0.3
-                : isCherry
-                  ? 0.48 + (idx % 3) * 0.18
-                  : -0.25 - (idx % 3) * 0.14,
-      size: 1.5 + (idx % 3) * 0.75,
-      alpha: isHellThemed ? 0.52 + ((idx * 17) % 35) / 100 : 0.32 + ((idx * 17) % 40) / 100,
-      color: isHellThemed
-        ? idx % 3 === 0
-          ? '#FEF08A'
-          : idx % 2 === 0
-            ? '#FB923C'
-            : '#EF4444'
-        : isRaid
-          ? '#FB7185'
-          : isEasternEurope
-            ? idx % 3 === 0
-              ? '#F87171'
-              : idx % 2 === 0
-                ? '#CBD5E1'
-                : '#E9D5FF'
+      vx: realmSpec
+        ? realmKey === 'atlantis' || realmKey === 'astral_archive' || realmKey === 'overvoid'
+          ? ((idx % 5) - 2) * 0.16
+          : isCold
+            ? ((idx % 5) - 2) * 0.28
+            : ((idx % 3) - 1) * 0.22
+        : isHellThemed
+          ? ((idx % 5) - 2) * 0.25
+          : isCold
+            ? ((idx % 5) - 2) * 0.28
+            : isCherry
+              ? -0.45 - (idx % 3) * 0.16
+              : isUk
+                ? -0.32
+                : ((idx % 3) - 1) * 0.2,
+      vy: realmSpec
+        ? realmKey === 'atlantis' || realmKey === 'astral_archive' || realmKey === 'sanctum'
+          ? -0.34 - (idx % 4) * 0.14
+          : realmSpec.hasMagmaGlow
+            ? -0.52 - (idx % 4) * 0.2
+            : isCold
+              ? 0.58 + (idx % 3) * 0.26
+              : -0.24 - (idx % 3) * 0.14
+        : isHellThemed
+          ? -0.55 - (idx % 4) * 0.22
+          : isPort
+            ? 0.22 + (idx % 3) * 0.12
             : isFountain
-              ? idx % 2 === 0
-                ? '#7DD3FC'
-                : '#BAE6FD'
-              : isCherry
-                ? '#F9A8D4'
-                : isPort
+              ? -0.35 - (idx % 4) * 0.15
+              : isUk
+                ? 1.9 + (idx % 3) * 0.45
+                : isCold
+                  ? 0.65 + (idx % 3) * 0.3
+                  : isCherry
+                    ? 0.48 + (idx % 3) * 0.18
+                    : -0.25 - (idx % 3) * 0.14,
+      size: 1.5 + (idx % 3) * 0.75,
+      alpha: realmSpec ? 0.44 + ((idx * 17) % 36) / 100 : isHellThemed ? 0.52 + ((idx * 17) % 35) / 100 : 0.32 + ((idx * 17) % 40) / 100,
+      color: realmSpec
+        ? idx % 3 === 0
+          ? realmSpec.particleColor
+          : idx % 2 === 0
+            ? realmSpec.accentHex
+            : realmSpec.orbCoreHex
+        : isHellThemed
+          ? idx % 3 === 0
+            ? '#FEF08A'
+            : idx % 2 === 0
+              ? '#FB923C'
+              : '#EF4444'
+          : isRaid
+            ? '#FB7185'
+            : isEasternEurope
+              ? idx % 3 === 0
+                ? '#F87171'
+                : idx % 2 === 0
+                  ? '#CBD5E1'
+                  : '#E9D5FF'
+              : isFountain
+                ? idx % 2 === 0
                   ? '#7DD3FC'
-                  : isCold
-                    ? '#E0F2FE'
-                    : isAustralia
-                      ? '#FB923C'
-                      : isArid
-                        ? '#FBBF24'
-                        : isJungle
-                          ? '#4ADE80'
-                          : isUk
-                            ? '#93C5FD'
-                            : '#FDE68A',
+                  : '#BAE6FD'
+                : isCherry
+                  ? '#F9A8D4'
+                  : isPort
+                    ? '#7DD3FC'
+                    : isCold
+                      ? '#E0F2FE'
+                      : isAustralia
+                        ? '#FB923C'
+                        : isArid
+                          ? '#FBBF24'
+                          : isJungle
+                            ? '#4ADE80'
+                            : isUk
+                              ? '#93C5FD'
+                              : '#FDE68A',
     }));
 
     const stars = Array.from({ length: 42 }, (_, i) => ({
@@ -675,61 +732,63 @@ function useBiomeCanvasBackground(
       const isDaytime = timeOfDay === 'day' && !isRaid;
 
       // 1. Smooth Atmospheric Sky Gradient
-      const skyStops = isHellThemed
-        ? ['#070102', '#260409', '#5E0D15', '#991B1B']
-        : isRaid
-          ? ['#0A0309', '#1E0816', '#3A1123', '#5E1B2B']
-          : isBloodMoon
-            ? ['#0B0206', '#26060E', '#4A0E19', '#7B1A1A']
-            : isDaytime
-              ? isEasternEurope
-                ? ['#262336', '#3E3954', '#5D536E', '#837388']
-                : isCold
-                  ? ['#1A3B9E', '#2563EB', '#60A5FA', '#BAE6FD']
-                  : isAncientGreece
-                    ? ['#035F96', '#0284C7', '#38BDF8', '#C7EAFC']
-                    : isSouthernEurope || isMediterranean
-                      ? ['#07527D', '#0E97D9', '#74C7EE', '#FDE3A0']
-                      : isAustralia
-                        ? ['#035E91', '#0D89C8', '#DF8B1C', '#F8AF6B']
-                        : isArid
-                          ? ['#0374AD', '#32A8DF', '#F3C85A', '#FDE896']
-                          : isCherry
-                            ? ['#312A94', '#5C5EE0', '#B4A4F5', '#F7C6E0']
-                            : isAsia
-                              ? ['#0E6962', '#149E93', '#56D5C2', '#BAE6FD']
-                              : isNorthAmerica
-                                ? ['#1A48C4', '#3574E2', '#82B6F5', '#D6E7FC']
-                                : isUk
-                                  ? ['#1B3455', '#2F5672', '#55798E', '#89ADB9']
-                                  : isJungle
-                                    ? ['#065640', '#0D8578', '#2EC48E', '#9DEBC8']
-                                    : ['#1A48C4', '#3375E2', '#73C2F2', '#BAE6FD']
-              : isEasternEurope
-                ? ['#090512', '#1B0E27', '#361630', '#582135']
-                : isCold
-                  ? ['#040C18', '#0C1D33', '#163354', '#264F73']
-                  : isAncientGreece
-                    ? ['#061022', '#112848', '#20456E', '#3A6990']
-                    : isSouthernEurope
-                      ? ['#100C20', '#271D3B', '#502F42', '#824C37']
-                      : isAustralia
-                        ? ['#120710', '#361216', '#622117', '#8F381A']
-                        : isMediterranean
-                          ? ['#0A0E20', '#1F1F3E', '#442E3D', '#754533']
+      const skyStops = realmSpec
+        ? realmSpec.skyStops
+        : isHellThemed
+          ? ['#070102', '#260409', '#5E0D15', '#991B1B']
+          : isRaid
+            ? ['#0A0309', '#1E0816', '#3A1123', '#5E1B2B']
+            : isBloodMoon
+              ? ['#0B0206', '#26060E', '#4A0E19', '#7B1A1A']
+              : isDaytime
+                ? isEasternEurope
+                  ? ['#262336', '#3E3954', '#5D536E', '#837388']
+                  : isCold
+                    ? ['#1A3B9E', '#2563EB', '#60A5FA', '#BAE6FD']
+                    : isAncientGreece
+                      ? ['#035F96', '#0284C7', '#38BDF8', '#C7EAFC']
+                      : isSouthernEurope || isMediterranean
+                        ? ['#07527D', '#0E97D9', '#74C7EE', '#FDE3A0']
+                        : isAustralia
+                          ? ['#035E91', '#0D89C8', '#DF8B1C', '#F8AF6B']
                           : isArid
-                            ? ['#120B18', '#341914', '#5E2911', '#884114']
+                            ? ['#0374AD', '#32A8DF', '#F3C85A', '#FDE896']
                             : isCherry
-                              ? ['#100C1E', '#271631', '#48223D', '#713851']
+                              ? ['#312A94', '#5C5EE0', '#B4A4F5', '#F7C6E0']
                               : isAsia
-                                ? ['#08101A', '#142433', '#223B4B', '#345666']
+                                ? ['#0E6962', '#149E93', '#56D5C2', '#BAE6FD']
                                 : isNorthAmerica
-                                  ? ['#0A0E1E', '#1A1F39', '#352E46', '#563F4D']
+                                  ? ['#1A48C4', '#3574E2', '#82B6F5', '#D6E7FC']
                                   : isUk
-                                    ? ['#060D12', '#101F26', '#1B3334', '#274642']
+                                    ? ['#1B3455', '#2F5672', '#55798E', '#89ADB9']
                                     : isJungle
-                                      ? ['#05110D', '#0D261C', '#16402D', '#23593E']
-                                      : ['#080E1A', '#121F33', '#1F334D', '#2D4765'];
+                                      ? ['#065640', '#0D8578', '#2EC48E', '#9DEBC8']
+                                      : ['#1A48C4', '#3375E2', '#73C2F2', '#BAE6FD']
+                : isEasternEurope
+                  ? ['#090512', '#1B0E27', '#361630', '#582135']
+                  : isCold
+                    ? ['#040C18', '#0C1D33', '#163354', '#264F73']
+                    : isAncientGreece
+                      ? ['#061022', '#112848', '#20456E', '#3A6990']
+                      : isSouthernEurope
+                        ? ['#100C20', '#271D3B', '#502F42', '#824C37']
+                        : isAustralia
+                          ? ['#120710', '#361216', '#622117', '#8F381A']
+                          : isMediterranean
+                            ? ['#0A0E20', '#1F1F3E', '#442E3D', '#754533']
+                            : isArid
+                              ? ['#120B18', '#341914', '#5E2911', '#884114']
+                              : isCherry
+                                ? ['#100C1E', '#271631', '#48223D', '#713851']
+                                : isAsia
+                                  ? ['#08101A', '#142433', '#223B4B', '#345666']
+                                  : isNorthAmerica
+                                    ? ['#0A0E1E', '#1A1F39', '#352E46', '#563F4D']
+                                    : isUk
+                                      ? ['#060D12', '#101F26', '#1B3334', '#274642']
+                                      : isJungle
+                                        ? ['#05110D', '#0D261C', '#16402D', '#23593E']
+                                        : ['#080E1A', '#121F33', '#1F334D', '#2D4765'];
 
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, skyStops[0]);
@@ -739,13 +798,15 @@ function useBiomeCanvasBackground(
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, width, horizonY + 2);
 
-      // Subtle Stars at Night / Raid
-      if (!isDaytime) {
+      // Subtle Stars at Night / Raid / Starry Realms
+      if (!isDaytime || realmSpec?.isStarry) {
         for (const s of stars) {
           const tw = prefersReducedMotion
             ? 0.55
             : 0.25 + 0.55 * Math.abs(Math.sin(tickNow * 0.002 + s.twinkleOffset));
-          ctx.fillStyle = `rgba(241, 245, 249, ${tw.toFixed(2)})`;
+          ctx.fillStyle = realmSpec?.isStarry
+            ? `rgba(224, 242, 254, ${Math.min(0.95, tw + 0.15).toFixed(2)})`
+            : `rgba(241, 245, 249, ${tw.toFixed(2)})`;
           ctx.beginPath();
           ctx.arc(s.rx * width, s.ry * height, s.size * 0.5, 0, Math.PI * 2);
           ctx.fill();
@@ -768,13 +829,20 @@ function useBiomeCanvasBackground(
         }
       }
 
-      // Smooth Aurora Curtains in Cold Night Biomes
-      if (isCold && !isRaid && !isDaytime) {
+      // Smooth Aurora Curtains in Cold / Polar / Astral Realms
+      if ((isCold && !isRaid && !isDaytime) || realmSpec?.hasAurora) {
         const auroraGrad = ctx.createLinearGradient(width * 0.1, 0, width * 0.9, horizonY * 0.8);
-        auroraGrad.addColorStop(0, 'rgba(45, 212, 191, 0)');
-        auroraGrad.addColorStop(0.35, 'rgba(45, 212, 191, 0.16)');
-        auroraGrad.addColorStop(0.65, 'rgba(167, 243, 208, 0.14)');
-        auroraGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        if (realmKey === 'astral_archive' || realmKey === 'overvoid') {
+          auroraGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+          auroraGrad.addColorStop(0.35, 'rgba(192, 132, 252, 0.20)');
+          auroraGrad.addColorStop(0.65, 'rgba(56, 189, 248, 0.16)');
+          auroraGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+        } else {
+          auroraGrad.addColorStop(0, 'rgba(45, 212, 191, 0)');
+          auroraGrad.addColorStop(0.35, 'rgba(45, 212, 191, 0.18)');
+          auroraGrad.addColorStop(0.65, 'rgba(167, 243, 208, 0.15)');
+          auroraGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        }
         ctx.fillStyle = auroraGrad;
         ctx.beginPath();
         const phase = prefersReducedMotion ? 0 : tickNow * 0.0011;
@@ -796,19 +864,21 @@ function useBiomeCanvasBackground(
       const orbY = Math.round(height * 0.11);
       const orbR = Math.max(13, Math.round(Math.min(width, height) * 0.038));
 
-      const haloColor = isHellThemed
-        ? 'rgba(249, 115, 22, 0.34)'
-        : isRaid || isBloodMoon
-          ? 'rgba(239, 68, 68, 0.32)'
-          : isDaytime
-            ? 'rgba(253, 224, 71, 0.28)'
-            : isEasternEurope
-              ? 'rgba(225, 29, 72, 0.22)'
-              : isBoss
-                ? 'rgba(212, 162, 76, 0.24)'
-                : isArid
-                  ? 'rgba(251, 191, 36, 0.22)'
-                  : 'rgba(224, 242, 254, 0.18)';
+      const haloColor = realmSpec
+        ? realmSpec.haloRgba
+        : isHellThemed
+          ? 'rgba(249, 115, 22, 0.34)'
+          : isRaid || isBloodMoon
+            ? 'rgba(239, 68, 68, 0.32)'
+            : isDaytime
+              ? 'rgba(253, 224, 71, 0.28)'
+              : isEasternEurope
+                ? 'rgba(225, 29, 72, 0.22)'
+                : isBoss
+                  ? 'rgba(212, 162, 76, 0.24)'
+                  : isArid
+                    ? 'rgba(251, 191, 36, 0.22)'
+                    : 'rgba(224, 242, 254, 0.18)';
 
       const haloGrad = ctx.createRadialGradient(orbX, orbY, orbR * 0.4, orbX, orbY, orbR * 3.1);
       haloGrad.addColorStop(0, haloColor);
@@ -822,7 +892,27 @@ function useBiomeCanvasBackground(
       ctx.save();
       ctx.beginPath();
       ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
-      if (isHellThemed) {
+      if (realmSpec) {
+        const gOrb = ctx.createRadialGradient(orbX - orbR * 0.2, orbY - orbR * 0.2, 1, orbX, orbY, orbR);
+        gOrb.addColorStop(0, realmSpec.orbCoreHex);
+        gOrb.addColorStop(0.55, realmSpec.orbMidHex);
+        gOrb.addColorStop(1, realmSpec.orbEdgeHex);
+        ctx.fillStyle = gOrb;
+        ctx.fill();
+        if (realmSpec.isEclipseOrb) {
+          ctx.fillStyle = realmSpec.skyStops[0];
+          ctx.beginPath();
+          ctx.arc(orbX - orbR * 0.16, orbY - orbR * 0.08, orbR * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (realmKey === 'astral_archive' || realmKey === 'overvoid') {
+          ctx.strokeStyle = realmSpec.accentHex;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(orbX, orbY, orbR * 1.75, orbR * 0.48, -0.35, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (isHellThemed) {
         const gOrb = ctx.createRadialGradient(orbX - orbR * 0.2, orbY - orbR * 0.2, 1, orbX, orbY, orbR);
         gOrb.addColorStop(0, '#FEF08A');
         gOrb.addColorStop(0.45, '#FB923C');
@@ -896,52 +986,58 @@ function useBiomeCanvasBackground(
       }
 
       // 2. Smooth 3-Layer Parallax Mountain Ridges & Regional Skyline Landmarks
-      if (!isPort) {
-        const farCol = isHellThemed
-          ? '#1A0408'
-          : isEasternEurope
-            ? '#1A1123'
-            : isCold
-              ? '#12283E'
-              : isAustralia
-                ? '#4B1B14'
-                : isArid
-                  ? '#472115'
-                  : isCherry
-                    ? '#231A31'
-                    : isAsia
-                      ? '#172936'
-                      : '#142329';
-        const midCol = isHellThemed
-          ? '#27060A'
-          : isEasternEurope
-            ? '#23152B'
-            : isCold
-              ? '#17314A'
-              : isAustralia
-                ? '#5C2217'
-                : isArid
-                  ? '#542818'
-                  : isCherry
-                    ? '#2A203A'
-                    : isAsia
-                      ? '#1C3140'
-                      : '#17292C';
-        const nearCol = isHellThemed
-          ? '#35090E'
-          : isEasternEurope
-            ? '#2B1B36'
-            : isCold
-              ? '#1E3C5A'
-              : isAustralia
-                ? '#6F2A1C'
-                : isArid
-                  ? '#62311D'
-                  : isCherry
-                    ? '#332746'
-                    : isAsia
-                      ? '#233C4D'
-                      : '#1B3033';
+      if (!isPort && realmKey !== 'atlantis') {
+        const farCol = realmSpec
+          ? realmSpec.skyStops[1]
+          : isHellThemed
+            ? '#1A0408'
+            : isEasternEurope
+              ? '#1A1123'
+              : isCold
+                ? '#12283E'
+                : isAustralia
+                  ? '#4B1B14'
+                  : isArid
+                    ? '#472115'
+                    : isCherry
+                      ? '#231A31'
+                      : isAsia
+                        ? '#172936'
+                        : '#142329';
+        const midCol = realmSpec
+          ? realmSpec.skyStops[2]
+          : isHellThemed
+            ? '#27060A'
+            : isEasternEurope
+              ? '#23152B'
+              : isCold
+                ? '#17314A'
+                : isAustralia
+                  ? '#5C2217'
+                  : isArid
+                    ? '#542818'
+                    : isCherry
+                      ? '#2A203A'
+                      : isAsia
+                        ? '#1C3140'
+                        : '#17292C';
+        const nearCol = realmSpec
+          ? realmSpec.floorStops[0]
+          : isHellThemed
+            ? '#35090E'
+            : isEasternEurope
+              ? '#2B1B36'
+              : isCold
+                ? '#1E3C5A'
+                : isAustralia
+                  ? '#6F2A1C'
+                  : isArid
+                    ? '#62311D'
+                    : isCherry
+                      ? '#332746'
+                      : isAsia
+                        ? '#233C4D'
+                        : '#1B3033';
 
         const drawMountainLayer = (
           fillCol: string,
@@ -973,7 +1069,7 @@ function useBiomeCanvasBackground(
           ctx.closePath();
           ctx.fill();
 
-          if (snowCap && !isHellThemed && (terrainTile === 'mountain' || isCold || isCherry)) {
+          if (snowCap && !isHellThemed && !realmSpec?.hasMagmaGlow && (terrainTile === 'mountain' || isCold || isCherry)) {
             ctx.fillStyle = 'rgba(226, 232, 240, 0.52)';
             for (let x = 0; x <= width; x += step * 2) {
               const ridge =
@@ -1018,13 +1114,15 @@ function useBiomeCanvasBackground(
       const bakedAnchorY = horizonY - Math.round(bakedSize * 0.18);
 
       const drawHorizontalMist = (alpha = 0.22) => {
-        const mistColor = isHellThemed
-          ? `rgba(251, 146, 60, ${alpha})`
-          : isEasternEurope
-            ? `rgba(216, 180, 254, ${alpha * 0.75})`
-            : isArid
-              ? `rgba(253, 224, 178, ${alpha * 0.85})`
-              : `rgba(203, 213, 225, ${alpha * 0.8})`;
+        const mistColor = realmSpec
+          ? `${realmSpec.accentHex}38`
+          : isHellThemed
+            ? `rgba(251, 146, 60, ${alpha})`
+            : isEasternEurope
+              ? `rgba(216, 180, 254, ${alpha * 0.75})`
+              : isArid
+                ? `rgba(253, 224, 178, ${alpha * 0.85})`
+                : `rgba(203, 213, 225, ${alpha * 0.8})`;
         const mistGrad = ctx.createLinearGradient(0, horizonY - 24, 0, horizonY + 12);
         mistGrad.addColorStop(0, 'rgba(0,0,0,0)');
         mistGrad.addColorStop(0.68, mistColor);
@@ -1036,14 +1134,57 @@ function useBiomeCanvasBackground(
       // Atmospheric haze behind midground landmarks
       drawHorizontalMist(0.2);
 
-      if (isHellCombatForTerrain(isHellThemed, terrainTile)) {
+      if (realmSpec) {
+        // Bespoke Outer Realm Skyline Landmark & Flanking Props
+        const rSz = Math.round(Math.max(92, Math.min(134, height * 0.27)));
+        const flankSz = Math.round(Math.max(62, height * 0.17));
+        if (realmKey === 'hell' || realmKey === 'xibalba') {
+          drawEnvProp('prop_volcanic_crag', width * 0.14 - flankSz * 0.5, horizonY - flankSz * 0.88, flankSz, flankSz, 0.92);
+          drawEnvProp('prop_volcanic_crag', width * 0.86 - flankSz * 0.5, horizonY - flankSz * 0.84, flankSz, flankSz, 0.92);
+        } else if (realmKey === 'niflheim' || realmKey === 'valhalla' || realmKey === 'winter_dark') {
+          drawEnvProp('prop_mountain_peak', width * 0.16 - flankSz * 0.5, horizonY - flankSz * 0.86, flankSz, flankSz, 0.86);
+          drawEnvProp('prop_boulder_snow', width * 0.84 - flankSz * 0.4, horizonY - flankSz * 0.75, Math.round(flankSz * 0.8), Math.round(flankSz * 0.8), 0.88);
+        } else if (realmKey === 'astral_archive' || realmKey === 'overvoid') {
+          drawEnvProp('struct_obelisk', width * 0.18 - flankSz * 0.45, horizonY - flankSz * 0.86, flankSz * 0.9, flankSz * 0.9, 0.82);
+          drawEnvProp('struct_obelisk', width * 0.82 - flankSz * 0.45, horizonY - flankSz * 0.86, flankSz * 0.9, flankSz * 0.9, 0.82);
+        } else if (realmKey === 'iron_wood' || realmKey === 'hunting_grounds' || realmKey === 'uluru') {
+          drawEnvProp(realmKey === 'uluru' ? 'prop_mesa_cliff' : 'tree_pine', width * 0.16 - flankSz * 0.5, horizonY - flankSz * 0.86, flankSz, flankSz, 0.88);
+          drawEnvProp(realmKey === 'uluru' ? 'prop_mesa_cliff' : 'tree_pine', width * 0.84 - flankSz * 0.5, horizonY - flankSz * 0.86, flankSz, flankSz, 0.88);
+        } else {
+          drawEnvProp('struct_forum', width * 0.17 - flankSz * 0.45, horizonY - flankSz * 0.86, flankSz * 0.9, flankSz * 0.9, 0.72);
+          drawEnvProp('struct_forum', width * 0.83 - flankSz * 0.45, horizonY - flankSz * 0.86, flankSz * 0.9, flankSz * 0.9, 0.72);
+        }
+        const realmGlow = ctx.createRadialGradient(
+          landmarkCenterX,
+          horizonY - rSz * 0.42,
+          6,
+          landmarkCenterX,
+          horizonY - rSz * 0.42,
+          rSz * 0.95
+        );
+        realmGlow.addColorStop(0, `${realmSpec.accentHex}3A`);
+        realmGlow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = realmGlow;
+        ctx.beginPath();
+        ctx.arc(landmarkCenterX, horizonY - rSz * 0.42, rSz * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+        if (realmSpec.landmarkKey) {
+          drawEnvProp(realmSpec.landmarkKey, landmarkCenterX - rSz * 0.5, horizonY - rSz * 0.9, rSz, rSz, 0.96);
+        }
+      } else if (isHellCombatForTerrain(isHellThemed, terrainTile)) {
         const cragSz = Math.round(Math.max(70, height * 0.2));
         drawEnvProp('prop_volcanic_crag', width * 0.14 - cragSz * 0.5, horizonY - cragSz * 0.88, cragSz, cragSz, 0.92);
         drawEnvProp('prop_volcanic_crag', width * 0.86 - cragSz * 0.5, horizonY - cragSz * 0.84, cragSz, cragSz, 0.92);
         if (terrainTile === 'gates_tartarus') {
-          drawBakedSpecialLandmark(ctx, 'gates_tartarus', landmarkCenterX, bakedAnchorY, bakedSize, flamePhase);
+          const gSz = Math.round(Math.max(88, Math.min(126, height * 0.25)));
+          if (!drawEnvProp('struct_gates_tartarus', landmarkCenterX - gSz * 0.5, horizonY - gSz * 0.9, gSz, gSz, 0.96)) {
+            drawBakedSpecialLandmark(ctx, 'gates_tartarus', landmarkCenterX, bakedAnchorY, bakedSize, flamePhase);
+          }
         } else if (terrainTile === 'portal') {
-          drawBakedSpecialLandmark(ctx, 'portal_hell', landmarkCenterX, bakedAnchorY, bakedSize, flamePhase);
+          const pSz = Math.round(Math.max(86, Math.min(124, height * 0.24)));
+          if (!drawEnvProp('struct_portal_hell', landmarkCenterX - pSz * 0.5, horizonY - pSz * 0.9, pSz, pSz, 0.96)) {
+            drawBakedSpecialLandmark(ctx, 'portal_hell', landmarkCenterX, bakedAnchorY, bakedSize, flamePhase);
+          }
         }
       } else if (isPort) {
         const seaTop = Math.round(horizonY * 0.56);
@@ -1086,11 +1227,21 @@ function useBiomeCanvasBackground(
       } else if (terrainTile === 'town') {
         const flankSz = Math.round(bakedSize * 0.78);
         const flankY = horizonY - Math.round(flankSz * 0.18);
-        drawBakedWorldBuilding(ctx, 'watchtower', width * 0.2, flankY, flankSz, biome, isNightFlag, flamePhase);
-        drawBakedWorldBuilding(ctx, 'cottage', width * 0.8, flankY, flankSz, biome, isNightFlag, flamePhase);
-        drawBakedTownStructure(ctx, landmarkCenterX, bakedAnchorY, bakedSize, biome, isNightFlag, flamePhase);
+        if (!drawEnvProp('bldg_watchtower', width * 0.2 - flankSz * 0.5, horizonY - flankSz * 0.9, flankSz, flankSz, 0.94)) {
+          drawBakedWorldBuilding(ctx, 'watchtower', width * 0.2, flankY, flankSz, biome, isNightFlag, flamePhase);
+        }
+        if (!drawEnvProp('bldg_cottage', width * 0.8 - flankSz * 0.5, horizonY - flankSz * 0.88, flankSz, flankSz, 0.94)) {
+          drawBakedWorldBuilding(ctx, 'cottage', width * 0.8, flankY, flankSz, biome, isNightFlag, flamePhase);
+        }
+        const townHdSz = Math.round(Math.max(92, Math.min(132, height * 0.26)));
+        if (!drawEnvProp('struct_town_citadel', landmarkCenterX - townHdSz * 0.5, horizonY - townHdSz * 0.9, townHdSz, townHdSz, 0.98)) {
+          drawBakedTownStructure(ctx, landmarkCenterX, bakedAnchorY, bakedSize, biome, isNightFlag, flamePhase);
+        }
       } else if (terrainTile === 'building') {
-        drawBakedWorldBuilding(ctx, 'citadel_keep', landmarkCenterX, bakedAnchorY, bakedSize, biome, isNightFlag, flamePhase);
+        const keepHdSz = Math.round(Math.max(88, Math.min(126, height * 0.25)));
+        if (!drawEnvProp('bldg_civic_keep', landmarkCenterX - keepHdSz * 0.5, horizonY - keepHdSz * 0.9, keepHdSz, keepHdSz, 0.96)) {
+          drawBakedWorldBuilding(ctx, 'citadel_keep', landmarkCenterX, bakedAnchorY, bakedSize, biome, isNightFlag, flamePhase);
+        }
       } else if (
         terrainTile === 'portal' ||
         terrainTile === 'astral_spire' ||
@@ -1098,7 +1249,17 @@ function useBiomeCanvasBackground(
         terrainTile === 'gates_tartarus' ||
         terrainTile === 'colosseum'
       ) {
-        drawBakedSpecialLandmark(ctx, terrainTile, landmarkCenterX, bakedAnchorY, bakedSize, flamePhase);
+        const specialHdMap: Record<string, HdEnvPropKey> = {
+          portal: 'struct_portal_aegean',
+          astral_spire: 'struct_astral_spire',
+          pale_bastion: 'struct_pale_bastion',
+          gates_tartarus: 'struct_gates_tartarus',
+          colosseum: 'struct_colosseum',
+        };
+        const spSz = Math.round(Math.max(88, Math.min(126, height * 0.25)));
+        if (!drawEnvProp(specialHdMap[terrainTile], landmarkCenterX - spSz * 0.5, horizonY - spSz * 0.9, spSz, spSz, 0.96)) {
+          drawBakedSpecialLandmark(ctx, terrainTile, landmarkCenterX, bakedAnchorY, bakedSize, flamePhase);
+        }
       } else if (
         terrainTile === 'stone_circle' ||
         terrainTile === 'labyrinth' ||
@@ -1155,7 +1316,10 @@ function useBiomeCanvasBackground(
         drawEnvProp('prop_mountain_peak', width * 0.24 - pkSz * 0.5, horizonY - pkSz * 0.86, pkSz, pkSz, 0.9);
         drawEnvProp('prop_boulder_snow', width * 0.76 - bldSz * 0.5, horizonY - bldSz * 0.86, bldSz, bldSz, 0.92);
       } else if (isEasternEurope) {
-        drawBakedWorldBuilding(ctx, 'citadel_keep', landmarkCenterX, bakedAnchorY, Math.round(bakedSize * 0.86), 'eastern_europe', isNightFlag, flamePhase);
+        const keepSz = Math.round(Math.max(78, Math.min(114, height * 0.22)));
+        if (!drawEnvProp('bldg_civic_keep', landmarkCenterX - keepSz * 0.5, horizonY - keepSz * 0.88, keepSz, keepSz, 0.86)) {
+          drawBakedWorldBuilding(ctx, 'citadel_keep', landmarkCenterX, bakedAnchorY, Math.round(bakedSize * 0.86), 'eastern_europe', isNightFlag, flamePhase);
+        }
       } else if (isAfrica) {
         // Great Pyramids horizon silhouettes with sunlit & shadowed faces
         const px = landmarkCenterX;
@@ -1175,7 +1339,10 @@ function useBiomeCanvasBackground(
         ctx.fillStyle = isDaytime ? '#5B3415' : '#3E200E';
         ctx.fill();
       } else if (isUk || biome === 'europe') {
-        drawBakedWorldBuilding(ctx, 'watchtower', landmarkCenterX, bakedAnchorY, Math.round(bakedSize * 0.8), biome, isNightFlag, flamePhase);
+        const wtSz = Math.round(Math.max(74, Math.min(108, height * 0.21)));
+        if (!drawEnvProp('bldg_watchtower', landmarkCenterX - wtSz * 0.5, horizonY - wtSz * 0.88, wtSz, wtSz, 0.86)) {
+          drawBakedWorldBuilding(ctx, 'watchtower', landmarkCenterX, bakedAnchorY, Math.round(bakedSize * 0.8), biome, isNightFlag, flamePhase);
+        }
       } else if (isAncientGreece) {
         drawEnvProp('struct_forum', landmarkCenterX - 46, horizonY - 82, 92, 92, 0.82);
       } else if (isSouthernEurope) {
@@ -1193,27 +1360,29 @@ function useBiomeCanvasBackground(
       }
 
       // 4. High-Detail Smoothed Arena Ground Plane & Biome/Stone Transitions
-      const floorStops = isHellThemed
-        ? ['#3A1115', '#21070A', '#0E0305']
-        : isPort
-          ? ['#614128', '#462D1A', '#29190E']
-          : isEasternEurope
-            ? ['#322B3B', '#221D29', '#141019']
-            : terrainTile === 'labyrinth' ||
-                terrainTile === 'forum' ||
-                terrainTile === 'stone_circle' ||
-                terrainTile === 'colosseum' ||
-                terrainTile === 'town' ||
-                terrainTile === 'building' ||
-                isFountain
-              ? ['#3F4856', '#2B323D', '#181D25']
-              : isAustralia
-                ? ['#7C3E26', '#562919', '#32160E']
-                : isArid
-                  ? ['#6B4B2E', '#4B331E', '#2B1D11']
-                  : isCold
-                    ? ['#354D61', '#243647', '#14202B']
-                    : ['#2D4A35', '#1E3324', '#111C15'];
+      const floorStops = realmSpec
+        ? realmSpec.floorStops
+        : isHellThemed
+          ? ['#3A1115', '#21070A', '#0E0305']
+          : isPort
+            ? ['#614128', '#462D1A', '#29190E']
+            : isEasternEurope
+              ? ['#322B3B', '#221D29', '#141019']
+              : terrainTile === 'labyrinth' ||
+                  terrainTile === 'forum' ||
+                  terrainTile === 'stone_circle' ||
+                  terrainTile === 'colosseum' ||
+                  terrainTile === 'town' ||
+                  terrainTile === 'building' ||
+                  isFountain
+                ? ['#3F4856', '#2B323D', '#181D25']
+                : isAustralia
+                  ? ['#7C3E26', '#562919', '#32160E']
+                  : isArid
+                    ? ['#6B4B2E', '#4B331E', '#2B1D11']
+                    : isCold
+                      ? ['#354D61', '#243647', '#14202B']
+                      : ['#2D4A35', '#1E3324', '#111C15'];
 
       const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
       floorGrad.addColorStop(0, floorStops[0]);
@@ -1222,7 +1391,7 @@ function useBiomeCanvasBackground(
       ctx.fillStyle = floorGrad;
       ctx.fillRect(0, horizonY, width, floorH);
 
-      if (isHellThemed) {
+      if (realmSpec?.hasMagmaGlow || (!realmSpec && isHellThemed)) {
         // Smoothed volcanic basalt + organic glowing ember veins
         const magmaGlow = ctx.createRadialGradient(
           width * 0.5,
@@ -1253,8 +1422,22 @@ function useBiomeCanvasBackground(
         ctx.restore();
       } else {
         // Crisp HD world-spec terrain pattern without mirror seams or giant stretched blocks
+        const effectiveFloorTile: TileType | undefined =
+          realmKey === 'niflheim'
+            ? 'tundra'
+            : realmKey === 'uluru'
+              ? 'red_outback'
+              : realmKey === 'xibalba'
+                ? 'ziggurat'
+                : realmKey === 'the_jade'
+                  ? 'pagoda'
+                  : realmKey === 'stonehenge'
+                    ? 'stone_circle'
+                    : realmKey === 'marble_pantheon'
+                      ? 'forum'
+                      : terrainTile;
         const arenaFloorPat = getHdTerrainPattern(
-          terrainTile === 'water' || terrainTile === 'port' ? 'road' : (terrainTile ?? 'meadow'),
+          effectiveFloorTile === 'water' || effectiveFloorTile === 'port' ? 'road' : (effectiveFloorTile ?? 'meadow'),
           ctx
         );
         if (arenaFloorPat) {
@@ -1266,10 +1449,25 @@ function useBiomeCanvasBackground(
               new DOMMatrix().translate(0, horizonY).scale(HD_TERRAIN_PATTERN_SCALE * 0.92, HD_TERRAIN_PATTERN_SCALE * 0.68)
             );
           }
-          ctx.globalAlpha = 0.62;
+          ctx.globalAlpha = realmSpec ? 0.36 : 0.62;
           ctx.fillStyle = arenaFloorPat;
           ctx.fillRect(0, horizonY, width, floorH);
           ctx.restore();
+        }
+        if (realmSpec?.hasAstralRings || realmSpec?.hasCavernVault) {
+          const realmFloorGlow = ctx.createRadialGradient(
+            width * 0.5,
+            horizonY + floorH * 0.45,
+            16,
+            width * 0.5,
+            horizonY + floorH * 0.45,
+            width * 0.46
+          );
+          realmFloorGlow.addColorStop(0, `${realmSpec.accentHex}2A`);
+          realmFloorGlow.addColorStop(0.65, `${realmSpec.accentHex}0D`);
+          realmFloorGlow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = realmFloorGlow;
+          ctx.fillRect(0, horizonY, width, floorH);
         }
       }
 
@@ -1382,23 +1580,37 @@ function useBiomeCanvasBackground(
         Math.min(92, width * 0.13),
         Math.min(22, floorH * 0.07),
         'rgba(148, 163, 184, 0.16)',
-        isHellThemed ? 'rgba(249, 115, 22, 0.09)' : 'rgba(255, 255, 255, 0.06)'
+        realmSpec
+          ? `${realmSpec.accentHex}1A`
+          : isHellThemed
+            ? 'rgba(249, 115, 22, 0.09)'
+            : 'rgba(255, 255, 255, 0.06)'
       );
       drawFootSpotlight(
         enemyStageX,
         footY,
         Math.min(104, width * 0.15),
         Math.min(25, floorH * 0.08),
-        isBoss || isRaid ? 'rgba(248, 113, 113, 0.22)' : 'rgba(148, 163, 184, 0.16)',
-        isBoss || isRaid ? 'rgba(220, 38, 38, 0.11)' : 'rgba(255, 255, 255, 0.05)'
+        realmSpec
+          ? `${realmSpec.accentHex}44`
+          : isBoss || isRaid
+            ? 'rgba(248, 113, 113, 0.22)'
+            : 'rgba(148, 163, 184, 0.16)',
+        realmSpec
+          ? `${realmSpec.accentHex}24`
+          : isBoss || isRaid
+            ? 'rgba(220, 38, 38, 0.11)'
+            : 'rgba(255, 255, 255, 0.05)'
       );
 
       // Boss / Raid Anti-Aliased Ritual Sigil on Enemy Side
-      if (isBoss || isRaid) {
+      if (isBoss || isRaid || realmSpec) {
         const pulse = prefersReducedMotion ? 0.42 : 0.28 + 0.18 * Math.sin(tickNow * 0.004);
-        const sigilCol = isRaid || isEasternEurope
-          ? `rgba(248, 113, 113, ${pulse.toFixed(2)})`
-          : `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+        const sigilCol = realmSpec
+          ? `${realmSpec.accentHex}70`
+          : isRaid || isEasternEurope
+            ? `rgba(248, 113, 113, ${pulse.toFixed(2)})`
+            : `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
         ctx.save();
         ctx.translate(enemyStageX, footY);
         ctx.scale(1, 0.26);
@@ -1485,7 +1697,7 @@ function useBiomeCanvasBackground(
       window.removeEventListener('resize', handleResize);
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
     };
-  }, [biome, terrainTile, isBoss, isRaid, timeOfDay, optReduceAnim, optVfxQuality, optDisableWeather, isBloodMoon, isHellThemed]);
+  }, [biome, terrainTile, isBoss, isRaid, timeOfDay, optReduceAnim, optVfxQuality, optDisableWeather, isBloodMoon, isHellThemed, realmKey]);
 
   return canvasRef;
 }
@@ -1498,6 +1710,7 @@ export function CombatArena({
   hero,
   entity,
   forgeEndgame,
+  outerRealmProgress,
   carryover,
   customEnemyTemplate,
   activeWeather: propWeather,
@@ -1516,7 +1729,14 @@ export function CombatArena({
   onUseBattleConsumable,
 }: CombatArenaProps) {
   const perfSettings = usePerformanceSettings();
+  const ascensionId = useMemo(() => getEffectiveAscensionId(hero), [hero]);
+  const isAscendedHero = Boolean(ascensionId);
   const isRaidEncounter = Boolean(entity.isRaid);
+  const effectiveEntityRaidTier = isRaidEncounter
+    ? isAscendedHero
+      ? Math.max(12, entity.raidTier ?? entity.tier ?? 1)
+      : (entity.raidTier ?? entity.tier)
+    : entity.tier;
   const raidDef = useMemo(
     () => (entity.isRaid ? RAID_BOSSES[entity.enemyId] ?? null : null),
     [entity.isRaid, entity.enemyId]
@@ -1526,6 +1746,17 @@ export function CombatArena({
   const [initialRaidState] = useState<PersistentRaidState | null>(() => {
     if (!entity.isRaid) return null;
     if (entity.raidState && entity.raidState.currentHp > 0) {
+      if (isAscendedHero && entity.raidState.tier < 12) {
+        const promoted = createInitialRaidState(entity.enemyId, 12, entity.raidState.raidIntensity ?? activeRaidIntensity);
+        const hpRatio = entity.raidState.maxHp > 0 ? entity.raidState.currentHp / entity.raidState.maxHp : 1;
+        return {
+          ...promoted,
+          currentHp: Math.max(1, Math.round(promoted.maxHp * hpRatio)),
+          totalDamageDealt: entity.raidState.totalDamageDealt,
+          attempts: entity.raidState.currentHp < entity.raidState.maxHp ? entity.raidState.attempts + 1 : entity.raidState.attempts,
+          lastUpdatedAt: Date.now(),
+        };
+      }
       return {
         ...entity.raidState,
         raidIntensity: entity.raidState.raidIntensity ?? activeRaidIntensity,
@@ -1536,12 +1767,15 @@ export function CombatArena({
         lastUpdatedAt: Date.now(),
       };
     }
-    return createInitialRaidState(entity.enemyId, entity.raidTier ?? entity.tier, activeRaidIntensity);
+    return createInitialRaidState(entity.enemyId, effectiveEntityRaidTier, activeRaidIntensity);
   });
   const bestiaryEntry =
     ENEMY_BESTIARY[entity.enemyId] ??
     CUSTOM_ENDGAME_BESTIARY[entity.enemyId] ??
-    getGauntletBossTemplateFallback(entity.enemyId);
+    getGauntletBossTemplateFallback(entity.enemyId) ??
+    (isImmortalEnemyId(entity.enemyId)
+      ? buildImmortalEnemyTemplate(entity.enemyId, isAscendedHero)
+      : undefined);
   const fallbackEnemyTemplate: EnemyTemplate = useMemo(
     () => ({
       id: entity.enemyId || 'unknown_foe',
@@ -1574,21 +1808,30 @@ export function CombatArena({
     if (entity.isRaid) {
       const scaled = scaleRaidBossForTier(
         entity.enemyId,
-        entity.raidTier ?? entity.tier,
+        effectiveEntityRaidTier,
         activeRaidIntensity
       );
       return initialRaidState ? { ...scaled, hp: initialRaidState.maxHp } : scaled;
     }
     return (
-      scaleRoamingEntity(entity, hero.tier) ??
-      scaleEnemyForHeroTier(baseEnemyTemplate, hero.tier, { biome: entity.biome })
+      scaleRoamingEntity(entity, hero.tier, { isAscended: isAscendedHero }) ??
+      scaleEnemyForHeroTier(baseEnemyTemplate, hero.tier, {
+        biome: entity.biome,
+        forceAscendedTier12: isAscendedHero && (Boolean(entity.isBoss) || Boolean(entity.isDungeonEncounter)),
+      })
     );
-  }, [customEnemyTemplate, entity, baseEnemyTemplate, hero.tier, initialRaidState, activeRaidIntensity]);
+  }, [customEnemyTemplate, entity, baseEnemyTemplate, hero.tier, initialRaidState, activeRaidIntensity, isAscendedHero, effectiveEntityRaidTier]);
   const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
   const regionInfo = BIOMES[entity.biome];
   const [rolledWeather] = useState<WeatherDefinition>(() => rollWeatherForBiome(entity.biome));
   const activeWeather = propWeather ?? rolledWeather;
-  const isInfiniteHpBoss = Boolean(raidDef?.isInfiniteHp || enemyTemplate.isInfiniteHp);
+  const immortalDef: ImmortalEncounterDef | null = useMemo(
+    () => (isImmortalEnemyId(enemyTemplate.id) ? IMMORTAL_ENCOUNTERS[enemyTemplate.id] : null),
+    [enemyTemplate.id]
+  );
+  const isInfiniteHpBoss = Boolean(
+    raidDef?.isInfiniteHp || enemyTemplate.isInfiniteHp || enemyTemplate.isImmortalTrial || immortalDef
+  );
   const isHellCombat = Boolean(raidDef?.isHellThemed || enemyTemplate.isHellThemed);
   const isMythicRaid = Boolean(isRaidEncounter && activeRaidIntensity === 'mythic');
   const computeEnrageMultiplier = (stacks: number): number => {
@@ -1629,16 +1872,23 @@ export function CombatArena({
       disableWeatherOverlays: perfSettings.disableWeatherOverlays,
     },
     isBloodMoonCombat,
-    isHellCombat
+    isHellCombat,
+    immortalDef?.realmKey
   );
-  const levelGapMods = useMemo(
-    () => computeLevelGapModifiers(hero.level, enemyTemplate.level),
-    [hero.level, enemyTemplate.level]
-  );
+  const levelGapMods = useMemo(() => {
+    const base = computeLevelGapModifiers(hero.level, enemyTemplate.level, { isAscendedHero });
+    if (ascensionId === 'monk_astral') {
+      return {
+        ...base,
+        statusResistPenalty: 0,
+        heroOutgoingMult: Math.max(1, base.heroOutgoingMult),
+      };
+    }
+    return base;
+  }, [hero.level, enemyTemplate.level, isAscendedHero, ascensionId]);
   const enemyAffinities = useMemo(() => getEnemyAffinities(enemyTemplate), [enemyTemplate]);
 
   const heroStats = useMemo(() => computeHeroTotalStats(hero, forgeEndgame), [hero, forgeEndgame]);
-  const ascensionId = useMemo(() => getEffectiveAscensionId(hero), [hero]);
   const ascensionDef = useMemo(() => getAscensionDef(ascensionId), [ascensionId]);
   const ascensionMasteryBonuses = useMemo(
     () => computeAscensionMasteryBonuses(hero, ascensionId),
@@ -1656,28 +1906,38 @@ export function CombatArena({
       return heroStats;
     }
     const hasDruidUltra = hasEquippedMythicTemplate(hero, 'ultra_warden_druid');
-    const bearDefBase = baseDruidForm === 'bear' ? 1.45 : hasDruidUltra ? 1.1575 : 1;
-    const bearWardBase = baseDruidForm === 'bear' ? 1.25 : hasDruidUltra ? 1.0875 : 1;
-    const wolfSpdBase = baseDruidForm === 'dire_wolf' ? 1.4 : hasDruidUltra ? 1.14 : 1;
-    const eagleSpdBase = baseDruidForm === 'storm_eagle' ? 1.15 : hasDruidUltra ? 1.0525 : 1;
-    const wolfCritBase = baseDruidForm === 'dire_wolf' ? 20 : hasDruidUltra ? 7 : 0;
+    const bearDefBase = baseDruidForm === 'bear' ? 1.55 : hasDruidUltra ? 1.1925 : 1;
+    const bearAtkBase = baseDruidForm === 'bear' ? 1.35 : hasDruidUltra ? 1.1225 : 1;
+    const bearWardBase = baseDruidForm === 'bear' ? 1.35 : hasDruidUltra ? 1.1225 : 1;
+    const wolfSpdBase = baseDruidForm === 'dire_wolf' ? 1.5 : hasDruidUltra ? 1.175 : 1;
+    const wolfAtkBase = baseDruidForm === 'dire_wolf' ? 1.25 : hasDruidUltra ? 1.0875 : 1;
+    const eagleSpdBase = baseDruidForm === 'storm_eagle' ? 1.3 : hasDruidUltra ? 1.105 : 1;
+    const eagleMagBase = baseDruidForm === 'storm_eagle' ? 1.3 : hasDruidUltra ? 1.105 : 1;
+    const wolfCritBase = baseDruidForm === 'dire_wolf' ? 28 : hasDruidUltra ? 10 : 0;
 
+    const baseAtk = heroStats.atk / (bearAtkBase * wolfAtkBase);
+    const baseMag = heroStats.mag / eagleMagBase;
     const baseDef = heroStats.def / bearDefBase;
     const baseWard = heroStats.ward / bearWardBase;
     const baseSpd = heroStats.spd / (wolfSpdBase * eagleSpdBase);
     const baseCrit = heroStats.crit - wolfCritBase;
 
-    const bearDefNext = combatDruidForm === 'bear' ? 1.45 : hasDruidUltra ? 1.1575 : 1;
-    const bearWardNext = combatDruidForm === 'bear' ? 1.25 : hasDruidUltra ? 1.0875 : 1;
-    const wolfSpdNext = combatDruidForm === 'dire_wolf' ? 1.4 : hasDruidUltra ? 1.14 : 1;
-    const eagleSpdNext = combatDruidForm === 'storm_eagle' ? 1.15 : hasDruidUltra ? 1.0525 : 1;
-    const wolfCritNext = combatDruidForm === 'dire_wolf' ? 20 : hasDruidUltra ? 7 : 0;
+    const bearDefNext = combatDruidForm === 'bear' ? 1.55 : hasDruidUltra ? 1.1925 : 1;
+    const bearAtkNext = combatDruidForm === 'bear' ? 1.35 : hasDruidUltra ? 1.1225 : 1;
+    const bearWardNext = combatDruidForm === 'bear' ? 1.35 : hasDruidUltra ? 1.1225 : 1;
+    const wolfSpdNext = combatDruidForm === 'dire_wolf' ? 1.5 : hasDruidUltra ? 1.175 : 1;
+    const wolfAtkNext = combatDruidForm === 'dire_wolf' ? 1.25 : hasDruidUltra ? 1.0875 : 1;
+    const eagleSpdNext = combatDruidForm === 'storm_eagle' ? 1.3 : hasDruidUltra ? 1.105 : 1;
+    const eagleMagNext = combatDruidForm === 'storm_eagle' ? 1.3 : hasDruidUltra ? 1.105 : 1;
+    const wolfCritNext = combatDruidForm === 'dire_wolf' ? 28 : hasDruidUltra ? 10 : 0;
 
+    const atk = Math.round(baseAtk * bearAtkNext * wolfAtkNext);
+    const mag = Math.round(baseMag * eagleMagNext);
     const def = Math.round(baseDef * bearDefNext);
     const ward = Math.round(baseWard * bearWardNext);
     const spd = Math.round(baseSpd * wolfSpdNext * eagleSpdNext);
     const crit = Math.min(98, Math.max(5, baseCrit + wolfCritNext));
-    return { ...heroStats, def, spd, crit, ward };
+    return { ...heroStats, atk, mag, def, spd, crit, ward };
   }, [ascensionId, baseDruidForm, combatDruidForm, hero, heroStats]);
   const maxHeroResource = combatHeroStats.maxResource;
   const runeBonuses = useMemo(
@@ -2204,30 +2464,42 @@ export function CombatArena({
       ? (hasUltraMonkAstral ? 4.0 : 2.5) * (1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100)
       : 1) *
     (ascensionId === 'warrior_dreadnought' ? 1.25 : 1) *
-    (ascensionId === 'warden_spirit' ? 1.15 : 1) *
+    (ascensionId === 'warden_spirit' ? 1.35 : 1) *
     (ascensionId === 'warden_druid' && (combatDruidForm === 'bear' || hasUltraWardenDruid)
       ? combatDruidForm === 'bear'
-        ? 1.25
-        : 1.0875
+        ? 1.35
+        : 1.1225
       : 1);
   const isWardForbidden = ascensionId === 'warrior_berserker';
+  const isCrimsonLord = ascensionId === 'blood_mage_crimson_lord';
   const maxHeroWard = isWardForbidden
     ? 0
     : Math.max(
         25,
         Math.round(
-          (Math.round(effectiveHeroMaxHp * 0.45 * lineageProf.wardPotencyMultiplier * tierWardScale * ascHpWardMult) +
+          ((isCrimsonLord ? 45000 : 0) +
+            Math.round(effectiveHeroMaxHp * 0.45 * lineageProf.wardPotencyMultiplier * tierWardScale * ascHpWardMult) +
             combatHeroStats.ward) *
             (1 + ((gauntletBlessings?.maxWardPct ?? 0) + ascensionMasteryBonuses.wardPct) / 100)
         )
       );
-  const crimsonLordWardCap = Math.max(maxHeroWard, Math.round(effectiveHeroMaxHp * 0.65));
+  const crimsonLordWardMitigationPct = isCrimsonLord
+    ? Math.min(
+        75,
+        Math.round(
+          55 +
+            Math.max(0, (lineageProf.wardPotencyMultiplier - 1) * 20) +
+            Math.min(15, (ascensionMasteryBonuses.wardPct ?? 0) * 0.25)
+        )
+      )
+    : 0;
   const hemorrhagicWardCap = Math.max(maxHeroWard, Math.round(effectiveHeroMaxHp * 0.85));
-  const clampHeroWardForCap = (val: number, _prevWard?: number) => {
+  const clampHeroWardForCap = (val: number, prevWard?: number) => {
     if (isWardForbidden || maxHeroWard <= 0) return 0;
     const rounded = Math.max(0, Math.round(val));
-    if (ascensionId === 'blood_mage_crimson_lord') {
-      return Math.min(crimsonLordWardCap, rounded);
+    if (isCrimsonLord) {
+      const ceiling = Math.max(maxHeroWard, prevWard ?? heroWardRef.current);
+      return Math.min(ceiling, rounded);
     }
     if (astralBonuses.hasHemorrhagicPact) {
       return Math.min(hemorrhagicWardCap, rounded);
@@ -2258,7 +2530,7 @@ export function CombatArena({
         0.35 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100
       );
       const converted = Math.round(rawOverheal * overhealRate);
-      const nextWard = Math.min(crimsonLordWardCap, currentWard + converted);
+      const nextWard = clampHeroWardForCap(currentWard + converted, currentWard);
       return {
         nextHp,
         nextWard,
@@ -2271,7 +2543,12 @@ export function CombatArena({
   const [heroWard, setHeroWard] = useState<number>(() => {
     if (isWardForbidden || maxHeroWard <= 0) return 0;
     if (carryover && typeof carryover.ward === 'number') {
-      return clampHeroWardForCap(carryover.ward, carryover.ward);
+      return isCrimsonLord
+        ? Math.max(0, Math.round(carryover.ward))
+        : clampHeroWardForCap(carryover.ward, carryover.ward);
+    }
+    if (isCrimsonLord) {
+      return maxHeroWard;
     }
     const gearMythicWard =
       regionalMythicBonuses.wardShieldPct > 0
@@ -2331,7 +2608,7 @@ export function CombatArena({
     const spawnedNames: string[] = [];
 
     if (ascensionId === 'warden_spirit') {
-      const stagMaxHp = Math.max(80, Math.round(hero.maxHp * 0.52));
+      const stagMaxHp = Math.max(120, Math.round(hero.maxHp * 0.9));
       companions.push({
         uid: `start-ancestral-spirit-stag-${Math.random().toString(36).slice(2, 6)}`,
         specId: 'ancestral_spirit_stag',
@@ -2341,25 +2618,25 @@ export function CombatArena({
         role: 'guardian',
         hp: stagMaxHp,
         maxHp: stagMaxHp,
-        powerMultiplier: 1.55,
-        guardSharePct: 0.14,
-        auraStat: { stat: 'def', pct: 14 },
-        summonCritBonusPct: 12,
+        powerMultiplier: 2.1,
+        guardSharePct: 0.2,
+        auraStat: { stat: 'mag', pct: 20 },
+        summonCritBonusPct: 18,
         aiToolkit: [
           {
             id: 'stag_antler_lance',
             name: 'Astral Antler Lance',
             roleTag: 'assault',
-            powerMult: 1.15,
+            powerMult: 1.55,
             elementOverride: 'astral',
           },
           {
             id: 'stag_grove_mend',
             name: 'Ancestral Grove Mend',
             roleTag: 'bolster',
-            powerMult: 0.65,
-            healHeroPct: 0.08,
-            wardGainPct: 0.1,
+            powerMult: 0.95,
+            healHeroPct: 0.1,
+            wardGainPct: 0.16,
           },
         ],
       });
@@ -2669,6 +2946,14 @@ export function CombatArena({
   const shadowDecoysRef = useRef<number>(0);
   const [reaveCharge, setReaveCharge] = useState<number>(0);
   const reaveChargeRef = useRef<number>(0);
+  const [crimsonWardCharge, setCrimsonWardCharge] = useState<number>(0);
+  const crimsonWardChargeRef = useRef<number>(0);
+  const [crimsonBleedTickTurns, setCrimsonBleedTickTurns] = useState<number>(0);
+  const crimsonBleedTickTurnsRef = useRef<number>(0);
+  const lastCrimsonBleedTurnRef = useRef<number>(-1);
+  const lastCrimsonDetonationTurnRef = useRef<number>(-1);
+  const [crimsonSelfStunActive, setCrimsonSelfStunActive] = useState<boolean>(false);
+  const crimsonSelfStunRef = useRef<boolean>(false);
   const [statusImmuneTurns, setStatusImmuneTurns] = useState<number>(0);
   const statusImmuneTurnsRef = useRef<number>(0);
   const skipImmuneDecrementRef = useRef<boolean>(false);
@@ -2686,6 +2971,22 @@ export function CombatArena({
     reaveChargeRef.current = clamped;
     setReaveCharge(clamped);
     return clamped;
+  };
+  const syncCrimsonWardCharge = (val: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(val)));
+    crimsonWardChargeRef.current = clamped;
+    setCrimsonWardCharge(clamped);
+    return clamped;
+  };
+  const syncCrimsonBleedTickTurns = (val: number) => {
+    const next = Math.max(0, Math.round(val));
+    crimsonBleedTickTurnsRef.current = next;
+    setCrimsonBleedTickTurns(next);
+    return next;
+  };
+  const syncCrimsonSelfStun = (active: boolean) => {
+    crimsonSelfStunRef.current = active;
+    setCrimsonSelfStunActive(active);
   };
 
   // Sword-Dancer ("Soul-Forged Edge") & Combat Meditate State + Live Refs
@@ -2792,7 +3093,9 @@ export function CombatArena({
         : null,
     [hasCrossbowEquipped, enemyStatusList, hero.archetype]
   );
-  const heroIsStunned = ascensionId !== 'warrior_dreadnought' && heroStatuses.includes('stunned');
+  const heroIsStunned =
+    crimsonSelfStunActive ||
+    (ascensionId !== 'warrior_dreadnought' && heroStatuses.includes('stunned'));
 
   const heroHpRef = useRef(heroHp);
   const heroWardRef = useRef(heroWard);
@@ -2876,6 +3179,7 @@ export function CombatArena({
   const beelzebubReckoningRef = useRef<BeelzebubReckoningResult | null>(null);
   const defeatResolvedRef = useRef(false);
   const cheatDeathUsedRef = useRef(false);
+  const unyieldingPillarUsedRef = useRef(false);
   const [droppedLoot, setDroppedLoot] = useState<LootItemInstance[]>([]);
   const [droppedConsumables, setDroppedConsumables] = useState<ConsumableDrops>({
     healthPotions: 0,
@@ -3862,20 +4166,23 @@ export function CombatArena({
 
   const effectiveEnemyStats = useMemo(() => {
     const raidEnrageMult = raidState ? computeEnrageMultiplier(raidState.enrageStacks) : 1;
+    const raidMissingHpMult = isRaidEncounter
+      ? computeRaidMissingHpDamageMultiplier(enemyHp, enemyTemplate.hp, enemyTemplate.tier, isInfiniteHpBoss)
+      : 1;
     const raidPhaseMult = activeRaidPhase?.atkMult ?? 1;
     const raidSpdBonus =
       (activeRaidPhase?.spdBonus ?? 0) + (raidState ? computeEnrageSpdBonus(raidState.enrageStacks) : 0);
     return computeModifiedCombatStats(
       {
-        atk: Math.round(enemyTemplate.atk * raidPhaseMult * raidEnrageMult),
-        mag: Math.round(enemyTemplate.mag * raidPhaseMult * raidEnrageMult),
+        atk: Math.round(enemyTemplate.atk * raidPhaseMult * raidEnrageMult * raidMissingHpMult),
+        mag: Math.round(enemyTemplate.mag * raidPhaseMult * raidEnrageMult * raidMissingHpMult),
         def: enemyTemplate.def,
         spd: enemyTemplate.spd + (activeBossPhase?.spdBoost ?? 0) + raidSpdBonus,
-        crit: 8,
+        crit: isMythicRaid ? 20 : isRaidEncounter ? 12 : 8,
       },
       enemyStatMods
     );
-  }, [enemyTemplate, activeBossPhase, activeRaidPhase, raidState, enemyStatMods, isInfiniteHpBoss]);
+  }, [enemyTemplate, enemyHp, activeBossPhase, activeRaidPhase, raidState, enemyStatMods, isInfiniteHpBoss, isRaidEncounter, isMythicRaid]);
 
   type CombatModifierDisplayBadge = {
     id: string;
@@ -4016,13 +4323,31 @@ export function CombatArena({
     }
 
     if (ascensionDef) {
+      const isCrimsonAsc = ascensionDef.id === 'blood_mage_crimson_lord';
       buffs.push({
         id: `ascension_passive_${ascensionDef.id}`,
         polarity: 'buff',
         isPermanent: true,
         symbolText: 'ASC',
-        badgeText: `${ascensionDef.name.toUpperCase()} · ∞`,
-        tooltip: `${ascensionDef.tagline}`,
+        badgeText: isCrimsonAsc
+          ? `CRIMSON LORD · ${crimsonLordWardMitigationPct}% MIT`
+          : `${ascensionDef.name.toUpperCase()} · ∞`,
+        tooltip: isCrimsonAsc
+          ? `Blood-Ward (${maxHeroWard.toLocaleString()} baseline: 45k + Max HP/Ward scaling) mitigates ${crimsonLordWardMitigationPct}% of attacks into Bleed, absorbs all Bleed DoTs to restore/over-extend Ward, and detonates at 100% Charge for 100,000 × ${Math.max(1, crimsonBleedTickTurns)}T dmg. Low HP scales Spell Power & Crit DMG up to +100%; Health Potions sealed.`
+          : `${ascensionDef.tagline}`,
+      });
+    }
+    if (isCrimsonLord) {
+      const overExt = Math.max(0, heroWard - maxHeroWard);
+      const pendingDet = 100000 * Math.max(1, crimsonBleedTickTurns);
+      buffs.push({
+        id: 'crimson_blood_ward_charge',
+        polarity: 'buff',
+        isPermanent: true,
+        symbolText: `${crimsonWardCharge}%`,
+        badgeText: `BLOOD-WARD ${crimsonWardCharge}% · ${crimsonBleedTickTurns}T BLEED${overExt > 0 ? ` · +${overExt.toLocaleString()} OVER-EXT` : ''}`,
+        tooltip: `Blood-Ward Charge ${crimsonWardCharge}% (0–100%). Bleed ticks recorded: ${crimsonBleedTickTurns} turn(s) before cast/round start. At 100%, auto-detonates for ${pendingDet.toLocaleString()} (100k × ${Math.max(1, crimsonBleedTickTurns)}T), resets Blood-Ward & Charge to 0, inflicts 1T Self-Stun & 2T Enemy Stun (both ignore stun immunity).`,
+        statusIcon: 'shielded',
       });
     }
     if (statusImmuneTurns > 0) {
@@ -4156,6 +4481,18 @@ export function CombatArena({
       });
     }
 
+    if (crimsonSelfStunActive) {
+      debuffs.push({
+        id: 'crimson_blood_ward_self_stun',
+        polarity: 'debuff',
+        isPermanent: false,
+        symbolText: 'STN',
+        badgeText: 'CRIMSON SELF-STUN · 1T',
+        tooltip: 'Blood-Ward Detonation Recoil: Stunned for 1 turn (ignores stun immunity).',
+        statusIcon: 'stunned',
+      });
+    }
+
     if (heroEchoSilencedTurns > 0) {
       debuffs.push({
         id: 'hero_echo_silenced',
@@ -4277,6 +4614,12 @@ export function CombatArena({
     hasNightShadowBoost,
     hasWarriorStrideBoost,
     hasMageBrewBoost,
+    isCrimsonLord,
+    crimsonLordWardMitigationPct,
+    crimsonWardCharge,
+    crimsonBleedTickTurns,
+    crimsonSelfStunActive,
+    heroWard,
   ]);
 
   const enemyBuffDebuffView = useMemo(() => {
@@ -4325,16 +4668,45 @@ export function CombatArena({
         tooltip: 'Mythic Bloodlust: Speed doubled and feral fury unlocked below 25% HP.',
       });
     }
+    if (isRaidEncounter && !isInfiniteHpBoss) {
+      const missingMult = computeRaidMissingHpDamageMultiplier(
+        enemyHp,
+        enemyTemplate.hp,
+        enemyTemplate.tier,
+        isInfiniteHpBoss
+      );
+      if (missingMult > 1.02) {
+        const bonusPct = Math.round((missingMult - 1) * 100);
+        buffs.push({
+          id: 'enemy_raid_desperation',
+          polarity: 'buff',
+          isPermanent: true,
+          symbolText: 'DSP',
+          badgeText: `BLOODIED +${bonusPct}% DMG`,
+          tooltip: `Raid Boss Fury: As Health drops, offensive power escalates dynamically (+${bonusPct}% ATK/MAG).`,
+        });
+      }
+    }
     if (raidState && raidState.enrageStacks > 0) {
       const enrageBonusPct = Math.round((computeEnrageMultiplier(raidState.enrageStacks) - 1) * 100);
       const enrageSpd = computeEnrageSpdBonus(raidState.enrageStacks);
+      const enragePct = !isInfiniteHpBoss ? computeRaidEnragePct(raidState.enrageStacks) : null;
       buffs.push({
         id: 'enemy_raid_enrage',
         polarity: 'buff',
         isPermanent: true,
         symbolText: 'ENR',
-        badgeText: `ENRAGE ×${raidState.enrageStacks} (+${enrageBonusPct}% DMG)`,
-        tooltip: `${isInfiniteHpBoss ? `Infernal Enrage (turns & damage): +${enrageBonusPct}% Attack/Magic, +${enrageSpd} Speed, and Hellfire Pierce bypasses Wards & DR.` : `Raid Enrage: +${enrageBonusPct}% Attack/Magic and +${enrageSpd} Speed.`}`,
+        badgeText:
+          enragePct !== null
+            ? `ENRAGE ${enragePct}%${enragePct >= 100 ? ' · ONE-SHOT' : ` (+${enrageBonusPct}% DMG)`}`
+            : `ENRAGE ×${raidState.enrageStacks} (+${enrageBonusPct}% DMG)`,
+        tooltip: `${
+          isInfiniteHpBoss
+            ? `Infernal Enrage (turns & damage): +${enrageBonusPct}% Attack/Magic, +${enrageSpd} Speed, and Hellfire Pierce bypasses Wards & DR.`
+            : enragePct !== null && enragePct >= 100
+              ? `100% ENRAGED: Any landed hit is a guaranteed lethal ONE-SHOT unless negated by a Last Stand perk.`
+              : `Raid Enrage (${enragePct ?? 0}%): +${enrageBonusPct}% Attack/Magic and +${enrageSpd} Speed. At 100% (${RAID_FULL_ENRAGE_STACKS} stacks), landed hits One-Shot!`
+        }`,
       });
     }
     if (activeRaidPhase && activeRaidPhase.atkMult > 1) {
@@ -4491,6 +4863,17 @@ export function CombatArena({
       } else if (postWardDmg === 0) {
         spawnPopup('enemy', `WARD -${wardAbsorbed}`, '#34D399');
       }
+    }
+
+    if (isInfiniteHpBoss && (!entity.isRaid || !raidDef || !raidStateRef.current)) {
+      return {
+        nextEnemyHp: enemyTemplate.hp,
+        actualBossDmg: postWardDmg,
+        minionDmg: 0,
+        gateDmg: 0,
+        wardAbsorbed,
+        phaseTriggered: null,
+      };
     }
 
     if (!entity.isRaid || !raidDef || !raidStateRef.current) {
@@ -4699,11 +5082,14 @@ export function CombatArena({
         spawnPopup('hero', `+${nextSetHp - heroHpRef.current || setHeal} OAK MEND`, '#34D399');
       }
       if (!isWardForbidden && maxHeroWard > 0 && ascensionId === 'blood_mage_crimson_lord' && overhealOak > 0) {
-        const nextBloodWard = curWard + overhealOak;
-        curWard = nextBloodWard;
-        heroWardRef.current = nextBloodWard;
-        setHeroWard(nextBloodWard);
-        spawnPopup('hero', `+${overhealOak} BLOOD-WARD`, '#FB7185');
+        const nextBloodWard = clampHeroWardForCap(curWard + overhealOak, curWard);
+        const gainedOakWard = Math.max(0, nextBloodWard - curWard);
+        if (gainedOakWard > 0) {
+          curWard = nextBloodWard;
+          heroWardRef.current = nextBloodWard;
+          setHeroWard(nextBloodWard);
+          spawnPopup('hero', `+${gainedOakWard} BLOOD-WARD`, '#FB7185');
+        }
       }
     }
 
@@ -4873,29 +5259,49 @@ export function CombatArena({
   };
 
   const tryTriggerMythicCheatDeath = (
-    currentWardHint: number
+    currentWardHint: number,
+    options?: { ignoreLastStand?: boolean }
   ): { survived: boolean; hp: number; ward: number } => {
-    if (regionalMythicBonuses.cheatDeathWardPct <= 0 || cheatDeathUsedRef.current) {
+    if (options?.ignoreLastStand) {
       return { survived: false, hp: 0, ward: currentWardHint };
     }
-    cheatDeathUsedRef.current = true;
-    const revivedHp = Math.max(1, Math.round(hero.maxHp * 0.15));
-    const wardBoost = Math.round(maxHeroWard * (regionalMythicBonuses.cheatDeathWardPct / 100));
-    const nextWardVal = clampHeroWardForCap(Math.max(0, currentWardHint) + wardBoost, currentWardHint);
-    setHeroHp(revivedHp);
-    setHeroWard(nextWardVal);
-    setHeroGuardTurns((g) => Math.max(g, 1));
-    soundFx.playObelisk();
-    triggerHeroAnim('guard', '#FBBF24', 560);
-    spawnCombatFx('hero', 'synergy', '#FBBF24');
-    spawnPopup('hero', `IMMORTAL AEGIS! +${revivedHp} HP`, '#FDE68A');
-    appendLog({
-      kind: 'synergy',
-      action: 'Mythic Immortal Aegis',
-      heal: revivedHp,
-      detail: `Mythic Cheat-Death intervenes! ${hero.name} defies death at ${revivedHp} HP, surges +${wardBoost} Ward, and gains 1T Guard!`,
-    });
-    return { survived: true, hp: revivedHp, ward: nextWardVal };
+    if (regionalMythicBonuses.cheatDeathWardPct > 0 && !cheatDeathUsedRef.current) {
+      cheatDeathUsedRef.current = true;
+      const revivedHp = Math.max(1, Math.round(hero.maxHp * 0.15));
+      const wardBoost = Math.round(maxHeroWard * (regionalMythicBonuses.cheatDeathWardPct / 100));
+      const nextWardVal = clampHeroWardForCap(Math.max(0, currentWardHint) + wardBoost, currentWardHint);
+      setHeroHp(revivedHp);
+      setHeroWard(nextWardVal);
+      setHeroGuardTurns((g) => Math.max(g, 1));
+      soundFx.playObelisk();
+      triggerHeroAnim('guard', '#FBBF24', 560);
+      spawnCombatFx('hero', 'synergy', '#FBBF24');
+      spawnPopup('hero', `IMMORTAL AEGIS! +${revivedHp} HP`, '#FDE68A');
+      appendLog({
+        kind: 'synergy',
+        action: 'Mythic Immortal Aegis (Last Stand)',
+        heal: revivedHp,
+        detail: `Last Stand intervenes! ${hero.name} defies death at ${revivedHp} HP, surges +${wardBoost} Ward, and gains 1T Guard!`,
+      });
+      return { survived: true, hp: revivedHp, ward: nextWardVal };
+    }
+    if (hero.archetype === 'warrior' && hero.tier >= 5 && !unyieldingPillarUsedRef.current) {
+      unyieldingPillarUsedRef.current = true;
+      setHeroHp(1);
+      setHeroGuardTurns((g) => Math.max(g, 1));
+      soundFx.playObelisk();
+      triggerHeroAnim('guard', '#D97706', 560);
+      spawnCombatFx('hero', 'synergy', '#F59E0B');
+      spawnPopup('hero', 'UNYIELDING PILLAR! (1 HP)', '#FDE68A');
+      appendLog({
+        kind: 'synergy',
+        action: 'Unyielding Pillar (Last Stand)',
+        heal: 1,
+        detail: `Warrior Tier 5 Last Stand triggers! ${hero.name} refuses to fall and endures with 1 HP and 1T Guard!`,
+      });
+      return { survived: true, hp: 1, ward: currentWardHint };
+    }
+    return { survived: false, hp: 0, ward: currentWardHint };
   };
 
   const getSkillCostInHeroResource = (skill: SkillDefinition) => {
@@ -4931,16 +5337,21 @@ export function CombatArena({
     id: StatusEffectId,
     options?: { ignoresStunResistance?: boolean }
   ): { allowed: boolean; popupLabel?: string } => {
-    if (id === 'stunned' && isRaidEncounter && !options?.ignoresStunResistance) {
+    const astralIgnoresAllRes = ascensionId === 'monk_astral';
+    if (id === 'stunned' && isRaidEncounter && !options?.ignoresStunResistance && !astralIgnoresAllRes) {
       return { allowed: false, popupLabel: 'RAID STUN IMMUNE' };
     }
-    if (enemyAffinities.statusImmunities.includes(id)) {
+    if (
+      !astralIgnoresAllRes &&
+      !(id === 'stunned' && options?.ignoresStunResistance) &&
+      enemyAffinities.statusImmunities.includes(id)
+    ) {
       return {
         allowed: false,
         popupLabel: `${STATUS_EFFECT_CATALOG[id].label.toUpperCase()} IMMUNE`,
       };
     }
-    if (isMythicRaid && !options?.ignoresStunResistance && Math.random() < 0.22) {
+    if (!astralIgnoresAllRes && isMythicRaid && !options?.ignoresStunResistance && Math.random() < 0.22) {
       return {
         allowed: false,
         popupLabel: 'MYTHIC RESIST',
@@ -4972,9 +5383,10 @@ export function CombatArena({
         : durBonus > 0
           ? STATUS_EFFECT_CATALOG[id].defaultDuration + durBonus
           : undefined;
-    const resolvedDuration = isMythicRaid
-      ? Math.max(1, Math.min(2, rawDuration ?? STATUS_EFFECT_CATALOG[id].defaultDuration))
-      : rawDuration;
+    const resolvedDuration =
+      isMythicRaid && !(id === 'stunned' && options?.ignoresStunResistance)
+        ? Math.max(1, Math.min(2, rawDuration ?? STATUS_EFFECT_CATALOG[id].defaultDuration))
+        : rawDuration;
     return upsertActiveStatus(list, id, hero.level, resolvedDuration);
   };
 
@@ -4995,6 +5407,155 @@ export function CombatArena({
       spawnPopup('hero', `+${added} ${label}`, '#FB7185');
     }
     return added;
+  };
+
+  const absorbBleedIntoCrimsonBloodWard = (args: {
+    bleedDamage: number;
+    source: 'self_bleed' | 'enemy_bleed' | 'converted_attack';
+    sourceLabel: string;
+    currentWard: number;
+    currentEnemyHp: number;
+    currentEnemyStatuses: ActiveStatusEffect[];
+    currentHeroStatuses: ActiveStatusEffect[];
+  }): {
+    nextWard: number;
+    nextEnemyHp: number;
+    nextEnemyStatuses: ActiveStatusEffect[];
+    nextHeroStatuses: ActiveStatusEffect[];
+    detonated: boolean;
+    detonationDmg: number;
+    wardAdded: number;
+    overExtendedAmt: number;
+  } => {
+    if (!isCrimsonLord || isWardForbidden || args.bleedDamage <= 0) {
+      return {
+        nextWard: args.currentWard,
+        nextEnemyHp: args.currentEnemyHp,
+        nextEnemyStatuses: args.currentEnemyStatuses,
+        nextHeroStatuses: args.currentHeroStatuses,
+        detonated: false,
+        detonationDmg: 0,
+        wardAdded: 0,
+        overExtendedAmt: 0,
+      };
+    }
+
+    const bleedWardMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100;
+    const absorbAmt = Math.max(1, Math.round(args.bleedDamage * bleedWardMult));
+    const prevWard = Math.max(0, args.currentWard);
+    const nextWardBeforeDet = prevWard + absorbAmt;
+    const overExtendedAmt = Math.max(0, nextWardBeforeDet - Math.max(maxHeroWard, prevWard));
+
+    heroWardRef.current = nextWardBeforeDet;
+    setHeroWard(nextWardBeforeDet);
+
+    const activeTurn = turnNumberRef.current;
+    if (lastCrimsonBleedTurnRef.current !== activeTurn) {
+      lastCrimsonBleedTurnRef.current = activeTurn;
+      syncCrimsonBleedTickTurns(crimsonBleedTickTurnsRef.current + 1);
+    }
+
+    const chargeEfficiencyMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0) / 100;
+    const rawBaseCharge =
+      args.source === 'converted_attack'
+        ? Math.max(20, Math.min(45, Math.round(18 + (absorbAmt / Math.max(1, maxHeroWard)) * 100)))
+        : Math.max(25, Math.min(50, Math.round(22 + (absorbAmt / Math.max(1, maxHeroWard)) * 100)));
+    const chargeGain = Math.max(1, Math.round(rawBaseCharge * chargeEfficiencyMult));
+    const nextCharge = syncCrimsonWardCharge(crimsonWardChargeRef.current + chargeGain);
+
+    if (nextCharge < 100) {
+      const isOverExtended = nextWardBeforeDet > maxHeroWard;
+      const totalOverBaseline = Math.max(0, nextWardBeforeDet - maxHeroWard);
+      spawnPopup(
+        'hero',
+        isOverExtended
+          ? `+${absorbAmt.toLocaleString()} BLOOD-WARD (OVER-EXT) · ${nextCharge}%`
+          : `+${absorbAmt.toLocaleString()} BLOOD-WARD · ${nextCharge}%`,
+        '#E11D48'
+      );
+      appendLog({
+        kind: 'synergy',
+        action: `Blood-Ward · ${args.sourceLabel}`,
+        detail: `Blood-Ward absorbs ${absorbAmt.toLocaleString()} ${args.sourceLabel} damage (Blood-Ward ${nextWardBeforeDet.toLocaleString()}${isOverExtended ? `, +${totalOverBaseline.toLocaleString()} Over-Extended` : ''}), charging Blood-Ward to ${nextCharge}% (${crimsonBleedTickTurnsRef.current} Bleed-tick turn${crimsonBleedTickTurnsRef.current === 1 ? '' : 's'}).`,
+      });
+      return {
+        nextWard: nextWardBeforeDet,
+        nextEnemyHp: args.currentEnemyHp,
+        nextEnemyStatuses: args.currentEnemyStatuses,
+        nextHeroStatuses: args.currentHeroStatuses,
+        detonated: false,
+        detonationDmg: 0,
+        wardAdded: absorbAmt,
+        overExtendedAmt,
+      };
+    }
+
+    const tickTurnsForDetonation = Math.max(1, crimsonBleedTickTurnsRef.current);
+    const detDmg = 100000 * tickTurnsForDetonation;
+    const detRes = applyIncomingDamageToEnemy(detDmg, args.currentEnemyHp, true, {
+      allowEnemySummonIntercept: false,
+    });
+    const postDetEnemyHp = detRes.nextEnemyHp;
+    enemyHpRef.current = postDetEnemyHp;
+    setEnemyHp(postDetEnemyHp);
+    setDamageDealt((d) => d + detDmg);
+
+    soundFx.playTrueDamageFinisher();
+    triggerEnemyAnim('magic-hit', '#DC2626', 620);
+    triggerCritScreenShake(detDmg, true, '#DC2626', true);
+    spawnCombatFx(
+      'enemy',
+      'synergy',
+      '#DC2626',
+      'blood',
+      {
+        text: `BLOOD-WARD DETONATION -${detDmg.toLocaleString()} (${tickTurnsForDetonation}T)`,
+        color: '#FCA5A5',
+        popupKind: 'synergy',
+      },
+      0,
+      { variant: 'nova_eruption' }
+    );
+
+    heroWardRef.current = 0;
+    setHeroWard(0);
+    syncCrimsonWardCharge(0);
+    syncCrimsonBleedTickTurns(0);
+    lastCrimsonBleedTurnRef.current = -1;
+    lastCrimsonDetonationTurnRef.current = activeTurn;
+
+    syncCrimsonSelfStun(true);
+    const nextHeroStatuses = upsertActiveStatus(args.currentHeroStatuses, 'stunned', hero.level, 1);
+    heroStatusListRef.current = nextHeroStatuses;
+    setHeroStatusList(nextHeroStatuses);
+    spawnPopup('hero', 'BLOOD-WARD 0 · SELF-STUN 1T!', '#FB7185');
+
+    const nextEnemyStatuses = applyEnemyStatus(args.currentEnemyStatuses, 'stunned', 2, {
+      ignoresStunResistance: true,
+    });
+    enemyStatusListRef.current = nextEnemyStatuses;
+    setEnemyStatusList(nextEnemyStatuses);
+    spawnPopup('enemy', 'STUNNED 2T (IGNORES IMMUNITY)!', '#FBBF24', { kind: 'status' });
+
+    appendLog({
+      kind: 'synergy',
+      action: 'Blood-Ward Crimson Detonation (100%)',
+      damage: detDmg,
+      damageType: 'blood',
+      isCrit: true,
+      detail: `Blood-Ward absorbs ${absorbAmt.toLocaleString()} ${args.sourceLabel} damage, hits 100% Charge, and detonates for ${detDmg.toLocaleString()} (100,000 × ${tickTurnsForDetonation} Bleed-tick turn${tickTurnsForDetonation === 1 ? '' : 's'}) True Blood damage! Blood-Ward & Charge reset to 0; ${hero.name} suffers 1T Self-Stun and ${enemyTemplate.name} is Stunned for 2T (ignoring stun immunity)!`,
+    });
+
+    return {
+      nextWard: 0,
+      nextEnemyHp: postDetEnemyHp,
+      nextEnemyStatuses,
+      nextHeroStatuses,
+      detonated: true,
+      detonationDmg: detDmg,
+      wardAdded: absorbAmt,
+      overExtendedAmt,
+    };
   };
 
   const fireReactiveLinkedSkill = (
@@ -5402,7 +5963,50 @@ export function CombatArena({
     setActiveOverlay(null);
     setUnitDetailModal(null);
 
-    if (isInfiniteHpBoss) {
+    if (immortalDef) {
+      const finalTotalDmg = Math.max(
+        damageDealtRef.current,
+        raidStateRef.current?.totalDamageDealt ?? 0
+      );
+      const prevBest = outerRealmProgress?.bestDamageByImmortal[immortalDef.id] ?? 0;
+      const alreadyBroken =
+        outerRealmProgress?.brokenSealImmortalIds.includes(immortalDef.id) ?? false;
+      const sealBroken = alreadyBroken || finalTotalDmg >= immortalDef.sealDamageThreshold;
+      const sealJustBroken = !alreadyBroken && finalTotalDmg >= immortalDef.sealDamageThreshold;
+      const rolledImmortal = rollImmortalReckoningRewards(
+        immortalDef.id,
+        finalTotalDmg,
+        sealJustBroken,
+        hero.archetype,
+        ascensionId
+      );
+      const fullReckoning: BeelzebubReckoningResult = {
+        ...rolledImmortal,
+        damageDealt: finalTotalDmg,
+        turnsSurvived: Math.max(1, turnNumberRef.current),
+        peakEnrage: raidStateRef.current?.enrageStacks ?? turnNumberRef.current,
+        isNewRecord: finalTotalDmg > prevBest,
+        immortalId: immortalDef.id,
+        immortalName: immortalDef.name,
+        realmName: immortalDef.realmName,
+        sealBroken,
+        sealJustBroken,
+        sealThreshold: immortalDef.sealDamageThreshold,
+        bestDamage: Math.max(prevBest, finalTotalDmg),
+      };
+      beelzebubReckoningRef.current = fullReckoning;
+      setBeelzebubReckoning(fullReckoning);
+      if (sealJustBroken) {
+        soundFx.playImmortalSealBreak();
+      } else {
+        soundFx.playBossFloorHorn();
+      }
+      appendLog({
+        kind: 'system',
+        action: `${immortalDef.name} Reckoning`,
+        detail: `${hero.name} dealt ${finalTotalDmg.toLocaleString()} damage over ${fullReckoning.turnsSurvived} turns against ${immortalDef.name}${sealJustBroken ? ` — SHATTERING the ${immortalDef.realmName} Realm Seal!` : '!'}`,
+      });
+    } else if (isInfiniteHpBoss) {
       const finalTotalDmg = Math.max(
         damageDealtRef.current,
         raidStateRef.current?.totalDamageDealt ?? 0
@@ -5456,11 +6060,23 @@ export function CombatArena({
     startingHeroHp: number,
     currentHeroStatusList: ActiveStatusEffect[],
     currentGuard: number,
-    wardAbsorbPctOverride?: number
-  ): { nextHp: number; nextStatuses: ActiveStatusEffect[] } => {
+    wardAbsorbPctOverride?: number,
+    crimsonCtx?: {
+      enemyHp: number;
+      enemyStatuses: ActiveStatusEffect[];
+      currentWard?: number;
+    }
+  ): {
+    nextHp: number;
+    nextStatuses: ActiveStatusEffect[];
+    nextEnemyHp: number;
+    nextEnemyStatuses: ActiveStatusEffect[];
+    nextWard: number;
+  } => {
     let nextHp = startingHeroHp;
     const dotBreakdown: string[] = [];
     let totalDot = 0;
+    let heroBleedAbsorbTotal = 0;
     const activeWardAbsorb =
       wardAbsorbPctOverride ??
       (wardSpellTurnsRef.current > 0 ? wardSpellAbsorbPctRef.current : 0);
@@ -5496,6 +6112,10 @@ export function CombatArena({
             dmg = 0;
           } else if (effectiveDotWardAbsorb > 0) {
             dmg = Math.max(1, Math.round(dmg * (1 - effectiveDotWardAbsorb / 100)));
+          }
+          if (isCrimsonLord && st.id === 'bleeding' && dmg > 0) {
+            heroBleedAbsorbTotal += dmg;
+            continue;
           }
           if (dmg > 0) {
             totalDot += dmg;
@@ -5537,8 +6157,44 @@ export function CombatArena({
       const nextReave = syncReaveCharge(reaveChargeRef.current + heroBleedReaveGain);
       spawnPopup('hero', `HERO BLEED SIPHON · REAVE ${nextReave}%`, '#DC2626');
     }
+
+    let outEnemyHp = crimsonCtx?.enemyHp ?? enemyHpRef.current;
+    let outEnemyStatuses = crimsonCtx?.enemyStatuses ?? enemyStatusListRef.current;
+    let outWard = crimsonCtx?.currentWard ?? heroWardRef.current;
+
+    if (
+      isCrimsonLord &&
+      heroBleedAbsorbTotal > 0 &&
+      lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+    ) {
+      const bleedAbsRes = absorbBleedIntoCrimsonBloodWard({
+        bleedDamage: heroBleedAbsorbTotal,
+        source: 'self_bleed',
+        sourceLabel: 'Self Bleed DoT',
+        currentWard: outWard,
+        currentEnemyHp: outEnemyHp,
+        currentEnemyStatuses: outEnemyStatuses,
+        currentHeroStatuses: decremented,
+      });
+      outWard = bleedAbsRes.nextWard;
+      outEnemyHp = bleedAbsRes.nextEnemyHp;
+      outEnemyStatuses = bleedAbsRes.nextEnemyStatuses;
+      decremented = bleedAbsRes.nextHeroStatuses;
+    }
+
+    if (crimsonSelfStunRef.current && !decremented.some((s) => s.id === 'stunned')) {
+      decremented = upsertActiveStatus(decremented, 'stunned', hero.level, 1);
+    }
+
+    heroStatusListRef.current = decremented;
     setHeroStatusList(decremented);
-    return { nextHp, nextStatuses: decremented };
+    return {
+      nextHp,
+      nextStatuses: decremented,
+      nextEnemyHp: outEnemyHp,
+      nextEnemyStatuses: outEnemyStatuses,
+      nextWard: outWard,
+    };
   };
 
   const resolveEnemyTurn = (
@@ -5590,6 +6246,7 @@ export function CombatArena({
 
     let runningEnemyHp = currentEnemyHp;
     let runningEnemyStatuses = [...currentEnemyStatusList];
+    let runningHeroStatusList = [...currentHeroStatusList];
     let runningSummons = [...currentSummons];
 
     const baseTurnHeroStats = computeModifiedCombatStats(
@@ -5625,14 +6282,22 @@ export function CombatArena({
     const raidTurnEnrageMult = raidStateRef.current
       ? computeEnrageMultiplier(raidStateRef.current.enrageStacks)
       : 1;
+    const raidTurnMissingHpMult = isRaidEncounter
+      ? computeRaidMissingHpDamageMultiplier(
+          runningEnemyHp,
+          enemyTemplate.hp,
+          enemyTemplate.tier,
+          isInfiniteHpBoss
+        )
+      : 1;
     const raidTurnPhaseMult = activeRaidPhase?.atkMult ?? 1;
     const raidTurnSpdBonus =
       (activeRaidPhase?.spdBonus ?? 0) +
       (raidStateRef.current ? computeEnrageSpdBonus(raidStateRef.current.enrageStacks) : 0);
     const turnEnemyStats = computeModifiedCombatStats(
       {
-        atk: Math.round(enemyTemplate.atk * raidTurnPhaseMult * raidTurnEnrageMult),
-        mag: Math.round(enemyTemplate.mag * raidTurnPhaseMult * raidTurnEnrageMult),
+        atk: Math.round(enemyTemplate.atk * raidTurnPhaseMult * raidTurnEnrageMult * raidTurnMissingHpMult),
+        mag: Math.round(enemyTemplate.mag * raidTurnPhaseMult * raidTurnEnrageMult * raidTurnMissingHpMult),
         def: enemyTemplate.def,
         spd: enemyTemplate.spd + (activeBossPhase?.spdBoost ?? 0) + raidTurnSpdBonus,
         crit: isMythicRaid ? 20 : isRaidEncounter ? 12 : 8,
@@ -5816,6 +6481,25 @@ export function CombatArena({
           damageType: getStatusDamageType(firstDot?.id),
           detail: `${enemyTemplate.name} takes ${dotDamage} DoT damage (${dotParts.join(' · ')}).`,
         });
+        if (
+          isCrimsonLord &&
+          bleedTickDmg > 0 &&
+          lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+        ) {
+          const dotBleedAbs = absorbBleedIntoCrimsonBloodWard({
+            bleedDamage: bleedTickDmg,
+            source: 'enemy_bleed',
+            sourceLabel: 'Enemy Bleed DoT',
+            currentWard: runningWardForTurn,
+            currentEnemyHp: runningEnemyHp,
+            currentEnemyStatuses: runningEnemyStatuses,
+            currentHeroStatuses: runningHeroStatusList,
+          });
+          runningWardForTurn = dotBleedAbs.nextWard;
+          runningEnemyHp = dotBleedAbs.nextEnemyHp;
+          runningEnemyStatuses = dotBleedAbs.nextEnemyStatuses;
+          runningHeroStatusList = dotBleedAbs.nextHeroStatuses;
+        }
         if (hasDotDetonation && dotTickItems.length > 0) {
           if (hero.archetype === 'blood_mage') {
             const catWard = Math.max(3, Math.round(maxHeroWard * 0.04 * dotTickItems.length));
@@ -5893,7 +6577,8 @@ export function CombatArena({
           const petElAff = resolveEnemyElementMultiplier(
             enemyTemplate,
             [equippedPet.element],
-            1.2
+            1.2,
+            ascensionId === 'monk_astral'
           );
           if (petElAff.outcome === 'immune') {
             petDmg = 0;
@@ -5906,7 +6591,11 @@ export function CombatArena({
               }
             }
             petDmg = applyWeatherElementMultiplier(petDmg, equippedPet.element, activeWeather);
-            if (equippedPet.element !== 'physical' && enemyElemResistRef.current > 0) {
+            if (
+              equippedPet.element !== 'physical' &&
+              enemyElemResistRef.current > 0 &&
+              ascensionId !== 'monk_astral'
+            ) {
               petDmg = Math.max(1, Math.round(petDmg * 0.65));
             }
             const petPowerBoostMult =
@@ -6210,18 +6899,32 @@ export function CombatArena({
         const effectiveCompBaseStat = isNecroAbomination
           ? Math.max(baseSummonStat, turnHeroStats.atk + turnHeroStats.mag)
           : baseSummonStat;
+        const wardenCompanionScalar = hero.archetype === 'warden' ? 1.25 : 1.0;
         let cDmg =
           aiMult > 0
             ? Math.max(
                 Math.max(5, levelGapMods.minChipFloor),
-                Math.round(effectiveCompBaseStat * comp.powerMultiplier * aiMult * summonGearMult * 1.85 - defMit)
+                Math.round(
+                  effectiveCompBaseStat *
+                    comp.powerMultiplier *
+                    aiMult *
+                    summonGearMult *
+                    wardenCompanionScalar *
+                    2.45 -
+                    defMit
+                )
               )
             : 0;
         const extraNotes: string[] = [];
         if (cDmg > 0) {
           const statusElMod = computeStatusElementDamageModifier(runningIds, strikeElement);
           cDmg = Math.max(1, Math.round(cDmg * statusElMod.multiplier));
-          const compElAff = resolveEnemyElementMultiplier(enemyTemplate, [strikeElement], 1.2);
+          const compElAff = resolveEnemyElementMultiplier(
+            enemyTemplate,
+            [strikeElement],
+            1.2,
+            ascensionId === 'monk_astral'
+          );
           if (compElAff.outcome === 'immune') {
             cDmg = 0;
             extraNotes.push('IMMUNE');
@@ -6233,7 +6936,11 @@ export function CombatArena({
               }
             }
             cDmg = applyWeatherElementMultiplier(cDmg, strikeElement, activeWeather);
-            if (strikeElement !== 'physical' && enemyElemResistRef.current > 0) {
+            if (
+              strikeElement !== 'physical' &&
+              enemyElemResistRef.current > 0 &&
+              ascensionId !== 'monk_astral'
+            ) {
               cDmg = Math.max(1, Math.round(cDmg * 0.65));
             }
             cDmg = Math.max(1, Math.round(cDmg * levelGapMods.heroOutgoingMult));
@@ -6619,18 +7326,35 @@ export function CombatArena({
           if (gainedEnrage) {
             const pctBonus = Math.round((computeEnrageMultiplier(nextStacks) - 1) * 100);
             const spdBonus = computeEnrageSpdBonus(nextStacks);
+            const finiteEnragePct = !isInfiniteHpBoss ? computeRaidEnragePct(nextStacks) : null;
+            const hitFullEnrage =
+              finiteEnragePct !== null &&
+              finiteEnragePct >= 100 &&
+              computeRaidEnragePct(curRaid.enrageStacks) < 100;
             soundFx.playBloodlustEnrage();
             triggerEnemyAnim('ritual-cast', isHellCombat ? '#FB923C' : '#EF4444', 740);
             spawnCastFx('enemy', 'synergy', isHellCombat ? 'fire' : 'blood', isHellCombat ? '#FB923C' : '#EF4444');
             spawnPopup(
               'enemy',
-              isInfiniteHpBoss ? `INFERNAL ENRAGE ×${nextStacks}!` : `ENRAGE ×${nextStacks}!`,
+              hitFullEnrage
+                ? '100% ENRAGED · ONE-SHOT READY!'
+                : isInfiniteHpBoss
+                  ? `INFERNAL ENRAGE ×${nextStacks}!`
+                  : finiteEnragePct !== null
+                    ? `ENRAGE ${finiteEnragePct}%!`
+                    : `ENRAGE ×${nextStacks}!`,
               '#EF4444'
             );
             appendLog({
               kind: 'enemy',
-              action: isInfiniteHpBoss ? `Infernal Enrage ×${nextStacks}` : `Raid Enrage ×${nextStacks}`,
-              detail: `${enemyTemplate.name}'s fury swells (+${pctBonus}% Attack & Magic, +${spdBonus} Speed)!`,
+              action: hitFullEnrage
+                ? 'Raid Enrage 100% (LETHAL)'
+                : isInfiniteHpBoss
+                  ? `Infernal Enrage ×${nextStacks}`
+                  : `Raid Enrage ${finiteEnragePct ?? nextStacks * 20}%`,
+              detail: hitFullEnrage
+                ? `${enemyTemplate.name} reaches 100% ENRAGE! Any landed hit now triggers an instant ONE-SHOT unless negated by a Last Stand perk!`
+                : `${enemyTemplate.name}'s fury swells (+${pctBonus}% Attack & Magic, +${spdBonus} Speed)!`,
             });
           }
         }
@@ -6709,7 +7433,23 @@ export function CombatArena({
             action: 'Shattered Timeline',
             detail: `${enemyTemplate.name}'s next action queue slot is skipped by Shattered Timeline!`,
           });
-          const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+          const heroTickRes = applyHeroStatusTick(
+            runningHeroHpForTurn,
+            runningHeroStatusList,
+            currentGuard,
+            undefined,
+            {
+              enemyHp: runningEnemyHp,
+              enemyStatuses: tickedEnemyStatuses,
+              currentWard: runningWardForTurn,
+            }
+          );
+          const afterHeroDot = heroTickRes.nextHp;
+          runningHeroStatusList = heroTickRes.nextStatuses;
+          runningWardForTurn = heroTickRes.nextWard;
+          runningEnemyHp = heroTickRes.nextEnemyHp;
+          tickedEnemyStatuses = heroTickRes.nextEnemyStatuses;
+          setEnemyStatusList(tickedEnemyStatuses);
           let survivedDot = true;
           if (afterHeroDot <= 0) {
             const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -6725,9 +7465,11 @@ export function CombatArena({
           setHeroEvadeTurns((e) => Math.max(0, e - 1));
           setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
           setTurnNumber((t) => t + 1);
-          if (survivedDot && skipPulseHp <= 0) {
+          if (survivedDot && (runningEnemyHp <= 0 || skipPulseHp <= 0)) {
             scheduleVictoryAfterAnimation(
-              `${enemyTemplate.name} felled by Sanguine Pulse!`,
+              runningEnemyHp <= 0
+                ? `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`
+                : `${enemyTemplate.name} felled by Sanguine Pulse!`,
               Math.max(killDelayMs, 1100)
             );
           } else {
@@ -6736,9 +7478,12 @@ export function CombatArena({
           return;
         }
 
-        // 2. Check Stunned (guaranteed turn skip)
+        // 2. Check Stunned (guaranteed turn skip; multi-turn stuns decrement 1 turn per skipped action)
         if (tickedEnemyStatuses.some((s) => s.id === 'stunned')) {
-          const withoutStun = tickedEnemyStatuses.filter((s) => s.id !== 'stunned');
+          const withoutStun = tickedEnemyStatuses
+            .map((s) => (s.id === 'stunned' ? { ...s, turnsLeft: s.turnsLeft - 1 } : s))
+            .filter((s) => s.turnsLeft > 0);
+          enemyStatusListRef.current = withoutStun;
           setEnemyStatusList(withoutStun);
           triggerEnemyAnim('status-tick', '#FBBF24', 500);
           spawnCombatFx('enemy', 'status', '#FBBF24');
@@ -6748,7 +7493,23 @@ export function CombatArena({
             action: 'Stunned',
             detail: `${enemyTemplate.name} is Stunned and loses its turn completely!`,
           });
-          const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+          const heroTickRes = applyHeroStatusTick(
+            runningHeroHpForTurn,
+            runningHeroStatusList,
+            currentGuard,
+            undefined,
+            {
+              enemyHp: runningEnemyHp,
+              enemyStatuses: withoutStun,
+              currentWard: runningWardForTurn,
+            }
+          );
+          const afterHeroDot = heroTickRes.nextHp;
+          runningHeroStatusList = heroTickRes.nextStatuses;
+          runningWardForTurn = heroTickRes.nextWard;
+          runningEnemyHp = heroTickRes.nextEnemyHp;
+          enemyStatusListRef.current = heroTickRes.nextEnemyStatuses;
+          setEnemyStatusList(heroTickRes.nextEnemyStatuses);
           let survivedDot = true;
           if (afterHeroDot <= 0) {
             const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -6764,9 +7525,11 @@ export function CombatArena({
           setHeroEvadeTurns((e) => Math.max(0, e - 1));
           setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
           setTurnNumber((t) => t + 1);
-          if (survivedDot && stunPulseHp <= 0) {
+          if (survivedDot && (runningEnemyHp <= 0 || stunPulseHp <= 0)) {
             scheduleVictoryAfterAnimation(
-              `${enemyTemplate.name} felled by Sanguine Pulse!`,
+              runningEnemyHp <= 0
+                ? `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`
+                : `${enemyTemplate.name} felled by Sanguine Pulse!`,
               Math.max(killDelayMs, 1100)
             );
           } else {
@@ -6791,7 +7554,23 @@ export function CombatArena({
               action: 'Slow Stagger',
               detail: `${enemyTemplate.name} is weighed down by Slow (${Math.round(turnSkipChance * 100)}% stagger) and forfeits its strike!`,
             });
-            const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+            const heroTickRes = applyHeroStatusTick(
+              runningHeroHpForTurn,
+              runningHeroStatusList,
+              currentGuard,
+              undefined,
+              {
+                enemyHp: runningEnemyHp,
+                enemyStatuses: tickedEnemyStatuses,
+                currentWard: runningWardForTurn,
+              }
+            );
+            const afterHeroDot = heroTickRes.nextHp;
+            runningHeroStatusList = heroTickRes.nextStatuses;
+            runningWardForTurn = heroTickRes.nextWard;
+            runningEnemyHp = heroTickRes.nextEnemyHp;
+            tickedEnemyStatuses = heroTickRes.nextEnemyStatuses;
+            setEnemyStatusList(tickedEnemyStatuses);
             let survivedDot = true;
             if (afterHeroDot <= 0) {
               const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -6807,9 +7586,11 @@ export function CombatArena({
             setHeroEvadeTurns((e) => Math.max(0, e - 1));
             setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
             setTurnNumber((t) => t + 1);
-            if (survivedDot && slowPulseHp <= 0) {
+            if (survivedDot && (runningEnemyHp <= 0 || slowPulseHp <= 0)) {
               scheduleVictoryAfterAnimation(
-                `${enemyTemplate.name} felled by Sanguine Pulse!`,
+                runningEnemyHp <= 0
+                  ? `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`
+                  : `${enemyTemplate.name} felled by Sanguine Pulse!`,
                 Math.max(killDelayMs, 1100)
               );
             } else {
@@ -6869,7 +7650,23 @@ export function CombatArena({
           isIntercept: true,
           detail: `Turn Immunity barrier absorbs ${enemyTemplate.name}'s incoming attack completely (0 DMG)!`,
         });
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+        const heroTickRes = applyHeroStatusTick(
+          runningHeroHpForTurn,
+          runningHeroStatusList,
+          currentGuard,
+          undefined,
+          {
+            enemyHp: runningEnemyHp,
+            enemyStatuses: tickedEnemyStatuses,
+            currentWard: runningWardForTurn,
+          }
+        );
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        runningEnemyHp = heroTickRes.nextEnemyHp;
+        tickedEnemyStatuses = heroTickRes.nextEnemyStatuses;
+        setEnemyStatusList(tickedEnemyStatuses);
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -6884,7 +7681,14 @@ export function CombatArena({
         setHeroEvadeTurns((e) => Math.max(0, e - 1));
         setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
         setTurnNumber((t) => t + 1);
-        scheduleFinishTurnToHero(survivedDot);
+        if (survivedDot && runningEnemyHp <= 0) {
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`,
+            Math.max(killDelayMs, 1100)
+          );
+        } else {
+          scheduleFinishTurnToHero(survivedDot);
+        }
         return;
       }
 
@@ -6956,7 +7760,13 @@ export function CombatArena({
 
             let heroHpAfterPet = hpForPet;
             let wardAfterPet = wardForPet;
+            let enemyHpAfterPet = enemyHpForPet;
             let petWardBlocked = 0;
+            let petConvertedBleed = 0;
+            if (isCrimsonLord && wardAfterPet > 0 && petHitDmg > 0) {
+              petConvertedBleed = Math.max(1, Math.round(petHitDmg * (crimsonLordWardMitigationPct / 100)));
+              petHitDmg = Math.max(1, petHitDmg - petConvertedBleed);
+            }
             let petHpDmg = petHitDmg;
             const ePetNotes: string[] = [];
 
@@ -6965,6 +7775,7 @@ export function CombatArena({
                 petWardBlocked = Math.min(wardAfterPet, petHpDmg);
                 petHpDmg = Math.max(0, petHpDmg - petWardBlocked);
                 wardAfterPet = Math.max(0, wardAfterPet - petWardBlocked);
+                heroWardRef.current = wardAfterPet;
                 setHeroWard(wardAfterPet);
               }
               heroHpAfterPet = Math.max(0, heroHpAfterPet - petHpDmg);
@@ -6984,6 +7795,31 @@ export function CombatArena({
                   popupKind: 'damage',
                 }
               );
+            }
+            if (
+              isCrimsonLord &&
+              petConvertedBleed > 0 &&
+              lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+            ) {
+              const petBleedRes = absorbBleedIntoCrimsonBloodWard({
+                bleedDamage: petConvertedBleed,
+                source: 'converted_attack',
+                sourceLabel: `${enemyPet.name} Attack-to-Bleed`,
+                currentWard: wardAfterPet,
+                currentEnemyHp: enemyHpAfterPet,
+                currentEnemyStatuses: enemyStatusListRef.current,
+                currentHeroStatuses: heroStatusListRef.current,
+              });
+              wardAfterPet = petBleedRes.nextWard;
+              enemyHpAfterPet = petBleedRes.nextEnemyHp;
+              ePetNotes.push(`Blood-Ward +${petConvertedBleed} Bleed`);
+              if (petBleedRes.detonated && enemyHpAfterPet <= 0) {
+                scheduleVictoryAfterAnimation(
+                  `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`,
+                  Math.max(killDelayMs, 1100)
+                );
+                return;
+              }
             }
 
             if (
@@ -7164,17 +8000,48 @@ export function CombatArena({
             } else if (activeWardSpellAbsorbPct > 0) {
               rawSumDmg = Math.max(1, Math.round(rawSumDmg * (1 - activeWardSpellAbsorbPct / 100)));
             }
+            let sumConvertedBleed = 0;
+            if (isCrimsonLord && wardAfterSums > 0 && rawSumDmg > 0) {
+              sumConvertedBleed = Math.max(1, Math.round(rawSumDmg * (crimsonLordWardMitigationPct / 100)));
+              rawSumDmg = Math.max(1, rawSumDmg - sumConvertedBleed);
+            }
             let dmgLeft = activeWardSpellAbsorbPct >= 100 ? 0 : Math.max(2, rawSumDmg);
 
             if (wardAfterSums > 0 && dmgLeft > 0) {
               const blocked = Math.min(wardAfterSums, dmgLeft);
               dmgLeft -= blocked;
               wardAfterSums = Math.max(0, wardAfterSums - blocked);
+              heroWardRef.current = wardAfterSums;
               totalSumWardBlocked += blocked;
             }
             hpAfterSums = Math.max(0, hpAfterSums - dmgLeft);
             totalSumDmg += dmgLeft;
             sumNotes.push(`${eSum.name} (-${dmgLeft})`);
+            if (
+              isCrimsonLord &&
+              sumConvertedBleed > 0 &&
+              lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+            ) {
+              const sumBleedRes = absorbBleedIntoCrimsonBloodWard({
+                bleedDamage: sumConvertedBleed,
+                source: 'converted_attack',
+                sourceLabel: `${eSum.name} Attack-to-Bleed`,
+                currentWard: wardAfterSums,
+                currentEnemyHp: ownerHpAfterSums,
+                currentEnemyStatuses: enemyStatusListRef.current,
+                currentHeroStatuses: heroStatusListRef.current,
+              });
+              wardAfterSums = sumBleedRes.nextWard;
+              ownerHpAfterSums = sumBleedRes.nextEnemyHp;
+              if (sumBleedRes.detonated && ownerHpAfterSums <= 0) {
+                syncEnemySummons([]);
+                scheduleVictoryAfterAnimation(
+                  `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`,
+                  Math.max(killDelayMs, 1100)
+                );
+                return;
+              }
+            }
 
             if (
               !isInfiniteHpBoss &&
@@ -7310,12 +8177,22 @@ export function CombatArena({
 
         // Regular summoners spend their main action summoning; Boss summoners summon AND act
         if (!enemyTemplate.isBoss && !isRaidEncounter) {
-          const { nextHp: afterHeroDot, nextStatuses: afterDotSt } = applyHeroStatusTick(
+          const heroTickRes = applyHeroStatusTick(
             runningHeroHpForTurn,
-            currentHeroStatusList,
-            currentGuard
+            runningHeroStatusList,
+            currentGuard,
+            undefined,
+            {
+              enemyHp: nextEnemyHp,
+              enemyStatuses: tickedEnemyStatuses,
+              currentWard: runningWardForTurn,
+            }
           );
-          setHeroStatusList(afterDotSt);
+          const afterHeroDot = heroTickRes.nextHp;
+          runningHeroStatusList = heroTickRes.nextStatuses;
+          runningWardForTurn = heroTickRes.nextWard;
+          nextEnemyHp = heroTickRes.nextEnemyHp;
+          setHeroStatusList(runningHeroStatusList);
           finalizeTurnEndMods(appliedSilenceThisTurn);
           setHeroGuardTurns((g) => Math.max(0, g - 1));
           tickWardSpellDuration();
@@ -7333,6 +8210,13 @@ export function CombatArena({
             resolvedHeroHp = saved.hp;
             resolvedHeroWard = saved.ward;
           }
+          if (nextEnemyHp <= 0) {
+            scheduleVictoryAfterAnimation(
+              `${enemyTemplate.name} felled by Blood-Ward explosion!`,
+              Math.max(killDelayMs, 1100)
+            );
+            return;
+          }
           runEnemySummonsAndPetPhase(
             resolvedHeroHp,
             resolvedHeroWard,
@@ -7349,7 +8233,18 @@ export function CombatArena({
       const isCaerBannog = enemyTemplate.id === 'caer_bannog_rabbit' || raidDef?.id === 'caer_bannog_rabbit';
       const isCaerBannogEnragedTurn =
         isCaerBannog && nextEnemyHp > 0 && (nextEnemyHp / Math.max(1, enemyTemplate.hp)) * 100 <= 25;
-      const isSpecial = isRaidEncounter || isHippocampus || isCaerBannogEnragedTurn || turnNumber % 2 === 0;
+      const immortalSkillSpec: ImmortalSkillSpec | null = immortalDef
+        ? turnNumber >= immortalDef.enrageTurn
+          ? immortalDef.skills[2]
+          : immortalDef.skills[(turnNumber - 1) % 2]
+        : null;
+      const isImmortalEnrageWipeTurn = Boolean(immortalSkillSpec?.isEnrageWipe);
+      const isSpecial =
+        Boolean(immortalSkillSpec) ||
+        isRaidEncounter ||
+        isHippocampus ||
+        isCaerBannogEnragedTurn ||
+        turnNumber % 2 === 0;
       const phaseMult = 1 + (activeBossPhase?.atkBoostPct ?? 0) / 100;
       const jugglerSkills = [
         { name: 'Pin Toss', element: 'physical' as ElementType, multiplier: 1.45, appliesStatus: 'bleeding' as StatusEffectId },
@@ -7366,7 +8261,7 @@ export function CombatArena({
         ? HIPPOCAMPUS_ROTATION_SKILLS[(turnNumber - 1) % HIPPOCAMPUS_ROTATION_SKILLS.length]
         : null;
       let raidRotationSkill: RaidSkillSpec | null = null;
-      if (isRaidEncounter && raidDef && raidDef.skills.length > 0 && !isCaerBannog) {
+      if (isRaidEncounter && !immortalDef && raidDef && raidDef.skills.length > 0 && !isCaerBannog) {
         const curRaid = raidStateRef.current;
         const hpRatio = nextEnemyHp / Math.max(1, enemyTemplate.hp);
         if (curRaid && curRaid.currentShieldGateHp <= 0 && hpRatio < 0.65 && turnNumber % 3 === 0) {
@@ -7375,17 +8270,51 @@ export function CombatArena({
           raidRotationSkill = raidDef.skills[(turnNumber - 1) % raidDef.skills.length];
         }
       }
-      const activeSigSkill = hippocampusRotationSkill
-        ? hippocampusRotationSkill
-        : isCaerBannog
-          ? isCaerBannogEnragedTurn
-            ? caerBannogSkills[3]
-            : caerBannogSkills[(turnNumber - 1) % 3]
-          : isJuggler
-            ? jugglerSkills[(turnNumber - 1) % 3]
-            : raidRotationSkill
-              ? raidRotationSkill
-              : (bestiaryEntry?.signatureSkill ?? enemyTemplate.signatureSkill);
+      const activeSigSkill = immortalSkillSpec
+        ? {
+            name: immortalSkillSpec.name,
+            element: immortalSkillSpec.element,
+            multiplier:
+              immortalSkillSpec.multiplier * Math.max(1, immortalSkillSpec.hitCount ?? 1),
+            appliesStatus: immortalSkillSpec.appliesStatus,
+          }
+        : hippocampusRotationSkill
+          ? hippocampusRotationSkill
+          : isCaerBannog
+            ? isCaerBannogEnragedTurn
+              ? caerBannogSkills[3]
+              : caerBannogSkills[(turnNumber - 1) % 3]
+            : isJuggler
+              ? jugglerSkills[(turnNumber - 1) % 3]
+              : raidRotationSkill
+                ? raidRotationSkill
+                : (bestiaryEntry?.signatureSkill ?? enemyTemplate.signatureSkill);
+
+      // Immortal 3-skill escalating mechanics (self ATK ramp, Ward shred, dispel)
+      if (immortalSkillSpec) {
+        if (immortalSkillSpec.selfAtkScalePct && immortalSkillSpec.selfAtkScalePct > 0) {
+          const prevRamp = currentEnemyStatMods.find((m) => m.id === 'immortal_ramp_atk')?.pct ?? 0;
+          currentEnemyStatMods = upsertStatModifier(currentEnemyStatMods, {
+            id: 'immortal_ramp_atk',
+            target: 'self',
+            stat: 'atk',
+            direction: 'up',
+            durationType: 'permanent',
+            pct: Math.min(400, prevRamp + immortalSkillSpec.selfAtkScalePct),
+          });
+          spawnPopup('enemy', `${immortalSkillSpec.name.toUpperCase()} +${immortalSkillSpec.selfAtkScalePct}% ATK`, immortalDef?.accentHex ?? '#FBBF24');
+        }
+        if (immortalSkillSpec.shredWardPct && runningWardForTurn > 0 && !isImmortalEnrageWipeTurn) {
+          const shredded = Math.max(1, Math.round(runningWardForTurn * (immortalSkillSpec.shredWardPct / 100)));
+          runningWardForTurn = Math.max(0, runningWardForTurn - shredded);
+          heroWardRef.current = runningWardForTurn;
+          setHeroWard(runningWardForTurn);
+          spawnPopup('hero', `WARD SHRED -${shredded}`, '#F59E0B');
+        }
+        if (isImmortalEnrageWipeTurn) {
+          spawnPopup('enemy', `TURN ${immortalDef?.enrageTurn} ENRAGE · ${immortalSkillSpec.name.toUpperCase()}!`, '#EF4444');
+        }
+      }
 
       // Raid Boss Tactical Self-Shield & Mend when casting Bastion skill
       if (raidRotationSkill && (raidRotationSkill.selfWardPct || raidRotationSkill.healBossPct)) {
@@ -7437,7 +8366,15 @@ export function CombatArena({
           action: hippocampusRotationSkill.name,
           detail: `${enemyTemplate.name} hardens its dark-moss kelp carapace (+${kelpWardGain} Kelp Ward · -35% Elemental DMG taken for 2 turns)!`,
         });
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+        const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, currentGuard, undefined, {
+          enemyHp: nextEnemyHp,
+          enemyStatuses: tickedEnemyStatuses,
+          currentWard: runningWardForTurn,
+        });
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -7452,7 +8389,14 @@ export function CombatArena({
         setHeroEvadeTurns((e) => Math.max(0, e - 1));
         setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
         setTurnNumber((t) => t + 1);
-        scheduleFinishTurnToHero(survivedDot);
+        if (survivedDot && nextEnemyHp <= 0) {
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by Blood-Ward explosion!`,
+            Math.max(killDelayMs, 1100)
+          );
+        } else {
+          scheduleFinishTurnToHero(survivedDot);
+        }
         return;
       }
 
@@ -7598,9 +8542,9 @@ export function CombatArena({
         }
       }
 
-      // Weather & Blind accuracy check for enemy attack
+      // Weather & Blind accuracy check for enemy attack (Immortal Enrage Wipe always strikes true)
       const enemyIsBlinded = tickedEnemyStatuses.some((s) => s.id === 'blind');
-      if (!rollWeatherAccuracyHit(activeWeather, false) || (enemyIsBlinded && Math.random() < 0.28)) {
+      if (!isImmortalEnrageWipeTurn && (!rollWeatherAccuracyHit(activeWeather, false) || (enemyIsBlinded && Math.random() < 0.28))) {
         spawnPopup(
           'hero',
           enemyIsBlinded ? 'BLIND · MISS!' : `MISS (${activeWeather.shortTag})`,
@@ -7611,7 +8555,15 @@ export function CombatArena({
           action: enemyIsBlinded ? 'Blindness Obscures' : `${activeWeather.name} Obscures`,
           detail: `${enemyTemplate.name}'s ${isSpecial ? activeSigSkill.name : 'strike'} misses${enemyIsBlinded ? ' due to Blind' : ` in the ${activeWeather.name}`}!`,
         });
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+        const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, currentGuard, undefined, {
+          enemyHp: nextEnemyHp,
+          enemyStatuses: tickedEnemyStatuses,
+          currentWard: runningWardForTurn,
+        });
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -7655,8 +8607,8 @@ export function CombatArena({
         (ascensionId === 'warden_druid' &&
         (combatDruidFormRef.current === 'storm_eagle' || hasUltraWardenDruid)
           ? combatDruidFormRef.current === 'storm_eagle'
-            ? 0.28
-            : 0.1
+            ? 0.35
+            : 0.14
           : 0) +
         (shadowWeaverNonStaffDodge ? 0.18 : 0) +
         (ascensionId === 'rogue_nightblade' ? 0.16 : 0);
@@ -7681,7 +8633,7 @@ export function CombatArena({
               specDodgeBonus +
               explorationForgeDodgeBonus
           );
-      if (Math.random() < dodgeChance) {
+      if (!isImmortalEnrageWipeTurn && Math.random() < dodgeChance) {
         triggerHeroAnim('dodge', '#2DD4BF', 440);
         spawnPopup('hero', 'DODGE', '#2FB573');
         appendLog({
@@ -7828,11 +8780,21 @@ export function CombatArena({
             action: 'Counter · Extra Turn',
             detail: `${hero.name} weaves past the strike and gains an immediate extra turn!`,
           });
-          const { nextHp: afterHeroDot } = applyHeroStatusTick(
+          const heroTickRes = applyHeroStatusTick(
             runningHeroHpForTurn,
-            currentHeroStatusList,
-            effectiveGuardForHit
+            runningHeroStatusList,
+            effectiveGuardForHit,
+            undefined,
+            {
+              enemyHp: nextEnemyHp,
+              enemyStatuses: tickedEnemyStatuses,
+              currentWard: runningWardForTurn,
+            }
           );
+          const afterHeroDot = heroTickRes.nextHp;
+          runningHeroStatusList = heroTickRes.nextStatuses;
+          runningWardForTurn = heroTickRes.nextWard;
+          nextEnemyHp = heroTickRes.nextEnemyHp;
           let survivedDot = true;
           if (afterHeroDot <= 0) {
             const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -7847,7 +8809,12 @@ export function CombatArena({
           setHeroEvadeTurns(Math.max(0, effectiveEvadeForHit - 1));
           setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
           setTurnNumber((t) => t + 1);
-          if (survivedDot) {
+          if (survivedDot && nextEnemyHp <= 0) {
+            scheduleVictoryAfterAnimation(
+              `${enemyTemplate.name} felled by Blood-Ward explosion!`,
+              Math.max(killDelayMs, 1100)
+            );
+          } else if (survivedDot) {
             scheduleTurnStep(() => {
               if (!defeatResolvedRef.current && !victoryResolvedRef.current) {
                 finishTurnToHero(true);
@@ -7903,7 +8870,15 @@ export function CombatArena({
             return;
           }
         }
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, effectiveGuardForHit);
+        const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, effectiveGuardForHit, undefined, {
+          enemyHp: nextEnemyHp,
+          enemyStatuses: tickedEnemyStatuses,
+          currentWard: runningWardForTurn,
+        });
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -7933,8 +8908,15 @@ export function CombatArena({
       const hexCursePenalty = 0.12 * (1 + lineageProf.hexPotencyBonusPct / 100);
       const curseMult = tickedEnemyStatuses.some((s) => s.id === 'cursed') ? 1 - hexCursePenalty : 1.0;
       const isEnemyBossCrit =
-        isRaidEncounter && Math.random() * 100 < Math.max(0, Math.min(45, turnEnemyStats.crit));
-      const enemyCritMult = isEnemyBossCrit ? (isMythicRaid ? 1.45 : 1.3) : 1.0;
+        (isRaidEncounter || Boolean(immortalSkillSpec?.critDmgMarkPct)) &&
+        Math.random() * 100 < Math.max(0, Math.min(60, turnEnemyStats.crit + (immortalSkillSpec?.critDmgMarkPct ? 25 : 0)));
+      const enemyCritMult = isEnemyBossCrit
+        ? immortalSkillSpec?.critDmgMarkPct
+          ? 1.5
+          : isMythicRaid
+            ? 1.45
+            : 1.3
+        : 1.0;
       let rawDmg =
         baseOffense *
         phaseMult *
@@ -7959,8 +8941,10 @@ export function CombatArena({
           : levelGapMods.isOverwhelming
             ? 0.22
             : 0.42;
+      const defIgnoreFrac = immortalSkillSpec?.ignoreDefPct ? Math.min(1, immortalSkillSpec.ignoreDefPct / 100) : 0;
+      const effectiveHeroDef = turnHeroStats.def * (1 - defIgnoreFrac);
       const defFloorMult = isBloodMageHero ? 0.12 : isTier7PlusWardHero ? 0.48 : 0.3;
-      rawDmg = Math.max(rawDmg * defFloorMult, rawDmg - turnHeroStats.def * defEfficiency);
+      rawDmg = Math.max(rawDmg * defFloorMult, rawDmg - effectiveHeroDef * defEfficiency);
 
       // Apply Elemental Resistance (RES) & Blood Mage Max HP Vitality Mitigation
       const heroResPct = Math.max(0, Math.min(75, turnHeroStats.res));
@@ -7975,10 +8959,17 @@ export function CombatArena({
 
       rawDmg = Math.max(8, rawDmg);
 
-      // Tier 7+ non-Blood Mage innate Ward Barrier Mitigation (largest damage mitigation while Ward holds)
+      // Tier 7+ non-Blood Mage innate Ward Barrier Mitigation; Crimson Lord Blood-Ward mitigates & converts incoming attacks into Bleed damage
+      let crimsonConvertedAttackBleed = 0;
       if (isTier7PlusWardHero && runningWardForTurn > 0) {
         const tier7WardMitFrac = Math.min(0.58, 0.38 + (hero.tier - 7) * 0.06);
         rawDmg *= 1 - tier7WardMitFrac;
+      } else if (isCrimsonLord && runningWardForTurn > 0 && !isImmortalEnrageWipeTurn && rawDmg > 0) {
+        crimsonConvertedAttackBleed = Math.max(
+          1,
+          Math.round(rawDmg * (crimsonLordWardMitigationPct / 100))
+        );
+        rawDmg = Math.max(1, rawDmg - crimsonConvertedAttackBleed);
       }
 
       const wardReductionFraction = Math.min(0.85, 0.45 * lineageProf.wardPotencyMultiplier);
@@ -8123,7 +9114,15 @@ export function CombatArena({
           );
           return;
         }
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, effectiveGuardForHit);
+        const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, effectiveGuardForHit, undefined, {
+          enemyHp: nextEnemyHp,
+          enemyStatuses: runningEnemyStatuses,
+          currentWard: runningWardForTurn,
+        });
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -8186,7 +9185,15 @@ export function CombatArena({
           );
           return;
         }
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, effectiveGuardForHit);
+        const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, effectiveGuardForHit, undefined, {
+          enemyHp: nextEnemyHp,
+          enemyStatuses: runningEnemyStatuses,
+          currentWard: runningWardForTurn,
+        });
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -8207,6 +9214,7 @@ export function CombatArena({
 
       // Warden Lineage: 69% chance for an active summon to completely block incoming damage
       if (
+        !isImmortalEnrageWipeTurn &&
         runningSummons.length > 0 &&
         lineageProf.summonBlockChance > 0 &&
         Math.random() < lineageProf.summonBlockChance
@@ -8223,7 +9231,15 @@ export function CombatArena({
           isIntercept: true,
           detail: `${blocker.name} intercepts and blocks ${enemyTemplate.name}'s ${isSpecial ? activeSigSkill.name : 'strike'} (69% Warden Pact)!`,
         });
-        const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+        const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, currentGuard, undefined, {
+          enemyHp: nextEnemyHp,
+          enemyStatuses: runningEnemyStatuses,
+          currentWard: runningWardForTurn,
+        });
+        const afterHeroDot = heroTickRes.nextHp;
+        runningHeroStatusList = heroTickRes.nextStatuses;
+        runningWardForTurn = heroTickRes.nextWard;
+        nextEnemyHp = heroTickRes.nextEnemyHp;
         let survivedDot = true;
         if (afterHeroDot <= 0) {
           const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -8238,7 +9254,14 @@ export function CombatArena({
         setHeroEvadeTurns((e) => Math.max(0, e - 1));
         setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
         setTurnNumber((t) => t + 1);
-        scheduleFinishTurnToHero(survivedDot);
+        if (survivedDot && nextEnemyHp <= 0) {
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by Blood-Ward explosion!`,
+            Math.max(killDelayMs, 1100)
+          );
+        } else {
+          scheduleFinishTurnToHero(survivedDot);
+        }
         return;
       }
 
@@ -8253,7 +9276,7 @@ export function CombatArena({
             hero.archetype
           ).blockChancePct
         );
-        if (petBlockPct > 0 && Math.random() * 100 < petBlockPct) {
+        if (!isImmortalEnrageWipeTurn && petBlockPct > 0 && Math.random() * 100 < petBlockPct) {
           const petElColor = ELEMENT_VISUALS[equippedPet.element].accentHex;
           soundFx.playObelisk();
           if (petBlockTimerRef.current) window.clearTimeout(petBlockTimerRef.current);
@@ -8275,7 +9298,15 @@ export function CombatArena({
             isIntercept: true,
             detail: `${equippedPetName} shields ${hero.name} and blocks ${enemyTemplate.name}'s ${isSpecial ? activeSigSkill.name : 'strike'} (${petBlockPct}% Pet Block)!`,
           });
-          const { nextHp: afterHeroDot } = applyHeroStatusTick(runningHeroHpForTurn, currentHeroStatusList, currentGuard);
+          const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, currentGuard, undefined, {
+            enemyHp: nextEnemyHp,
+            enemyStatuses: runningEnemyStatuses,
+            currentWard: runningWardForTurn,
+          });
+          const afterHeroDot = heroTickRes.nextHp;
+          runningHeroStatusList = heroTickRes.nextStatuses;
+          runningWardForTurn = heroTickRes.nextWard;
+          nextEnemyHp = heroTickRes.nextEnemyHp;
           let survivedDot = true;
           if (afterHeroDot <= 0) {
             const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
@@ -8290,7 +9321,14 @@ export function CombatArena({
           setHeroEvadeTurns((e) => Math.max(0, e - 1));
           setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
           setTurnNumber((t) => t + 1);
-          scheduleFinishTurnToHero(survivedDot);
+          if (survivedDot && nextEnemyHp <= 0) {
+            scheduleVictoryAfterAnimation(
+              `${enemyTemplate.name} felled by Blood-Ward explosion!`,
+              Math.max(killDelayMs, 1100)
+            );
+          } else {
+            scheduleFinishTurnToHero(survivedDot);
+          }
           return;
         }
       }
@@ -8519,62 +9557,88 @@ export function CombatArena({
         });
       }
 
+      // 100% Enrage Finite Raid One-Shot OR Immortal Turn-Limit Lethal Enrage Wipe
+      const isFiniteRaidFullEnrage =
+        isRaidEncounter &&
+        !isInfiniteHpBoss &&
+        computeRaidEnragePct(raidStateRef.current?.enrageStacks ?? 0) >= 100;
+
       // Party Ward Shield absorption before Hero HP takes damage (with Rune/Set Ward Retention, Hellfire Pierce & Mythic Ward Pierce)
       const wardBeforeHit = runningWardForTurn;
       let wardAbsorbed = 0;
-      const infernalPierceHpDmg =
-        isInfiniteHpBoss && infernalEnrageStacks >= 4 && finalDmg > 0
-          ? Math.max(1, Math.round(finalDmg * Math.min(0.45, (infernalEnrageStacks - 3) * 0.016)))
-          : 0;
-      const mythicDirectHpPierceDmg =
-        isMythicRaid && runningWardForTurn > 0 && finalDmg > 0
-          ? Math.max(1, Math.round(finalDmg * 0.25))
-          : 0;
-      const bypassWardHpDmg = Math.max(infernalPierceHpDmg, mythicDirectHpPierceDmg);
-      const wardTargetDmg = Math.max(0, finalDmg - bypassWardHpDmg);
-      if (runningWardForTurn > 0 && wardTargetDmg > 0) {
-        const wardRetainFrac = Math.min(0.55, (runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct) / 100);
-        const maxBlockByWard = Math.min(wardTargetDmg, runningWardForTurn);
-        wardAbsorbed = maxBlockByWard;
-        const wardOverflow = Math.max(0, wardTargetDmg - wardAbsorbed);
-        finalDmg = wardOverflow + bypassWardHpDmg;
-        const wardLoss = wardRetainFrac > 0 ? Math.max(1, Math.round(wardAbsorbed * (1 - wardRetainFrac))) : wardAbsorbed;
-        runningWardForTurn = Math.max(0, runningWardForTurn - wardLoss);
-        heroWardRef.current = runningWardForTurn;
-        setHeroWard(runningWardForTurn);
-      }
+      let bypassWardHpDmg = 0;
+      let updatedHeroHp = runningHeroHpForTurn;
 
-      // Eclipse Ward Shatter Explosion (1.2x INT astral burst when Ward breaks)
-      if (
-        eclipseWardExplosionAmtRef.current > 0 &&
-        wardBeforeHit > 0 &&
-        runningWardForTurn === 0 &&
-        nextEnemyHp > 0
-      ) {
-        const expDmg = Math.max(6, Math.round(eclipseWardExplosionAmtRef.current * levelGapMods.heroOutgoingMult));
-        eclipseWardExplosionAmtRef.current = 0;
-        setEclipseWardExplosionAmt(0);
-        const expRes = applyIncomingDamageToEnemy(expDmg, nextEnemyHp);
-        nextEnemyHp = expRes.nextEnemyHp;
-        setEnemyHp(nextEnemyHp);
-        setDamageDealt((d) => d + expDmg);
-        soundFx.playSpiritBladeSlash();
-        triggerEnemyAnim('magic-hit', '#7DD3FC', 420);
-        spawnCombatFx('enemy', 'magic', '#7DD3FC', 'astral', {
-          text: `ECLIPSE SHATTER -${expDmg}`,
-          color: '#FDE047',
-          popupKind: 'crit',
-        });
-        appendLog({
-          kind: 'hero',
-          action: 'Eclipse Ward Shatter',
-          damage: expDmg,
-          damageType: 'astral',
-          detail: `Shattered Eclipse Ward detonates for ${expDmg} astral damage!`,
-        });
-      }
+      if (isFiniteRaidFullEnrage || isImmortalEnrageWipeTurn) {
+        bypassWardHpDmg = runningWardForTurn;
+        runningWardForTurn = 0;
+        heroWardRef.current = 0;
+        setHeroWard(0);
+        finalDmg = Math.max(finalDmg, runningHeroHpForTurn + bypassWardHpDmg);
+        updatedHeroHp = 0;
+        interceptNote += isImmortalEnrageWipeTurn
+          ? ' · IMMORTAL ENRAGE WIPE'
+          : ' · 100% ENRAGE ONE-SHOT';
+        spawnPopup(
+          'hero',
+          isImmortalEnrageWipeTurn ? 'LETHAL ENRAGE WIPE!' : '100% ENRAGE · ONE-SHOT!',
+          '#EF4444'
+        );
+      } else {
+        const infernalPierceHpDmg =
+          isInfiniteHpBoss && infernalEnrageStacks >= 4 && finalDmg > 0
+            ? Math.max(1, Math.round(finalDmg * Math.min(0.45, (infernalEnrageStacks - 3) * 0.016)))
+            : 0;
+        const mythicDirectHpPierceDmg =
+          isMythicRaid && runningWardForTurn > 0 && finalDmg > 0
+            ? Math.max(1, Math.round(finalDmg * 0.25))
+            : 0;
+        bypassWardHpDmg = Math.max(infernalPierceHpDmg, mythicDirectHpPierceDmg);
+        const wardTargetDmg = Math.max(0, finalDmg - bypassWardHpDmg);
+        if (runningWardForTurn > 0 && wardTargetDmg > 0) {
+          const wardRetainFrac = Math.min(0.55, (runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct) / 100);
+          const maxBlockByWard = Math.min(wardTargetDmg, runningWardForTurn);
+          wardAbsorbed = maxBlockByWard;
+          const wardOverflow = Math.max(0, wardTargetDmg - wardAbsorbed);
+          finalDmg = wardOverflow + bypassWardHpDmg;
+          const wardLoss = wardRetainFrac > 0 ? Math.max(1, Math.round(wardAbsorbed * (1 - wardRetainFrac))) : wardAbsorbed;
+          runningWardForTurn = Math.max(0, runningWardForTurn - wardLoss);
+          heroWardRef.current = runningWardForTurn;
+          setHeroWard(runningWardForTurn);
+        }
 
-      let updatedHeroHp = Math.max(0, runningHeroHpForTurn - finalDmg);
+        // Eclipse Ward Shatter Explosion (1.2x INT astral burst when Ward breaks)
+        if (
+          eclipseWardExplosionAmtRef.current > 0 &&
+          wardBeforeHit > 0 &&
+          runningWardForTurn === 0 &&
+          nextEnemyHp > 0
+        ) {
+          const expDmg = Math.max(6, Math.round(eclipseWardExplosionAmtRef.current * levelGapMods.heroOutgoingMult));
+          eclipseWardExplosionAmtRef.current = 0;
+          setEclipseWardExplosionAmt(0);
+          const expRes = applyIncomingDamageToEnemy(expDmg, nextEnemyHp);
+          nextEnemyHp = expRes.nextEnemyHp;
+          setEnemyHp(nextEnemyHp);
+          setDamageDealt((d) => d + expDmg);
+          soundFx.playSpiritBladeSlash();
+          triggerEnemyAnim('magic-hit', '#7DD3FC', 420);
+          spawnCombatFx('enemy', 'magic', '#7DD3FC', 'astral', {
+            text: `ECLIPSE SHATTER -${expDmg}`,
+            color: '#FDE047',
+            popupKind: 'crit',
+          });
+          appendLog({
+            kind: 'hero',
+            action: 'Eclipse Ward Shatter',
+            damage: expDmg,
+            damageType: 'astral',
+            detail: `Shattered Eclipse Ward detonates for ${expDmg} astral damage!`,
+          });
+        }
+
+        updatedHeroHp = Math.max(0, runningHeroHpForTurn - finalDmg);
+      }
 
       const enemyImpactDelay =
         isMagicEnemyAttack ||
@@ -8631,8 +9695,30 @@ export function CombatArena({
         damageType: incomingEl,
         isCrit: isEnemyBossCrit,
         isIntercept: Boolean(interceptNote),
-        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} dmg${effectiveEnemyWardSpellAbsorbPct > 0 ? ` (${effectiveEnemyWardSpellAbsorbPct}% Ward Spell absorb)` : ''}${wardAbsorbed > 0 ? ` (${wardAbsorbed} blocked by Ward)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
+        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} dmg${crimsonConvertedAttackBleed > 0 ? ` (${crimsonLordWardMitigationPct}% Blood-Ward MIT → ${crimsonConvertedAttackBleed.toLocaleString()} Bleed)` : ''}${effectiveEnemyWardSpellAbsorbPct > 0 ? ` (${effectiveEnemyWardSpellAbsorbPct}% Ward Spell absorb)` : ''}${wardAbsorbed > 0 ? ` (${wardAbsorbed} blocked by Ward)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
       });
+
+      if (
+        isCrimsonLord &&
+        crimsonConvertedAttackBleed > 0 &&
+        !isFiniteRaidFullEnrage &&
+        !isImmortalEnrageWipeTurn &&
+        lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+      ) {
+        const atkBleedRes = absorbBleedIntoCrimsonBloodWard({
+          bleedDamage: crimsonConvertedAttackBleed,
+          source: 'converted_attack',
+          sourceLabel: 'Attack-to-Bleed Conversion',
+          currentWard: runningWardForTurn,
+          currentEnemyHp: nextEnemyHp,
+          currentEnemyStatuses: runningEnemyStatuses,
+          currentHeroStatuses: runningHeroStatusList,
+        });
+        runningWardForTurn = atkBleedRes.nextWard;
+        nextEnemyHp = atkBleedRes.nextEnemyHp;
+        runningEnemyStatuses = atkBleedRes.nextEnemyStatuses;
+        runningHeroStatusList = atkBleedRes.nextHeroStatuses;
+      }
 
       // Active Raid Minion Strike when spawned alongside the Raid Boss
       if (
@@ -8640,7 +9726,8 @@ export function CombatArena({
         raidDef &&
         raidStateRef.current &&
         raidStateRef.current.activeMinionHp > 0 &&
-        updatedHeroHp > 0
+        updatedHeroHp > 0 &&
+        nextEnemyHp > 0
       ) {
         const minionOffense = Math.max(turnEnemyStats.atk, turnEnemyStats.mag);
         const minionDefEff = hero.archetype === 'blood_mage' ? 0.68 : 0.36;
@@ -8653,6 +9740,11 @@ export function CombatArena({
         );
         if (effectiveGuardForHit > 0) {
           minionHit = Math.max(2, Math.round(minionHit * (1 - wardReductionFraction)));
+        }
+        let minionConvertedBleed = 0;
+        if (isCrimsonLord && runningWardForTurn > 0 && minionHit > 0) {
+          minionConvertedBleed = Math.max(1, Math.round(minionHit * (crimsonLordWardMitigationPct / 100)));
+          minionHit = Math.max(1, minionHit - minionConvertedBleed);
         }
         let minionHpDmg = minionHit;
         let minionWardAbs = 0;
@@ -8677,16 +9769,49 @@ export function CombatArena({
           action: `${raidDef.minion.name} Strike`,
           damage: minionHpDmg,
           damageType: raidDef.minion.element,
-          detail: `Raid Minion ${raidDef.minion.name} lunges for ${minionHpDmg} dmg${minionWardAbs > 0 ? ` (${minionWardAbs} blocked by Ward)` : ''}!`,
+          detail: `Raid Minion ${raidDef.minion.name} lunges for ${minionHpDmg} dmg${minionConvertedBleed > 0 ? ` (${crimsonLordWardMitigationPct}% MIT → ${minionConvertedBleed} Bleed)` : ''}${minionWardAbs > 0 ? ` (${minionWardAbs} blocked by Ward)` : ''}!`,
         });
+        if (
+          isCrimsonLord &&
+          minionConvertedBleed > 0 &&
+          lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+        ) {
+          const minBleedRes = absorbBleedIntoCrimsonBloodWard({
+            bleedDamage: minionConvertedBleed,
+            source: 'converted_attack',
+            sourceLabel: `${raidDef.minion.name} Attack-to-Bleed`,
+            currentWard: runningWardForTurn,
+            currentEnemyHp: nextEnemyHp,
+            currentEnemyStatuses: runningEnemyStatuses,
+            currentHeroStatuses: runningHeroStatusList,
+          });
+          runningWardForTurn = minBleedRes.nextWard;
+          nextEnemyHp = minBleedRes.nextEnemyHp;
+          runningEnemyStatuses = minBleedRes.nextEnemyStatuses;
+          runningHeroStatusList = minBleedRes.nextHeroStatuses;
+        }
       }
 
       let tickedHeroHp = updatedHeroHp;
-      let nextHeroStatusList = [...currentHeroStatusList];
-      if (tickedHeroHp > 0) {
-        const heroTickResult = applyHeroStatusTick(tickedHeroHp, currentHeroStatusList, effectiveGuardForHit);
+      let nextHeroStatusList = [...runningHeroStatusList];
+      if (tickedHeroHp > 0 && nextEnemyHp > 0) {
+        const heroTickResult = applyHeroStatusTick(
+          tickedHeroHp,
+          runningHeroStatusList,
+          effectiveGuardForHit,
+          undefined,
+          {
+            enemyHp: nextEnemyHp,
+            enemyStatuses: runningEnemyStatuses,
+            currentWard: runningWardForTurn,
+          }
+        );
         tickedHeroHp = heroTickResult.nextHp;
         nextHeroStatusList = heroTickResult.nextStatuses;
+        runningHeroStatusList = heroTickResult.nextStatuses;
+        nextEnemyHp = heroTickResult.nextEnemyHp;
+        runningEnemyStatuses = heroTickResult.nextEnemyStatuses;
+        runningWardForTurn = heroTickResult.nextWard;
       }
 
       // Apply enemy signature status if special (Guard Thorns sub-class blocks Stun while Guarding)
@@ -8720,6 +9845,21 @@ export function CombatArena({
           });
         }
       }
+      // Immortal Extra Status & Resource Drain Effects
+      if (tickedHeroHp > 0 && immortalSkillSpec) {
+        if (immortalSkillSpec.extraStatus && statusImmuneTurnsRef.current <= 0 && Math.random() < 0.72) {
+          nextHeroStatusList = upsertActiveStatus(nextHeroStatusList, immortalSkillSpec.extraStatus, enemyTemplate.level);
+        }
+        if (immortalSkillSpec.drainsResourcePct) {
+          const drain = Math.max(4, Math.round(maxHeroResource * immortalSkillSpec.drainsResourcePct));
+          setHeroResource((r) => Math.max(0, r - drain));
+          spawnPopup('hero', `-${drain} ${getActiveResourceUnitLabel(hero.archetype)}`, '#C084FC');
+        }
+      }
+      if (crimsonSelfStunRef.current && !nextHeroStatusList.some((s) => s.id === 'stunned')) {
+        nextHeroStatusList = upsertActiveStatus(nextHeroStatusList, 'stunned', hero.level, 1);
+      }
+      heroStatusListRef.current = nextHeroStatusList;
       setHeroStatusList(nextHeroStatusList);
       updatedHeroHp = tickedHeroHp;
 
@@ -8835,7 +9975,7 @@ export function CombatArena({
         totalIncomingImpact > 0 &&
         nextEnemyHp > 0
       ) {
-        const thornScale = combatDruidFormRef.current === 'bear' ? 0.55 : 0.1925;
+        const thornScale = combatDruidFormRef.current === 'bear' ? 0.85 : 0.3;
         const thornDmg = Math.max(6, Math.round(turnHeroStats.def * thornScale * levelGapMods.heroOutgoingMult));
         const thornRes = applyIncomingDamageToEnemy(thornDmg, nextEnemyHp);
         nextEnemyHp = thornRes.nextEnemyHp;
@@ -9068,7 +10208,9 @@ export function CombatArena({
       setTurnNumber((t) => t + 1);
 
       if (updatedHeroHp <= 0) {
-        const saved = tryTriggerMythicCheatDeath(runningWardForTurn);
+        const saved = tryTriggerMythicCheatDeath(runningWardForTurn, {
+          ignoreLastStand: isImmortalEnrageWipeTurn,
+        });
         if (saved.survived) {
           if (nextEnemyHp <= 0) {
             scheduleVictoryAfterAnimation(
@@ -9144,7 +10286,7 @@ export function CombatArena({
     let wardNote = '';
     if (!isWardForbidden && maxHeroWard > 0 && druidFormShiftWardTurnRef.current !== turnNumber) {
       druidFormShiftWardTurnRef.current = turnNumber;
-      const wardGain = Math.max(4, Math.round(maxHeroWard * 0.25));
+      const wardGain = Math.max(4, Math.round(maxHeroWard * 0.3));
       const nextWard = clampHeroWardForCap(heroWardRef.current + wardGain);
       heroWardRef.current = nextWard;
       setHeroWard(nextWard);
@@ -9154,12 +10296,13 @@ export function CombatArena({
       spawnPopup('hero', `${formDef.shortName.toUpperCase()} FORM`, formDef.accentHex);
     }
     let shiftRoarNote = '';
-    if (hasUltraWardenDruid && enemyHpRef.current > 0) {
+    if (enemyHpRef.current > 0) {
+      const roarMult = hasUltraWardenDruid ? 2.2 : 1.25;
       const roarDmg = Math.max(
         10,
         Math.round(
           Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag) *
-            1.65 *
+            roarMult *
             levelGapMods.heroOutgoingMult
         )
       );
@@ -9175,32 +10318,34 @@ export function CombatArena({
         syncEnemySummons(updatedESums);
       }
       soundFx.playSynergy();
-      triggerEnemyAnim('magic-hit', '#38BDF8', 420);
+      triggerEnemyAnim('magic-hit', hasUltraWardenDruid ? '#38BDF8' : formDef.accentHex, 420);
       spawnCombatFx(
         'enemy',
         'synergy',
-        '#38BDF8',
-        'storm',
+        hasUltraWardenDruid ? '#38BDF8' : formDef.accentHex,
+        hasUltraWardenDruid ? 'storm' : nextForm === 'bear' ? 'earth' : nextForm === 'dire_wolf' ? 'physical' : 'storm',
         {
-          text: `CHIMERA ROAR -${roarDmg}`,
+          text: `${hasUltraWardenDruid ? 'CHIMERA ROAR' : 'PRIMAL ROAR'} -${roarDmg}`,
           color: '#FDE68A',
           popupKind: 'synergy',
         },
         0,
         { variant: 'pack_command', secondaryElement: 'fire' }
       );
-      shiftRoarNote = ` & Chimera Physical+Storm Roar (-${roarDmg})`;
+      shiftRoarNote = hasUltraWardenDruid
+        ? ` & Chimera Physical+Storm Roar (-${roarDmg})`
+        : ` & Primal Shapeshift Roar (-${roarDmg})`;
       if (nextRoarEnemyHp <= 0) {
         appendLog({
           kind: 'synergy',
-          action: `Druid Chimera Roar · ${formDef.name}`,
+          action: `${hasUltraWardenDruid ? 'Druid Chimera Roar' : 'Druid Primal Roar'} · ${formDef.name}`,
           damage: roarDmg,
           damageType: 'storm',
           detail: `${hero.name} shifts into ${formDef.name}${wardNote}${shiftRoarNote}!`,
         });
         setIsBusy(true);
         scheduleVictoryAfterAnimation(
-          `${enemyTemplate.name} shattered by Chimera Shapeshift Roar!`,
+          `${enemyTemplate.name} shattered by ${hasUltraWardenDruid ? 'Chimera' : 'Primal'} Shapeshift Roar!`,
           660
         );
         return;
@@ -9587,8 +10732,8 @@ export function CombatArena({
     if (hero.archetype !== 'warden' || ascensionId !== 'warden_spirit') {
       return { nextEnemyHp: currentEnemyHp, nextHeroHp: currentHeroHp, nextHeroWard: currentHeroWard };
     }
-    const wardRestore = Math.max(4, Math.round(maxHeroWard * 0.15));
-    const hpRestore = Math.max(4, Math.round(hero.maxHp * 0.06));
+    const wardRestore = Math.max(6, Math.round(maxHeroWard * 0.22));
+    const hpRestore = Math.max(6, Math.round(hero.maxHp * 0.1));
     const healRes = applyHeroHealWithCrimson(currentHeroHp, hpRestore, currentHeroWard);
     const nextHeroHp = healRes.nextHp;
     const nextHeroWard = clampHeroWardForCap(healRes.nextWard + wardRestore);
@@ -9615,8 +10760,8 @@ export function CombatArena({
         (1 + (affixBonuses.minionPowerPct + astralBonuses.summonPowerPct) / 100) *
         (astralBonuses.hasAvatarOfTheSwarm ? 2.2 : 1);
       const singleStagDmg = Math.max(
-        4,
-        Math.round(effectiveHeroStats.mag * 1.15 * stagSwarmBoost * levelGapMods.heroOutgoingMult)
+        6,
+        Math.round(effectiveHeroStats.mag * 2.15 * stagSwarmBoost * levelGapMods.heroOutgoingMult)
       );
       const stagTotalDmg = singleStagDmg * stagStrikes;
       const stagRes = applyIncomingDamageToEnemy(stagTotalDmg, nextEnemyHp);
@@ -10026,7 +11171,12 @@ export function CombatArena({
       dmg = Math.round(dmg * 1.2);
     }
 
-    const basicElAff = resolveEnemyElementMultiplier(enemyTemplate, [basicElement], 1.25);
+    const basicElAff = resolveEnemyElementMultiplier(
+      enemyTemplate,
+      [basicElement],
+      1.25,
+      isAstralMonk
+    );
     if (basicElAff.outcome === 'immune') {
       dmg = 0;
     } else if (basicElAff.multiplier !== 1) {
@@ -10034,7 +11184,7 @@ export function CombatArena({
     }
 
     dmg = applyWeatherElementMultiplier(dmg, basicElement, activeWeather);
-    if (basicElement !== 'physical' && enemyElemResistRef.current > 0) {
+    if (basicElement !== 'physical' && enemyElemResistRef.current > 0 && !isAstralMonk) {
       dmg = Math.max(1, Math.round(dmg * (isAstralSd ? 0.825 : 0.65)));
     }
     if (astralBonuses.hasGlassAstralCannon && dmg > 0) {
@@ -10051,16 +11201,16 @@ export function CombatArena({
       dmg = Math.round(dmg * 0.85);
     }
     if (ascensionId === 'warden_druid') {
-      dmg = Math.round(dmg * 1.35);
-      if (combatDruidFormRef.current === 'dire_wolf' && enemyStatuses.includes('bleeding')) {
-        dmg = Math.round(dmg * 1.3);
-      } else if (hasUltraWardenDruid && enemyStatuses.includes('bleeding')) {
-        dmg = Math.round(dmg * 1.105);
+      dmg = Math.round(dmg * 1.6);
+      if (combatDruidFormRef.current === 'dire_wolf') {
+        dmg = Math.round(dmg * (enemyStatuses.includes('bleeding') ? 1.45 : 1.2));
+      } else if (hasUltraWardenDruid) {
+        dmg = Math.round(dmg * (enemyStatuses.includes('bleeding') ? 1.16 : 1.07));
       }
       if (combatDruidFormRef.current === 'storm_eagle') {
-        dmg = Math.round(dmg * 1.25);
+        dmg = Math.round(dmg * 1.4);
       } else if (hasUltraWardenDruid) {
-        dmg = Math.round(dmg * 1.0875);
+        dmg = Math.round(dmg * 1.14);
       }
     }
     if (ascensionId === 'warrior_berserker') {
@@ -10995,11 +12145,21 @@ export function CombatArena({
     let summonSummaryNote = '';
     let worldTreeSummonHeal = 0;
     if (isDruidPrimalAspectCast) {
-      const surgeWard = Math.max(4, Math.round(maxHeroWard * (combatDruidFormRef.current === 'bear' ? 0.22 : 0.12)));
+      const surgeWard = Math.max(6, Math.round(maxHeroWard * (combatDruidFormRef.current === 'bear' ? 0.28 : 0.18)));
       const nextW = clampHeroWardForCap(heroWardRef.current + surgeWard);
       heroWardRef.current = nextW;
       setHeroWard(nextW);
-      spawnPopup('hero', `PRIMAL ASPECT +${surgeWard} WARD`, '#F59E0B');
+      if ((skill.healPct ?? 0) > 0 || (skill.packCommand?.healSummonsPct ?? 0) > 0) {
+        const aspectHeal = Math.max(6, Math.round(effectiveHeroMaxHp * 0.1));
+        const aspectHealRes = applyHeroHealWithCrimson(heroHpRef.current, aspectHeal, nextW);
+        heroHpRef.current = aspectHealRes.nextHp;
+        heroWardRef.current = aspectHealRes.nextWard;
+        setHeroHp(aspectHealRes.nextHp);
+        setHeroWard(aspectHealRes.nextWard);
+        spawnPopup('hero', `PRIMAL ASPECT +${aspectHeal} HP · +${surgeWard} WARD`, '#F59E0B');
+      } else {
+        spawnPopup('hero', `PRIMAL ASPECT +${surgeWard} WARD`, '#F59E0B');
+      }
     } else if (skill.summon) {
       const res = applySummonFromSpec(skill.summon, nextSummons);
       nextSummons = res.nextSummons;
@@ -11643,8 +12803,8 @@ export function CombatArena({
 
     const effectivePower = isDruidPrimalAspectCast
       ? skill.powerMultiplier > 0
-        ? Math.max(1.35, skill.powerMultiplier * 1.2)
-        : 1.45 + Math.min(10, skill.tierUnlock ?? 1) * 0.14
+        ? Math.max(1.85, skill.powerMultiplier * 1.45)
+        : 1.95 + Math.min(10, skill.tierUnlock ?? 1) * 0.22
       : skill.powerMultiplier;
     const combosUsed = shadowComboStacks;
     const enemyIsDebuffed =
@@ -12072,7 +13232,12 @@ export function CombatArena({
     }
 
     // Enemy elemental weakness (+25%), resistance (-50%), and immunity (0%) across primary/secondary elements
-    const skillElAff = resolveEnemyElementMultiplier(enemyTemplate, skillElements, 1.25);
+    const skillElAff = resolveEnemyElementMultiplier(
+      enemyTemplate,
+      skillElements,
+      1.25,
+      isAstralMonk
+    );
     if (skillElAff.outcome === 'immune') {
       dmg = 0;
     } else if (skillElAff.multiplier !== 1) {
@@ -12091,7 +13256,12 @@ export function CombatArena({
     dmg = Math.max(
       ...skillElements.map((el) => applyWeatherElementMultiplier(dmg, el, activeWeather))
     );
-    if (!skill.isTrueDamage && enemyElemResistRef.current > 0 && skillElements.some((el) => el !== 'physical')) {
+    if (
+      !skill.isTrueDamage &&
+      !isAstralMonk &&
+      enemyElemResistRef.current > 0 &&
+      skillElements.some((el) => el !== 'physical')
+    ) {
       dmg = Math.max(1, Math.round(dmg * (isAstralSd || hasRiftPiercingRune ? 0.825 : 0.65)));
     }
     if (astralBonuses.hasGlassAstralCannon && dmg > 0) {
@@ -12112,16 +13282,16 @@ export function CombatArena({
       dmg = Math.round(dmg * 1.45 * (1 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0) / 100));
     }
     if (ascensionId === 'warden_druid') {
-      dmg = Math.round(dmg * 1.35);
-      if (combatDruidFormRef.current === 'dire_wolf' && enemyStatuses.includes('bleeding')) {
-        dmg = Math.round(dmg * 1.3);
-      } else if (hasUltraWardenDruid && enemyStatuses.includes('bleeding')) {
-        dmg = Math.round(dmg * 1.105);
+      dmg = Math.round(dmg * 1.6);
+      if (combatDruidFormRef.current === 'dire_wolf') {
+        dmg = Math.round(dmg * (enemyStatuses.includes('bleeding') ? 1.45 : 1.2));
+      } else if (hasUltraWardenDruid) {
+        dmg = Math.round(dmg * (enemyStatuses.includes('bleeding') ? 1.16 : 1.07));
       }
       if (combatDruidFormRef.current === 'storm_eagle') {
-        dmg = Math.round(dmg * 1.25);
+        dmg = Math.round(dmg * 1.4);
       } else if (hasUltraWardenDruid) {
-        dmg = Math.round(dmg * 1.0875);
+        dmg = Math.round(dmg * 1.14);
       }
     }
     if (
@@ -13808,7 +14978,11 @@ export function CombatArena({
         const cFrac = Math.max(0, Math.min(1, (1 - heroHp / Math.max(1, hero.maxHp)) / 0.85));
         if (cFrac > 0) dmg = Math.round(dmg * (1 + cFrac));
       }
-      if (enemyElemResistRef.current > 0 && echoSurgeSpec.element !== 'physical') {
+      if (
+        enemyElemResistRef.current > 0 &&
+        echoSurgeSpec.element !== 'physical' &&
+        ascensionId !== 'monk_astral'
+      ) {
         dmg = Math.max(1, Math.round(dmg * 0.65));
       }
 
@@ -13907,7 +15081,8 @@ export function CombatArena({
       const surgeElAff = resolveEnemyElementMultiplier(
         enemyTemplate,
         [echoSurgeSpec.element],
-        1.25
+        1.25,
+        ascensionId === 'monk_astral'
       );
       if (surgeElAff.outcome === 'immune') {
         dmg = 0;
@@ -13923,6 +15098,7 @@ export function CombatArena({
         if (
           enemyElemResistRef.current > 0 &&
           echoSurgeSpec.element !== 'physical' &&
+          ascensionId !== 'monk_astral' &&
           !(isPeakUltimate && echoSurgeSpec.bypassAllWardAndArmor)
         ) {
           dmg = Math.max(1, Math.round(dmg * 0.65));
@@ -14234,7 +15410,9 @@ export function CombatArena({
     setHeroHp(nextHp);
 
     const wardGain = Math.max(12, Math.round(maxHeroWard * 0.35));
-    const nextWard = clampHeroWardForCap(heroWardRef.current + wardGain);
+    const nextWard = isCrimsonLord
+      ? Math.max(0, Math.round(heroWardRef.current + wardGain))
+      : clampHeroWardForCap(heroWardRef.current + wardGain);
     heroWardRef.current = nextWard;
     setHeroWard(nextWard);
 
@@ -14420,7 +15598,9 @@ export function CombatArena({
     if (isBusy || combatEnded || !heroIsStunned) return;
     defendedThisTurnRef.current = false;
     setIsBusy(true);
+    syncCrimsonSelfStun(false);
     const clearedHeroStatuses = heroStatusList.filter((s) => s.id !== 'stunned');
+    heroStatusListRef.current = clearedHeroStatuses;
     setHeroStatusList(clearedHeroStatuses);
     triggerHeroAnim('status-tick', '#FBBF24', 460);
     spawnCombatFx('hero', 'status', '#FBBF24');
@@ -15259,6 +16439,7 @@ export function CombatArena({
         terrainTile={entity.terrainTile}
         isRaid={isRaidEncounter}
         isHellThemed={isHellCombat}
+        realmKey={immortalDef?.realmKey}
         reduceAnimations={perfSettings.reduceAnimations}
         vfxQuality={perfSettings.vfxQuality}
         disableWeatherOverlays={perfSettings.disableWeatherOverlays}
@@ -15269,13 +16450,15 @@ export function CombatArena({
           aria-hidden="true"
           style={{
             background:
-              isHellCombat
-                ? 'linear-gradient(125deg, rgba(249,115,22,0.16) 0%, rgba(220,38,38,0.06) 48%, transparent 78%)'
-                : isRaidEncounter || isBloodMoonCombat || enemyTemplate.biome === 'eastern_europe'
-                  ? 'linear-gradient(125deg, rgba(251,113,133,0.12) 0%, rgba(251,113,133,0.03) 48%, transparent 78%)'
-                : dungeonThemeMeta
-                  ? `linear-gradient(125deg, ${dungeonThemeMeta.accentHex}24 0%, ${dungeonThemeMeta.accentHex}08 48%, transparent 78%)`
-                  : 'linear-gradient(125deg, rgba(253,230,138,0.11) 0%, rgba(186,230,253,0.04) 48%, transparent 78%)',
+              immortalDef
+                ? `linear-gradient(125deg, ${OUTER_REALM_LANDSCAPES[immortalDef.realmKey].accentHex}2A 0%, ${OUTER_REALM_LANDSCAPES[immortalDef.realmKey].accentHex}0C 48%, transparent 78%)`
+                : isHellCombat
+                  ? 'linear-gradient(125deg, rgba(249,115,22,0.16) 0%, rgba(220,38,38,0.06) 48%, transparent 78%)'
+                  : isRaidEncounter || isBloodMoonCombat || enemyTemplate.biome === 'eastern_europe'
+                    ? 'linear-gradient(125deg, rgba(251,113,133,0.12) 0%, rgba(251,113,133,0.03) 48%, transparent 78%)'
+                    : dungeonThemeMeta
+                      ? `linear-gradient(125deg, ${dungeonThemeMeta.accentHex}24 0%, ${dungeonThemeMeta.accentHex}08 48%, transparent 78%)`
+                      : 'linear-gradient(125deg, rgba(253,230,138,0.11) 0%, rgba(186,230,253,0.04) 48%, transparent 78%)',
           }}
           className="pointer-events-none absolute -top-12 right-[12%] w-[44%] h-[82%] blur-xl animate-arena-light-beam z-[1]"
         />
@@ -15490,9 +16673,11 @@ export function CombatArena({
                   <div className="absolute inset-x-0 top-0 h-[2px] bg-white/30" />
                 </div>
                 <div className="absolute inset-0 flex items-center justify-center text-[10px] sm:text-xs font-mono font-extrabold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                  {isInfiniteHpBoss
-                    ? `∞ / ∞ (IMMORTAL) · DMG DEALT: ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} · ENRAGE ×${raidState?.enrageStacks ?? 0}`
-                    : `${enemyHp.toLocaleString()} / ${enemyTemplate.hp.toLocaleString()}`}
+                  {immortalDef
+                    ? `∞ / ∞ (IMMORTAL) · DMG ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} / ${immortalDef.sealDamageThreshold.toLocaleString()} · TURN ${turnNumber}/${immortalDef.enrageTurn}`
+                    : isInfiniteHpBoss
+                      ? `∞ / ∞ (IMMORTAL) · DMG DEALT: ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} · ENRAGE ×${raidState?.enrageStacks ?? 0}`
+                      : `${enemyHp.toLocaleString()} / ${enemyTemplate.hp.toLocaleString()}`}
                 </div>
               </div>
 
@@ -15584,15 +16769,21 @@ export function CombatArena({
                     className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D131F]/80 border border-white/10 text-[9px] font-mono shrink-0 ${ELEMENT_VISUALS[enemyAffinities.weakness].textClass}`}
                   >
                     Weak: {ELEMENT_VISUALS[enemyAffinities.weakness].shortLabel}
-                    {enemyAffinities.resistantElements.length > 0 && (
-                      <span className="text-amber-300">
-                        · Res {enemyAffinities.resistantElements.map((e) => ELEMENT_VISUALS[e].shortLabel).join('/')}
-                      </span>
-                    )}
-                    {enemyAffinities.statusImmunities.length > 0 && (
-                      <span className="text-rose-300">
-                        · No {enemyAffinities.statusImmunities.map((s) => STATUS_EFFECT_CATALOG[s].label).join('/')}
-                      </span>
+                    {ascensionId === 'monk_astral' ? (
+                      <span className="text-sky-300">· Res &amp; DEF Ignored</span>
+                    ) : (
+                      <>
+                        {enemyAffinities.resistantElements.length > 0 && (
+                          <span className="text-amber-300">
+                            · Res {enemyAffinities.resistantElements.map((e) => ELEMENT_VISUALS[e].shortLabel).join('/')}
+                          </span>
+                        )}
+                        {enemyAffinities.statusImmunities.length > 0 && (
+                          <span className="text-rose-300">
+                            · No {enemyAffinities.statusImmunities.map((s) => STATUS_EFFECT_CATALOG[s].label).join('/')}
+                          </span>
+                        )}
+                      </>
                     )}
                   </span>
                 </button>
@@ -16123,28 +17314,36 @@ export function CombatArena({
                   {/* Hero Ward */}
                   {(() => {
                     const isBloodMageWard = hero.archetype === 'blood_mage' && !isWardForbidden;
+                    const isOverExtendedWard = isCrimsonLord && heroWard > maxHeroWard;
+                    const wardDenom = isCrimsonLord ? maxHeroWard : maxHeroWard;
                     return (
                       <div
                         className={`h-2.5 bg-[#0B0F18] rounded-[2px] overflow-hidden border relative ${
                           isWardForbidden
                             ? 'border-rose-500/35'
-                            : isBloodMageWard
-                              ? 'border-[#991B1B] ring-1 ring-[#DC2626]/45 shadow-[0_0_8px_rgba(185,28,28,0.45)]'
-                              : 'border-purple-400/45'
+                            : isOverExtendedWard
+                              ? 'border-amber-400/90 ring-1 ring-amber-400/60 shadow-[0_0_10px_rgba(245,158,11,0.55)]'
+                              : isBloodMageWard
+                                ? 'border-[#991B1B] ring-1 ring-[#DC2626]/45 shadow-[0_0_8px_rgba(185,28,28,0.45)]'
+                                : 'border-purple-400/45'
                         }`}
                         title={
                           isWardForbidden
                             ? 'Berserker Pact: Ward Forbidden (0 Max Ward)'
-                            : isBloodMageWard
-                              ? `Blood-Ward ${heroWard.toLocaleString()} / ${(ascensionId === 'blood_mage_crimson_lord' ? crimsonLordWardCap : maxHeroWard).toLocaleString()}`
-                              : `Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
+                            : isCrimsonLord
+                              ? `Blood-Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} baseline (45k base + Max HP & Ward scaling · ${crimsonLordWardMitigationPct}% Attack→Bleed Mit · Over-extends on Bleed · Charge ${crimsonWardCharge}% · ${crimsonBleedTickTurns}T Bleed)`
+                              : isBloodMageWard
+                                ? `Blood-Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
+                                : `Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
                         }
                       >
                         <div
                           className={`h-full transition-all duration-300 ease-out ${
-                            isBloodMageWard
-                              ? 'bg-gradient-to-r from-[#450A0A] via-[#7F1D1D] to-[#DC2626]'
-                              : 'bg-gradient-to-r from-[#6D28D9] via-[#7C3AED] to-[#A855F7]'
+                            isOverExtendedWard
+                              ? 'bg-gradient-to-r from-[#7F1D1D] via-[#E11D48] to-[#F59E0B]'
+                              : isBloodMageWard
+                                ? 'bg-gradient-to-r from-[#450A0A] via-[#7F1D1D] to-[#DC2626]'
+                                : 'bg-gradient-to-r from-[#6D28D9] via-[#7C3AED] to-[#A855F7]'
                           }`}
                           style={{
                             width: isWardForbidden
@@ -16153,12 +17352,7 @@ export function CombatArena({
                                   0,
                                   Math.min(
                                     100,
-                                    (heroWard /
-                                      Math.max(
-                                        1,
-                                        ascensionId === 'blood_mage_crimson_lord' ? crimsonLordWardCap : maxHeroWard
-                                      )) *
-                                      100
+                                    (heroWard / Math.max(1, wardDenom)) * 100
                                   )
                                 )}%`,
                           }}
@@ -16167,12 +17361,18 @@ export function CombatArena({
                           className={`absolute inset-0 flex items-center justify-center text-[7.5px] font-mono font-bold tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)] ${
                             isWardForbidden
                               ? 'text-rose-300/85'
-                              : isBloodMageWard
-                                ? 'text-[#FEE2E2]'
-                                : 'text-[#FAF5FF]'
+                              : isOverExtendedWard
+                                ? 'text-[#FEF3C7]'
+                                : isBloodMageWard
+                                  ? 'text-[#FEE2E2]'
+                                  : 'text-[#FAF5FF]'
                           }`}
                         >
-                          {isWardForbidden ? '0 · NO WARD' : heroWard.toLocaleString()}
+                          {isWardForbidden
+                            ? '0 · NO WARD'
+                            : isOverExtendedWard
+                              ? `${heroWard.toLocaleString()} · OVER-EXT`
+                              : heroWard.toLocaleString()}
                         </div>
                       </div>
                     );
@@ -16744,12 +17944,31 @@ export function CombatArena({
                     {(entity.enemyId === 'stygian_rift_add' || entity.isRiftAdd) && enemyHp > 0 && (
                       <RiftPurpleAuraVfx size={enemySpriteSize + 44} />
                     )}
-                    <PixelSprite
-                      sprite={entity.sprite}
-                      size={enemySpriteSize}
-                      showAura={Boolean(entity.isBoss || entity.isRaid)}
-                      className="-scale-x-100"
-                    />
+                    {immortalDef && immortalDef.id !== 'raid_beelzebub' ? (
+                      <div className="relative flex items-center justify-center">
+                        {enemyHp > 0 && (
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              background: `radial-gradient(circle, ${immortalDef.accentHex}44 0%, ${immortalDef.accentHex}14 54%, transparent 74%)`,
+                            }}
+                            className="pointer-events-none absolute -inset-5 rounded-full blur-md animate-pulse"
+                          />
+                        )}
+                        <ImmortalSpriteSvg
+                          immortalId={immortalDef.id}
+                          size={Math.max(128, enemySpriteSize)}
+                          className="relative z-10 -scale-x-100"
+                        />
+                      </div>
+                    ) : (
+                      <PixelSprite
+                        sprite={entity.sprite}
+                        size={enemySpriteSize}
+                        showAura={Boolean(entity.isBoss || entity.isRaid || immortalDef)}
+                        className="-scale-x-100"
+                      />
+                    )}
                   </div>
                   <div
                     className={`relative z-0 flex items-center justify-center ${
@@ -17268,6 +18487,26 @@ export function CombatArena({
                   </div>
                 )}
 
+                {isCrimsonLord && (
+                  <div className="rounded-lg border border-red-500/45 bg-[#1B090D] p-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-mono font-bold uppercase text-rose-300">
+                        CRIMSON BLOOD-WARD · {heroWard.toLocaleString()} / {maxHeroWard.toLocaleString()}
+                        {heroWard > maxHeroWard ? ` (+${(heroWard - maxHeroWard).toLocaleString()} OVER-EXTENDED)` : ''}
+                      </span>
+                      <span className="text-[11px] font-mono font-extrabold text-amber-300">
+                        CHARGE {crimsonWardCharge}% · {crimsonBleedTickTurns}T BLEED
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#CBD5E1] leading-snug">
+                      45,000 base Ward scaled with Max HP & Ward stats. Mitigates {crimsonLordWardMitigationPct}% of incoming attacks into Bleed damage and absorbs player/ally, enemy, and converted Bleeds to restore or over-extend Ward.
+                    </p>
+                    <p className="text-[11px] text-rose-200/90 leading-snug">
+                      At 100% Charge: detonates for {(100000 * Math.max(1, crimsonBleedTickTurns)).toLocaleString()} (100k × {Math.max(1, crimsonBleedTickTurns)}T Bleed turns before cast/round start), resets Ward & Charge to 0, and applies 1T Self-Stun + 2T Enemy Stun (both ignore stun immunity). Low HP scales Spell Power & Crit DMG up to +100%; Health Potions sealed.
+                    </p>
+                  </div>
+                )}
+
                 {hasShadowComboSetup && (
                   <div className="rounded-lg border border-purple-400/35 bg-[#101624] p-2.5 flex items-center justify-between gap-2">
                     <span className="text-xs font-mono font-bold uppercase text-[#C4B5FD]">
@@ -17629,6 +18868,13 @@ export function CombatArena({
             isNewRecord: beelzebubReckoning.isNewRecord,
             soulsGained: beelzebubReckoning.soulsGained,
             reapedSoulsGained: beelzebubReckoning.reapedSoulsGained,
+            immortalId: beelzebubReckoning.immortalId,
+            immortalName: beelzebubReckoning.immortalName,
+            realmName: beelzebubReckoning.realmName,
+            sealBroken: beelzebubReckoning.sealBroken,
+            sealJustBroken: beelzebubReckoning.sealJustBroken,
+            sealThreshold: beelzebubReckoning.sealThreshold,
+            bestDamage: beelzebubReckoning.bestDamage,
           }}
           onInspectEncyclopaedia={
             onInspectEncyclopaedia
@@ -17848,6 +19094,42 @@ export function CombatArena({
                 <span className="text-[10px] font-mono text-violet-200 font-bold">
                   {shadowDecoys > 0 ? `+${shadowDecoys * 28}% Mirror` : 'Dodge spawns Decoy'}
                 </span>
+              </div>
+            )}
+
+            {ascensionId === 'blood_mage_crimson_lord' && (
+              <div
+                title={`Blood-Ward (${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} base: 45k + Max HP & Ward bonuses) mitigates ${crimsonLordWardMitigationPct}% of attacks into Bleed, absorbs Bleed DoTs to restore/over-extend Ward, and detonates at 100% Charge for ${(100000 * Math.max(1, crimsonBleedTickTurns)).toLocaleString()} (100k × ${Math.max(1, crimsonBleedTickTurns)}T), resetting Ward/Charge to 0 with 1T Self-Stun & 2T Enemy Stun (ignoring stun immunity).`}
+                className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-red-500/55 bg-[#1B090D]/90 backdrop-blur-md shadow-lg"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-wider text-rose-300 shrink-0 tabular-nums">
+                    Blood-Ward Charge {crimsonWardCharge}%
+                  </span>
+                  <div className="flex-1 max-w-[145px] h-2.5 rounded-[3px] bg-[#0B0608] border border-rose-500/35 overflow-hidden">
+                    <div
+                      style={{ width: `${Math.min(100, Math.max(0, crimsonWardCharge))}%` }}
+                      className={`h-full transition-all duration-300 ${
+                        crimsonWardCharge >= 80
+                          ? 'bg-gradient-to-r from-red-600 via-amber-400 to-rose-200 animate-pulse'
+                          : 'bg-gradient-to-r from-red-800 via-red-600 to-rose-400'
+                      }`}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-mono font-bold tabular-nums">
+                    {crimsonLordWardMitigationPct}% MIT→BLEED
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-amber-200 text-[10px] font-mono font-bold tabular-nums">
+                    {crimsonBleedTickTurns}T BLEED · {(100000 * Math.max(1, crimsonBleedTickTurns)).toLocaleString()}
+                  </span>
+                  {crimsonSelfStunActive && (
+                    <span className="px-1.5 py-0.5 rounded bg-red-600/35 border border-red-300/70 text-red-100 text-[10px] font-mono font-extrabold">
+                      SELF-STUN 1T
+                    </span>
+                  )}
+                </div>
               </div>
             )}
 
@@ -18202,7 +19484,11 @@ export function CombatArena({
                   type="button"
                   disabled={isBusy || heroIsStunned || heroHp <= bloodWardHpCost}
                   onClick={executeCastBloodWardBarrier}
-                  title={`Cast Blood Ward Barrier [B]: Spend ${bloodWardHpCost.toLocaleString()} HP to gain +${Math.max(12, Math.round(maxHeroWard * 0.35)).toLocaleString()} Crimson Ward & -35% incoming damage for 2T`}
+                  title={
+                    isCrimsonLord
+                      ? `Cast Blood Ward Barrier [B]: Spend ${bloodWardHpCost.toLocaleString()} HP to add +${Math.max(12, Math.round(maxHeroWard * 0.35)).toLocaleString()} Crimson Blood-Ward (mitigates ${crimsonLordWardMitigationPct}% attacks into Bleed) & -35% incoming damage for 2T`
+                      : `Cast Blood Ward Barrier [B]: Spend ${bloodWardHpCost.toLocaleString()} HP to gain +${Math.max(12, Math.round(maxHeroWard * 0.35)).toLocaleString()} Crimson Ward & -35% incoming damage for 2T`
+                  }
                   className={`min-h-[44px] sm:min-h-[46px] px-3 py-2 rounded-[6px] rpg-btn-stone outline-[#991B1B] bg-[#2D0808]/90 hover:bg-[#3F0B0B] disabled:opacity-40 disabled:cursor-not-allowed text-xs sm:text-sm font-bold uppercase tracking-wider text-[#FECACA] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     isGpActionFocused('blood_ward') ? 'gamepad-focus-ring' : ''
                   }`}

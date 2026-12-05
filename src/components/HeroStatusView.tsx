@@ -215,7 +215,9 @@ export const HeroStatusView = memo(function HeroStatusView({
               </span>
               <span className="text-[#F5F1ED]">
                 {hero.archetype === 'blood_mage'
-                  ? `HP-Cast · Max Ward ${Math.max(25, Math.round(hero.maxHp * 0.45 * lineage.wardPotencyMultiplier) + stats.ward)}`
+                  ? effectiveAscId === 'blood_mage_crimson_lord'
+                    ? `HP-Cast · Blood-Ward ${(45000 + Math.round(hero.maxHp * 0.45 * lineage.wardPotencyMultiplier) + stats.ward).toLocaleString()}+ (Over-Extends)`
+                    : `HP-Cast · Max Ward ${Math.max(25, Math.round(hero.maxHp * 0.45 * lineage.wardPotencyMultiplier) + stats.ward)}`
                   : `${currentRes} / ${maxResource}`}
               </span>
             </div>

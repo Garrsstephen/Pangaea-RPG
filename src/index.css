@@ -4015,3 +4015,73 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
   animation: nightbladeEchoGhost 2.3s ease-in-out infinite;
 }
 
+/* ============================================================================
+   16-REALM CELESTIAL OVERVIEW RING & GPU-COMPOSITED PORTAL VORTEX ANIMATIONS
+   Strictly transform + opacity only so mobile & desktop stay silky 60fps.
+   ============================================================================ */
+
+@keyframes realmVortexSpin {
+  0% {
+    transform: rotate(0deg) scale(1);
+    opacity: 0.84;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+    opacity: 0.98;
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+    opacity: 0.84;
+  }
+}
+
+@keyframes realmVortexSpinReverse {
+  0% {
+    transform: rotate(360deg) scale(0.95);
+    opacity: 0.65;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.08);
+    opacity: 0.95;
+  }
+  100% {
+    transform: rotate(0deg) scale(0.95);
+    opacity: 0.65;
+  }
+}
+
+@keyframes realmVortexPulse {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.68;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+.realm-vortex-spin {
+  will-change: transform, opacity;
+  animation: realmVortexSpin 8s linear infinite;
+}
+
+.realm-vortex-spin-reverse {
+  will-change: transform, opacity;
+  animation: realmVortexSpinReverse 6.5s linear infinite;
+}
+
+.realm-vortex-pulse {
+  will-change: transform, opacity;
+  animation: realmVortexPulse 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .realm-vortex-spin,
+  .realm-vortex-spin-reverse,
+  .realm-vortex-pulse {
+    animation: none;
+  }
+}
+
+

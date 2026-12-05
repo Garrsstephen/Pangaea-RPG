@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import { HeroBuildState, LootItemInstance, PetDefinition, RaidIntensity, RiftMutatorId } from '../types/game';
 import { getClassManaPotionConfig } from '../data/classData';
-import { EnemyTemplate } from '../data/combatData';
+import { ENEMY_BESTIARY, EnemyTemplate } from '../data/combatData';
 import {
   ConsumableDrops,
   RARITY_CONFIG,
@@ -21,7 +21,9 @@ import { getDungeonThemeMeta } from '../data/dungeonData';
 import { applyXpGain } from '../data/worldData';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import { formatNumber } from '../utils/formatNumber';
+import { ImmortalSpriteSvg } from './ImmortalSpriteSvg';
 import { PixelSprite } from './PixelSprite';
+import type { ImmortalId } from '../data/realmImmortalData';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 import {
   PixelEncyclopaediaIcon,
@@ -63,6 +65,13 @@ interface CombatVictoryModalProps {
     isNewRecord?: boolean;
     soulsGained: number;
     reapedSoulsGained: number;
+    immortalId?: ImmortalId;
+    immortalName?: string;
+    realmName?: string;
+    sealBroken?: boolean;
+    sealJustBroken?: boolean;
+    sealThreshold?: number;
+    bestDamage?: number;
   };
   forgeEndgame?: LocalForgeEndgameSave;
   activeMutatorIds?: RiftMutatorId[];
@@ -128,7 +137,9 @@ export function CombatVictoryModal({
           >
             <PixelTrophyIcon className="w-4 h-4" />
             <span>
-              {beelzebubReckoning
+              {beelzebubReckoning?.immortalName
+                ? `Immortal Reckoning · ${beelzebubReckoning.realmName ?? 'Outer Realm'}`
+                : beelzebubReckoning
                 ? `Infernal Reckoning · Seventh Pit of Hell${
                     raidIntensity ? ` · ${RAID_INTENSITY_CONFIG[raidIntensity].shortLabel}` : ''
                   }`
@@ -143,13 +154,28 @@ export function CombatVictoryModal({
                 : 'Expedition Victory'}
             </span>
           </div>
+          {beelzebubReckoning?.immortalId && (
+            <div className="flex justify-center pt-1">
+              <div className="w-20 h-20 rounded-xl border border-amber-400/50 bg-[#080B12] flex items-center justify-center overflow-hidden shadow-lg">
+                <ImmortalSpriteSvg immortalId={beelzebubReckoning.immortalId} size={74} />
+              </div>
+            </div>
+          )}
           <h2
             className={`text-2xl sm:text-3xl font-display font-extrabold ${
-              beelzebubReckoning ? 'text-orange-200' : 'text-[#F6E2B3]'
+              beelzebubReckoning?.sealJustBroken
+                ? 'text-[#34D399]'
+                : beelzebubReckoning
+                  ? 'text-orange-200'
+                  : 'text-[#F6E2B3]'
             }`}
           >
-            {beelzebubReckoning
-              ? 'Spoils Torn from the Abyss'
+            {beelzebubReckoning?.sealJustBroken
+              ? `${beelzebubReckoning.realmName ?? 'Realm'} Seal Shattered!`
+              : beelzebubReckoning
+              ? beelzebubReckoning.immortalName
+                ? 'Spoils Torn from an Immortal'
+                : 'Spoils Torn from the Abyss'
               : dungeonInfo && dungeonInfo.wave >= dungeonInfo.totalWaves
               ? getDungeonThemeMeta(dungeonInfo.themeKind).archonTitle
               : dungeonInfo
@@ -159,7 +185,9 @@ export function CombatVictoryModal({
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm text-[#9AA4B2]">
             {beelzebubReckoning ? (
               <p>
-                Fell in glorious defiance against{' '}
+                {beelzebubReckoning.immortalName
+                  ? 'Endured the Immortal DPS Trial against '
+                  : 'Fell in glorious defiance against '}
                 <span className="text-orange-200 font-semibold">{enemyTemplate.name}</span> after{' '}
                 <span className="text-[#FDE047] font-semibold">
                   {beelzebubReckoning.turnsSurvived} turn{beelzebubReckoning.turnsSurvived === 1 ? '' : 's'}
@@ -171,7 +199,7 @@ export function CombatVictoryModal({
                 Successfully vanquished <span className="text-[#F6E2B3] font-semibold">{enemyTemplate.name}</span> (Lv.{enemyTemplate.level} {enemyTemplate.biome}).
               </p>
             )}
-            {onInspectEncyclopaedia && (
+            {onInspectEncyclopaedia && ENEMY_BESTIARY[enemyTemplate.id] && (
               <button
                 type="button"
                 onClick={() =>
@@ -191,14 +219,26 @@ export function CombatVictoryModal({
           </div>
           {beelzebubReckoning && (
             <div className="flex flex-wrap items-center justify-center gap-2">
+              {beelzebubReckoning.sealJustBroken && (
+                <span className="px-2 py-0.5 rounded border border-emerald-400/75 bg-emerald-950/65 text-[10px] font-mono font-bold text-emerald-200">
+                  REALM SEAL BROKEN · PINNACLE PROGRESS +1
+                </span>
+              )}
               {beelzebubReckoning.isNewRecord && (
                 <span className="px-2 py-0.5 rounded border border-amber-400/70 bg-amber-950/60 text-[10px] font-mono font-bold text-[#FDE047]">
                   NEW DAMAGE RECORD
                 </span>
               )}
-              <span className="text-[11px] font-mono text-rose-300">
-                Rewards Scaled by Total Damage Dealt · Whole-Game Loot Pool (0.5× Drop Rates)
-              </span>
+              {typeof beelzebubReckoning.sealThreshold === 'number' ? (
+                <span className="text-[11px] font-mono text-purple-200 tabular-nums">
+                  Threshold: {formatNumber(damageDealt)} / {formatNumber(beelzebubReckoning.sealThreshold)} DMG
+                  {beelzebubReckoning.sealBroken ? ' (Seal Broken)' : ''}
+                </span>
+              ) : (
+                <span className="text-[11px] font-mono text-rose-300">
+                  Rewards Scaled by Total Damage Dealt · Whole-Game Loot Pool (0.5× Drop Rates)
+                </span>
+              )}
             </div>
           )}
           {isBossRuneSpawn && !beelzebubReckoning && (
@@ -267,15 +307,15 @@ export function CombatVictoryModal({
           </div>
         </div>
 
-        {/* Beelzebub Reaped Souls Banner */}
+        {/* Beelzebub / Immortal Reaped Souls Banner */}
         {beelzebubReckoning && beelzebubReckoning.reapedSoulsGained > 0 && (
           <div className="bg-gradient-to-r from-red-900/45 via-orange-900/30 to-amber-900/35 border-2 border-orange-500/55 rounded-lg p-3.5 flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-mono uppercase tracking-wider text-orange-300 font-bold">
-                Infernal Soul Harvest
+                {beelzebubReckoning.immortalName ? 'Immortal Soul Harvest' : 'Infernal Soul Harvest'}
               </p>
               <p className="text-xs text-[#E2E8F0]">
-                Extracted directly from Beelzebub&apos;s brimstone carapace before falling.
+                Extracted directly from {beelzebubReckoning.immortalName ?? 'Beelzebub'} during the Damage-Push Trial.
               </p>
             </div>
             <span className="text-base font-mono font-extrabold text-[#FDE047] tabular-nums shrink-0 inline-flex items-center gap-1.5">
@@ -559,7 +599,9 @@ export function CombatVictoryModal({
           >
             <Check className="w-4 h-4" />{' '}
             {beelzebubReckoning
-              ? 'Claim Infernal Spoils & Return to Shrine'
+              ? beelzebubReckoning.immortalName
+                ? 'Claim Immortal Spoils & Return'
+                : 'Claim Infernal Spoils & Return to Shrine'
               : dungeonInfo
                 ? dungeonInfo.wave < dungeonInfo.totalWaves
                   ? 'Collect Spoils & Continue Dungeon'

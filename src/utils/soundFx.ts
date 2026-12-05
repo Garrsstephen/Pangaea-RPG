@@ -449,6 +449,22 @@ class RetroSoundEngine {
     this.playTone(783.99, 0.98, 'triangle', 0.06, 0.41, 'world');
     this.playTone(1046.5, 1.15, 'sine', 0.065, 0.5, 'world');
   }
+
+  playRealmAttunementChime() {
+    this.playTone(392.0, 0.16, 'sine', 0.065, 0, 'world');
+    this.playTone(587.33, 0.2, 'triangle', 0.07, 0.06, 'world');
+    this.playTone(783.99, 0.24, 'sine', 0.075, 0.13, 'world');
+    this.playTone(1174.66, 0.36, 'sine', 0.08, 0.21, 'world');
+    this.playTone(1567.98, 0.48, 'triangle', 0.06, 0.3, 'world');
+  }
+
+  playImmortalSealBreak() {
+    this.playTone(146.83, 0.32, 'sawtooth', 0.07, 0, 'combat');
+    this.playTone(293.66, 0.38, 'triangle', 0.08, 0.06, 'combat');
+    this.playTone(440.0, 0.44, 'sine', 0.085, 0.13, 'combat');
+    this.playTone(659.25, 0.52, 'triangle', 0.085, 0.2, 'combat');
+    this.playTone(880.0, 0.68, 'sine', 0.08, 0.28, 'combat');
+  }
 }
 
 export const soundFx = new RetroSoundEngine();

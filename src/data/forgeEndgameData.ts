@@ -143,7 +143,7 @@ export const SALVAGE_MATERIALS: Record<SalvageMaterialId, SalvageMaterialDef> = 
     name: 'Frost-Iron Ore',
     shortName: 'Frost-Iron',
     zoneGroup: 'Alpine / Mountain',
-    europeanDropZones: 'Roman Apennines, Alps & Ancient Greece',
+    europeanDropZones: 'Roman Apennines, Alps & Atlantis',
     accentHex: '#60A5FA',
     description: 'High-altitude meteoric iron cooled inside glacial mountain fissures.',
   },
@@ -520,7 +520,7 @@ export const REGIONAL_SETS: Record<RegionalSetId, RegionalSetDef> = {
   set_alpine_stonewarden: {
     id: 'set_alpine_stonewarden',
     name: 'Alpine Stone-Warden',
-    regionLabel: 'Alps, Apennines & Ancient Greece',
+    regionLabel: 'Alps, Apennines & Atlantis',
     accentHex: '#60A5FA',
     biomes: ['southern_europe', 'ancient_greece', 'south_america', 'japan'],
     bonus2pcLabel: '+18% DEF · +15% Max Ward',
@@ -638,10 +638,10 @@ export function computeEquippedRegionalSets(
 
 export const PALE_BASTION_COORDS = {
   id: 'landmark_pale_bastion',
-  x: 240,
-  y: 65,
-  biome: 'europe' as BiomeId,
-  label: 'Pale Bastion — Stronghold of the Pale Rider',
+  x: 196,
+  y: 28,
+  biome: 'iceland' as BiomeId,
+  label: 'Pale Bastion — Gothic Sanctum Realm (Teleport Gate in Iceland)',
 };
 
 export const GATES_OF_TARTARUS_COORDS = {
@@ -1045,6 +1045,25 @@ export const CUSTOM_ENDGAME_BESTIARY: Record<string, EnemyTemplate> = {
   },
 };
 
+export function scaleCustomEndgameTemplateForAscension(
+  tpl: EnemyTemplate,
+  isAscended: boolean
+): EnemyTemplate {
+  if (!isAscended) return tpl;
+  return {
+    ...tpl,
+    tier: 12,
+    level: Math.max(300, tpl.level),
+    hp: Math.round(tpl.hp * 2.6),
+    atk: Math.round(tpl.atk * 1.65),
+    mag: Math.round(tpl.mag * 1.65),
+    def: Math.round(tpl.def * 1.45),
+    spd: tpl.spd + 16,
+    xpReward: Math.round(tpl.xpReward * 2.2),
+    goldReward: Math.round(tpl.goldReward * 2.0),
+  };
+}
+
 export interface StygianRiftState {
   id: string;
   title: string;
@@ -1168,14 +1187,24 @@ export function buildColosseumRoundEnemyTemplate(
   arena: ColosseumArenaDef,
   round: 1 | 2 | 3 | 4,
   heroTier: number,
-  heroLevel: number
+  heroLevel: number,
+  isAscended = false
 ): { template: EnemyTemplate; opponent: ColosseumOpponentSpec } {
   const opp = COLOSSEUM_CLASS_OPPONENTS[(round + arena.name.length) % COLOSSEUM_CLASS_OPPONENTS.length];
   const arenaTierBoost = arena.id === 'constantinople_hippodrome' ? 1 : 0;
-  const effTier = Math.max(1, Math.min(10, heroTier + (round === 4 ? 1 : 0) + arenaTierBoost));
+  const effTier = isAscended
+    ? 12
+    : Math.max(1, Math.min(10, heroTier + (round === 4 ? 1 : 0) + arenaTierBoost));
   const bounds = getTierLevelBounds(effTier);
-  const targetLvl = Math.max(bounds.minLevel, Math.min(250, heroLevel + round * 2));
+  const targetLvl = isAscended
+    ? 300
+    : Math.max(bounds.minLevel, Math.min(250, heroLevel + round * 2));
   const roundScale = 0.72 + round * 0.16;
+  const ascHpMult = isAscended ? 2.25 : 1;
+  const ascOffMult = isAscended ? 1.55 : 1;
+  const ascDefMult = isAscended ? 1.4 : 1;
+  const ascSpdBonus = isAscended ? 14 : 0;
+  const ascRewardMult = isAscended ? 2.0 : 1;
 
   return {
     opponent: opp,
@@ -1189,18 +1218,18 @@ export function buildColosseumRoundEnemyTemplate(
       tier: effTier,
       level: targetLvl,
       isBoss: round === 4,
-      hp: Math.round((340 + effTier * 190) * roundScale),
-      atk: Math.round((32 + effTier * 14) * roundScale),
-      mag: Math.round((30 + effTier * 13) * roundScale),
-      def: Math.round((20 + effTier * 9) * roundScale),
-      spd: Math.round(22 + effTier * 4 + round * 2),
-      xpReward: Math.round(180 * effTier * roundScale),
-      goldReward: Math.round(85 * effTier * roundScale),
+      hp: Math.round((340 + effTier * 190) * roundScale * ascHpMult),
+      atk: Math.round((32 + effTier * 14) * roundScale * ascOffMult),
+      mag: Math.round((30 + effTier * 13) * roundScale * ascOffMult),
+      def: Math.round((20 + effTier * 9) * roundScale * ascDefMult),
+      spd: Math.round(22 + effTier * 4 + round * 2 + ascSpdBonus),
+      xpReward: Math.round(180 * effTier * roundScale * ascRewardMult),
+      goldReward: Math.round(85 * effTier * roundScale * ascRewardMult),
       weakness: opp.weakness,
       signatureSkill: {
         name: opp.signatureSkillName,
         element: opp.element,
-        multiplier: 1.38 + round * 0.08,
+        multiplier: 1.38 + round * 0.08 + (isAscended ? 0.12 : 0),
         appliesStatus: opp.signatureStatus,
       },
     },

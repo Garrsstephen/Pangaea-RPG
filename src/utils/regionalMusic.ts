@@ -269,6 +269,22 @@ const BIOME_SOUNDSCAPES: Record<BiomeId, BiomeSoundscapeProfile> = {
     droneBase: 0.042,
     droneFreq: 82.4,
   },
+  // Iceland — stark North Atlantic gale & crystalline Pale Gate shimmer (quiet peaceful sanctuary)
+  iceland: {
+    windBase: 0.135,
+    windFreq: 490,
+    windQ: 2.8,
+    windRate: 0.12,
+    surfBase: 0.065,
+    surfFreq: 390,
+    surfRate: 0.11,
+    marketBase: 0.0,
+    natureBase: 0.012,
+    natureFreq: 2050,
+    natureQ: 1.6,
+    droneBase: 0.026,
+    droneFreq: 110,
+  },
 };
 
 const COMPOSITIONS: Record<BiomeId, BiomeComposition> = {
@@ -306,6 +322,24 @@ const COMPOSITIONS: Record<BiomeId, BiomeComposition> = {
     melodyB: [11, -2, 12, 11, 9, -2, 7, 4, 6, -2, 7, 8, 7, -2, -1, -1],
     leadBrightness: 2400,
     echoMix: 0.34,
+  },
+
+  // Iceland Sanctuary — Ethereal Basalt & Lucent Chime Motif (D Dorian / Lydian mist)
+  iceland: {
+    bpm: 72,
+    rootMidi: 50, // D3
+    scale: [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24],
+    chords: [
+      [0, 2, 4, 7],
+      [1, 3, 5, 8],
+      [4, 6, 8, 11],
+      [0, 2, 4, 9],
+    ],
+    arpOrder: [0, 2, 3, 1, 2, 3, -1, 1],
+    melodyA: [7, -2, -2, 11, 9, -2, 7, 4, 6, -2, 7, -1, 4, -2, -1, -1],
+    melodyB: [11, -2, 12, 9, 7, -2, 6, 4, 7, -2, 9, 7, 7, -2, -1, -1],
+    leadBrightness: 2500,
+    echoMix: 0.42,
   },
 
   // Noble Nordic Saga hymn (G Aeolian: G A Bb C D Eb F)

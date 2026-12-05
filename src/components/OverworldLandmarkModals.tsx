@@ -10,6 +10,7 @@ import {
   getGauntletBossTemplateFallback,
 } from '../data/explorationGauntletData';
 import { ENEMY_BESTIARY, STATUS_EFFECT_CATALOG } from '../data/combatData';
+import { getEffectiveAscensionId } from '../data/ascensionData';
 import { CAMPAIGN_QUESTS, VAN_HELSING_BLOOD_MAGE_QUEST, ZONE_QUEST_NPCS_BY_ID } from '../data/questData';
 import {
   ActiveShrineBuffs,
@@ -988,7 +989,8 @@ export function ShatteredGauntletModal({
   const [selectedBlessingStat, setSelectedBlessingStat] = useState<'damagePct' | 'dodgePct' | 'maxWardPct'>('damagePct');
   const highestFloor = Math.max(hero.gauntletHighestFloor ?? 0, runState?.active ? Math.max(0, runState.floor - 1) : 0);
   const currentFloor = runState?.active ? runState.floor : 1;
-  const spec = buildGauntletEncounterSpec(currentFloor);
+  const isAscended = Boolean(getEffectiveAscensionId(hero));
+  const spec = buildGauntletEncounterSpec(currentFloor, { isAscended });
   const bossTpl = spec.isBossFloor ? ENEMY_BESTIARY[spec.enemyId] ?? getGauntletBossTemplateFallback(spec.enemyId) : null;
   const carryover = runState?.carryover;
 

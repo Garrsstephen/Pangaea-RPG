@@ -1,0 +1,78 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { ImmortalId } from '../data/realmImmortalData';
+import { getHdHeroSpriteCanvas, subscribeHdHeroSpriteLoad } from '../utils/sprites/hdHeroSprites';
+import { getHdMobOrBossCanvas, subscribeHdMobSpriteLoad } from '../utils/sprites/hdMobSprites';
+
+interface ImmortalSpriteSvgProps {
+  immortalId: ImmortalId;
+  size?: number;
+  className?: string;
+}
+
+export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
+  immortalId,
+  size = 160,
+  className = '',
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [hdRev, setHdRev] = useState(0);
+
+  useEffect(() => {
+    const resolveCanvas = () =>
+      getHdHeroSpriteCanvas(immortalId) ?? getHdMobOrBossCanvas(immortalId);
+    if (resolveCanvas()) return;
+    const onLoad = () => {
+      if (resolveCanvas()) setHdRev((r) => r + 1);
+    };
+    const u1 = subscribeHdHeroSpriteLoad(onLoad);
+    const u2 = subscribeHdMobSpriteLoad(onLoad);
+    return () => {
+      u1();
+      u2();
+    };
+  }, [immortalId]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr =
+      typeof window !== 'undefined'
+        ? Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)))
+        : 1;
+    const renderSize = size * dpr;
+    if (canvas.width !== renderSize || canvas.height !== renderSize) {
+      canvas.width = renderSize;
+      canvas.height = renderSize;
+    }
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) {
+      ctx.imageSmoothingQuality = 'high';
+    }
+    ctx.clearRect(0, 0, renderSize, renderSize);
+
+    const spriteCanvas =
+      getHdHeroSpriteCanvas(immortalId) ?? getHdMobOrBossCanvas(immortalId);
+    if (spriteCanvas) {
+      const pad = Math.round(renderSize * 0.03);
+      const drawW = renderSize - pad * 2;
+      ctx.drawImage(spriteCanvas, pad, pad, drawW, drawW);
+    }
+  }, [immortalId, size, hdRev]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      className={`select-none shrink-0 ${className}`.trim()}
+      role="img"
+      aria-label={immortalId}
+    />
+  );
+};

@@ -5,18 +5,26 @@ import {
   parseAscensionFromSpriteKey,
 } from '../data/ascensionData';
 import { ArchetypeId } from '../data/classData';
+import { getEquippedSpecialisation } from '../data/specialisationData';
 import { ClassAscensionId, CrownAccessoryId, DruidFormId, HeroSpriteSkinId } from '../types/game';
+import { CustomSvgSpriteKey, isCustomSvgSpriteKey } from './sprites/customSvgSprites';
 import { getHdHeroSpriteCanvas } from './sprites/hdHeroSprites';
 import { drawAscensionBackVfxAura, drawCharacterBackVfxAura } from './sprites/vfxAuraRenderer';
 
-export type CharacterVisualKey = ArchetypeId | Exclude<HeroSpriteSkinId, 'class_default'> | AscensionSpriteKey;
+export type CharacterVisualKey =
+  | ArchetypeId
+  | Exclude<HeroSpriteSkinId, 'class_default'>
+  | AscensionSpriteKey
+  | CustomSvgSpriteKey;
 
 export function resolveHeroVisualKey(
   archetype: ArchetypeId,
   skin: HeroSpriteSkinId,
   tier: number = 1,
   ascensionId?: ClassAscensionId | null,
-  druidForm?: DruidFormId | null
+  druidForm?: DruidFormId | null,
+  equippedSpecialisationId?: string | null,
+  unlockedSpecialisationIds?: string[]
 ): CharacterVisualKey {
   const safeSkin: HeroSpriteSkinId = (skin as string) === 'owner_crowned' ? 'class_default' : skin;
   const clampedIdx = Math.min(9, Math.max(0, tier - 1));
@@ -24,6 +32,16 @@ export function resolveHeroVisualKey(
   if (safeSkin === 'class_default') {
     if (ascensionId) {
       return getAscensionSpriteKey(ascensionId, druidForm);
+    }
+    if (equippedSpecialisationId) {
+      const activeSpec = getEquippedSpecialisation({
+        tier,
+        equippedSpecialisationId,
+        unlockedSpecialisationIds,
+      });
+      if (activeSpec && isCustomSvgSpriteKey(activeSpec.sprite)) {
+        return activeSpec.sprite;
+      }
     }
     if (archetype === 'warrior') {
       return (

@@ -3,6 +3,9 @@ import { BiomeId, TileType } from '../data/worldData';
 import { SpriteKey } from '../utils/pixelSprites';
 import { FactionId } from '../data/factionData';
 import type { ConsumableDrops } from '../data/lootData';
+import type { ImmortalId } from '../data/realmImmortalData';
+
+export type { ConsumableDrops };
 
 export const FOUNTAIN_COOLDOWN_MS = 45_000;
 
@@ -52,6 +55,7 @@ export type HeroSpriteSkinId =
   | 'blood_mage_t8_hemomancer'
   | 'blood_mage_t9_revenant_lord'
   | 'blood_mage_t10_nosferatu_archon'
+  | 'blood_mage_t10_count'
   | 'shadowmancer_t1_acolyte'
   | 'shadowmancer_t2_spectral_adept'
   | 'shadowmancer_t3_wraithblade'
@@ -396,6 +400,13 @@ export interface BeelzebubReckoningResult {
   droppedLoot: LootItemInstance[];
   droppedConsumables: ConsumableDrops;
   isNewRecord?: boolean;
+  immortalId?: ImmortalId;
+  immortalName?: string;
+  realmName?: string;
+  sealBroken?: boolean;
+  sealJustBroken?: boolean;
+  sealThreshold?: number;
+  bestDamage?: number;
 }
 
 export type MobAiStance = 'static' | 'breathe' | 'patrol' | 'prowl';
@@ -495,6 +506,21 @@ export interface HeroBuildState {
   vanHelsingQuest?: {
     accepted: boolean;
     vampiresSlain: number;
+    completed: boolean;
+  };
+  paleBastionQuest?: {
+    accepted: boolean;
+    spokeToDeath: boolean;
+    visitedWings: boolean;
+    visitedCrafting: boolean;
+    ascensionTrialCompleted: boolean;
+    completed: boolean;
+  };
+  astralSpireQuest?: {
+    accepted: boolean;
+    spokeToAquarius: boolean;
+    visitedConstellation: boolean;
+    visitedGauntlet: boolean;
     completed: boolean;
   };
   zoneQuests?: Record<

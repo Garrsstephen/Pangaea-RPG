@@ -79,6 +79,24 @@ export function getBiomeArchPalette64(biome: BiomeId): BiomeArchPalette {
         banner: '#38BDF8',
         foliage: '#7DD3FC',
       };
+    case 'iceland':
+      return {
+        style: 'turret_gothic',
+        wallDark: '#5A583B',
+        wallMain: '#B9B176',
+        wallLight: '#E5DDA2',
+        mortar: '#262B34',
+        plinth: '#1E242E',
+        roofDark: '#12161F',
+        roofMain: '#242D3B',
+        roofLight: '#425066',
+        roofAccent: '#34D399',
+        trim: '#D4A24C',
+        timber: '#2A2518',
+        timberLight: '#5E5338',
+        banner: '#0D9488',
+        foliage: '#2DD4BF',
+      };
     case 'southern_europe':
     case 'ancient_greece':
       return {
@@ -1138,6 +1156,134 @@ export function drawBakedWorldBuilding(
         drawPixelWindow(g, 86, 63, 11, 11, isNight, flamePhase);
         px(g, 30, 75, 13, 4, '#78350F');
         px(g, 31, 73, 11, 3, pal.foliage);
+        break;
+      }
+    }
+  });
+}
+
+export const SAVATHUN_GOTHIC_PALETTE: BiomeArchPalette = {
+  style: 'turret_gothic',
+  wallDark: '#ABA057',
+  wallMain: '#E6DC96',
+  wallLight: '#F7F2C6',
+  mortar: '#635C32',
+  plinth: '#262B36',
+  roofDark: '#12161F',
+  roofMain: '#232B38',
+  roofLight: '#435166',
+  roofAccent: '#34D399',
+  trim: '#D4A24C',
+  timber: '#2D2719',
+  timberLight: '#5C5035',
+  banner: '#0D9488',
+  foliage: '#2DD4BF',
+};
+
+export function drawBakedBastionGothicBuilding(
+  ctx: CanvasRenderingContext2D,
+  kind: 'curtain_wall' | 'corner_watchtower' | 'chapel' | 'watchtower',
+  cx: number,
+  cy: number,
+  size: number,
+  flamePhase: number,
+  wallOrientation: WallOrientation = 'h'
+) {
+  const pal = SAVATHUN_GOTHIC_PALETTE;
+  const key = `bastion_gothic128:${kind}:${wallOrientation}:${flamePhase % 2}`;
+  drawCachedSprite(ctx, key, cx, cy, size, (g) => {
+    const drawGothicLancet = (lx: number, ly: number, lw: number, lh: number) => {
+      px(g, lx - 1, ly, lw + 2, lh + 1, '#0B0E14');
+      px(g, lx, ly + 2, lw, lh - 2, flamePhase === 1 ? '#5EEAD4' : '#2DD4BF');
+      px(g, lx + 1, ly + 1, Math.max(2, lw - 2), Math.max(2, lh - 4), '#FEF08A');
+      px(g, lx + Math.floor(lw / 2), ly + 1, 1, lh - 2, '#1E293B');
+    };
+
+    switch (kind) {
+      case 'curtain_wall': {
+        if (wallOrientation === 'v') {
+          // Pale-yellow vertical gothic rampart wall with dark obsidian coping
+          px(g, 42, 0, 44, 128, pal.wallDark);
+          px(g, 45, 0, 38, 128, pal.wallMain);
+          px(g, 47, 0, 10, 128, pal.wallLight);
+          px(g, 40, 0, 48, 128, '#0B0E14');
+          px(g, 43, 0, 42, 128, pal.wallMain);
+          px(g, 45, 0, 9, 128, pal.wallLight);
+          px(g, 76, 0, 9, 128, pal.wallDark);
+          px(g, 58, 0, 12, 128, pal.plinth);
+          for (let ry = 8; ry < 128; ry += 22) {
+            px(g, 43, ry, 42, 2, pal.mortar);
+            px(g, 44, ry + 8, 7, 6, pal.roofDark);
+            px(g, 77, ry + 8, 7, 6, pal.roofDark);
+          }
+          px(g, 61, 28, 6, 16, '#2DD4BF');
+          px(g, 61, 84, 6, 16, '#2DD4BF');
+        } else {
+          // Horizontal pale-yellow gothic castle curtain wall with dark slate spires & crenels
+          px(g, 0, 28, 128, 74, '#0B0E14');
+          px(g, 0, 34, 128, 66, pal.wallMain);
+          px(g, 0, 36, 128, 10, pal.wallLight);
+          px(g, 0, 82, 128, 18, pal.plinth);
+          px(g, 0, 96, 128, 6, pal.trim);
+          // Pointed gothic crenellations & brass finials
+          for (let bx = 4; bx < 124; bx += 22) {
+            px(g, bx, 18, 13, 18, '#0B0E14');
+            px(g, bx + 2, 20, 9, 14, pal.roofMain);
+            px(g, bx + 4, 12, 5, 8, pal.trim);
+            px(g, bx + 13, 28, 9, 8, pal.wallDark);
+          }
+          for (let rx = 10; rx < 118; rx += 32) {
+            drawGothicLancet(rx + 6, 48, 8, 22);
+          }
+        }
+        break;
+      }
+      case 'corner_watchtower': {
+        drawCobbleApron(g, 18, 98, 92, 10);
+        // Pale-yellow tall corner bastion tower with dark gothic spire
+        px(g, 28, 36, 72, 66, '#0B0E14');
+        px(g, 31, 39, 66, 60, pal.wallMain);
+        px(g, 33, 39, 14, 60, pal.wallLight);
+        px(g, 81, 39, 16, 60, pal.wallDark);
+        px(g, 31, 86, 66, 13, pal.plinth);
+        // Ashlar courses
+        for (let y = 48; y < 86; y += 10) {
+          px(g, 31, y, 66, 1, pal.mortar);
+        }
+        // Dark gothic pinnacle spire roof
+        for (let r = 0; r < 34; r++) {
+          const y = 38 - r;
+          const hw = Math.max(2, Math.round(38 * (1 - r / 35)));
+          px(g, 64 - hw - 1, y, hw * 2 + 2, 1, '#0B0E14');
+          px(g, 64 - hw, y, hw * 2, 1, r < 8 ? pal.roofMain : pal.roofDark);
+          px(g, 64 - Math.floor(hw * 0.65), y, Math.max(2, Math.floor(hw * 0.55)), 1, pal.roofLight);
+        }
+        px(g, 62, 1, 4, 7, pal.trim);
+        drawGothicLancet(44, 52, 8, 20);
+        drawGothicLancet(76, 52, 8, 20);
+        drawWallBanner(g, 58, 56, 12, 24, pal);
+        break;
+      }
+      case 'chapel':
+      case 'watchtower':
+      default: {
+        drawCobbleApron(g, 22, 98, 84, 9);
+        px(g, 30, 42, 68, 58, '#0B0E14');
+        px(g, 33, 45, 62, 52, pal.wallMain);
+        px(g, 35, 45, 13, 52, pal.wallLight);
+        px(g, 82, 45, 13, 52, pal.wallDark);
+        px(g, 33, 85, 62, 12, pal.plinth);
+        for (let r = 0; r < 28; r++) {
+          const y = 44 - r;
+          const hw = Math.max(2, Math.round(36 * (1 - r / 29)));
+          px(g, 64 - hw - 1, y, hw * 2 + 2, 1, '#0B0E14');
+          px(g, 64 - hw, y, hw * 2, 1, pal.roofMain);
+          px(g, 64 - Math.floor(hw * 0.6), y, Math.max(2, Math.floor(hw * 0.5)), 1, pal.roofLight);
+        }
+        px(g, 62, 10, 4, 7, pal.trim);
+        drawGothicLancet(42, 56, 7, 17);
+        drawGothicLancet(79, 56, 7, 17);
+        drawPixelDoorway(g, 64, 97, 15, 21, pal.trim, true, flamePhase);
         break;
       }
     }

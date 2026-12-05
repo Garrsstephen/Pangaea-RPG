@@ -5,6 +5,7 @@ import {
   CLASS_RESOURCE_BAR_THEMES,
   getClassManaPotionConfig,
 } from '../data/classData';
+import { getEffectiveAscensionId } from '../data/ascensionData';
 import {
   RAID_BOSSES,
   RAID_INTENSITY_CONFIG,
@@ -108,10 +109,11 @@ export function ConsumablesBagView({
   const maxRes = getHeroMaxResource(hero, forgeEndgame);
   const currentRes = hero.resource ?? maxRes;
 
-  const minRuneTier = clampValidRaidEncounterTier(hero.tier - 1);
-  const maxRuneTier = clampValidRaidEncounterTier(hero.tier + 1);
-  const minBossTier = Math.max(1, Math.min(10, hero.tier - 1));
-  const maxBossTier = Math.max(1, Math.min(10, hero.tier + 1));
+  const isAscended = Boolean(getEffectiveAscensionId(hero));
+  const minRuneTier = isAscended ? 12 : clampValidRaidEncounterTier(hero.tier - 1);
+  const maxRuneTier = isAscended ? 12 : clampValidRaidEncounterTier(hero.tier + 1);
+  const minBossTier = isAscended ? 12 : Math.max(1, Math.min(10, hero.tier - 1));
+  const maxBossTier = isAscended ? 12 : Math.max(1, Math.min(10, hero.tier + 1));
 
   const cleansingCount = hero.cleansingPotions ?? 0;
   const torchCount = hero.torches ?? 0;
@@ -717,7 +719,7 @@ export function ConsumablesBagView({
               tabIndex={0}
               onClick={() =>
                 setInspectedCard({
-                  card: buildBossRuneCardData(hero.tier, bossRuneCount),
+                  card: buildBossRuneCardData(hero.tier, bossRuneCount, isAscended),
                   primaryActionLabel:
                     bossRuneCount > 0 && onActivateBossRune
                       ? `Invoke Boss Rune (${bossRuneCount})`
@@ -735,7 +737,7 @@ export function ConsumablesBagView({
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setInspectedCard({
-                    card: buildBossRuneCardData(hero.tier, bossRuneCount),
+                    card: buildBossRuneCardData(hero.tier, bossRuneCount, isAscended),
                     primaryActionLabel:
                       bossRuneCount > 0 && onActivateBossRune
                         ? `Invoke Boss Rune (${bossRuneCount})`
@@ -763,7 +765,7 @@ export function ConsumablesBagView({
                     Boss Summoning Rune
                   </h5>
                   <p className="text-[11px] font-mono text-rose-300 tabular-nums mt-0.5">
-                    Owned: {bossRuneCount} · T{minBossTier}–T{maxBossTier}
+                    Owned: {bossRuneCount} · {isAscended ? 'T12 (Lv.300)' : `T${minBossTier}–T${maxBossTier}`}
                   </p>
                 </div>
               </div>
@@ -785,7 +787,7 @@ export function ConsumablesBagView({
               tabIndex={0}
               onClick={() =>
                 setInspectedCard({
-                  card: buildRaidRuneCardData(hero.tier, raidRuneCount, selectedIntensity),
+                  card: buildRaidRuneCardData(hero.tier, raidRuneCount, selectedIntensity, isAscended),
                   primaryActionLabel:
                     raidRuneCount > 0 && onActivateRaidRune
                       ? `Invoke Raid Rune (${raidRuneCount})`
@@ -803,7 +805,7 @@ export function ConsumablesBagView({
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setInspectedCard({
-                    card: buildRaidRuneCardData(hero.tier, raidRuneCount, selectedIntensity),
+                    card: buildRaidRuneCardData(hero.tier, raidRuneCount, selectedIntensity, isAscended),
                     primaryActionLabel:
                       raidRuneCount > 0 && onActivateRaidRune
                         ? `Invoke Raid Rune (${raidRuneCount})`
@@ -831,7 +833,7 @@ export function ConsumablesBagView({
                     Pantheon Raid Rune
                   </h5>
                   <p className="text-[11px] font-mono text-[#D4A24C] tabular-nums mt-0.5">
-                    Owned: {raidRuneCount} · T{minRuneTier}–T{maxRuneTier}
+                    Owned: {raidRuneCount} · {isAscended ? 'T12 (Lv.300)' : `T${minRuneTier}–T${maxRuneTier}`}
                   </p>
                 </div>
               </div>

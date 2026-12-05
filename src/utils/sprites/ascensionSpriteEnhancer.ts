@@ -158,76 +158,6 @@ function drawBackLayer(
   const cx = s * 0.5;
 
   switch (key) {
-    case 'asc_warden_spirit': {
-      // Astral emerald-cyan stag antlers branching behind hood
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-      ctx.lineWidth = s * 0.022;
-      ctx.lineCap = 'round';
-      ctx.shadowColor = '#22D3EE';
-      ctx.shadowBlur = 10;
-      for (const dir of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + dir * s * 0.07, s * 0.25);
-        ctx.quadraticCurveTo(cx + dir * s * 0.2, s * 0.14, cx + dir * s * 0.25, s * 0.06);
-        ctx.moveTo(cx + dir * s * 0.16, s * 0.17);
-        ctx.lineTo(cx + dir * s * 0.14, s * 0.08);
-        ctx.moveTo(cx + dir * s * 0.21, s * 0.12);
-        ctx.lineTo(cx + dir * s * 0.29, s * 0.11);
-        ctx.stroke();
-      }
-      break;
-    }
-
-    case 'asc_warden_druid': {
-      // Twin primal oak-and-amber stag antlers & emerald moon halo behind Druid Warden
-      const haloGrad = ctx.createRadialGradient(cx, s * 0.36, s * 0.06, cx, s * 0.36, s * 0.34);
-      haloGrad.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
-      haloGrad.addColorStop(0.65, 'rgba(245, 158, 11, 0.16)');
-      haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = haloGrad;
-      ctx.beginPath();
-      ctx.arc(cx, s * 0.36, s * 0.34, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = s * 0.026;
-      ctx.lineCap = 'round';
-      ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = 8;
-      for (const dir of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + dir * s * 0.06, s * 0.23);
-        ctx.quadraticCurveTo(cx + dir * s * 0.21, s * 0.12, cx + dir * s * 0.27, s * 0.04);
-        ctx.moveTo(cx + dir * s * 0.15, s * 0.16);
-        ctx.lineTo(cx + dir * s * 0.13, s * 0.06);
-        ctx.moveTo(cx + dir * s * 0.22, s * 0.1);
-        ctx.lineTo(cx + dir * s * 0.31, s * 0.1);
-        ctx.stroke();
-      }
-      break;
-    }
-
-    case 'asc_warden_druid_storm_eagle': {
-      // Outstretched crackling sapphire-lightning wings behind eagle crest
-      ctx.shadowColor = '#38BDF8';
-      ctx.shadowBlur = 12;
-      for (const dir of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + dir * s * 0.08, s * 0.44);
-        ctx.quadraticCurveTo(cx + dir * s * 0.36, s * 0.18, cx + dir * s * 0.45, s * 0.26);
-        ctx.quadraticCurveTo(cx + dir * s * 0.34, s * 0.42, cx + dir * s * 0.14, s * 0.52);
-        ctx.closePath();
-        const wg = ctx.createLinearGradient(cx, s * 0.25, cx + dir * s * 0.45, s * 0.45);
-        wg.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
-        wg.addColorStop(1, 'rgba(224, 242, 254, 0.82)');
-        ctx.fillStyle = wg;
-        ctx.fill();
-        ctx.strokeStyle = '#E0F2FE';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      }
-      break;
-    }
 
     case 'asc_mage_astral_omnimancer': {
       // Spinning golden Astrolabe Halo behind head
@@ -294,40 +224,6 @@ function drawBackLayer(
         drawGlowingCircle(ctx, sx - dir * 3.5, sy - s * 0.205, 2.2, '#A3E635');
         drawGlowingCircle(ctx, sx + dir * 3.5, sy - s * 0.205, 2.2, '#A3E635');
         ctx.restore();
-      }
-      break;
-    }
-
-    case 'asc_monk_eight_limb': {
-      // 6 radiant golden spectral Ki arms fanned symmetrically (3 left, 3 right) behind shoulders
-      const sy = s * 0.46;
-      const armAngles = [-0.85, -0.38, 0.1];
-      ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = 9;
-      for (const dir of [-1, 1]) {
-        for (const a of armAngles) {
-          const shoulderX = cx + dir * s * 0.09;
-          const elbowX = cx + dir * s * (0.24 + Math.cos(a) * 0.06);
-          const elbowY = sy + Math.sin(a) * s * 0.2;
-          const palmX = cx + dir * s * (0.37 + Math.cos(a) * 0.05);
-          const palmY = elbowY - s * 0.09 + a * s * 0.04;
-
-          ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
-          ctx.lineWidth = s * 0.036;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.beginPath();
-          ctx.moveTo(shoulderX, sy);
-          ctx.lineTo(elbowX, elbowY);
-          ctx.lineTo(palmX, palmY);
-          ctx.stroke();
-
-          ctx.strokeStyle = 'rgba(254, 240, 138, 0.92)';
-          ctx.lineWidth = s * 0.016;
-          ctx.stroke();
-
-          drawGlowingCircle(ctx, palmX, palmY, s * 0.034, '#FEF08A', '#F59E0B', 1.6);
-        }
       }
       break;
     }
@@ -399,55 +295,6 @@ function drawFrontLayer(
   const cx = s * 0.5;
 
   switch (key) {
-    case 'asc_warden_druid': {
-      // Three floating Primal Beast Sigil Orbs (Bear Amber, Wolf Crimson, Eagle Storm)
-      const orbs: { x: number; y: number; fill: string; ring: string }[] = [
-        { x: s * 0.17, y: s * 0.62, fill: '#D97706', ring: '#FDE68A' },
-        { x: s * 0.83, y: s * 0.62, fill: '#EF4444', ring: '#FCA5A5' },
-        { x: cx, y: s * 0.11, fill: '#38BDF8', ring: '#E0F2FE' },
-      ];
-      for (const o of orbs) {
-        ctx.shadowColor = o.fill;
-        ctx.shadowBlur = 8;
-        drawGlowingCircle(ctx, o.x, o.y, s * 0.032, o.fill, o.ring, 1.8);
-      }
-      break;
-    }
-
-    case 'asc_warden_druid_bear': {
-      // Tectonic amber-stone rune pauldrons & mossy spikes
-      for (const dir of [-1, 1]) {
-        const px = cx + dir * s * 0.24;
-        const py = s * 0.44;
-        ctx.save();
-        ctx.shadowColor = '#D97706';
-        ctx.shadowBlur = 6;
-        ctx.beginPath();
-        ctx.moveTo(px - dir * s * 0.08, py - s * 0.04);
-        ctx.lineTo(px + dir * s * 0.09, py - s * 0.07);
-        ctx.lineTo(px + dir * s * 0.08, py + s * 0.08);
-        ctx.lineTo(px - dir * s * 0.06, py + s * 0.05);
-        ctx.closePath();
-        ctx.fillStyle = '#B45309';
-        ctx.fill();
-        ctx.strokeStyle = '#FDE68A';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        drawGlowingCircle(ctx, px, py, s * 0.018, '#4ADE80', '#ECFDF5', 1);
-        ctx.restore();
-      }
-      break;
-    }
-
-    case 'asc_warden_druid_dire_wolf': {
-      // Crimson-ember predator slash marks & glowing scarlet fang glints
-      ctx.shadowColor = '#EF4444';
-      ctx.shadowBlur = 8;
-      drawCurvedBlade(ctx, s * 0.12, s * 0.72, s * 0.26, s * 0.44, s * 0.14, s * 0.56, 3.2, '#FCA5A5', '#EF4444');
-      drawCurvedBlade(ctx, s * 0.88, s * 0.72, s * 0.74, s * 0.44, s * 0.86, s * 0.56, 3.2, '#FCA5A5', '#EF4444');
-      break;
-    }
 
     case 'asc_warrior_dreadnought': {
       // Oversized Obsidian-and-Gold Bastion Tower Shield on left-front side
@@ -558,29 +405,6 @@ function drawFrontLayer(
     case 'asc_monk_astral': {
       // Third-eye starlight bindu glint on forehead
       drawFourPointStar(ctx, cx, s * 0.255, 6.5, 2.2, '#ECFEFF');
-      break;
-    }
-
-    case 'asc_sword_dancer_master_ansei': {
-      // Luminous azure Shehai Spirit-Blade gripped + flanking floating Shehai blades
-      drawStraightSword(ctx, s * 0.81, s * 0.68, 0.42, s * 0.52, 8.5, '#38BDF8', '#E0F2FE', '#FDE047');
-      drawCurvedBlade(ctx, s * 0.18, s * 0.48, s * 0.14, s * 0.22, s * 0.12, s * 0.35, 3.6, '#FFFFFF', '#38BDF8');
-      drawCurvedBlade(ctx, s * 0.88, s * 0.44, s * 0.91, s * 0.2, s * 0.93, s * 0.32, 3.6, '#FFFFFF', '#FDE047');
-      break;
-    }
-
-    case 'asc_sword_dancer_astral': {
-      // Cosmic Nebula Star-Sabre + sweeping crescent slash arc
-      drawStraightSword(ctx, s * 0.78, s * 0.68, 0.52, s * 0.56, 9, '#818CF8', '#E0F2FE', '#67E8F9');
-      ctx.save();
-      ctx.shadowColor = '#67E8F9';
-      ctx.shadowBlur = 10;
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.75)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(cx, s * 0.5, s * 0.39, -Math.PI * 0.42, Math.PI * 0.28);
-      ctx.stroke();
-      ctx.restore();
       break;
     }
 

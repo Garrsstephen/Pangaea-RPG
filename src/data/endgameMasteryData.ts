@@ -670,8 +670,8 @@ export const STYGIAN_MASTERY_NODES_BY_ASCENSION: Record<ClassAscensionId, [
       2,
       'cl_sanguine_dome',
       'Sanguine Dome',
-      '+15% Blood-Ward pulse damage, +12% MAG, and +8% Ward per rank.',
-      'Blood-Ward Pulse',
+      '+15% Blood-Ward Bleed Charge rate, +12% MAG, and +8% Ward per rank.',
+      'Blood-Ward Charge',
       15,
       { magPct: 12, wardPct: 8 }
     ),
@@ -690,8 +690,8 @@ export const STYGIAN_MASTERY_NODES_BY_ASCENSION: Record<ClassAscensionId, [
       4,
       'cl_immortal_sovereign',
       'Immortal Sovereign',
-      '+20% Boss Damage and +5% Overheal-to-Ward conversion rate per rank.',
-      'Overheal Potency',
+      '+20% Boss Damage and +5% Bleed-to-Blood-Ward Over-Extension potency per rank.',
+      'Over-Extension Potency',
       5,
       { bossDmgBonusPct: 20 }
     ),

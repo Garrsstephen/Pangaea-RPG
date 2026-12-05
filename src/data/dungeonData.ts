@@ -1828,20 +1828,22 @@ export function buildDungeonWaveSpec(
   dungeon: StonehengeDungeonDef,
   wave: number,
   heroTier: number,
-  heroLevel: number
+  heroLevel: number,
+  isAscended = false
 ): DungeonWaveSpec {
   const clampedWave = Math.max(1, Math.min(DUNGEON_TOTAL_WAVES, Math.round(wave)));
   const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
   const clampedHeroLevel = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.round(heroLevel)));
-  const peakTier = Math.min(10, clampedHeroTier + 1);
+  const peakTier = isAscended ? 12 : Math.min(10, clampedHeroTier + 1);
   const peakBounds = getTierLevelBounds(peakTier);
 
   const isBoss = clampedWave === DUNGEON_TOTAL_WAVES;
   const isEliteWave = !isBoss && (clampedWave === 5 || clampedWave === 10 || clampedWave === 15);
 
   const startLevel = Math.max(1, clampedHeroLevel - 2);
-  const peakTargetLevel =
-    clampedHeroTier >= 10
+  const peakTargetLevel = isAscended
+    ? 300
+    : clampedHeroTier >= 10
       ? MAX_HERO_LEVEL
       : Math.min(
           MAX_HERO_LEVEL,
@@ -1849,26 +1851,32 @@ export function buildDungeonWaveSpec(
         );
   const progress = (clampedWave - 1) / (DUNGEON_TOTAL_WAVES - 1);
   const curvedProgress = Math.pow(progress, 1.08);
-  const computedLevel = Math.min(
-    MAX_HERO_LEVEL,
-    Math.max(1, Math.round(startLevel + (peakTargetLevel - startLevel) * curvedProgress))
-  );
+  const computedLevel = isAscended
+    ? isBoss
+      ? 300
+      : Math.min(300, Math.round(290 + curvedProgress * 10))
+    : Math.min(
+        MAX_HERO_LEVEL,
+        Math.max(1, Math.round(startLevel + (peakTargetLevel - startLevel) * curvedProgress))
+      );
 
-  // Tier rises to +1 Tier starting at Wave 15 and holds +1 Tier through Wave 20 Boss
+  // Tier rises to +1 Tier starting at Wave 15 and holds +1 Tier through Wave 20 Boss (or Tier 12 throughout when Ascended)
   const rawWaveTier = getTierForLevel(computedLevel);
-  const targetTier =
-    clampedWave >= 15
+  const targetTier = isAscended
+    ? 12
+    : clampedWave >= 15
       ? peakTier
       : Math.max(clampedHeroTier, Math.min(peakTier, rawWaveTier));
 
-  const waveLevel =
-    clampedWave >= 15 && clampedHeroTier < 10
+  const waveLevel = isAscended
+    ? computedLevel
+    : clampedWave >= 15 && clampedHeroTier < 10
       ? Math.min(MAX_HERO_LEVEL, Math.max(computedLevel, peakBounds.minLevel + (clampedWave - 15) * 2))
       : computedLevel;
 
-  let powerMult = 0.85 + progress * 0.31;
+  let powerMult = 0.85 + progress * 0.31 + (isAscended ? 0.28 : 0);
   if (isEliteWave) powerMult += 0.08;
-  if (isBoss) powerMult = 1.14;
+  if (isBoss) powerMult = isAscended ? 1.42 : 1.14;
 
   let enemyId: string;
   if (isBoss) {
@@ -1918,9 +1926,10 @@ export function buildDungeonWaveEntity(
   heroLevel: number,
   tileX: number,
   tileY: number,
-  terrainTile?: TileType
+  terrainTile?: TileType,
+  isAscended = false
 ): RoamingEntity {
-  const spec = buildDungeonWaveSpec(dungeon, wave, heroTier, heroLevel);
+  const spec = buildDungeonWaveSpec(dungeon, wave, heroTier, heroLevel, isAscended);
   const themeMeta = getDungeonThemeMeta(dungeon.themeKind);
   const resolvedTerrain: TileType = terrainTile ?? themeMeta.fallbackTerrainTile;
   return {

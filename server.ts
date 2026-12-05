@@ -16,7 +16,20 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+function getCliFlagValue(flag: string): string | undefined {
+  const eqPrefix = `${flag}=`;
+  for (let i = 2; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg === flag && i + 1 < process.argv.length) {
+      return process.argv[i + 1];
+    }
+    if (arg.startsWith(eqPrefix)) {
+      return arg.slice(eqPrefix.length);
+    }
+  }
+  return undefined;
+}
+
 const DIST_DIR = path.resolve(__dirname, 'dist');
 const HAS_BUILT_DIST = fs.existsSync(path.join(DIST_DIR, 'index.html'));
 const IS_TSX_RUNTIME = process.execArgv.some((arg) => arg.includes('tsx'));
@@ -27,6 +40,19 @@ const IS_DEV_COMMAND =
 const IS_PRODUCTION =
   process.env.NODE_ENV === 'production' ||
   (HAS_BUILT_DIST && (process.env.npm_lifecycle_event === 'start' || !IS_DEV_COMMAND));
+
+const CLI_PORT = Number(getCliFlagValue('--port'));
+const ENV_PORT = Number(process.env.PORT);
+const NGINX_PORT = Number(process.env.NGINX_PORT) || 8080;
+const PORT =
+  Number.isFinite(CLI_PORT) && CLI_PORT > 0
+    ? CLI_PORT
+    : !IS_PRODUCTION && (!Number.isFinite(ENV_PORT) || ENV_PORT <= 0 || ENV_PORT === NGINX_PORT)
+      ? Number(process.env.DEFAULT_APP_PORT) || 3000
+      : Number.isFinite(ENV_PORT) && ENV_PORT > 0
+        ? ENV_PORT
+        : 3000;
+const HOST = getCliFlagValue('--host') || '0.0.0.0';
 
 // Runtime-only HMAC signing key for short-lived Bearer tokens.
 const SESSION_SECRET =
@@ -500,13 +526,36 @@ async function startServer() {
     res.status(404).json({ error: 'Not found.' });
   });
 
+  const httpServer = app.listen(PORT, HOST, () => {
+    console.log(`Server listening on http://${HOST}:${PORT}`);
+  });
+
   if (!IS_PRODUCTION) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    const disableHmr = process.env.DISABLE_HMR === 'true';
+    const vitePromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      return createViteServer({
+        server: {
+          middlewareMode: true,
+          ...(disableHmr
+            ? { hmr: false, ws: false }
+            : { ws: { server: httpServer } }),
+        },
+        appType: 'spa',
+      });
+    })();
+
+    vitePromise.catch((err) => {
+      console.error('Failed to initialize Vite dev middleware:', err);
     });
-    app.use(vite.middlewares);
+
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      vitePromise
+        .then((vite) => {
+          vite.middlewares(req, res, next);
+        })
+        .catch(next);
+    });
   } else {
     app.use(express.static(DIST_DIR));
     app.get(/.*/, (_req: Request, res: Response) => {
@@ -518,10 +567,6 @@ async function startServer() {
       }
     });
   }
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
-  });
 }
 
 startServer().catch((err) => {

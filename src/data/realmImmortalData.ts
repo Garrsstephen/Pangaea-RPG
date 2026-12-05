@@ -1,0 +1,1420 @@
+import type { ElementType, StatusEffectId } from './classData';
+import type { EnemyTemplate } from './combatData';
+import type { BiomeId } from './worldData';
+import type { SaveSlotId } from '../utils/saveSystem';
+
+export type OuterRealmId =
+  | 'pale_bastion'
+  | 'astral_archive'
+  | 'valhalla'
+  | 'hell'
+  | 'uluru'
+  | 'hunting_grounds'
+  | 'caverns'
+  | 'stonehenge'
+  | 'overvoid'
+  | 'niflheim'
+  | 'iron_wood'
+  | 'marble_pantheon'
+  | 'winter_dark'
+  | 'xibalba'
+  | 'sanctum'
+  | 'the_jade';
+
+export type ImmortalId =
+  | 'immortal_poseidon'
+  | 'immortal_odin'
+  | 'raid_beelzebub'
+  | 'immortal_rainbow_snake'
+  | 'immortal_orion'
+  | 'immortal_wendigo'
+  | 'immortal_nyx'
+  | 'immortal_war'
+  | 'immortal_dagda'
+  | 'immortal_khonsu'
+  | 'immortal_ymir'
+  | 'immortal_mars'
+  | 'immortal_jupiter'
+  | 'immortal_krampus'
+  | 'immortal_quetzalcoatl'
+  | 'immortal_shiva'
+  | 'immortal_sun_wukong';
+
+export interface OuterRealmDef {
+  id: OuterRealmId;
+  name: string;
+  subtitle: string;
+  anchorLabel: string;
+  anchorBiome: BiomeId;
+  /** Physical Portal Anchor coordinates on the 576×338 World Map */
+  anchorX: number;
+  anchorY: number;
+  /** Angle in degrees around the Celestial Overview Ring (-90 = 12 o'clock) */
+  ringAngleDeg: number;
+  /** Distinct portal VFX theme colors */
+  primaryHex: string;
+  secondaryHex: string;
+  glowHex: string;
+  vfxStyle:
+    | 'sanctuary_gold'
+    | 'starlight_indigo'
+    | 'solar_storm'
+    | 'infernal_rift'
+    | 'prism_dreamtime'
+    | 'boreal_crimson'
+    | 'void_shadow'
+    | 'emerald_ley'
+    | 'eclipse_silver'
+    | 'glacial_rime'
+    | 'martial_bronze'
+    | 'imperial_lightning'
+    | 'black_ice_ember'
+    | 'feathered_jade'
+    | 'cosmic_ash'
+    | 'cloud_jade';
+  immortalId: ImmortalId;
+  isPinnacle?: boolean;
+  linkedTownRealmId?: string;
+  portalNodeId: string;
+  summary: string;
+}
+
+export interface ImmortalSkillSpec {
+  id: string;
+  name: string;
+  element: ElementType;
+  multiplier: number;
+  hitCount?: number;
+  appliesStatus?: StatusEffectId;
+  extraStatus?: StatusEffectId;
+  drainsResourcePct?: number;
+  shredWardPct?: number;
+  ignoreDefPct?: number;
+  reflectPct?: number;
+  selfAtkScalePct?: number;
+  healReductionPct?: number;
+  critDmgMarkPct?: number;
+  stripBuff?: boolean;
+  isEnrageWipe?: boolean;
+  description: string;
+}
+
+export interface ImmortalEncounterDef {
+  id: ImmortalId;
+  realmKey: OuterRealmId | 'atlantis';
+  realmName: string;
+  name: string;
+  title: string;
+  biome: BiomeId;
+  element: ElementType;
+  weakness: ElementType;
+  resistantElements: ElementType[];
+  statusImmunities: StatusEffectId[];
+  enrageTurn: 8 | 9 | 10;
+  sealDamageThreshold: number;
+  tier: number;
+  level: number;
+  atk: number;
+  mag: number;
+  def: number;
+  spd: number;
+  accentHex: string;
+  lore: string;
+  skills: [ImmortalSkillSpec, ImmortalSkillSpec, ImmortalSkillSpec];
+}
+
+// =============================================================================
+// 16 OUTER REALMS ARRANGED AROUND THE CELESTIAL OVERVIEW RING
+// =============================================================================
+
+export const OUTER_REALM_DEFS: OuterRealmDef[] = [
+  {
+    id: 'niflheim',
+    name: "Niflheim's",
+    subtitle: 'Glacial Frost-Blue Rime Vortex',
+    anchorLabel: 'Greenland Anchor',
+    anchorBiome: 'greenland',
+    anchorX: 151,
+    anchorY: 28,
+    ringAngleDeg: -101.25,
+    primaryHex: '#38BDF8',
+    secondaryHex: '#BAE6FD',
+    glowHex: '#0284C7',
+    vfxStyle: 'glacial_rime',
+    immortalId: 'immortal_ymir',
+    portalNodeId: 'portal-realm-niflheim',
+    summary:
+      'A primordial abyss of rime-ice tethered to Greenland. Houses Ymir, Father of Frost-Giants.',
+  },
+  {
+    id: 'pale_bastion',
+    name: 'The Pale Bastion',
+    subtitle: 'Endgame Pinnacle · Alabaster & Runic Gold',
+    anchorLabel: 'Iceland Threshold Anchor',
+    anchorBiome: 'iceland',
+    anchorX: 196,
+    anchorY: 28,
+    ringAngleDeg: -78.75,
+    primaryHex: '#F5F3DF',
+    secondaryHex: '#D4A24C',
+    glowHex: '#34D399',
+    vfxStyle: 'sanctuary_gold',
+    immortalId: 'immortal_war',
+    isPinnacle: true,
+    linkedTownRealmId: 'realm_pale_bastion',
+    portalNodeId: 'portal-to-pale-bastion',
+    summary:
+      'Endgame Pinnacle Citadel housing the Astral Awakening Altar (+3 Ultra-Mythic ranks), Tier 10 Ascension Respec, DPS Training Dummy, Crafting Bench, Class-Line Loadouts, and War (1st Horseman).',
+  },
+  {
+    id: 'valhalla',
+    name: 'Valhalla',
+    subtitle: 'Solar-Gold Storm Portal',
+    anchorLabel: 'Scandinavia Anchor',
+    anchorBiome: 'scandinavia',
+    anchorX: 245,
+    anchorY: 26,
+    ringAngleDeg: -56.25,
+    primaryHex: '#FBBF24',
+    secondaryHex: '#FEF08A',
+    glowHex: '#38BDF8',
+    vfxStyle: 'solar_storm',
+    immortalId: 'immortal_odin',
+    portalNodeId: 'portal-realm-valhalla',
+    summary:
+      'Hall of the Slain suspended in golden lightning above Scandinavia. Houses Odin, the All-Father.',
+  },
+  {
+    id: 'winter_dark',
+    name: 'Winter-Dark',
+    subtitle: 'Black-Ice & Blood-Ember Birch-Shadow Portal',
+    anchorLabel: 'Eastern Europe & Russia Anchor',
+    anchorBiome: 'eastern_europe',
+    anchorX: 318,
+    anchorY: 36,
+    ringAngleDeg: -33.75,
+    primaryHex: '#E11D48',
+    secondaryHex: '#7DD3FC',
+    glowHex: '#881337',
+    vfxStyle: 'black_ice_ember',
+    immortalId: 'immortal_krampus',
+    portalNodeId: 'portal-realm-winter-dark',
+    summary:
+      'A nocturnal birch-forest realm of black ice and crimson embers. Houses Krampus, Shadow of Solstice.',
+  },
+  {
+    id: 'astral_archive',
+    name: 'Astral Archive',
+    subtitle: 'Indigo-Gold Starlight Vortex',
+    anchorLabel: 'Japan Anchor',
+    anchorBiome: 'japan',
+    anchorX: 410,
+    anchorY: 58,
+    ringAngleDeg: -11.25,
+    primaryHex: '#6366F1',
+    secondaryHex: '#FBBF24',
+    glowHex: '#A855F7',
+    vfxStyle: 'starlight_indigo',
+    immortalId: 'immortal_orion',
+    linkedTownRealmId: 'realm_astral_spire',
+    portalNodeId: 'portal-to-astral-spire',
+    summary:
+      'Led by Aquarius, housing the Celestial Spire climbing trials, the Astral Constellation Web, and Orion, Celestial Hunter.',
+  },
+  {
+    id: 'the_jade',
+    name: 'The Jade',
+    subtitle: 'Luminous Imperial-Jade & Cloud-Gold Portal',
+    anchorLabel: 'Mainland Asia Anchor',
+    anchorBiome: 'asia',
+    anchorX: 372,
+    anchorY: 88,
+    ringAngleDeg: 11.25,
+    primaryHex: '#10B981',
+    secondaryHex: '#FBBF24',
+    glowHex: '#A7F3D0',
+    vfxStyle: 'cloud_jade',
+    immortalId: 'immortal_sun_wukong',
+    portalNodeId: 'portal-realm-the-jade',
+    summary:
+      'Celestial cloud-court of the Eastern Immortals tethered to Mainland Asia. Houses Sun Wukong, the Great Sage.',
+  },
+  {
+    id: 'sanctum',
+    name: 'Sanctum',
+    subtitle: 'Violet & Saffron Cosmic Ash/Fire Vortex',
+    anchorLabel: 'India Anchor',
+    anchorBiome: 'asia',
+    anchorX: 332,
+    anchorY: 98,
+    ringAngleDeg: 33.75,
+    primaryHex: '#9333EA',
+    secondaryHex: '#F97316',
+    glowHex: '#FDE047',
+    vfxStyle: 'cosmic_ash',
+    immortalId: 'immortal_shiva',
+    portalNodeId: 'portal-realm-sanctum',
+    summary:
+      'Sacred lotus-cremation plane of cosmic ash and fire tethered to India. Houses Shiva, Lord of the Tandava.',
+  },
+  {
+    id: 'hell',
+    name: 'Hell',
+    subtitle: 'Molten Crimson-Obsidian Infernal Rift',
+    anchorLabel: 'Australia — Infernal Rift Anchor',
+    anchorBiome: 'australia',
+    anchorX: 369,
+    anchorY: 171,
+    ringAngleDeg: 56.25,
+    primaryHex: '#EF4444',
+    secondaryHex: '#F97316',
+    glowHex: '#7F1D1D',
+    vfxStyle: 'infernal_rift',
+    immortalId: 'raid_beelzebub',
+    portalNodeId: 'portal-beelzebub-hell',
+    summary:
+      'Seventh Pit of Brimstone beneath the red Australian outback. Houses Beelzebub, Lord of the Flies.',
+  },
+  {
+    id: 'uluru',
+    name: 'Uluru',
+    subtitle: 'Ochre & Iridescent Prism Dreamtime Vortex',
+    anchorLabel: 'Australia — Songline Monolith Anchor',
+    anchorBiome: 'australia',
+    anchorX: 374,
+    anchorY: 185,
+    ringAngleDeg: 78.75,
+    primaryHex: '#D97706',
+    secondaryHex: '#EC4899',
+    glowHex: '#22D3EE',
+    vfxStyle: 'prism_dreamtime',
+    immortalId: 'immortal_rainbow_snake',
+    portalNodeId: 'portal-realm-uluru',
+    summary:
+      'Dreamtime prism sanctuary carved into Australia’s crimson monolith. Houses the Rainbow Snake.',
+  },
+  {
+    id: 'overvoid',
+    name: 'Overvoid',
+    subtitle: 'Silver-Crescent Cosmic Eclipse Portal',
+    anchorLabel: 'Mediterranean, Egypt & Sumer Anchor',
+    anchorBiome: 'mediterranean',
+    anchorX: 278,
+    anchorY: 96,
+    ringAngleDeg: 101.25,
+    primaryHex: '#E2E8F0',
+    secondaryHex: '#94A3B8',
+    glowHex: '#475569',
+    vfxStyle: 'eclipse_silver',
+    immortalId: 'immortal_khonsu',
+    portalNodeId: 'portal-realm-overvoid',
+    summary:
+      'An eclipsed astral void suspended above the Nile and Sumer. Houses Khonsu, Celestial Time-Traveler.',
+  },
+  {
+    id: 'caverns',
+    name: 'The Caverns',
+    subtitle: 'Deep Void-Violet Shadow Rift',
+    anchorLabel: 'Sub-Saharan Africa Anchor',
+    anchorBiome: 'africa',
+    anchorX: 245,
+    anchorY: 144,
+    ringAngleDeg: 123.75,
+    primaryHex: '#7C3AED',
+    secondaryHex: '#E879F9',
+    glowHex: '#4C1D95',
+    vfxStyle: 'void_shadow',
+    immortalId: 'immortal_nyx',
+    portalNodeId: 'portal-realm-caverns',
+    summary:
+      'Subterranean starless caverns beneath Sub-Saharan Africa. Houses Nyx, Primordial Goddess of Night.',
+  },
+  {
+    id: 'xibalba',
+    name: "Xibalba's Threshold",
+    subtitle: 'Jade & Solar-Gold Feathered Serpent Vortex',
+    anchorLabel: 'South America Anchor',
+    anchorBiome: 'south_america',
+    anchorX: 120,
+    anchorY: 174,
+    ringAngleDeg: 146.25,
+    primaryHex: '#10B981',
+    secondaryHex: '#F59E0B',
+    glowHex: '#34D399',
+    vfxStyle: 'feathered_jade',
+    immortalId: 'immortal_quetzalcoatl',
+    portalNodeId: 'portal-realm-xibalba',
+    summary:
+      'Solar-pyramid skyway linking the Andes to the Fifth Sun. Houses Quetzalcoatl, the Feathered Serpent.',
+  },
+  {
+    id: 'hunting_grounds',
+    name: 'The Hunting Grounds',
+    subtitle: 'Crimson-Lunar Boreal Mist Portal',
+    anchorLabel: 'North America Anchor',
+    anchorBiome: 'north_america',
+    anchorX: 84,
+    anchorY: 74,
+    ringAngleDeg: 168.75,
+    primaryHex: '#DC2626',
+    secondaryHex: '#FCA5A5',
+    glowHex: '#94A3B8',
+    vfxStyle: 'boreal_crimson',
+    immortalId: 'immortal_wendigo',
+    portalNodeId: 'portal-realm-hunting-grounds',
+    summary:
+      'Blood-moon spruce wilds of North America where the eternal hunt never ceases. Houses The Wendigo.',
+  },
+  {
+    id: 'stonehenge',
+    name: 'Stonehenge',
+    subtitle: 'Emerald & Gold Megalithic Ley Vortex',
+    anchorLabel: 'United Kingdom Anchor',
+    anchorBiome: 'uk',
+    anchorX: 202,
+    anchorY: 59,
+    ringAngleDeg: -168.75,
+    primaryHex: '#10B981',
+    secondaryHex: '#D4A24C',
+    glowHex: '#6EE7B7',
+    vfxStyle: 'emerald_ley',
+    immortalId: 'immortal_dagda',
+    portalNodeId: 'portal-realm-stonehenge',
+    summary:
+      'Ancient megalithic ley-nexus anchored in Albion. Houses Dagda, Earth-Father of the Tuatha Dé Danann.',
+  },
+  {
+    id: 'iron_wood',
+    name: 'The Iron-Wood',
+    subtitle: 'Bronze & Crimson Martial Iron Portal',
+    anchorLabel: 'Continental Europe Anchor',
+    anchorBiome: 'europe',
+    anchorX: 244,
+    anchorY: 62,
+    ringAngleDeg: -146.25,
+    primaryHex: '#B45309',
+    secondaryHex: '#DC2626',
+    glowHex: '#FCD34D',
+    vfxStyle: 'martial_bronze',
+    immortalId: 'immortal_mars',
+    portalNodeId: 'portal-realm-iron-wood',
+    summary:
+      'Forged oak-and-iron warfield anchored in Continental Europe. Houses Mars, War-God of the Iron Legions.',
+  },
+  {
+    id: 'marble_pantheon',
+    name: 'The Marble Pantheon',
+    subtitle: 'Imperial Gold & Azure Lightning Vortex',
+    anchorLabel: 'Southern Europe - Italy Anchor',
+    anchorBiome: 'southern_europe',
+    anchorX: 259,
+    anchorY: 75,
+    ringAngleDeg: -123.75,
+    primaryHex: '#FACC15',
+    secondaryHex: '#2563EB',
+    glowHex: '#FEF9C3',
+    vfxStyle: 'imperial_lightning',
+    immortalId: 'immortal_jupiter',
+    portalNodeId: 'portal-realm-marble-pantheon',
+    summary:
+      'Cloud-crowned white marble rotunda above Italia. Houses Jupiter, Thunderer of the Sky-Father.',
+  },
+];
+
+export const OUTER_REALM_MAP: Record<OuterRealmId, OuterRealmDef> = Object.fromEntries(
+  OUTER_REALM_DEFS.map((r) => [r.id, r])
+) as Record<OuterRealmId, OuterRealmDef>;
+
+export const OUTER_REALM_BY_ID = OUTER_REALM_MAP;
+
+export const NON_PINNACLE_OUTER_REALM_IDS: OuterRealmId[] = OUTER_REALM_DEFS.filter(
+  (r) => !r.isPinnacle
+).map((r) => r.id);
+
+// =============================================================================
+// 17 UNKILLABLE IMMORTAL DAMAGE-PUSH ENCOUNTERS (POSEIDON + 16 OUTER REALMS)
+// =============================================================================
+
+export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
+  immortal_poseidon: {
+    id: 'immortal_poseidon',
+    realmKey: 'atlantis',
+    realmName: 'Atlantis (World Archipelago)',
+    name: 'Poseidon',
+    title: 'Lord of the Abyssal Tides',
+    biome: 'ancient_greece',
+    element: 'water',
+    weakness: 'storm',
+    resistantElements: ['water', 'fire'],
+    statusImmunities: ['drenched', 'burning'],
+    enrageTurn: 9,
+    sealDamageThreshold: 320_000,
+    tier: 10,
+    level: 255,
+    atk: 430,
+    mag: 465,
+    def: 215,
+    spd: 122,
+    accentHex: '#14B8A6',
+    lore: 'Crowned sea-king in abyssal-teal and gold scale armor wielding a crackling three-pronged storm trident amidst swirling Atlantis tides.',
+    skills: [
+      {
+        id: 'poseidon_tidal_surge',
+        name: 'Tidal Surge',
+        element: 'water',
+        multiplier: 1.85,
+        appliesStatus: 'drenched',
+        healReductionPct: 25,
+        description: 'Heavy water/physical surge inflicting Drenched and stacking -25% healing received.',
+      },
+      {
+        id: 'poseidon_abyssal_maelstrom',
+        name: 'Abyssal Maelstrom',
+        element: 'storm',
+        multiplier: 0.68,
+        hitCount: 3,
+        shredWardPct: 35,
+        description: 'Multi-hit 3× storm AoE ripping across the arena and shredding 35% of active Ward.',
+      },
+      {
+        id: 'poseidon_cataclysmic_deluge',
+        name: 'Cataclysmic Deluge',
+        element: 'water',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 9 Lethal Enrage: Summons an inescapable abyssal ocean wall wiping all defenders.',
+      },
+    ],
+  },
+  immortal_odin: {
+    id: 'immortal_odin',
+    realmKey: 'valhalla',
+    realmName: 'Valhalla',
+    name: 'Odin',
+    title: 'One-Eyed All-Father of Valhalla',
+    biome: 'scandinavia',
+    element: 'astral',
+    weakness: 'curse',
+    resistantElements: ['storm', 'physical'],
+    statusImmunities: ['stunned', 'slowed'],
+    enrageTurn: 8,
+    sealDamageThreshold: 380_000,
+    tier: 10,
+    level: 265,
+    atk: 460,
+    mag: 460,
+    def: 230,
+    spd: 134,
+    accentHex: '#FBBF24',
+    lore: 'One-eyed sovereign in rune-etched Valkyrie plate and midnight cloak holding Gungnir, flanked by Huginn and Muninn.',
+    skills: [
+      {
+        id: 'odin_ravens_omen',
+        name: "Huginn & Muninn's Omen",
+        element: 'astral',
+        multiplier: 1.65,
+        appliesStatus: 'cursed',
+        selfAtkScalePct: 32,
+        description: "Escalates Odin's ATK/MAG surging every 2 turns and inflicts Cursed Vulnerability.",
+      },
+      {
+        id: 'odin_sleipnir_trample',
+        name: "Sleipnir's Trample",
+        element: 'physical',
+        multiplier: 2.1,
+        ignoreDefPct: 60,
+        appliesStatus: 'bleeding',
+        description: 'Eight-legged spear-charge piercing 60% of hero DEF at blinding speed.',
+      },
+      {
+        id: 'odin_gungnir_pierce',
+        name: 'Gungnir: Unerring Pierce',
+        element: 'astral',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Unerring spear-throw ignoring Dodge, Block, and Ward.',
+      },
+    ],
+  },
+  raid_beelzebub: {
+    id: 'raid_beelzebub',
+    realmKey: 'hell',
+    realmName: 'Hell',
+    name: 'Beelzebub',
+    title: 'Lord of the Flies · Seventh Pit',
+    biome: 'australia',
+    element: 'curse',
+    weakness: 'astral',
+    resistantElements: ['fire', 'curse'],
+    statusImmunities: ['burning', 'venom', 'cursed'],
+    enrageTurn: 8,
+    sealDamageThreshold: 400_000,
+    tier: 10,
+    level: 270,
+    atk: 455,
+    mag: 485,
+    def: 225,
+    spd: 128,
+    accentHex: '#EF4444',
+    lore: 'Towering chitinous-winged Lord of the Flies wreathed in crimson-black miasma and buzzing abyssal locusts.',
+    skills: [
+      {
+        id: 'beelzebub_plague_swarm',
+        name: 'Plague-Swarm Escalation',
+        element: 'curse',
+        multiplier: 1.8,
+        appliesStatus: 'venom',
+        extraStatus: 'cursed',
+        healReductionPct: 25,
+        description: 'Stacking corruption DoT inflicting Venom, Cursed, and healing suppression.',
+      },
+      {
+        id: 'beelzebub_chitinous_carapace',
+        name: 'Chitinous Carapace',
+        element: 'fire',
+        multiplier: 1.9,
+        reflectPct: 16,
+        appliesStatus: 'burning',
+        description: 'Hardens hell-chitin to reflect 16% of incoming damage while scorching with brimstone.',
+      },
+      {
+        id: 'beelzebub_swarm_detonation',
+        name: 'Swarm Detonation',
+        element: 'fire',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Abyssal locust swarm detonates in an inescapable corruption blast.',
+      },
+    ],
+  },
+  immortal_rainbow_snake: {
+    id: 'immortal_rainbow_snake',
+    realmKey: 'uluru',
+    realmName: 'Uluru',
+    name: 'Rainbow Snake',
+    title: 'Serpent of the Dreamtime Monolith',
+    biome: 'australia',
+    element: 'earth',
+    weakness: 'wind',
+    resistantElements: ['water', 'earth', 'fire'],
+    statusImmunities: ['oiled', 'drenched'],
+    enrageTurn: 9,
+    sealDamageThreshold: 360_000,
+    tier: 10,
+    level: 262,
+    atk: 440,
+    mag: 475,
+    def: 240,
+    spd: 124,
+    accentHex: '#EC4899',
+    lore: 'Colossal iridescent serpent coiling around floating ochre monolith stones with shimmering prismatic rain-mist scales.',
+    skills: [
+      {
+        id: 'rainbow_prismatic_songline',
+        name: 'Prismatic Songline',
+        element: 'astral',
+        multiplier: 0.68,
+        hitCount: 3,
+        appliesStatus: 'oiled',
+        description: 'Shifts prismatic scales while firing 3 multi-elemental beams across the songline.',
+      },
+      {
+        id: 'rainbow_monolith_crush',
+        name: 'Monolith Crush',
+        element: 'earth',
+        multiplier: 2.05,
+        appliesStatus: 'stunned',
+        description: 'Drops sacred ochre monolith stones to crush defenses and risk Stun.',
+      },
+      {
+        id: 'rainbow_primordial_flood_dream',
+        name: 'Primordial Flood-Dream',
+        element: 'water',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 9 Lethal Enrage: Unfolds the Dreamtime monsoon sweeping all combatants away.',
+      },
+    ],
+  },
+  immortal_orion: {
+    id: 'immortal_orion',
+    realmKey: 'astral_archive',
+    realmName: 'Astral Archive',
+    name: 'Orion',
+    title: 'Star-Forged Celestial Hunter',
+    biome: 'japan',
+    element: 'astral',
+    weakness: 'blood',
+    resistantElements: ['astral', 'wind'],
+    statusImmunities: ['slowed', 'cursed'],
+    enrageTurn: 8,
+    sealDamageThreshold: 390_000,
+    tier: 10,
+    level: 268,
+    atk: 475,
+    mag: 455,
+    def: 215,
+    spd: 140,
+    accentHex: '#818CF8',
+    lore: 'Star-forged celestial titan hunter clad in nebula-indigo armor drawing a blazing constellation greatbow.',
+    skills: [
+      {
+        id: 'orion_starfall_volley',
+        name: 'Starfall Volley',
+        element: 'astral',
+        multiplier: 0.65,
+        hitCount: 3,
+        selfAtkScalePct: 14,
+        description: 'Fires 3 cosmic arrows scaling +14% power with every passing turn.',
+      },
+      {
+        id: 'orion_constellation_lock',
+        name: 'Constellation Lock',
+        element: 'storm',
+        multiplier: 1.8,
+        critDmgMarkPct: 50,
+        appliesStatus: 'stunned',
+        description: 'Marks the hero with star-threads for +50% Crit Damage taken.',
+      },
+      {
+        id: 'orion_supernova_arrow',
+        name: 'Supernova Arrow',
+        element: 'astral',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Looses a collapsing starlight beam erasing the arena.',
+      },
+    ],
+  },
+  immortal_wendigo: {
+    id: 'immortal_wendigo',
+    realmKey: 'hunting_grounds',
+    realmName: 'The Hunting Grounds',
+    name: 'The Wendigo',
+    title: 'Apex Stag-Skulled Predator',
+    biome: 'north_america',
+    element: 'blood',
+    weakness: 'fire',
+    resistantElements: ['wind', 'blood'],
+    statusImmunities: ['bleeding', 'slowed'],
+    enrageTurn: 9,
+    sealDamageThreshold: 350_000,
+    tier: 10,
+    level: 260,
+    atk: 465,
+    mag: 390,
+    def: 205,
+    spd: 138,
+    accentHex: '#DC2626',
+    lore: 'Gaunt, towering stag-skulled predator crowned with frost-rimed antlers, blood-stained claws, and crimson-moon fur aura.',
+    skills: [
+      {
+        id: 'wendigo_endless_hunger',
+        name: 'Endless Hunger',
+        element: 'blood',
+        multiplier: 1.9,
+        appliesStatus: 'bleeding',
+        extraStatus: 'armor_break',
+        description: 'Rends flesh with feral claws inflicting Bleeding and Armor Break.',
+      },
+      {
+        id: 'wendigo_boreal_howl',
+        name: 'Boreal Howl',
+        element: 'wind',
+        multiplier: 1.7,
+        appliesStatus: 'slowed',
+        shredWardPct: 25,
+        description: 'Freezing crimson-moon howl inflicting Slowed and eroding 25% Ward.',
+      },
+      {
+        id: 'wendigo_apex_devouring',
+        name: 'Apex Devouring',
+        element: 'blood',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 9 Lethal Enrage: Unstoppable predatory pounce devouring all survivors.',
+      },
+    ],
+  },
+  immortal_nyx: {
+    id: 'immortal_nyx',
+    realmKey: 'caverns',
+    realmName: 'The Caverns',
+    name: 'Nyx',
+    title: 'Primordial Night of the Deep Void',
+    biome: 'africa',
+    element: 'curse',
+    weakness: 'astral',
+    resistantElements: ['curse', 'water'],
+    statusImmunities: ['cursed', 'venom'],
+    enrageTurn: 8,
+    sealDamageThreshold: 380_000,
+    tier: 10,
+    level: 266,
+    atk: 430,
+    mag: 490,
+    def: 220,
+    spd: 135,
+    accentHex: '#A855F7',
+    lore: 'Cloaked goddess of starless shadow-wings crowned with void-violet crescent horns drifting amidst cavern darkness.',
+    skills: [
+      {
+        id: 'nyx_abyssal_veil',
+        name: 'Abyssal Veil',
+        element: 'curse',
+        multiplier: 1.7,
+        appliesStatus: 'cursed',
+        stripBuff: true,
+        description: 'Drapes the battlefield in night-mist, cleansing a hero buff and inflicting Cursed.',
+      },
+      {
+        id: 'nyx_shadow_lash',
+        name: 'Shadow Lash',
+        element: 'curse',
+        multiplier: 2.05,
+        drainsResourcePct: 18,
+        appliesStatus: 'venom',
+        description: 'Piercing umbral whip draining 18% Resource and poisoning the soul.',
+      },
+      {
+        id: 'nyx_total_darkness',
+        name: 'Total Darkness',
+        element: 'curse',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Extinguish all light in absolute cavern void.',
+      },
+    ],
+  },
+  immortal_war: {
+    id: 'immortal_war',
+    realmKey: 'pale_bastion',
+    realmName: 'The Pale Bastion',
+    name: 'War (1st Horseman)',
+    title: 'Pinnacle Sovereign of the Pale Bastion',
+    biome: 'iceland',
+    element: 'fire',
+    weakness: 'astral',
+    resistantElements: ['physical', 'fire', 'blood'],
+    statusImmunities: ['bleeding', 'burning', 'stunned'],
+    enrageTurn: 10,
+    sealDamageThreshold: 650_000,
+    tier: 12,
+    level: 305,
+    atk: 540,
+    mag: 495,
+    def: 260,
+    spd: 145,
+    accentHex: '#F59E0B',
+    lore: 'Towering alabaster-and-crimson plate colossus of the First Horseman, wielding Chaoseater amidst Pale Bastion banners.',
+    skills: [
+      {
+        id: 'war_apocalyptic_cleave',
+        name: 'Apocalyptic Cleave',
+        element: 'physical',
+        multiplier: 2.2,
+        ignoreDefPct: 45,
+        appliesStatus: 'bleeding',
+        extraStatus: 'armor_break',
+        description: 'Sweeps the runic greatsword for massive Armor-Breaking cleave.',
+      },
+      {
+        id: 'war_warmongers_aura',
+        name: "Warmonger's Aura",
+        element: 'fire',
+        multiplier: 1.95,
+        selfAtkScalePct: 22,
+        appliesStatus: 'burning',
+        description: 'Ignites war-fire boosting War’s ATK/MAG +22% per cast and scorching with Burning.',
+      },
+      {
+        id: 'war_world_breaker',
+        name: 'World-Breaker Cataclysm',
+        element: 'fire',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 10 Lethal Enrage: Shatters the bastion floor in a world-ending warstorm.',
+      },
+    ],
+  },
+  immortal_dagda: {
+    id: 'immortal_dagda',
+    realmKey: 'stonehenge',
+    realmName: 'Stonehenge',
+    name: 'Dagda',
+    title: 'All-Father Druid of the Sarsen Ring',
+    biome: 'uk',
+    element: 'earth',
+    weakness: 'curse',
+    resistantElements: ['earth', 'water'],
+    statusImmunities: ['stunned', 'venom'],
+    enrageTurn: 9,
+    sealDamageThreshold: 340_000,
+    tier: 10,
+    level: 256,
+    atk: 450,
+    mag: 430,
+    def: 245,
+    spd: 118,
+    accentHex: '#10B981',
+    lore: 'Bearded Celtic giant-druid draped in emerald-and-gold oak robes bearing the iron-shod Club of Life and Death.',
+    skills: [
+      {
+        id: 'dagda_cauldron_plenty',
+        name: 'Cauldron of Plenty',
+        element: 'earth',
+        multiplier: 1.75,
+        appliesStatus: 'oiled',
+        reflectPct: 12,
+        description: 'Brews surging ley-bark armor reflecting 12% damage while drenching foes in earthen oil.',
+      },
+      {
+        id: 'dagda_living_oak_club',
+        name: 'Club of the Living Oak',
+        element: 'physical',
+        multiplier: 2.15,
+        appliesStatus: 'stunned',
+        description: 'Crushes the ground with a titanic oak-shod club capable of Stunning.',
+      },
+      {
+        id: 'dagda_earth_father_wrath',
+        name: 'Wrath of the Earth-Father',
+        element: 'earth',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 9 Lethal Enrage: Megalithic stonehenge collapse annihilating all challengers.',
+      },
+    ],
+  },
+  immortal_khonsu: {
+    id: 'immortal_khonsu',
+    realmKey: 'overvoid',
+    realmName: 'Overvoid',
+    name: 'Khonsu',
+    title: 'Silver Crescent of the Cosmic Eclipse',
+    biome: 'mediterranean',
+    element: 'astral',
+    weakness: 'blood',
+    resistantElements: ['astral', 'fire'],
+    statusImmunities: ['slowed', 'cursed'],
+    enrageTurn: 8,
+    sealDamageThreshold: 385_000,
+    tier: 10,
+    level: 266,
+    atk: 445,
+    mag: 485,
+    def: 220,
+    spd: 136,
+    accentHex: '#E2E8F0',
+    lore: 'Falcon-headed lunar sovereign of silver bandages and floating eclipse-rings patrolling the Overvoid.',
+    skills: [
+      {
+        id: 'khonsu_crescent_eclipse',
+        name: 'Crescent Eclipse',
+        element: 'astral',
+        multiplier: 1.9,
+        stripBuff: true,
+        appliesStatus: 'cursed',
+        description: 'Slices through time-space with a silver crescent, stripping buffs and cursing.',
+      },
+      {
+        id: 'khonsu_time_slip',
+        name: 'Time-Slip Judgment',
+        element: 'storm',
+        multiplier: 2.0,
+        appliesStatus: 'slowed',
+        drainsResourcePct: 16,
+        description: 'Rewinds hero momentum, inflicting Slowed and draining 16% Resource.',
+      },
+      {
+        id: 'khonsu_blood_moon_oblivion',
+        name: 'Blood-Moon Oblivion',
+        element: 'blood',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Drops the eclipsed moon straight onto the astral plane.',
+      },
+    ],
+  },
+  immortal_ymir: {
+    id: 'immortal_ymir',
+    realmKey: 'niflheim',
+    realmName: "Niflheim's",
+    name: 'Ymir',
+    title: 'Primordial Frost-Titan of Niflheim',
+    biome: 'greenland',
+    element: 'water',
+    weakness: 'fire',
+    resistantElements: ['water', 'wind'],
+    statusImmunities: ['slowed', 'drenched'],
+    enrageTurn: 9,
+    sealDamageThreshold: 360_000,
+    tier: 10,
+    level: 260,
+    atk: 470,
+    mag: 425,
+    def: 250,
+    spd: 114,
+    accentHex: '#38BDF8',
+    lore: 'Mountain-sized frost colossus formed of jagged glacier spires, rime beard, and freezing Niflheim mist.',
+    skills: [
+      {
+        id: 'ymir_glacial_cleave',
+        name: 'Glacial Cleave',
+        element: 'water',
+        multiplier: 2.05,
+        shredWardPct: 30,
+        appliesStatus: 'slowed',
+        description: 'Giant ice-slab cleave fracturing 30% Ward and slowing movement.',
+      },
+      {
+        id: 'ymir_rime_frost_tomb',
+        name: 'Rime-Frost Tomb',
+        element: 'water',
+        multiplier: 1.85,
+        appliesStatus: 'drenched',
+        ignoreDefPct: 35,
+        description: 'Buries the arena in glacial rime bypassing 35% DEF.',
+      },
+      {
+        id: 'ymir_absolute_zero',
+        name: 'Absolute Zero',
+        element: 'water',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 9 Lethal Enrage: Freezes every atom in Niflheim to shatter the challenger.',
+      },
+    ],
+  },
+  immortal_mars: {
+    id: 'immortal_mars',
+    realmKey: 'iron_wood',
+    realmName: 'The Iron-Wood',
+    name: 'Mars',
+    title: 'Iron War-Lord of the Crimson Cohorts',
+    biome: 'europe',
+    element: 'physical',
+    weakness: 'storm',
+    resistantElements: ['physical', 'blood'],
+    statusImmunities: ['bleeding', 'armor_break'],
+    enrageTurn: 8,
+    sealDamageThreshold: 375_000,
+    tier: 10,
+    level: 264,
+    atk: 485,
+    mag: 400,
+    def: 235,
+    spd: 132,
+    accentHex: '#DC2626',
+    lore: 'Bronze-and-crimson plumed Roman War God clad in iron cuirass and scarred wolf-pelt cape.',
+    skills: [
+      {
+        id: 'mars_phalanx_breaker',
+        name: 'Phalanx Breaker',
+        element: 'physical',
+        multiplier: 2.15,
+        shredWardPct: 40,
+        appliesStatus: 'armor_break',
+        description: 'Siege-lance thrust shattering 40% Ward and applying Armor Break.',
+      },
+      {
+        id: 'mars_iron_blood_banner',
+        name: 'Iron-Blood Banner',
+        element: 'blood',
+        multiplier: 1.85,
+        selfAtkScalePct: 20,
+        appliesStatus: 'bleeding',
+        description: 'Plants the Crimson Aquila (+20% ATK stack) and rends foes with Bleeding.',
+      },
+      {
+        id: 'mars_legions_annihilation',
+        name: "Legion's Annihilation",
+        element: 'physical',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Summons a thousand spectral iron spears in an inescapable volley.',
+      },
+    ],
+  },
+  immortal_jupiter: {
+    id: 'immortal_jupiter',
+    realmKey: 'marble_pantheon',
+    realmName: 'The Marble Pantheon',
+    name: 'Jupiter',
+    title: 'Thunderer of the Marble Pantheon',
+    biome: 'southern_europe',
+    element: 'storm',
+    weakness: 'earth',
+    resistantElements: ['storm', 'astral'],
+    statusImmunities: ['stunned', 'oiled'],
+    enrageTurn: 8,
+    sealDamageThreshold: 390_000,
+    tier: 10,
+    level: 268,
+    atk: 445,
+    mag: 495,
+    def: 225,
+    spd: 136,
+    accentHex: '#FACC15',
+    lore: 'Imperial Sky-Father enthroned in azure-trimmed marble robes, crowned with laurels and crackling golden lightning.',
+    skills: [
+      {
+        id: 'jupiter_fulminating_bolt',
+        name: 'Fulminating Bolt',
+        element: 'storm',
+        multiplier: 2.1,
+        appliesStatus: 'stunned',
+        extraStatus: 'oiled',
+        description: 'Hurls an imperial lightning javelin with Stun risk.',
+      },
+      {
+        id: 'jupiter_imperial_aegis',
+        name: 'Imperial Aegis',
+        element: 'astral',
+        multiplier: 1.8,
+        reflectPct: 15,
+        shredWardPct: 25,
+        description: 'Raises crackling golden Aegis reflecting 15% damage while arcing azure lightning.',
+      },
+      {
+        id: 'jupiter_sky_fathers_wrath',
+        name: 'Wrath of the Sky-Father',
+        element: 'storm',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Calls down the Celestial Superbolt obliterating the dome.',
+      },
+    ],
+  },
+  immortal_krampus: {
+    id: 'immortal_krampus',
+    realmKey: 'winter_dark',
+    realmName: 'Winter-Dark',
+    name: 'Krampus',
+    title: 'Horned Shadow of the Birch Solstice',
+    biome: 'eastern_europe',
+    element: 'curse',
+    weakness: 'fire',
+    resistantElements: ['curse', 'water'],
+    statusImmunities: ['cursed', 'bleeding'],
+    enrageTurn: 9,
+    sealDamageThreshold: 355_000,
+    tier: 10,
+    level: 260,
+    atk: 460,
+    mag: 445,
+    def: 215,
+    spd: 130,
+    accentHex: '#E11D48',
+    lore: 'Goat-horned winter demon draped in rusted iron chains, ember-eyed fur, and woven wicker basket upon a frost-black birch glade.',
+    skills: [
+      {
+        id: 'krampus_birch_scourge',
+        name: 'Birch-Rod Scourge',
+        element: 'blood',
+        multiplier: 0.68,
+        hitCount: 3,
+        appliesStatus: 'bleeding',
+        extraStatus: 'venom',
+        description: 'Lashes 3 times with thorn-birch rods inflicting Bleeding and Venom.',
+      },
+      {
+        id: 'krampus_chains_frost_night',
+        name: 'Chains of the Frost-Night',
+        element: 'curse',
+        multiplier: 1.9,
+        appliesStatus: 'cursed',
+        extraStatus: 'slowed',
+        description: 'Binds the hero in frozen iron links inflicting Cursed and Slowed.',
+      },
+      {
+        id: 'krampus_soul_sack',
+        name: 'Into the Soul-Sack',
+        element: 'curse',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 9 Lethal Enrage: Swallows the battlefield in black-ice shadow chains.',
+      },
+    ],
+  },
+  immortal_quetzalcoatl: {
+    id: 'immortal_quetzalcoatl',
+    realmKey: 'xibalba',
+    realmName: "Xibalba's Threshold",
+    name: 'Quetzalcoatl',
+    title: 'Feathered Serpent of the Fifth Sun',
+    biome: 'south_america',
+    element: 'wind',
+    weakness: 'curse',
+    resistantElements: ['wind', 'fire'],
+    statusImmunities: ['burning', 'slowed'],
+    enrageTurn: 8,
+    sealDamageThreshold: 380_000,
+    tier: 10,
+    level: 266,
+    atk: 455,
+    mag: 480,
+    def: 215,
+    spd: 142,
+    accentHex: '#10B981',
+    lore: 'Radiant emerald-plumed serpent encircled by golden solar calendar wheels and turquoise wind-ribbons.',
+    skills: [
+      {
+        id: 'quetz_feathered_tempest',
+        name: 'Feathered Tempest',
+        element: 'wind',
+        multiplier: 0.66,
+        hitCount: 3,
+        shredWardPct: 30,
+        appliesStatus: 'drenched',
+        description: 'Whipped 3× emerald gale stripping 30% Ward.',
+      },
+      {
+        id: 'quetz_obsidian_sun_fang',
+        name: 'Obsidian Sun-Fang',
+        element: 'fire',
+        multiplier: 2.05,
+        appliesStatus: 'burning',
+        extraStatus: 'bleeding',
+        description: 'Solar-flame bite inflicting Burning and Bleeding simultaneously.',
+      },
+      {
+        id: 'quetz_fifth_sun_downfall',
+        name: "Fifth Sun's Downfall",
+        element: 'fire',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Collapses the Fifth Sun into a blinding solar flare.',
+      },
+    ],
+  },
+  immortal_shiva: {
+    id: 'immortal_shiva',
+    realmKey: 'sanctum',
+    realmName: 'Sanctum',
+    name: 'Shiva',
+    title: 'Cosmic Dancer of the Sanctum',
+    biome: 'asia',
+    element: 'fire',
+    weakness: 'water',
+    resistantElements: ['fire', 'astral'],
+    statusImmunities: ['burning', 'stunned'],
+    enrageTurn: 8,
+    sealDamageThreshold: 395_000,
+    tier: 10,
+    level: 270,
+    atk: 465,
+    mag: 495,
+    def: 220,
+    spd: 140,
+    accentHex: '#F97316',
+    lore: 'Four-armed cosmic ascetic ringed in saffron fire, crescent moon locks, glowing third eye, and blazing Trishula trident.',
+    skills: [
+      {
+        id: 'shiva_third_eye_ray',
+        name: 'Third-Eye Ash-Ray',
+        element: 'fire',
+        multiplier: 2.15,
+        appliesStatus: 'burning',
+        extraStatus: 'armor_break',
+        description: 'Unseals the third eye to scorch foes with cosmic ash (Burning + Armor Break).',
+      },
+      {
+        id: 'shiva_trishula_dance',
+        name: 'Trishula Dance',
+        element: 'astral',
+        multiplier: 0.68,
+        hitCount: 3,
+        ignoreDefPct: 45,
+        description: 'Three-pronged cosmic spear strike bypassing 45% DEF.',
+      },
+      {
+        id: 'shiva_tandava_cataclysm',
+        name: 'Tandava Cataclysm',
+        element: 'astral',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Completes the cosmic dance of dissolution.',
+      },
+    ],
+  },
+  immortal_sun_wukong: {
+    id: 'immortal_sun_wukong',
+    realmKey: 'the_jade',
+    realmName: 'The Jade',
+    name: 'Sun Wukong',
+    title: 'Great Sage, Heaven’s Equal',
+    biome: 'asia',
+    element: 'physical',
+    weakness: 'curse',
+    resistantElements: ['physical', 'wind', 'storm'],
+    statusImmunities: ['stunned', 'slowed'],
+    enrageTurn: 8,
+    sealDamageThreshold: 395_000,
+    tier: 10,
+    level: 270,
+    atk: 495,
+    mag: 440,
+    def: 225,
+    spd: 148,
+    accentHex: '#10B981',
+    lore: 'Golden-crowned Monkey King balancing atop luminous jade clouds, twirling the shrinking-and-growing Ruyi Jingu Bang.',
+    skills: [
+      {
+        id: 'wukong_ruyi_extension',
+        name: 'Ruyi Jingu Bang Extension',
+        element: 'physical',
+        multiplier: 2.15,
+        ignoreDefPct: 50,
+        appliesStatus: 'stunned',
+        description: 'Sky-pillar cudgel slam ignoring 50% DEF and threatening Stun.',
+      },
+      {
+        id: 'wukong_72_transformations',
+        name: '72-Transformation Decoy',
+        element: 'wind',
+        multiplier: 0.95,
+        hitCount: 2,
+        selfAtkScalePct: 16,
+        description: 'Splits into cloud-clones striking twice and increasing Sage ferocity.',
+      },
+      {
+        id: 'wukong_havoc_in_heaven',
+        name: 'Havoc in Heaven',
+        element: 'storm',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Multiplies into ten thousand golden staves smashing the sky.',
+      },
+    ],
+  },
+};
+
+export const IMMORTAL_LIST: ImmortalEncounterDef[] = Object.values(IMMORTAL_ENCOUNTERS);
+
+export function getImmortalForRealm(realmId: OuterRealmId): ImmortalEncounterDef {
+  return IMMORTAL_ENCOUNTERS[OUTER_REALM_MAP[realmId].immortalId];
+}
+
+export function isImmortalEnemyId(enemyId: string | undefined | null): enemyId is ImmortalId {
+  return Boolean(enemyId && enemyId in IMMORTAL_ENCOUNTERS);
+}
+
+export function buildImmortalEnemyTemplate(immortalId: ImmortalId, isAscended = false): EnemyTemplate {
+  const def = IMMORTAL_ENCOUNTERS[immortalId];
+  const ascScale = isAscended ? 1.25 : 1;
+  return {
+    id: def.id,
+    name: def.name,
+    category: 'Legend',
+    faction: `${def.realmName} · Immortal Trial`,
+    lore: def.lore,
+    biome: def.biome,
+    tier: isAscended ? 12 : def.tier,
+    level: isAscended ? Math.max(300, def.level + 35) : def.level,
+    isBoss: true,
+    isInfiniteHp: true,
+    isImmortalTrial: true,
+    isHellThemed: immortalId === 'raid_beelzebub',
+    hp: 999_999_999,
+    atk: Math.round(def.atk * ascScale),
+    mag: Math.round(def.mag * ascScale),
+    def: Math.round(def.def * ascScale),
+    spd: def.spd + (isAscended ? 12 : 0),
+    xpReward: 120_000,
+    goldReward: 25_000,
+    weakness: def.weakness,
+    resistantElements: [...def.resistantElements],
+    statusImmunities: [...def.statusImmunities],
+    signatureSkill: {
+      name: def.skills[0].name,
+      element: def.skills[0].element,
+      multiplier: def.skills[0].multiplier,
+      appliesStatus: def.skills[0].appliesStatus,
+    },
+  };
+}
+
+// =============================================================================
+// LOCALSTORAGE PERSISTENCE FOR ATTUNEMENT, REALM SEALS & IMMORTAL DPS RECORDS
+// =============================================================================
+
+export interface OuterRealmProgressState {
+  attunedRealmIds: OuterRealmId[];
+  brokenSealImmortalIds: ImmortalId[];
+  bestDamageByImmortal: Partial<Record<ImmortalId, number>>;
+}
+
+const OUTER_REALM_STORAGE_PREFIX = 'pantheon_outer_realms_v1_slot_';
+
+export function createEmptyOuterRealmProgress(): OuterRealmProgressState {
+  return {
+    attunedRealmIds: [],
+    brokenSealImmortalIds: [],
+    bestDamageByImmortal: {},
+  };
+}
+
+export function readOuterRealmProgress(slot: SaveSlotId): OuterRealmProgressState {
+  try {
+    const raw = localStorage.getItem(`${OUTER_REALM_STORAGE_PREFIX}${slot}`);
+    if (!raw) return createEmptyOuterRealmProgress();
+    const parsed = JSON.parse(raw) as Partial<OuterRealmProgressState> & {
+      attunedRealmIds?: string[];
+    };
+    const rawAttuned: string[] = Array.isArray(parsed.attunedRealmIds) ? parsed.attunedRealmIds : [];
+    // Safe migration if any legacy key ever stored 'aetherian_archive' or 'atherian_archive'
+    const migratedAttuned = Array.from(
+      new Set(
+        rawAttuned
+          .map((id) =>
+            id === 'aetherian_archive' || id === 'atherian_archive' ? 'astral_archive' : id
+          )
+          .filter((id): id is OuterRealmId => id in OUTER_REALM_MAP)
+      )
+    );
+    const brokenSeals = Array.isArray(parsed.brokenSealImmortalIds)
+      ? parsed.brokenSealImmortalIds.filter((id): id is ImmortalId => id in IMMORTAL_ENCOUNTERS)
+      : [];
+    const bestDamage: Partial<Record<ImmortalId, number>> = {};
+    if (parsed.bestDamageByImmortal && typeof parsed.bestDamageByImmortal === 'object') {
+      for (const [k, v] of Object.entries(parsed.bestDamageByImmortal)) {
+        if (k in IMMORTAL_ENCOUNTERS && typeof v === 'number' && Number.isFinite(v)) {
+          bestDamage[k as ImmortalId] = Math.max(0, Math.floor(v));
+        }
+      }
+    }
+    return {
+      attunedRealmIds: migratedAttuned,
+      brokenSealImmortalIds: brokenSeals,
+      bestDamageByImmortal: bestDamage,
+    };
+  } catch {
+    return createEmptyOuterRealmProgress();
+  }
+}
+
+export function writeOuterRealmProgress(
+  slot: SaveSlotId,
+  state: OuterRealmProgressState
+): void {
+  try {
+    localStorage.setItem(`${OUTER_REALM_STORAGE_PREFIX}${slot}`, JSON.stringify(state));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function countBrokenOuterSeals(progress: OuterRealmProgressState): number {
+  const broken = new Set(progress.brokenSealImmortalIds);
+  let count = 0;
+  for (const rId of NON_PINNACLE_OUTER_REALM_IDS) {
+    const immId = OUTER_REALM_MAP[rId].immortalId;
+    if (broken.has(immId)) count++;
+  }
+  return count;
+}
+
+export function isPaleBastionPinnacleUnsealed(progress: OuterRealmProgressState): boolean {
+  return countBrokenOuterSeals(progress) >= NON_PINNACLE_OUTER_REALM_IDS.length;
+}

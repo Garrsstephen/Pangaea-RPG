@@ -36,24 +36,24 @@ export const DRUID_FORM_DEFS: Record<DruidFormId, DruidFormDef> = {
     name: 'Ursa Tectonic Form',
     shortName: 'Bear',
     accentHex: '#D97706',
-    summary: 'Fortified earthen behemoth: +45% DEF, +25% Max Ward, and Stone-Thorn retaliation on hit.',
-    statBadges: ['+45% DEF', '+25% Ward', 'Stone Thorns'],
+    summary: 'Fortified earthen behemoth: +55% DEF, +35% ATK, +35% Max Ward, and Stone-Thorn retaliation on hit.',
+    statBadges: ['+55% DEF', '+35% ATK', '+35% Ward', 'Stone Thorns'],
   },
   dire_wolf: {
     id: 'dire_wolf',
     name: 'Fenrir Crimson Packform',
     shortName: 'Dire-Wolf',
     accentHex: '#EF4444',
-    summary: 'Apex predator: +40% SPD, +20% Crit, lethal Rend Bleed on strikes, and +30% vs bleeding foes.',
-    statBadges: ['+40% SPD', '+20% Crit', 'Rend Bleed'],
+    summary: 'Apex predator: +50% SPD, +28% Crit, +25% ATK, lethal Rend Bleed on strikes, and +45% vs bleeding foes.',
+    statBadges: ['+50% SPD', '+28% Crit', '+25% ATK', 'Rend Bleed'],
   },
   storm_eagle: {
     id: 'storm_eagle',
     name: 'Aether Tempest Rocform',
     shortName: 'Storm-Eagle',
     accentHex: '#38BDF8',
-    summary: 'Skyborne storm-caller: +28% Dodge, +15% SPD, and crackling chain-lightning arcs on skills.',
-    statBadges: ['+28% Dodge', '+15% SPD', 'Storm Arc'],
+    summary: 'Skyborne storm-caller: +35% Dodge, +30% SPD, +30% MAG, +40% Skill DMG, and crackling storm arcs.',
+    statBadges: ['+35% Dodge', '+30% SPD', '+30% MAG', 'Storm Arc'],
   },
 };
 
@@ -71,12 +71,12 @@ export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
     secondaryHex: '#22D3EE',
     lore: 'Walking between bark and starlight, the Spirit Warden binds an immortal stag-spirit of Albion directly to their pulse, commanding +1 pack bond and restoring living Ward with every rite.',
     bonusesSummary: [
-      '+1 Maximum Active Summon slot (up to 5 active companions)',
-      'Summons an eternal Ancestral Spirit Stag that strikes alongside you every turn',
-      'Every Warden skill restores +15% Max Ward and heals +6% Max HP',
+      '+18% Max HP & ATK, +22% MAG, +35% Max Ward, and +1 Maximum Active Summon slot (up to 5 active companions)',
+      'Summons an empowered Ancestral Spirit Stag that strikes alongside you every turn for 215% MAG',
+      'Every Warden skill restores +22% Max Ward and heals +10% Max HP',
     ],
     sacrificeSummary: 'Trades personal shapeshifting savagery for guardian pack sustain.',
-    statHighlights: ['+1 Max Summon', '+15% Ward / Skill', 'Eternal Spirit Companion'],
+    statHighlights: ['+1 Max Summon', '+22% Ward / Skill', '215% Stag Follow'],
   },
   {
     id: 'warden_druid',
@@ -88,12 +88,12 @@ export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
     secondaryHex: '#38BDF8',
     lore: 'Severing external pack-bonds to reclaim primordial tooth and storm, the Druid Warden keeps every Warden rite as an internal Primal Aspect Surge and morphs freely mid-battle at zero turn cost.',
     bonusesSummary: [
-      'Free Form-Shifting mid-combat between Humanoid, Bear (DEF/Thorns), Dire-Wolf (SPD/Crit/Bleed), and Storm-Eagle (Dodge/Storm)',
-      'Retains all equipped Warden Summon & Pack skills — channeling them directly into Primal Aspect Surges instead of pets',
-      '+20% Max HP and automatic +25% Ward surge whenever shifting forms in combat',
+      'Free Form-Shifting mid-combat between Humanoid, Bear (DEF/ATK/Thorns), Dire-Wolf (SPD/Crit/Bleed), and Storm-Eagle (Dodge/MAG/Storm)',
+      'Retains all equipped Warden Summon & Pack skills — channeling them into Primal Aspect Surges (+60% Base DMG & Ward)',
+      '+35% Max HP, +20% ATK/MAG, +30% Ward surge & primal form-shift roar on every shift',
     ],
     sacrificeSummary: 'Summon & Pack skills channel into personal Primal Aspect Surges (max active companions becomes 0).',
-    statHighlights: ['Combat-Only Morphs', 'Primal Aspect Surges', '+20% Max HP'],
+    statHighlights: ['Combat-Only Morphs', 'Primal Aspect Surges', '+35% Max HP'],
   },
 
   // 2. WARRIOR
@@ -263,17 +263,18 @@ export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
     archetype: 'monk',
     name: 'Astral Monk',
     title: 'Pure Celestial Ward Mystic',
-    tagline: 'Pure MAG cosmic caster who multiplies Max Ward 2.5×, boosts spells +45%, and ignores 100% DEF.',
+    tagline:
+      'Pure MAG cosmic caster who multiplies Max Ward 2.5×, boosts spells +45%, and ignores 100% DEF & all enemy resistances.',
     accentHex: '#38BDF8',
     secondaryHex: '#E0F2FE',
-    lore: 'Rising inches above the shattered earth with hands clasped in starry serenity, the Astral Monk sheds physical striking entirely—folding massive celestial Ward and piercing defenses cleanly.',
+    lore: 'Rising inches above the shattered earth with hands clasped in starry serenity, the Astral Monk sheds physical striking entirely—folding massive celestial Ward and piercing all defenses and resistances cleanly.',
     bonusesSummary: [
-      'All Monk abilities scale as pure MAG celestial spells (+45% Celestial DMG) and ignore 100% of enemy DEF',
+      'All Monk abilities scale as pure MAG celestial spells (+45% Celestial DMG) and ignore 100% of enemy DEF & all resistances (elemental, barrier, & status)',
       '2.5× Total Max Ward (4.0× with Firmament Ward-Fold Ultra-Mythic) across combat & character sheet',
       '+35% MAG and +20% Ward regeneration at the end of every turn',
     ],
     sacrificeSummary: 'Removes Meditate & Unarmed physical attack bonus.',
-    statHighlights: ['2.5x Total Ward', '+45% Celestial DMG', 'Ignore 100% DEF'],
+    statHighlights: ['2.5x Total Ward', '+45% Celestial DMG', 'Ignore DEF & All Res'],
   },
 
   // 7. SWORD-DANCER
@@ -318,17 +319,17 @@ export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
     archetype: 'blood_mage',
     name: 'Crimson Lord Blood Mage',
     title: 'Immortal Ichor Sovereign',
-    tagline: 'Convert overhealing into a capped Blood-Ward dome and scale wildly as HP drops.',
+    tagline: '45k+ Blood-Ward mitigates & converts hits into Bleed, over-extends on Bleed ticks, and detonates at 100% Charge.',
     accentHex: '#DC2626',
     secondaryHex: '#FDA4AF',
-    lore: 'Floating above boiling ruby tides, the Crimson Lord banishes mortal apothecaries—forging overflowing siphoned lifeforce into a 65% Max-HP Blood-Ward dome and waxing deadlier near death.',
+    lore: 'Floating above boiling ruby tides, the Crimson Lord banishes mortal apothecaries—anchoring a 45,000+ Blood-Ward that converts incoming blows into Bleed, over-extends from battlefield hemorrhage, and erupts at 100% Charge.',
     bonusesSummary: [
-      '35% of overhealing overflows into Blood-Ward (capped at 65% of Max HP)',
-      'Low HP amplifies Spell Power & Crit Damage up to +100% (scaling from 100% down to 15% HP)',
-      '+12% MAG & Lifesteal sustain across all Crimson rites',
+      'Blood-Ward starts at 45,000 base Ward and scales with Max HP & Ward stats/bonuses; acts as mitigation ward converting incoming attacks into Bleed damage',
+      'Blood-Ward absorbs Bleed DoTs (player/ally, enemy, & converted Bleeds) to restore or over-extend beyond baseline capacity while charging Blood-Ward (0–100%)',
+      'At 100% Charge: Blood-Ward detonates for 100,000 × (Bleed-tick turns before last cast/round start) True Blood DMG, resets Ward & Charge to 0, applies 1T Self-Stun & 2T Enemy Stun (both ignore stun immunity); low HP scales Spell Power & Crit DMG up to +100%',
     ],
-    sacrificeSummary: 'Disables Health Potions completely in combat.',
-    statHighlights: ['Blood-Ward (65% HP Cap)', 'Up to +100% Low-HP Power', 'No Health Potions'],
+    sacrificeSummary: 'Disables Health Potions completely in combat; 100% Blood-Ward Detonation inflicts a 1T Self-Stun (ignores stun immunity).',
+    statHighlights: ['45k+ Blood-Ward', 'Bleed Over-Extension', '100k×T Detonation', 'Up to +100% Low-HP Power', 'No Health Potions'],
   },
   {
     id: 'blood_mage_reaver',
@@ -389,7 +390,18 @@ export function getEffectiveAscensionId(hero: Pick<HeroBuildState, 'archetype' |
 }
 
 export function isEndgameAscensionUnlocked(
-  hero: Pick<HeroBuildState, 'archetype' | 'tier' | 'unlockedSubClasses' | 'gauntletHighestFloor' | 'defeatedBossIds' | 'vanHelsingQuest'>,
+  hero: Pick<
+    HeroBuildState,
+    | 'archetype'
+    | 'tier'
+    | 'unlockedSubClasses'
+    | 'gauntletHighestFloor'
+    | 'defeatedBossIds'
+    | 'vanHelsingQuest'
+    | 'paleBastionQuest'
+    | 'ascensionId'
+    | 'classAscensions'
+  >,
   forgeEndgame?: LocalForgeEndgameSave | null,
   targetArchetype?: ArchetypeId
 ): boolean {
@@ -399,13 +411,22 @@ export function isEndgameAscensionUnlocked(
     const bmUnlocked = Boolean(hero.vanHelsingQuest?.completed) || unlockedSubs.has('blood_mage_7');
     if (!bmUnlocked) return false;
   }
+  const hasPriorAscension =
+    Boolean(hero.ascensionId) ||
+    Object.values(hero.classAscensions ?? {}).some((v) => Boolean(v));
+  if (hasPriorAscension) return true;
+
   const hasTier10 = hero.tier >= 10 || unlockedSubs.has(`${arch}_10`);
   const hasEndgameProgress =
     Boolean(forgeEndgame?.hadesDefeated) ||
     (hero.gauntletHighestFloor ?? 0) >= 20 ||
     (forgeEndgame?.reapedSouls ?? 0) >= 500 ||
     (hero.defeatedBossIds ?? []).some((id) => id.includes('hades') || id.includes('tartarus') || id.includes('rift'));
-  return hasTier10 || (hero.tier >= 9 && hasEndgameProgress);
+  const meetsTierRequirement = hasTier10 || (hero.tier >= 9 && hasEndgameProgress);
+  if (!meetsTierRequirement) return false;
+
+  // Unlocked through Death's Pale Bastion storyline (or Hades clear for existing saves)
+  return Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) || Boolean(forgeEndgame?.hadesDefeated);
 }
 
 export function isAscensionSacrificingSummons(ascId?: ClassAscensionId | null): boolean {

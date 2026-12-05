@@ -62,11 +62,11 @@ export interface LineageProficiencySpec {
 export const LINEAGE_PROFICIENCIES: Record<ArchetypeId, LineageProficiencySpec> = {
   mage: {
     archetype: 'mage',
-    title: 'Mage Elemental & Omnimancer Proficiency',
+    title: 'Omnimancer Lineage & Elemental Convergence',
     shortTag: '+15% MAG · +25% Elemental · +25% Ward · Omnimancer Convergence',
     accentHex: '#4BA3C7',
     summary:
-      'Channel any weapon or spell freely while your Mage Lineage elevates base MAG & SPD, amplifies Elemental spells & skills (Fire, Water, Storm, Earth, Wind), reinforces protective Wards, and ascends at Tier 6–10 into Omnimancer Tri-Stat convergence.',
+      'Channel any weapon or spell freely while your Omnimancer Lineage elevates base MAG & SPD, amplifies Elemental spells & skills (Fire, Water, Storm, Earth, Wind), reinforces protective Wards, and converges Tri-Stat ATK+MAG+SPD mastery.',
     statBoostSummary: '+15% MAG, +10% SPD',
     statBoosts: { hpPct: 0, atkPct: 0, magPct: 15, defPct: 0, spdPct: 10, critFlat: 0 },
     bonuses: [
@@ -150,22 +150,22 @@ export const LINEAGE_PROFICIENCIES: Record<ArchetypeId, LineageProficiencySpec> 
   warden: {
     archetype: 'warden',
     title: 'Primal Pact & Spirit-Guard Proficiency',
-    shortTag: '+15% HP · Auto-Summon · +25% Pact · 69% Block · -33% Ward',
+    shortTag: '+30% HP · +24% ATK/MAG · +60% Pact · Auto-Summon · 69% Block',
     accentHex: '#14B8A6',
     summary:
-      'Command any skills or spells freely while your Warden Lineage fortifies Max HP, ATK & MAG, calls bar summons at battle start (scaling up to all 3 at Tier 10), empowers them, and lets them block blows at the cost of personal Ward.',
-    statBoostSummary: '+15% HP, +10% ATK, +10% MAG',
-    statBoosts: { hpPct: 15, atkPct: 10, magPct: 10, defPct: 0, spdPct: 0, critFlat: 0 },
+      'Command any skills or spells freely while your Warden Lineage fortifies Max HP, ATK, MAG, DEF & SPD, calls bar summons at battle start (scaling up to all 3 at Tier 10), empowers them by +60%, and lets them block blows with fortified Ward retention.',
+    statBoostSummary: '+30% HP, +24% ATK, +24% MAG, +16% DEF, +12% SPD, +6% CRIT',
+    statBoosts: { hpPct: 30, atkPct: 24, magPct: 24, defPct: 16, spdPct: 12, critFlat: 6 },
     bonuses: [
-      '+15% Max HP, +10% ATK & +10% MAG (Applied to Hero Totals)',
+      '+30% Max HP, +24% ATK/MAG, +16% DEF, +12% SPD & +6% CRIT (Applied to Hero Totals)',
+      '+18% Elemental & Astral Damage + 60% Summon Strength (Companion Attack Power & Max HP)',
       'Battle Start Auto-Summon: 1 guaranteed random summon off your skill bar (scales to all 3 at Tier 10)',
-      '+25% Summon Strength (Companion Attack Power & Max HP)',
       '69% Chance for Active Summons to Block Incoming Damage',
-      '-33% Player Ward Potency (Personal Guard reduced to 30% DMG)',
+      '-15% Personal Ward Potency (85% Ward retained alongside Companion intercept)',
       'Summoner Pact: Cannot equip companion pets in battle',
     ],
-    elementalDmgBonusPct: 0,
-    astralDmgBonusPct: 0,
+    elementalDmgBonusPct: 18,
+    astralDmgBonusPct: 18,
     physicalBleedDmgBonusPct: 0,
     bloodMagicBonusPct: 0,
     hexPotencyBonusPct: 0,
@@ -173,8 +173,8 @@ export const LINEAGE_PROFICIENCIES: Record<ArchetypeId, LineageProficiencySpec> 
     statusDurationBonusTurns: 0,
     statusChanceBonusPct: 0,
     dodgeChanceBonusPct: 0,
-    wardPotencyMultiplier: 0.67,
-    summonStrengthBonusPct: 25,
+    wardPotencyMultiplier: 0.85,
+    summonStrengthBonusPct: 60,
     summonBlockChance: 0.69,
     combatStartAutoSummon: true,
   },
@@ -1301,10 +1301,10 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
   {
     id: 'echo_mage_10_archsage',
     name: 'Origin Pangaean Singularity',
-    title: 'Prime Omnimancer Astral Burn',
+    title: 'Prime Astral Burn',
     linkedMilestoneId: 'mage_10',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T10 · Prime Omnimancer',
+    sourceClassTitle: 'Mage T10 · Prime',
     flavorCategory: 'elemental_burn',
     fragmentRole: 'heavy_damage',
     element: 'fire',
@@ -1322,7 +1322,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Elemental Burn · 450% Crit + 85% Mana',
     description:
-      'Mage T10 (Prime Omnimancer) Signature Fragment [Elemental Burn]: Guaranteed-Crit 450% Origin blast (80% pierce) restoring 85% Resource and applying Burning, Drenched & Cursed.',
+      'Mage T10 (Prime) Signature Fragment [Elemental Burn]: Guaranteed-Crit 450% Origin blast (80% pierce) restoring 85% Resource and applying Burning, Drenched & Cursed.',
   },
 
   // ======================== ROGUE LINE (Speed Buffs · Critical Multipliers · Cleanse & Dispel) ========================
@@ -1921,11 +1921,11 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
   },
   {
     id: 'echo_revenant_10_nosferatu',
-    name: 'Nosferatu Blood-Moon Cataclysm',
-    title: 'Nosferatu Crimson Finale',
+    name: 'Count Blood-Moon Cataclysm',
+    title: 'Count Crimson Finale',
     linkedMilestoneId: 'blood_mage_10',
     sourceArchetype: 'blood_mage',
-    sourceClassTitle: 'Blood Mage T10 · Nosferatu',
+    sourceClassTitle: 'Blood Mage T10 · Count',
     flavorCategory: 'aoe_detonation',
     fragmentRole: 'heavy_damage',
     element: 'curse',
@@ -1944,7 +1944,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Blood-Moon · 455% Crit + 50% HP + 3T Ward',
     description:
-      'Blood Mage T10 (Nosferatu) Signature Fragment [Heavy Damage]: Guaranteed-Crit 455% Curse cataclysm ignoring 75% DEF, mending 50% HP, and 3T Ward.',
+      'Blood Mage T10 (Count) Signature Fragment [Heavy Damage]: Guaranteed-Crit 455% Curse cataclysm ignoring 75% DEF, mending 50% HP, and 3T Ward.',
   },
 
   // ======================== SHADOWMANCER LINE (Spectral · Ghost Buff · Shadow Hex · Melee Combo) ========================

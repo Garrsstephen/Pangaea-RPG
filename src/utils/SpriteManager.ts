@@ -49,7 +49,9 @@ export const SpriteManager = {
       hero.equippedSpriteSkin,
       hero.tier,
       ascId,
-      hero.druidForm
+      hero.druidForm,
+      hero.equippedSpecialisationId,
+      hero.unlockedSpecialisationIds
     );
   },
 

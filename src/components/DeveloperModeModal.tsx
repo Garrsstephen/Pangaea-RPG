@@ -33,7 +33,8 @@ export type DevWarpTarget =
   | { kind: 'town'; townId: string }
   | { kind: 'greece' }
   | { kind: 'tartarus' }
-  | { kind: 'pale_bastion' };
+  | { kind: 'pale_bastion' }
+  | { kind: 'astral_spire' };
 
 interface DeveloperModeModalProps {
   isOpen: boolean;
@@ -53,6 +54,7 @@ interface DeveloperModeModalProps {
   onSetTierAndLevel: (tier: number, level: number) => void;
   onWarp: (target: DevWarpTarget) => void;
   onOpenGauntlet?: () => void;
+  onUnsealAllOuterRealms?: () => void;
 }
 
 const ARCHETYPE_ORDER: ArchetypeId[] = [
@@ -99,6 +101,7 @@ export function DeveloperModeModal({
   onSetTierAndLevel,
   onWarp,
   onOpenGauntlet,
+  onUnsealAllOuterRealms,
 }: DeveloperModeModalProps) {
   const [credMode, setCredMode] = useState<DevCredentialMode | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
@@ -536,7 +539,7 @@ export function DeveloperModeModal({
                         type="button"
                         onClick={() => {
                           onRevealAllMaps();
-                          showToast('Revealed full Earth & Ancient Greece fog-of-war.');
+                          showToast('Revealed full Earth & Atlantis fog-of-war.');
                         }}
                         className="min-h-[40px] px-3 rounded-lg bg-[#142033] hover:bg-[#1B2C45] border border-sky-500/40 text-xs font-semibold text-sky-200 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
@@ -611,16 +614,16 @@ export function DeveloperModeModal({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
                             onWarp({ kind: 'greece' });
-                            showToast('Warped to Ancient Greece.');
+                            showToast('Warped to Atlantis.');
                           }}
                           className="min-h-[36px] px-2 rounded-lg bg-[#141A26] hover:bg-[#1E2738] border border-white/15 text-[11px] font-semibold text-[#E6E8EE] cursor-pointer"
                         >
-                          Ancient Greece
+                          Atlantis
                         </button>
                         <button
                           type="button"
@@ -632,6 +635,28 @@ export function DeveloperModeModal({
                         >
                           Pale Bastion
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onWarp({ kind: 'astral_spire' });
+                            showToast('Warped to Astral Archive.');
+                          }}
+                          className="min-h-[36px] px-2 rounded-lg bg-[#1E1433] hover:bg-[#2A1D47] border border-purple-400/40 text-[11px] font-semibold text-[#E9D5FF] cursor-pointer"
+                        >
+                          Astral Archive
+                        </button>
+                        {onUnsealAllOuterRealms && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUnsealAllOuterRealms();
+                              showToast('Attuned all 16 Outer Realms & broke outer Immortal Seals.');
+                            }}
+                            className="col-span-2 sm:col-span-3 min-h-[36px] px-2 rounded-lg bg-[#122624] hover:bg-[#183330] border border-teal-400/40 text-[11px] font-semibold text-teal-200 cursor-pointer"
+                          >
+                            Attune All 16 Outer Realms &amp; Unseal Bastion
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

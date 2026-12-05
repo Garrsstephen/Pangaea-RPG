@@ -340,6 +340,379 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
   };
 }
 
+export const PALE_BASTION_REALM_ID = 'realm_pale_bastion';
+export const PALE_BASTION_SPAWN_POS = { x: 12, y: 14 };
+export const PALE_BASTION_RETURN_POS = { x: 196, y: 29 };
+
+function buildPaleBastionRealmArea(): TownAreaData {
+  const biome: BiomeId = 'iceland';
+  const realmId = PALE_BASTION_REALM_ID;
+
+  const nodes: WorldNode[] = [
+    // 1. North Grand Throne Keep Dais — 4th Horseman (Death) Sat on His Throne
+    {
+      id: `${realmId}_death_throne`,
+      x: 12,
+      y: 5,
+      kind: 'npc',
+      biome,
+      label: 'Death — 4th Horseman (Throne of the Pale Rider)',
+      townNpcRole: 'bastion_death_throne',
+      townId: realmId,
+      npcSprite: 'death_fourth_horseman',
+    },
+    // 2. West Dedicated Building — Stronghold Wings Hall & Soul-Crucible
+    {
+      id: `${realmId}_stronghold_wings`,
+      x: 6,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'Stronghold Wings Hall — Crucible, Trophies & Vaults',
+      townNpcRole: 'bastion_wings',
+      townId: realmId,
+      npcSprite: 'npc_stronghold_steward',
+    },
+    // 3. East Dedicated Building — Runic Affix Crafting Forge
+    {
+      id: `${realmId}_affix_bench`,
+      x: 17,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'Runic Affix Crafting Forge — Lock, Reroll & Augment',
+      townNpcRole: 'bastion_crafting',
+      townId: realmId,
+      npcSprite: 'warrior_t4_centurion',
+    },
+    // 4. Central Courtyard Building — Pale Altar Sanctuary (Class Ascension)
+    {
+      id: `${realmId}_pale_altar`,
+      x: 12,
+      y: 10,
+      kind: 'npc',
+      biome,
+      label: 'Pale Altar Sanctuary — Class Ascension & Respec',
+      townNpcRole: 'bastion_altar',
+      townId: realmId,
+      npcSprite: 'obsidian_pale_altar',
+    },
+    // 5. West Courtyard Shrine — Font of Lucent Light (Sanctuary Healing)
+    {
+      id: `${realmId}_lucent_font`,
+      x: 9,
+      y: 11,
+      kind: 'shrine',
+      biome,
+      label: 'Font of Lucent Light (Sanctuary Restore)',
+      townId: realmId,
+    },
+    // 6. West-Center Pedestal — DPS Training Dummy (Endgame Target Dummy)
+    {
+      id: `${realmId}_training_dummy`,
+      x: 9,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'DPS Training Dummy — Test Combos & Burst',
+      townNpcRole: 'bastion_training_dummy',
+      townId: realmId,
+      npcSprite: 'obsidian_pale_altar',
+    },
+    // 7. East-Center Pedestal — War (1st Horseman) Endgame Pinnacle Immortal Boss
+    {
+      id: `${realmId}_war_pinnacle`,
+      x: 15,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'War (1st Horseman) — Immortal Boss Trial',
+      townNpcRole: 'bastion_war_pinnacle',
+      townId: realmId,
+      npcSprite: 'warrior_t10_deicide',
+    },
+    // 8. South Gothic Return Teleport Gate (Back to Iceland)
+    {
+      id: `${realmId}_exit_gate`,
+      x: TOWN_EXIT_GATE_POS.x,
+      y: TOWN_EXIT_GATE_POS.y,
+      kind: 'portal',
+      biome,
+      label: 'Iceland Return Gate (Exit Pale Bastion)',
+      portalTheme: 'pale_bastion',
+      townId: realmId,
+    },
+  ];
+
+  // Distinct dedicated Gothic castle keeps, buildings & bastion spires in pale-yellow Savathun stonework
+  const buildingCoords = new Set<string>([
+    '12,3',  // Grand Gothic Throne Keep (centerpiece behind Death's Throne at 12,5)
+    '6,6',   // West Building: Stronghold Wings Hall
+    '17,6',  // East Building: Runic Affix Crafting Forge
+    '12,9',  // Central Courtyard Building: Pale Altar Sanctuary
+    '5,12',  // Southwest Cloister Bastion Tower
+    '18,12', // Southeast Cloister Bastion Tower
+    '9,4',   // North-West Flying Buttress Tower
+    '15,4',  // North-East Flying Buttress Tower
+  ]);
+
+  const mapGrid: MapTileCell[][] = Array.from({ length: TOWN_MAP_HEIGHT }, (_, y) =>
+    Array.from({ length: TOWN_MAP_WIDTH }, (_, x) => {
+      const isOuterBorder =
+        x === 0 || y === 0 || x === TOWN_MAP_WIDTH - 1 || y === TOWN_MAP_HEIGHT - 1;
+      const isSouthRoadOutside =
+        (x === 11 || x === 12 || x === 13) && y === TOWN_MAP_HEIGHT - 1;
+      const isSouthGateOpening =
+        (x === 11 || x === 12 || x === 13) && y === TOWN_MAP_HEIGHT - 2;
+      const isWallRing =
+        x === 1 || y === 1 || x === TOWN_MAP_WIDTH - 2 || y === TOWN_MAP_HEIGHT - 2;
+
+      if (isOuterBorder) {
+        if (isSouthRoadOutside) {
+          return { x, y, biome, tile: 'road', walkable: true };
+        }
+        return { x, y, biome, tile: 'water', walkable: false };
+      }
+
+      if (isWallRing && !isSouthGateOpening) {
+        return { x, y, biome, tile: 'building', walkable: false };
+      }
+
+      if (x === TOWN_EXIT_GATE_POS.x && y === TOWN_EXIT_GATE_POS.y) {
+        return { x, y, biome, tile: 'portal', walkable: true };
+      }
+
+      if (isSouthGateOpening) {
+        return { x, y, biome, tile: 'road', walkable: true };
+      }
+
+      if (x === 9 && y === 11) {
+        return { x, y, biome, tile: 'shrine', walkable: true };
+      }
+
+      if (buildingCoords.has(`${x},${y}`)) {
+        return { x, y, biome, tile: 'building', walkable: false };
+      }
+
+      // Flanking Gothic Reflecting Pools inside the courtyard corners
+      const isReflectingPool =
+        ((x >= 3 && x <= 4) || (x >= 19 && x <= 20)) &&
+        ((y >= 3 && y <= 5) || (y >= 13 && y <= 14));
+      if (isReflectingPool) {
+        return { x, y, biome, tile: 'water', walkable: false };
+      }
+
+      const isGrandNave = x >= 10 && x <= 14 && y >= 5 && y <= 15;
+      const isTransect = y >= 7 && y <= 10 && x >= 5 && x <= 18;
+      if (isGrandNave || isTransect) {
+        return { x, y, biome, tile: 'forum', walkable: true };
+      }
+
+      return { x, y, biome, tile: 'road', walkable: true };
+    })
+  );
+
+  const fullFogGrid: number[][] = Array.from({ length: TOWN_MAP_HEIGHT }, () =>
+    Array.from({ length: TOWN_MAP_WIDTH }, () => 2)
+  );
+
+  return {
+    town: {
+      id: realmId,
+      name: 'The Pale Bastion',
+      subtitle: 'Gothic Sanctum of the Pale Rider',
+      biomeId: 'iceland',
+      centerX: PALE_BASTION_RETURN_POS.x,
+      centerY: PALE_BASTION_RETURN_POS.y,
+      safeRadius: 12,
+      tierHint: 10,
+      loreSummary:
+        'A secluded gothic citadel of pale sulfur-yellow walls and lucent jade windows, reached only through the Tier 10 Teleport Gate in Iceland.',
+      innkeeperName: 'Warden of the Pale Gate',
+      merchantName: 'Soul-Crucible Architect',
+    },
+    mapGrid,
+    fullFogGrid,
+    nodes,
+  };
+}
+
+export const PALE_BASTION_REALM_AREA: TownAreaData = buildPaleBastionRealmArea();
+
+export const ASTRAL_SPIRE_REALM_ID = 'realm_astral_spire';
+export const ASTRAL_SPIRE_SPAWN_POS = { x: 12, y: 14 };
+export const ASTRAL_SPIRE_RETURN_POS = { x: 410, y: 59 };
+
+function buildAstralSpireRealmArea(): TownAreaData {
+  const biome: BiomeId = 'japan';
+  const realmId = ASTRAL_SPIRE_REALM_ID;
+
+  const nodes: WorldNode[] = [
+    // 1. North Star-Archive Observatory Dais — Aquarius, Celestial Leader
+    {
+      id: `${realmId}_aquarius`,
+      x: 12,
+      y: 5,
+      kind: 'npc',
+      biome,
+      label: 'Aquarius — Celestial Warden of the Astral Archive',
+      townNpcRole: 'astral_aquarius',
+      townId: realmId,
+      npcSprite: 'mage_t4_archmage',
+    },
+    // 2. West Pavilion — Astral Constellation Web Observatory
+    {
+      id: `${realmId}_constellation_web`,
+      x: 6,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'Constellation Web Observatory — Star Nodes & Glyphs',
+      townNpcRole: 'astral_constellation',
+      townId: realmId,
+      npcSprite: 'mage_t2_starreader',
+    },
+    // 3. East Pavilion — Astral Star-Rift Orrery
+    {
+      id: `${realmId}_rift_orrery`,
+      x: 17,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'Astral Star-Rift Orrery — Stygian Soul-Rifts',
+      townNpcRole: 'astral_rift_orrery',
+      townId: realmId,
+      npcSprite: 'mage_t5_archon',
+    },
+    // 4. Central Courtyard Spire — The Shattered Gauntlet Entrance
+    {
+      id: `${realmId}_shattered_gauntlet`,
+      x: 12,
+      y: 10,
+      kind: 'npc',
+      biome,
+      label: 'The Shattered Gauntlet — Endless Astral Spire (Floors 1–100+)',
+      townNpcRole: 'astral_gauntlet',
+      townId: realmId,
+      npcSprite: 'obsidian_pale_altar',
+    },
+    // 5. West Courtyard Shrine — Well of Astral Starlight (Sanctuary Healing)
+    {
+      id: `${realmId}_starlight_well`,
+      x: 9,
+      y: 11,
+      kind: 'shrine',
+      biome,
+      label: 'Well of Astral Starlight (Sanctuary Restore)',
+      townId: realmId,
+    },
+    // 6. South Astral Return Teleport Gate (Back to Japan)
+    {
+      id: `${realmId}_exit_gate`,
+      x: TOWN_EXIT_GATE_POS.x,
+      y: TOWN_EXIT_GATE_POS.y,
+      kind: 'portal',
+      biome,
+      label: 'Japan Return Gate (Exit Astral Archive)',
+      portalTheme: 'astral_spire',
+      townId: realmId,
+    },
+  ];
+
+  const buildingCoords = new Set<string>([
+    '12,3',  // Astral Archive Grand Star-Citadel behind Aquarius
+    '6,6',   // West Building: Constellation Web Observatory
+    '17,6',  // East Building: Astral Star-Rift Orrery
+    '12,9',  // Central Courtyard Obelisk: The Shattered Gauntlet
+    '5,12',  // Southwest Celestial Turret
+    '18,12', // Southeast Celestial Turret
+    '9,4',   // North-West Observatory Buttress
+    '15,4',  // North-East Observatory Buttress
+  ]);
+
+  const mapGrid: MapTileCell[][] = Array.from({ length: TOWN_MAP_HEIGHT }, (_, y) =>
+    Array.from({ length: TOWN_MAP_WIDTH }, (_, x) => {
+      const isOuterBorder =
+        x === 0 || y === 0 || x === TOWN_MAP_WIDTH - 1 || y === TOWN_MAP_HEIGHT - 1;
+      const isSouthRoadOutside =
+        (x === 11 || x === 12 || x === 13) && y === TOWN_MAP_HEIGHT - 1;
+      const isSouthGateOpening =
+        (x === 11 || x === 12 || x === 13) && y === TOWN_MAP_HEIGHT - 2;
+      const isWallRing =
+        x === 1 || y === 1 || x === TOWN_MAP_WIDTH - 2 || y === TOWN_MAP_HEIGHT - 2;
+
+      if (isOuterBorder) {
+        if (isSouthRoadOutside) {
+          return { x, y, biome, tile: 'road', walkable: true };
+        }
+        return { x, y, biome, tile: 'water', walkable: false };
+      }
+
+      if (isWallRing && !isSouthGateOpening) {
+        return { x, y, biome, tile: 'building', walkable: false };
+      }
+
+      if (x === TOWN_EXIT_GATE_POS.x && y === TOWN_EXIT_GATE_POS.y) {
+        return { x, y, biome, tile: 'portal', walkable: true };
+      }
+
+      if (isSouthGateOpening) {
+        return { x, y, biome, tile: 'road', walkable: true };
+      }
+
+      if (x === 9 && y === 11) {
+        return { x, y, biome, tile: 'shrine', walkable: true };
+      }
+
+      if (buildingCoords.has(`${x},${y}`)) {
+        return { x, y, biome, tile: 'building', walkable: false };
+      }
+
+      // Corner purple space-nebula starlight chasms framing the floating archive island
+      const isStarVoidPool =
+        ((x >= 3 && x <= 4) || (x >= 19 && x <= 20)) &&
+        ((y >= 3 && y <= 5) || (y >= 13 && y <= 14));
+      if (isStarVoidPool) {
+        return { x, y, biome, tile: 'water', walkable: false };
+      }
+
+      const isGrandNave = x >= 10 && x <= 14 && y >= 5 && y <= 15;
+      const isTransect = y >= 7 && y <= 10 && x >= 5 && x <= 18;
+      if (isGrandNave || isTransect) {
+        return { x, y, biome, tile: 'forum', walkable: true };
+      }
+
+      return { x, y, biome, tile: 'road', walkable: true };
+    })
+  );
+
+  const fullFogGrid: number[][] = Array.from({ length: TOWN_MAP_HEIGHT }, () =>
+    Array.from({ length: TOWN_MAP_WIDTH }, () => 2)
+  );
+
+  return {
+    town: {
+      id: realmId,
+      name: 'The Astral Spire',
+      subtitle: 'Astral Archive',
+      biomeId: 'japan',
+      centerX: ASTRAL_SPIRE_RETURN_POS.x,
+      centerY: ASTRAL_SPIRE_RETURN_POS.y,
+      safeRadius: 12,
+      tierHint: 10,
+      loreSummary:
+        'A suspended Nedic observatory floating in amethyst space-magic and starlight nebulae, reached through the Tier 10 Teleport Gate in northern Japan.',
+      innkeeperName: 'Starlight Archive Steward',
+      merchantName: 'Astral Archivist',
+    },
+    mapGrid,
+    fullFogGrid,
+    nodes,
+  };
+}
+
+export const ASTRAL_SPIRE_REALM_AREA: TownAreaData = buildAstralSpireRealmArea();
+
 export const TOWN_AREAS: TownAreaData[] = SAFE_TOWNS.map(buildTownArea);
 
 export const TOWN_AREAS_BY_ID: Record<string, TownAreaData> = Object.fromEntries(
@@ -348,5 +721,7 @@ export const TOWN_AREAS_BY_ID: Record<string, TownAreaData> = Object.fromEntries
 
 export function getTownAreaById(townId: string | null | undefined): TownAreaData | null {
   if (!townId) return null;
+  if (townId === PALE_BASTION_REALM_ID) return PALE_BASTION_REALM_AREA;
+  if (townId === ASTRAL_SPIRE_REALM_ID) return ASTRAL_SPIRE_REALM_AREA;
   return TOWN_AREAS_BY_ID[townId] ?? null;
 }

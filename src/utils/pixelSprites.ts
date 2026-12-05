@@ -26,12 +26,18 @@ import {
   getAscensionSpriteKey,
   parseAscensionFromSpriteKey,
 } from '../data/ascensionData';
+import {
+  CUSTOM_SVG_SPRITES,
+  CustomSvgSpriteKey,
+  SPECIALISATION_SVG_SPRITE_KEYS,
+} from './sprites/customSvgSprites';
 import type { ClassAscensionId, CrownAccessoryId, DruidFormId } from '../types/game';
 
 export type { AscensionSpriteKey };
 
 export type BaseSpriteKey =
   | Tier6To10SpriteKey
+  | CustomSvgSpriteKey
   | 'warrior'
   | 'mage'
   | 'rogue'
@@ -4814,12 +4820,28 @@ const BASE_PIXEL_SPRITES_RAW: Record<BaseSpriteKey, SpriteDef> = {
       '................',
     ],
   },
+  blood_mage_t10_count: {
+    palette: { O: '#14151B', A: '#DC2626', C: '#CBD5E1', W: '#E6E4F0' },
+    rows: ['OOOO', 'OACO', 'OWWO', 'OOOO'],
+  },
+  ...(Object.fromEntries(
+    SPECIALISATION_SVG_SPRITE_KEYS.map((specKey) => {
+      const def = CUSTOM_SVG_SPRITES[specKey];
+      return [
+        specKey,
+        {
+          palette: { O: '#14151B', A: def.accentHex, C: def.secondaryHex },
+          rows: ['OOOO', 'OACO', 'OCAO', 'OOOO'],
+        },
+      ];
+    })
+  ) as unknown as Record<typeof SPECIALISATION_SVG_SPRITE_KEYS[number], SpriteDef>),
 };
 
 const BASE_PIXEL_SPRITES = Object.fromEntries(
   Object.entries(BASE_PIXEL_SPRITES_RAW).map(([key, def]) => {
     // 24x24 sprites are already upgraded in GROUNDED_24_SPRITES; upgrade 16x16 items & relics here
-    if (def.rows.length <= 16) {
+    if (def.rows.length <= 16 && def.rows.length > 4) {
       return [key, upgradeSpriteTo16Bit(def, { isHumanoid: false })];
     }
     return [key, def];
@@ -5029,26 +5051,20 @@ function drawPixelAura(
   bSize: number,
   accentHex: string
 ) {
-  const rgb = hexToRgbaTuple(accentHex) ?? [56, 189, 248];
-  const unit = Math.max(1, Math.round(bSize / 24));
+  const rgb = hexToRgbaTuple(accentHex) ?? [212, 162, 76];
+  const cx = bx + bSize * 0.5;
+  const cy = by + bSize * 0.54;
+  const radius = Math.max(8, bSize * 0.46);
 
   ctx.save();
-  // Crisp stepped pixel-art aura motes & lower ground wisps (no blurry radial gradients)
-  const wisps: [number, number, number, number][] = [
-    [0.18, 0.80, 3, 0.34],
-    [0.68, 0.78, 3, 0.34],
-    [0.12, 0.50, 2, 0.24],
-    [0.82, 0.46, 2, 0.24],
-    [0.28, 0.88, 4, 0.28],
-    [0.58, 0.88, 4, 0.28],
-  ];
-  for (const [wx, wy, wUnits, alpha] of wisps) {
-    ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
-    const px = Math.round(bx + wx * bSize);
-    const py = Math.round(by + wy * bSize);
-    ctx.fillRect(px, py, unit * wUnits, unit);
-    ctx.fillRect(px + unit, py - unit, unit * Math.max(1, wUnits - 1), unit);
-  }
+  const grad = ctx.createRadialGradient(cx, cy, Math.max(2, radius * 0.14), cx, cy, radius);
+  grad.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.24)`);
+  grad.addColorStop(0.65, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.08)`);
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 

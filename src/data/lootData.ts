@@ -47,7 +47,14 @@ import {
   rollProceduralAffixesForItem,
 } from './affixCraftingData';
 import { computeAstralConstellationBonuses } from './astralConstellationData';
+import {
+  IMMORTAL_LOOT_TEMPLATES,
+  getImmortalLootBundle,
+  rollImmortalReckoningRewards,
+} from './immortalLootData';
 import type { BiomeId } from './worldData';
+
+export { getImmortalLootBundle, rollImmortalReckoningRewards };
 
 export function computeSoulMultiplier(hero: HeroBuildState): number {
   const equippedInstanceIds = Object.values(hero.equippedSlots ?? {});
@@ -3260,6 +3267,7 @@ export const EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
   ...MYTHIC_COLLECTIBLES_POOL,
   ...GREECE_AND_ROME_LOOT_POOL,
   ...HADES_COLOSSEUM_RIFT_GEAR_POOL,
+  ...IMMORTAL_LOOT_TEMPLATES,
 ];
 export const MOB_LOOT_TABLES: Record<string, string[]> = { ...BUILT_LOOT_CATALOG.mobLootTables };
 for (const item of GREECE_AND_ROME_LOOT_POOL) {
@@ -4480,37 +4488,48 @@ export function computeHeroTotalStats(
   if (ascId) {
     switch (ascId) {
       case 'warden_spirit': {
+        boosted.maxHp = Math.round(boosted.maxHp * 1.18);
+        boosted.atk = Math.round(boosted.atk * 1.18);
+        boosted.mag = Math.round(boosted.mag * 1.22);
         const baselineWard = ward > 0 ? ward : Math.round(boosted.maxHp * 0.1);
-        ward = Math.round(baselineWard * 1.15);
+        ward = Math.round(baselineWard * 1.35);
         break;
       }
       case 'warden_druid': {
-        boosted.maxHp = Math.round(boosted.maxHp * 1.2);
+        boosted.maxHp = Math.round(boosted.maxHp * 1.35);
+        boosted.atk = Math.round(boosted.atk * 1.2);
+        boosted.mag = Math.round(boosted.mag * 1.2);
         const druidForm: DruidFormId | null = hero.druidForm ?? null;
         const hasChimeraPelt = hasEquippedUltra('ultra_warden_druid');
         if (druidForm === 'bear') {
-          boosted.def = Math.round(boosted.def * 1.45);
+          boosted.def = Math.round(boosted.def * 1.55);
+          boosted.atk = Math.round(boosted.atk * 1.35);
           const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.12);
-          ward = Math.round(baseW * 1.25);
+          ward = Math.round(baseW * 1.35);
         } else if (druidForm === 'dire_wolf') {
-          boosted.spd = Math.round(boosted.spd * 1.4);
-          boosted.crit = Math.min(98, boosted.crit + 20);
+          boosted.spd = Math.round(boosted.spd * 1.5);
+          boosted.atk = Math.round(boosted.atk * 1.25);
+          boosted.crit = Math.min(98, boosted.crit + 28);
         } else if (druidForm === 'storm_eagle') {
-          boosted.spd = Math.round(boosted.spd * 1.15);
+          boosted.spd = Math.round(boosted.spd * 1.3);
+          boosted.mag = Math.round(boosted.mag * 1.3);
         }
         // Pelt of the Tri-Horned Chimera: grants 35% of the inactive shapeshift forms simultaneously
         if (hasChimeraPelt) {
           if (druidForm !== 'bear') {
-            boosted.def = Math.round(boosted.def * 1.1575);
+            boosted.def = Math.round(boosted.def * 1.1925);
+            boosted.atk = Math.round(boosted.atk * 1.1225);
             const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.12);
-            ward = Math.round(baseW * 1.0875);
+            ward = Math.round(baseW * 1.1225);
           }
           if (druidForm !== 'dire_wolf') {
-            boosted.spd = Math.round(boosted.spd * 1.14);
-            boosted.crit = Math.min(98, boosted.crit + 7);
+            boosted.spd = Math.round(boosted.spd * 1.175);
+            boosted.atk = Math.round(boosted.atk * 1.0875);
+            boosted.crit = Math.min(98, boosted.crit + 10);
           }
           if (druidForm !== 'storm_eagle') {
-            boosted.spd = Math.round(boosted.spd * 1.0525);
+            boosted.spd = Math.round(boosted.spd * 1.105);
+            boosted.mag = Math.round(boosted.mag * 1.105);
           }
         }
         break;
@@ -5201,8 +5220,9 @@ export function rollRaidLootDrops(
   const drops: LootItemInstance[] = [];
   const usedIds = new Set<string>();
   const classBias = intensity === 'mythic' ? 0.85 : intensity === 'hardened' ? 0.78 : 0.7;
+  const isAscendedTier12 = raidTier >= 12;
   const totalOrnateRolls =
-    cfg.guaranteedDrops + (Math.random() < cfg.extraDropChance ? 1 : 0);
+    cfg.guaranteedDrops + (isAscendedTier12 ? 1 : 0) + (Math.random() < cfg.extraDropChance ? 1 : 0);
 
   for (let i = 0; i < totalOrnateRolls; i++) {
     const picked = pickRaidOrnateDrop(usedIds, classBias);

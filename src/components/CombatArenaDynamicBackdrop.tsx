@@ -8,10 +8,283 @@ import {
 } from '../utils/sprites/hdEnvironmentSprites';
 import type { VfxQuality } from '../utils/performanceSettings';
 
+import type { ImmortalEncounterDef } from '../data/realmImmortalData';
+
+export type RealmLandscapeKey = ImmortalEncounterDef['realmKey'];
+
+export interface RealmLandscapeSpec {
+  skyStops: [string, string, string, string];
+  floorStops: [string, string, string];
+  orbCoreHex: string;
+  orbMidHex: string;
+  orbEdgeHex: string;
+  haloRgba: string;
+  particleColor: string;
+  accentHex: string;
+  landmarkKey?: HdEnvPropKey;
+  horizonProps?: HorizonPropSpec[];
+  hasAurora?: boolean;
+  hasMagmaGlow?: boolean;
+  hasPrismaticArc?: boolean;
+  hasCavernVault?: boolean;
+  hasUnderwaterRays?: boolean;
+  hasAstralRings?: boolean;
+  isEclipseOrb?: boolean;
+  isStarry?: boolean;
+}
+
+export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpec> = {
+  hell: {
+    skyStops: ['#070102', '#260409', '#5E0D15', '#991B1B'],
+    floorStops: ['#3A1115', '#21070A', '#0E0305'],
+    orbCoreHex: '#FEF08A',
+    orbMidHex: '#FB923C',
+    orbEdgeHex: '#DC2626',
+    haloRgba: 'rgba(249, 115, 22, 0.34)',
+    particleColor: '#FB923C',
+    accentHex: '#EF4444',
+    landmarkKey: 'struct_portal_hell',
+    hasMagmaGlow: true,
+    isStarry: false,
+  },
+  niflheim: {
+    skyStops: ['#030E1A', '#0C2540', '#164E63', '#38BDF8'],
+    floorStops: ['#163B54', '#0D2336', '#06101B'],
+    orbCoreHex: '#F0F9FF',
+    orbMidHex: '#7DD3FC',
+    orbEdgeHex: '#0284C7',
+    haloRgba: 'rgba(56, 189, 248, 0.30)',
+    particleColor: '#BAE6FD',
+    accentHex: '#38BDF8',
+    horizonProps: [
+      { id: 'nifl-pk-l', spriteKey: 'prop_mountain_peak', leftPct: 14, sizePx: 94, animKind: 'reed', delaySec: 0, speedMult: 4, opacity: 0.9 },
+      { id: 'nifl-bld-r', spriteKey: 'prop_boulder_snow', leftPct: 86, sizePx: 66, animKind: 'reed', delaySec: -1, speedMult: 4, opacity: 0.9 },
+    ],
+    hasAurora: true,
+    isStarry: true,
+  },
+  valhalla: {
+    skyStops: ['#1A0E03', '#422006', '#854D0E', '#FBBF24'],
+    floorStops: ['#3F2F14', '#271C0B', '#140E05'],
+    orbCoreHex: '#FEFCE8',
+    orbMidHex: '#FDE047',
+    orbEdgeHex: '#D97706',
+    haloRgba: 'rgba(251, 191, 36, 0.32)',
+    particleColor: '#FDE047',
+    accentHex: '#FBBF24',
+    landmarkKey: 'bldg_civic_keep',
+    hasPrismaticArc: true,
+    isStarry: false,
+  },
+  winter_dark: {
+    skyStops: ['#07040B', '#1F0817', '#4C0D26', '#881337'],
+    floorStops: ['#201424', '#140B18', '#09050B'],
+    orbCoreHex: '#FFE4E6',
+    orbMidHex: '#FB7185',
+    orbEdgeHex: '#9F1239',
+    haloRgba: 'rgba(225, 29, 72, 0.28)',
+    particleColor: '#FDA4AF',
+    accentHex: '#E11D48',
+    horizonProps: [
+      { id: 'wd-pine-l', spriteKey: 'tree_pine', leftPct: 12, sizePx: 84, animKind: 'tree', delaySec: -0.4, opacity: 0.92 },
+      { id: 'wd-pine-r', spriteKey: 'tree_pine', leftPct: 88, sizePx: 84, animKind: 'tree', delaySec: -1.7, flipX: true, opacity: 0.92 },
+    ],
+    isStarry: true,
+  },
+  astral_archive: {
+    skyStops: ['#07051A', '#1E1145', '#4C1D95', '#6D28D9'],
+    floorStops: ['#241744', '#160E2B', '#0B0617'],
+    orbCoreHex: '#F5F3FF',
+    orbMidHex: '#C084FC',
+    orbEdgeHex: '#6366F1',
+    haloRgba: 'rgba(168, 85, 247, 0.34)',
+    particleColor: '#C084FC',
+    accentHex: '#A855F7',
+    landmarkKey: 'struct_astral_spire',
+    hasAstralRings: true,
+    isStarry: true,
+  },
+  pale_bastion: {
+    skyStops: ['#0C1018', '#1E293B', '#334155', '#64748B'],
+    floorStops: ['#363D49', '#232833', '#12151C'],
+    orbCoreHex: '#FFFBEB',
+    orbMidHex: '#E2E8F0',
+    orbEdgeHex: '#94A3B8',
+    haloRgba: 'rgba(245, 158, 11, 0.26)',
+    particleColor: '#FDE68A',
+    accentHex: '#F59E0B',
+    landmarkKey: 'struct_pale_bastion',
+    isStarry: true,
+  },
+  the_jade: {
+    skyStops: ['#031A16', '#064E3B', '#047857', '#34D399'],
+    floorStops: ['#144034', '#0B2921', '#061511'],
+    orbCoreHex: '#ECFDF5',
+    orbMidHex: '#6EE7B7',
+    orbEdgeHex: '#10B981',
+    haloRgba: 'rgba(16, 185, 129, 0.30)',
+    particleColor: '#A7F3D0',
+    accentHex: '#10B981',
+    landmarkKey: 'struct_pagoda',
+    horizonProps: [
+      { id: 'jade-ch-l', spriteKey: 'tree_cherry', leftPct: 12, sizePx: 76, animKind: 'tree', delaySec: -0.5, opacity: 0.9 },
+      { id: 'jade-ch-r', spriteKey: 'tree_cherry', leftPct: 88, sizePx: 76, animKind: 'tree', delaySec: -1.8, flipX: true, opacity: 0.9 },
+    ],
+    isStarry: false,
+  },
+  sanctum: {
+    skyStops: ['#150524', '#3B0764', '#7E22CE', '#F97316'],
+    floorStops: ['#33193E', '#1F0E26', '#100714'],
+    orbCoreHex: '#FEF08A',
+    orbMidHex: '#F97316',
+    orbEdgeHex: '#9333EA',
+    haloRgba: 'rgba(249, 115, 22, 0.32)',
+    particleColor: '#FDBA74',
+    accentHex: '#F97316',
+    landmarkKey: 'struct_stepwell',
+    hasAstralRings: true,
+    isStarry: true,
+  },
+  uluru: {
+    skyStops: ['#1C0906', '#5C1E12', '#B45309', '#EC4899'],
+    floorStops: ['#6B2B1B', '#4A1D12', '#260E08'],
+    orbCoreHex: '#FEF3C7',
+    orbMidHex: '#F472B6',
+    orbEdgeHex: '#D97706',
+    haloRgba: 'rgba(236, 72, 153, 0.28)',
+    particleColor: '#22D3EE',
+    accentHex: '#EC4899',
+    horizonProps: [
+      { id: 'ulu-mesa-l', spriteKey: 'prop_mesa_cliff', leftPct: 17, sizePx: 88, animKind: 'reed', delaySec: 0, speedMult: 4, opacity: 0.9 },
+      { id: 'ulu-acacia-r', spriteKey: 'tree_acacia', leftPct: 86, sizePx: 82, animKind: 'tree', delaySec: -1.4, flipX: true, opacity: 0.92 },
+    ],
+    hasPrismaticArc: true,
+    isStarry: true,
+  },
+  overvoid: {
+    skyStops: ['#03040A', '#0F172A', '#1E293B', '#475569'],
+    floorStops: ['#1E2638', '#121824', '#090C12'],
+    orbCoreHex: '#F8FAFC',
+    orbMidHex: '#CBD5E1',
+    orbEdgeHex: '#475569',
+    haloRgba: 'rgba(226, 232, 240, 0.28)',
+    particleColor: '#E2E8F0',
+    accentHex: '#E2E8F0',
+    landmarkKey: 'struct_obelisk',
+    isEclipseOrb: true,
+    isStarry: true,
+  },
+  caverns: {
+    skyStops: ['#05020C', '#1A0A2E', '#3B0764', '#581C87'],
+    floorStops: ['#201033', '#130820', '#080310'],
+    orbCoreHex: '#FAE8FF',
+    orbMidHex: '#E879F9',
+    orbEdgeHex: '#7C3AED',
+    haloRgba: 'rgba(124, 58, 237, 0.34)',
+    particleColor: '#E879F9',
+    accentHex: '#7C3AED',
+    hasCavernVault: true,
+    isStarry: false,
+  },
+  xibalba: {
+    skyStops: ['#041A14', '#065F46', '#0F766E', '#F59E0B'],
+    floorStops: ['#1B3B2B', '#11261C', '#08140E'],
+    orbCoreHex: '#FEF3C7',
+    orbMidHex: '#F59E0B',
+    orbEdgeHex: '#10B981',
+    haloRgba: 'rgba(245, 158, 11, 0.30)',
+    particleColor: '#34D399',
+    accentHex: '#10B981',
+    landmarkKey: 'struct_ziggurat',
+    horizonProps: [
+      { id: 'xib-j-l', spriteKey: 'tree_jungle', leftPct: 11, sizePx: 84, animKind: 'tree', delaySec: -0.6, opacity: 0.92 },
+      { id: 'xib-j-r', spriteKey: 'tree_jungle', leftPct: 89, sizePx: 84, animKind: 'tree', delaySec: -1.9, flipX: true, opacity: 0.92 },
+    ],
+    isStarry: false,
+  },
+  hunting_grounds: {
+    skyStops: ['#0B0407', '#2D0A14', '#5C111C', '#7F1D1D'],
+    floorStops: ['#241418', '#170B0E', '#0B0507'],
+    orbCoreHex: '#FCA5A5',
+    orbMidHex: '#EF4444',
+    orbEdgeHex: '#7F1D1D',
+    haloRgba: 'rgba(220, 38, 38, 0.32)',
+    particleColor: '#FCA5A5',
+    accentHex: '#DC2626',
+    horizonProps: [
+      { id: 'hg-pine-l', spriteKey: 'tree_pine', leftPct: 10, sizePx: 84, animKind: 'tree', delaySec: -0.3, opacity: 0.92 },
+      { id: 'hg-pine-r', spriteKey: 'tree_pine', leftPct: 90, sizePx: 84, animKind: 'tree', delaySec: -1.6, flipX: true, opacity: 0.92 },
+    ],
+    isStarry: true,
+  },
+  stonehenge: {
+    skyStops: ['#041712', '#064E3B', '#059669', '#D4A24C'],
+    floorStops: ['#1C382A', '#12241B', '#08120D'],
+    orbCoreHex: '#ECFDF5',
+    orbMidHex: '#6EE7B7',
+    orbEdgeHex: '#D4A24C',
+    haloRgba: 'rgba(16, 185, 129, 0.28)',
+    particleColor: '#6EE7B7',
+    accentHex: '#10B981',
+    landmarkKey: 'struct_stone_circle',
+    horizonProps: [
+      { id: 'sh-oak-l', spriteKey: 'tree_oak', leftPct: 12, sizePx: 78, animKind: 'tree', delaySec: -0.5, opacity: 0.9 },
+      { id: 'sh-oak-r', spriteKey: 'tree_oak', leftPct: 88, sizePx: 78, animKind: 'tree', delaySec: -1.8, flipX: true, opacity: 0.9 },
+    ],
+    isStarry: false,
+  },
+  iron_wood: {
+    skyStops: ['#160604', '#45120A', '#7C2D12', '#B45309'],
+    floorStops: ['#381C14', '#24110C', '#120806'],
+    orbCoreHex: '#FDE68A',
+    orbMidHex: '#EA580C',
+    orbEdgeHex: '#991B1B',
+    haloRgba: 'rgba(180, 83, 9, 0.30)',
+    particleColor: '#FCD34D',
+    accentHex: '#DC2626',
+    horizonProps: [
+      { id: 'iw-pine-l', spriteKey: 'tree_pine', leftPct: 12, sizePx: 80, animKind: 'tree', delaySec: -0.6, opacity: 0.9 },
+      { id: 'iw-oak-r', spriteKey: 'tree_oak', leftPct: 88, sizePx: 80, animKind: 'tree', delaySec: -1.7, flipX: true, opacity: 0.9 },
+    ],
+    hasMagmaGlow: true,
+    isStarry: false,
+  },
+  marble_pantheon: {
+    skyStops: ['#091538', '#1E3A8A', '#2563EB', '#FDE047'],
+    floorStops: ['#333D52', '#202736', '#10141D'],
+    orbCoreHex: '#FEFCE8',
+    orbMidHex: '#FACC15',
+    orbEdgeHex: '#2563EB',
+    haloRgba: 'rgba(250, 204, 21, 0.32)',
+    particleColor: '#FACC15',
+    accentHex: '#FACC15',
+    landmarkKey: 'struct_colosseum',
+    isStarry: true,
+  },
+  atlantis: {
+    skyStops: ['#021B2E', '#074061', '#0E7490', '#22D3EE'],
+    floorStops: ['#134454', '#0B2B38', '#05151C'],
+    orbCoreHex: '#ECFEFF',
+    orbMidHex: '#67E8F9',
+    orbEdgeHex: '#0284C7',
+    haloRgba: 'rgba(34, 211, 238, 0.32)',
+    particleColor: '#67E8F9',
+    accentHex: '#0EA5E9',
+    landmarkKey: 'struct_forum',
+    horizonProps: [
+      { id: 'atl-reed-l', spriteKey: 'prop_reeds_marsh', leftPct: 13, sizePx: 58, animKind: 'reed', delaySec: -0.4 },
+      { id: 'atl-reed-r', spriteKey: 'prop_reeds_marsh', leftPct: 87, sizePx: 58, animKind: 'reed', delaySec: -1.5, flipX: true },
+    ],
+    hasUnderwaterRays: true,
+    isStarry: false,
+  },
+};
+
 interface CombatArenaDynamicBackdropProps {
   biome: BiomeId;
   weather: WeatherDefinition;
   terrainTile?: TileType;
+  realmKey?: RealmLandscapeKey;
   isRaid?: boolean;
   isHellThemed?: boolean;
   reduceAnimations?: boolean;
@@ -235,6 +508,7 @@ export function CombatArenaDynamicBackdrop({
   biome,
   weather,
   terrainTile,
+  realmKey,
   isRaid = false,
   isHellThemed = false,
   reduceAnimations = false,
@@ -247,10 +521,16 @@ export function CombatArenaDynamicBackdrop({
     return subscribeHdEnvLoad(() => setSpriteTick((t) => t + 1));
   }, []);
 
+  const realmSpec = realmKey ? OUTER_REALM_LANDSCAPES[realmKey] : undefined;
   const wind = useMemo(() => getWindProfile(weather.id), [weather.id]);
   const horizonProps = useMemo(
-    () => (isHellThemed ? [] : buildBiomeHorizonProps(biome, terrainTile)),
-    [biome, terrainTile, isHellThemed]
+    () =>
+      realmSpec
+        ? (realmSpec.horizonProps ?? [])
+        : isHellThemed
+          ? []
+          : buildBiomeHorizonProps(biome, terrainTile),
+    [biome, terrainTile, isHellThemed, realmSpec]
   );
 
   const isBalanced = vfxQuality === 'balanced';
@@ -465,6 +745,37 @@ export function CombatArenaDynamicBackdrop({
               }
             />
           ))}
+        </div>
+      )}
+
+      {realmSpec && (
+        <div className="absolute inset-0 overflow-hidden">
+          {realmSpec.hasAstralRings && (
+            <div
+              className="absolute inset-x-[-10%] top-[6%] h-[28%] blur-xl"
+              style={{
+                background: `radial-gradient(ellipse 75% 58% at 50% 45%, ${realmSpec.accentHex}38 0%, transparent 74%)`,
+              }}
+            />
+          )}
+          {realmSpec.hasPrismaticArc && (
+            <div
+              className="absolute inset-x-[6%] top-[6%] h-[20%] rounded-full opacity-55 blur-lg"
+              style={{
+                background:
+                  'linear-gradient(90deg, transparent 0%, rgba(236,72,153,0.28) 25%, rgba(250,204,21,0.3) 50%, rgba(34,211,238,0.28) 75%, transparent 100%)',
+              }}
+            />
+          )}
+          {realmSpec.hasUnderwaterRays && (
+            <div
+              className="absolute inset-x-0 top-0 h-[36%]"
+              style={{
+                background:
+                  'repeating-linear-gradient(112deg, transparent 0px, rgba(103,232,249,0.08) 18px, transparent 42px)',
+              }}
+            />
+          )}
         </div>
       )}
 

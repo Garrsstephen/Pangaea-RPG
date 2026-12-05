@@ -198,6 +198,163 @@ export const CAMPAIGN_QUESTS: CampaignQuest[] = [
     },
     rewardText: 'Scythe of the Underworld King (+200% Soul Rate) & Endgame Raids',
   },
+  {
+    id: 'quest_t10_pale_bastion_throne',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '11. Audience at the Pale Throne',
+    subtitle: '4th Horseman · Tier 10 Pale Bastion Opening',
+    description:
+      'Having proven yourself at Tier 10, journey north to the Teleport Gate in Iceland (196, 28) and step inside The Pale Bastion. Approach Death, the 4th Horseman, seated upon his Throne before the North Keep.',
+    objective:
+      'Travel through the Iceland Teleport Gate (196, 28) into The Pale Bastion and speak with Death on His Throne.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.spokeToDeath) ||
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+    rewardText: 'Begins Death’s Pale Bastion Endgame Briefing',
+  },
+  {
+    id: 'quest_t10_pale_bastion_buildings',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '12. Halls of Crucible & Runic Craft',
+    subtitle: '4th Horseman · Bastion Architecture Mastery',
+    description:
+      'Learn the two pillars of the Bastion: enter the Stronghold Wings Hall (West Building) to oversee Soul-Crucible brewing and Vault growth, then visit the Runic Affix Crafting Forge (East Building) to lock, reroll, and augment Tier 10 gear.',
+    objective:
+      'Inspect both the Stronghold Wings Hall and the Runic Affix Crafting Forge inside The Pale Bastion, then claim Death’s Pale Seal.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+    rewardText: 'Unlocks the Pale Altar Sanctuary & Class Ascensions (+250 Reaped Souls)',
+  },
+  {
+    id: 'quest_t10_pale_bastion_ascension',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '13. Rite of Class Ascension',
+    subtitle: '4th Horseman · Tier 12 Endgame Awakening',
+    description:
+      'With Death’s Pale Seal in hand, enter the central Pale Altar Sanctuary building inside The Pale Bastion and ascend your class. Ascended heroes awaken Tier 12 (Lv. 300+) Bosses, Raids, Gauntlet Floors, Colosseums, and Stygian Rifts.',
+    objective:
+      'Kneel at the Pale Altar Sanctuary inside The Pale Bastion to claim a Class Ascension.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+    rewardText: 'Unlocks Ascended Form & Tier 12 Endgame Challenges',
+  },
+  {
+    id: 'quest_t10_astral_spire_aquarius',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '14. Starlight of the Astral Archive',
+    subtitle: 'Aquarius · Tier 10 Astral Spire & Shattered Gauntlet',
+    description:
+      'Step through the Astral Spire Teleport Gate in northern Japan (410, 58) into the Craglorn Astral Archive realm. Speak with Aquarius at the North Observatory, attune to the Shattered Gauntlet, and ascend at least Floor 1 to claim Aquarius’s Archive Seal.',
+    objective:
+      'Enter the Japan Teleport Gate (410, 58), speak with Aquarius, and clear at least Floor 1 of the Shattered Gauntlet.',
+    isComplete: (hero) => Boolean(hero.astralSpireQuest?.completed),
+    rewardText: '+300 Reaped Souls, +6 Astral Dust & +1,000 Gold',
+  },
+];
+
+export interface DeathBastionStepInfo {
+  step: 1 | 2 | 3 | 4;
+  title: string;
+  subtitle: string;
+  summary: string;
+  isComplete: (hero: HeroBuildState) => boolean;
+}
+
+export const DEATH_BASTION_QUEST_STEPS: DeathBastionStepInfo[] = [
+  {
+    step: 1,
+    title: 'I. Audience at the Pale Throne',
+    subtitle: 'Enter The Pale Bastion via Iceland (196, 28)',
+    summary: 'Speak with Death, 4th Horseman, seated on his Throne before the North Keep to learn the Bastion’s purpose.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.spokeToDeath) ||
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+  {
+    step: 2,
+    title: 'II. Inspect the Stronghold Wings Hall (West)',
+    subtitle: 'West Sanctum Building (6, 6)',
+    summary: 'Enter the Stronghold Wings Hall to brew Soul-Crucible potions, empower Trophy Pedestals, and expand Vault slots up to 500.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.visitedWings) ||
+      Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+  {
+    step: 3,
+    title: 'III. Inspect the Runic Affix Crafting Forge (East)',
+    subtitle: 'East Sanctum Building (17, 6)',
+    summary: 'Enter the Runic Affix Crafting Forge to lock desired Prefixes/Suffixes, reforge unlocked stats, and augment open slots.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.visitedCrafting) ||
+      Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+  {
+    step: 4,
+    title: 'IV. Claim Death’s Seal & Ascend at the Pale Altar',
+    subtitle: 'Central Sanctum Building (12, 9) · Unlocks Tier 12 Endgame',
+    summary: 'Receive Death’s Pale Seal on his Throne to unlock Class Ascension, then kneel at the Pale Altar Sanctuary.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+];
+
+export interface AquariusSpireStepInfo {
+  step: 1 | 2 | 3;
+  title: string;
+  subtitle: string;
+  summary: string;
+  isComplete: (hero: HeroBuildState) => boolean;
+}
+
+export const AQUARIUS_SPIRE_QUEST_STEPS: AquariusSpireStepInfo[] = [
+  {
+    step: 1,
+    title: 'I. Audience at the Astral Observatory',
+    subtitle: 'Enter The Astral Archive via Japan (410, 58)',
+    summary:
+      'Step through the Tier 10 purple starlight gate in Japan and meet Aquarius before the North Star-Citadel.',
+    isComplete: (hero) =>
+      Boolean(hero.astralSpireQuest?.spokeToAquarius) ||
+      Boolean(hero.astralSpireQuest?.completed),
+  },
+  {
+    step: 2,
+    title: 'II. Study the Constellation Web & Gauntlet Obelisk',
+    subtitle: 'West Observatory (6, 6) & Central Spire (12, 9)',
+    summary:
+      'Learn how persistent HP/Mana/Ward carry across Floors 1–100+, with 5th-Floor Sanctuary Choices, 10th-Floor Bosses, and Checkpoints.',
+    isComplete: (hero) =>
+      Boolean(hero.astralSpireQuest?.visitedGauntlet) ||
+      (hero.gauntletHighestFloor ?? 0) >= 1 ||
+      Boolean(hero.astralSpireQuest?.completed),
+  },
+  {
+    step: 3,
+    title: 'III. Clear a Shattered Gauntlet Floor & Claim Reward',
+    subtitle: 'Return to Aquarius · +300 Souls & +6 Astral Dust',
+    summary:
+      'Clear Floor 1+ inside the Shattered Gauntlet Spire and return to Aquarius to seal the Archive’s astral star-chart.',
+    isComplete: (hero) => Boolean(hero.astralSpireQuest?.completed),
+  },
 ];
 
 export function getActiveCampaignQuest(hero: HeroBuildState): CampaignQuest {
@@ -401,7 +558,7 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
         stageNumber: 5,
         title: spec.stageTitles[4],
         description: spec.stageStories[4],
-        objectiveText: 'Step through the Aegean Rift Archway into Ancient Greece',
+        objectiveText: 'Step through the Aegean Rift Archway into Atlantis',
         eventKind: 'portal',
         targetBiome: spec.biome,
         targetCount: 1,
@@ -628,19 +785,19 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
     biome: 'southern_europe',
     sprite: 'greece_delphic_oracle',
     tierBias: 5,
-    greeting: 'Beyond the heel of Italy pulses an ancient bronze rift leading straight into mythic Greece.',
-    completionText: 'The rift answers your step—the Aegean Archipelago awaits your legend!',
+    greeting: 'Beyond the heel of Italy pulses a sunken bronze rift leading straight into sunken Atlantis.',
+    completionText: 'The rift answers your step—the sunken Archipelago of Atlantis awaits your legend!',
     bossId: 'vulcan_titan_boss',
     bossLabel: 'Vesuvian Forge-Titan',
     obeliskNodeId: 'ob-southern-europe',
     finalUsesPortal: true,
-    stageTitles: ['Read the Ash Omens', 'Awaken the Circus Pillar', 'Quell the Campanian Wilds', 'Open the Senate Vault', 'Step Into Ancient Greece'],
+    stageTitles: ['Read the Ash Omens', 'Awaken the Circus Pillar', 'Quell the Campanian Wilds', 'Open the Senate Vault', 'Step Into Atlantis'],
     stageStories: [
       'Subdue creatures stirred by Vesuvian tremors.',
       'Activate the Circus Maximus Triumphal Pillar.',
       'Gather ash-shards by clearing Southern European foes.',
       'Wait—check the Forum chest or visit Ostia before crossing.',
-      'Walk into the glowing Aegean Rift Archway to enter Ancient Greece!',
+      'Walk into the glowing Aegean Rift Archway to enter Atlantis!',
     ],
   },
   {
@@ -962,12 +1119,12 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
   {
     id: 'zq_greece_eurycleia',
     npcName: 'Eurycleia',
-    npcTitle: 'Ithacan Elder · Ancient Greece (T1–T3 Isles)',
+    npcTitle: 'Ithacan Elder · Atlantis (T1–T3 Isles)',
     biome: 'ancient_greece',
     sprite: 'greece_athenian_strategos',
     tierBias: 3,
-    greeting: 'Welcome across the Aegean Rift! Ithacan suitors and brazen sentinels bar the path to Athens.',
-    completionText: 'Athena smiles upon you—wear the Athenian Strategos crest across every island!',
+    greeting: 'Welcome across the Aegean Rift! Sunken hoplites and abyssal tide-callers guard the coral plazas of Atlantis.',
+    completionText: 'Poseidon’s tides part before you—wear the Atlantean Strategos crest across every sunken isle!',
     bossId: 'greek_boss_t3_palladium',
     bossLabel: 'Athenian Palladium Sentinel',
     shrineNodeId: 'sh-greece-ithaca',
@@ -975,19 +1132,19 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
     duelistLabel: 'Nikias of the Stoa',
     finalSkinId: 'greece_athenian_strategos',
     finalSkinName: 'Athenian Strategos Skin',
-    stageTitles: ['Clear Ithaca’s Harbor', 'Olive Spring of Athena', 'Sail to Delos & Athens', 'Best Nikias of the Stoa', 'Test the Palladium Sentinel'],
+    stageTitles: ['Clear Ithaca’s Harbor', 'Olive Spring of Athena', 'Sail to Delos & Atlantis Plaza', 'Best Nikias of the Stoa', 'Test the Palladium Sentinel'],
     stageStories: [
-      'Drive rowdy Ithacan raiders and harbor sirens from the landing.',
-      'Receive Athena’s blessing at the Olive Spring on Ithaca.',
-      'Clear mythic foes across Delos and the Athenian coast.',
+      'Drive Abyssal Hoplites and coral sirens from the landing.',
+      'Receive blessing at the Sunken Sanctuary Spring on Ithaca.',
+      'Clear sunken guardians across Delos and the Atlantean coast.',
       'Defeat Nikias of the Stoa in Soulbound Chronicles.',
-      'Defeat the Athenian Palladium Sentinel on Tier 3 Athens!',
+      'Defeat the Palladium Sentinel on Tier 3 Sunken Athens!',
     ],
   },
   {
     id: 'zq_greece_chiron',
     npcName: 'Chiron the Centaur',
-    npcTitle: 'Trainer of Heroes · Ancient Greece (T4–T10 Isles)',
+    npcTitle: 'Trainer of Heroes · Atlantis (T4–T10 Isles)',
     biome: 'ancient_greece',
     sprite: 'chiron_centaur_sage',
     tierBias: 6,

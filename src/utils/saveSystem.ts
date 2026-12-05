@@ -30,7 +30,7 @@ export interface SavedMapState {
   worldRaids?: RoamingEntity[];
 }
 
-export const CURRENT_SAVE_SCHEMA_VERSION = 3;
+export const CURRENT_SAVE_SCHEMA_VERSION = 4;
 const SAVE_SCHEMA_VERSION_KEY = 'pangaea_save_schema_version';
 
 export interface SaveSlotRecord {
@@ -227,8 +227,12 @@ export function readSaveSlotRecord(slot: SaveSlotId): SaveSlotRecord | null {
       slot,
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
       biomeId,
-      biomeName: parsed.biomeName || biome.name,
-      countryLabel: parsed.countryLabel || biome.countryLabel,
+      biomeName:
+        !parsed.biomeName || parsed.biomeName === 'Ancient Greece' ? biome.name : parsed.biomeName,
+      countryLabel:
+        !parsed.countryLabel || parsed.countryLabel === 'Ancient Greece'
+          ? biome.countryLabel
+          : parsed.countryLabel,
       hero: parsed.hero,
       map: parsed.map,
       activeMapId: parsed.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world',

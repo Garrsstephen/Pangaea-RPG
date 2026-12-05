@@ -1306,7 +1306,7 @@ export const CARD_GAME_RULE_ENTRIES: CardGameRuleEntry[] = [
     sprite: 'duelist_celestial_master',
     hangTagValue: '14 Biomes',
     summary:
-      'Challenge a Regional Champion of Chronicles of Aether: Soulbound across all 14 realms—from Stonehenge to Rome, Ancient Greece, and Uluru—for exclusive cosmetics, stat buffs, Gold, and doubled Souls.',
+      'Challenge a Regional Champion of Chronicles of Aether: Soulbound across all 14 realms—from Stonehenge to Rome, Atlantis, and Uluru—for exclusive cosmetics, stat buffs, Gold, and doubled Souls.',
     keyPoints: [
       {
         label: 'Biome-Locked 42-Card Decks',

@@ -1893,7 +1893,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Bastion Discipline',
     playstyleTags: ['warrior', 'warden'],
     accentHex: '#D97736',
-    sprite: 'warrior_t2_hoplite',
+    sprite: 'spec_t1_bulwark',
     lore: 'Early phalanx drills teaching any adventurer to enter battle behind raised Ward and mend wounds whenever defending.',
     passiveName: 'Bastion Vow',
     passiveDescription:
@@ -1921,7 +1921,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Ley Discipline',
     playstyleTags: ['mage', 'shadowmancer'],
     accentHex: '#4BA3C7',
-    sprite: 'mage_t2_starreader',
+    sprite: 'spec_t1_arcanist',
     lore: 'Observatory breathing rites that pre-charge opening reserves and sharpen elemental afflictions for every class.',
     passiveName: 'Ley Resonance',
     passiveDescription:
@@ -1949,7 +1949,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Tempo Discipline',
     playstyleTags: ['rogue', 'monk', 'sword_dancer'],
     accentHex: '#2FB573',
-    sprite: 'rogue_t1_pathfinder',
+    sprite: 'spec_t1_skirmisher',
     lore: 'Frontline outrider conditioning built to seize Turn 1 initiative with heightened evasion and opening burst.',
     passiveName: 'Opening Tempo',
     passiveDescription:
@@ -1981,7 +1981,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Dual Cadence',
     playstyleTags: ['warrior', 'rogue', 'sword_dancer'],
     accentHex: '#F59E0B',
-    sprite: 'rogue_t4_runner',
+    sprite: 'spec_t3_sequencer',
     lore: 'Synchronizes main-hand and off-hand tempo while empowering every class’s Basic Attacks and bow volleys.',
     passiveName: 'Twin Cadence',
     passiveDescription:
@@ -2009,7 +2009,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Command Discipline',
     playstyleTags: ['warrior', 'mage', 'monk'],
     accentHex: '#E5A93C',
-    sprite: 'warrior_t4_centurion',
+    sprite: 'spec_t3_tactician',
     lore: 'Disciplined battlefield pacing that trims casting fatigue and rewards staying healthy above 60% HP.',
     passiveName: 'Measured Discipline',
     passiveDescription:
@@ -2037,7 +2037,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Alchemical Craft',
     playstyleTags: ['mage', 'rogue', 'blood_mage'],
     accentHex: '#10B981',
-    sprite: 'mage_t3_hierophant',
+    sprite: 'spec_t3_alchemist',
     lore: 'Refines battlefield phials so every draught surges extra recovery and crystallizes defensive Ward.',
     passiveName: 'Transmuted Draught',
     passiveDescription:
@@ -2065,7 +2065,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Hex Discipline',
     playstyleTags: ['shadowmancer', 'mage', 'rogue'],
     accentHex: '#A855F7',
-    sprite: 'mage_t4_invoker',
+    sprite: 'spec_t3_hexer',
     lore: 'Binds lingering curses onto bruised foes, lengthening DoTs and amplifying strikes against weakened targets.',
     passiveName: 'Withering Hex',
     passiveDescription:
@@ -2093,7 +2093,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Pack Discipline',
     playstyleTags: ['warden', 'rogue', 'shadowmancer'],
     accentHex: '#14B8A6',
-    sprite: 'warden_t2_beastcaller',
+    sprite: 'spec_t3_houndkeeper',
     lore: 'Trains hunting hounds and bonded companions to bolster their master’s guard while fighting shoulder-to-shoulder.',
     passiveName: 'Pack Kinship',
     passiveDescription:
@@ -2125,7 +2125,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Weave Discipline',
     playstyleTags: ['warrior', 'mage', 'sword_dancer'],
     accentHex: '#E5A93C',
-    sprite: 'sword_dancer_t6_eclipse',
+    sprite: 'spec_t5_spellblade',
     lore: 'Taught by Heliopolis duelist-scribes who alternate martial strikes and skills to build unstoppable cadence.',
     passiveName: 'Astral Weave',
     passiveDescription:
@@ -2153,7 +2153,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Precision Discipline',
     playstyleTags: ['rogue', 'shadowmancer', 'sword_dancer'],
     accentHex: '#10B981',
-    sprite: 'rogue_t5_nightblade',
+    sprite: 'spec_t5_nightblade',
     lore: 'Honed in obsidian trials so every critical blow bites deeper and leaves arterial wounds bleeding.',
     passiveName: 'Crimson Precision',
     passiveDescription:
@@ -2181,7 +2181,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Bond Discipline',
     playstyleTags: ['warden', 'warrior', 'shadowmancer'],
     accentHex: '#2DD4BF',
-    sprite: 'warden_t5_worldtree',
+    sprite: 'spec_t5_beastbinder',
     lore: 'Channels vitality directly from companion strikes back into the summoner, or bolsters solo hits with wild vigor.',
     passiveName: 'Bloodbound Pack',
     passiveDescription:
@@ -2209,7 +2209,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Thorns Discipline',
     playstyleTags: ['warrior', 'warden', 'monk'],
     accentHex: '#F97316',
-    sprite: 'bronze_colossus',
+    sprite: 'spec_t5_runeguard',
     lore: 'Carves ember runes onto shields and bracers so every guarded blow scorches the attacker and defies Stun.',
     passiveName: 'Caldera Thorns',
     passiveDescription:
@@ -2237,7 +2237,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Synergy Discipline',
     playstyleTags: ['mage', 'sword_dancer', 'shadowmancer'],
     accentHex: '#60A5FA',
-    sprite: 'mage_t7_astral_weaver',
+    sprite: 'spec_t5_starweaver',
     lore: 'Aligns elemental reactions with celestial harmonics, turning detonations into extra power and refunded energy.',
     passiveName: 'Ecliptic Chain',
     passiveDescription:
@@ -2265,7 +2265,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Siphon Discipline',
     playstyleTags: ['blood_mage', 'warrior', 'monk'],
     accentHex: '#EF4444',
-    sprite: 'blood_mage_t7_sanguimancer',
+    sprite: 'spec_t5_bloodsworn',
     lore: 'An old Carpathian vow granting every strike and offensive art the thirst to mend its wielder.',
     passiveName: 'Sanguine Leech',
     passiveDescription:
@@ -2293,7 +2293,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Barrier Discipline',
     playstyleTags: ['warrior', 'mage', 'warden', 'sword_dancer'],
     accentHex: '#38BDF8',
-    sprite: 'warrior_t8_paladin',
+    sprite: 'spec_t5_aegis',
     lore: 'Maintains a rhythmic barrier pulse that knits shattered Ward every turn and blunts lingering curses and burns.',
     passiveName: 'Bastion Pulse',
     passiveDescription:
@@ -2325,7 +2325,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Temporal Discipline',
     playstyleTags: ['mage', 'sword_dancer'],
     accentHex: '#38BDF8',
-    sprite: 'mage_t6_chronomancer',
+    sprite: 'spec_t7_chronomancer',
     lore: 'Folds seconds around every incantation or technique so one in five casts rewinds its cost completely.',
     passiveName: 'Temporal Rewind',
     passiveDescription:
@@ -2353,7 +2353,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Breaker Discipline',
     playstyleTags: ['warrior', 'rogue', 'monk'],
     accentHex: '#EA580C',
-    sprite: 'warrior_t7_berserker',
+    sprite: 'spec_t7_sunderer',
     lore: 'Trained to punch straight through bronze plates, stone shells, and defensive Wards on any weapon or fist.',
     passiveName: 'Armor Rupture',
     passiveDescription:
@@ -2381,7 +2381,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Attrition Discipline',
     playstyleTags: ['mage', 'rogue', 'shadowmancer', 'blood_mage'],
     accentHex: '#FB923C',
-    sprite: 'mage_t8_calamity',
+    sprite: 'spec_t7_catalyst',
     lore: 'Turns Burning, Bleeding, Venom, and Curse ticks into volatile fuel that feeds your class resource each round.',
     passiveName: 'Volatile Attrition',
     passiveDescription:
@@ -2409,7 +2409,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Echo Discipline',
     playstyleTags: ['monk', 'rogue', 'warrior', 'sword_dancer'],
     accentHex: '#FBBF24',
-    sprite: 'monk_t7_vajra_mystic',
+    sprite: 'spec_t7_echoist',
     lore: 'Masters after-image momentum so basic strikes, arrows, bolts, and palms reverberate with a sudden second impact.',
     passiveName: 'Resonance Echo',
     passiveDescription:
@@ -2437,7 +2437,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Gale Discipline',
     playstyleTags: ['rogue', 'sword_dancer', 'monk'],
     accentHex: '#34D399',
-    sprite: 'sword_dancer_t7_duelist',
+    sprite: 'spec_t7_windrunner',
     lore: 'Rides updrafts in the thick of combat, turning every evaded blow into fresh Ward and renewed stamina.',
     passiveName: 'Gale Reflex',
     passiveDescription:
@@ -2465,7 +2465,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Execution Discipline',
     playstyleTags: ['rogue', 'warrior', 'shadowmancer', 'blood_mage'],
     accentHex: '#10B981',
-    sprite: 'rogue_t9_reaper',
+    sprite: 'spec_t7_reaper',
     lore: 'Reads the moment an enemy’s guard falters, accelerating the kill below 40% HP and harvesting vitality on victory.',
     passiveName: 'Mercy Cut',
     passiveDescription:
@@ -2493,7 +2493,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Command Discipline',
     playstyleTags: ['warden', 'shadowmancer', 'warrior'],
     accentHex: '#2DD4BF',
-    sprite: 'warden_t8_titan_caller',
+    sprite: 'spec_t7_packmaster',
     lore: 'Turns every basic strike into a coordinated signal for summoned beasts and pets—or sharpens solo swings if fighting alone.',
     passiveName: 'Hunt Signal',
     passiveDescription:
@@ -2525,7 +2525,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Bastion Discipline',
     playstyleTags: ['warrior', 'warden', 'monk'],
     accentHex: '#DC2626',
-    sprite: 'warrior_t9_conqueror',
+    sprite: 'spec_t9_juggernaut',
     lore: 'Unshakeable siege-line stance that blunts every blow by 12% and punishes foes who strike a guarded wall.',
     passiveName: 'Iron Bastion',
     passiveDescription:
@@ -2553,7 +2553,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Regicide Discipline',
     playstyleTags: ['warrior', 'rogue', 'sword_dancer'],
     accentHex: '#EF4444',
-    sprite: 'warrior_t10_deicide',
+    sprite: 'spec_t9_executioner',
     lore: 'Tempered for mythic titans, dungeon guardians, and raid sovereigns—amplifying boss damage and critical lethality.',
     passiveName: 'Regicide Edge',
     passiveDescription:
@@ -2581,7 +2581,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Druidic Discipline',
     playstyleTags: ['mage', 'warden', 'shadowmancer'],
     accentHex: '#818CF8',
-    sprite: 'warden_t9_primordial_druid',
+    sprite: 'spec_t9_grove_sage',
     lore: 'Harmonizes spellcasting with ancient root-wards, refreshing personal Ward on every Skill while strengthening summons.',
     passiveName: 'Canopy Pact',
     passiveDescription:
@@ -2609,7 +2609,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Vengeance Discipline',
     playstyleTags: ['warrior', 'mage', 'blood_mage'],
     accentHex: '#F59E0B',
-    sprite: 'vajra_ascendant',
+    sprite: 'spec_t9_judicator',
     lore: 'Converts enemy aggression into solar retribution—returning 20% of incoming damage and refueling Class Resource.',
     passiveName: 'Solar Retribution',
     passiveDescription:
@@ -2637,7 +2637,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Frenzy Discipline',
     playstyleTags: ['rogue', 'warden', 'shadowmancer'],
     accentHex: '#A855F7',
-    sprite: 'duat_herald',
+    sprite: 'spec_t9_houndmaster',
     lore: 'Turns every critical hit into pack momentum—fueling hero resources and mending summoned allies mid-fight.',
     passiveName: 'Bloodhound Frenzy',
     passiveDescription:
@@ -2665,7 +2665,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
     flavorLabel: 'Eclipse Discipline',
     playstyleTags: ['rogue', 'shadowmancer', 'sword_dancer', 'monk'],
     accentHex: '#C084FC',
-    sprite: 'shadowmancer_t9_abyssal_archon',
+    sprite: 'spec_t9_phantom',
     lore: 'Slips behind perception in measured threes—every third turn guaranteeing a devastating critical strike.',
     passiveName: 'Third Eclipse',
     passiveDescription:
@@ -2702,7 +2702,7 @@ export const SPECIALISATIONS: SpecialisationDefinition[] = [
       'blood_mage',
     ],
     accentHex: '#FBBF24',
-    sprite: 'regalia_t10_pangaea_ascendant',
+    sprite: 'spec_t9_paragon',
     lore: 'Synthesizes martial economy, elemental resonance, and ward restoration into a balanced discipline suited to every class.',
     passiveName: 'Unified Discipline',
     passiveDescription:

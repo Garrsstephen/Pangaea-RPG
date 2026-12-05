@@ -641,6 +641,7 @@ export const ENDGAME_COSMETIC_SKINS: RegaliaSkinDefinition[] = [
 
 export function formatSkinDisplayName(skinId: HeroSpriteSkinId): string {
   if (skinId === 'class_default') return 'Auto-Match Active Tier';
+  if (skinId === 'blood_mage_t10_count') return 'T10 Count';
   const regalia = REGALIA_SKINS_T6_TO_T10.find((r) => r.skinId === skinId);
   if (regalia) return regalia.name;
   const duelistSkin = DUELIST_COSMETIC_SKINS.find((d) => d.skinId === skinId);

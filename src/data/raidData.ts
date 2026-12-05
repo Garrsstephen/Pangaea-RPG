@@ -87,6 +87,9 @@ export interface RaidBossDefinition {
   isHellThemed?: boolean;
 }
 
+export const ASCENSION_RAID_TIER = 12;
+export const ASCENSION_RAID_LEVEL = 300;
+
 export const RAID_TIER_HP_BENCHMARKS: Record<RaidConsumableTier, number> = {
   5: 850_000,
   6: 1_850_000,
@@ -96,7 +99,12 @@ export const RAID_TIER_HP_BENCHMARKS: Record<RaidConsumableTier, number> = {
   10: 20_000_000,
 };
 
-// Restructured Tier 5–10 Raid XP scaling up to 750,000 XP at Tier 10
+export const ASCENSION_RAID_TIER_HP_BENCHMARKS: Record<number, number> = {
+  11: 34_000_000,
+  12: 52_000_000,
+};
+
+// Restructured Tier 5–10 Raid XP scaling up to 750,000 XP at Tier 10 (and 1,650,000 XP at Ascension Tier 12)
 export const RAID_TIER_XP_REWARDS: Record<RaidConsumableTier, number> = {
   5: 42_000,
   6: 95_000,
@@ -104,6 +112,11 @@ export const RAID_TIER_XP_REWARDS: Record<RaidConsumableTier, number> = {
   8: 330_000,
   9: 520_000,
   10: 750_000,
+};
+
+export const ASCENSION_RAID_TIER_XP_REWARDS: Record<number, number> = {
+  11: 1_150_000,
+  12: 1_650_000,
 };
 
 export const RAID_CONSUMABLES: Record<RaidConsumableTier, RaidConsumableDef> = {
@@ -1816,23 +1829,28 @@ const EARLY_RAID_TIER_XP_REWARDS: Record<number, number> = {
   4: 26_000,
 };
 
-export function clampValidRaidEncounterTier(tier: number): number {
-  return Math.max(1, Math.min(10, Math.round(tier)));
+export function clampValidRaidEncounterTier(tier: number, maxTier = 10): number {
+  return Math.max(1, Math.min(maxTier, Math.round(tier)));
 }
 
 /**
  * Automatically calculates the player's current character tier in the background
  * and rolls a Raid encounter strictly within [Player Tier - 1] to [Player Tier + 1]
- * clamped to valid tier bounds [1, 10].
+ * clamped to valid tier bounds [1, 10] — or Apex Tier 12 (Lv.300) when playing an Ascension class.
  */
 export function rollAutomatedRaidRuneSummon(
   heroTier: number,
   excludeBossIds: string[] = [],
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  options?: { isAscended?: boolean }
 ): {
   bossDef: RaidBossDefinition;
   spawnTier: number;
 } {
+  if (options?.isAscended) {
+    const bossDef = rollRandomRaidBossForTier(10, excludeBossIds);
+    return { bossDef, spawnTier: ASCENSION_RAID_TIER };
+  }
   const clampedHeroTier = clampValidRaidEncounterTier(heroTier);
   const offsets: (-1 | 0 | 1)[] = [-1, 0, 1];
   const offset = offsets[Math.floor(rng() * offsets.length)];
@@ -1955,7 +1973,7 @@ export function computeRaidWorldEventMarks(
   raidTier: number,
   intensity: RaidIntensity = 'standard'
 ): number {
-  const clamped = clampValidRaidEncounterTier(raidTier);
+  const clamped = clampValidRaidEncounterTier(raidTier, ASCENSION_RAID_TIER);
   const tierStep = Math.max(0, Math.floor((clamped - 1) / 3));
   if (intensity === 'mythic') {
     return 24 + tierStep * 4;
@@ -1967,7 +1985,7 @@ export function computeRaidWorldEventMarks(
 }
 
 /**
- * Computes exact Pantheon Raid HP pool at any targetTier (1–10) with internal ±5% variation
+ * Computes exact Pantheon Raid HP pool at any targetTier (1–12) with internal ±5% variation
  * and active Raid Intensity HP multiplier (+20% / +50% / +250%).
  */
 export function computeRaidTierHpPool(
@@ -1976,14 +1994,37 @@ export function computeRaidTierHpPool(
   randomRoll = false,
   intensity: RaidIntensity = 'standard'
 ): number {
-  const clamped = clampValidRaidEncounterTier(targetTier);
+  const clamped = clampValidRaidEncounterTier(targetTier, ASCENSION_RAID_TIER);
   const benchmark =
-    clamped >= 5
-      ? (RAID_TIER_HP_BENCHMARKS[clamped as RaidConsumableTier] ?? 850_000)
-      : (EARLY_RAID_TIER_HP_BENCHMARKS[clamped] ?? 22_000);
+    clamped >= 11
+      ? (ASCENSION_RAID_TIER_HP_BENCHMARKS[clamped] ?? ASCENSION_RAID_TIER_HP_BENCHMARKS[12])
+      : clamped >= 5
+        ? (RAID_TIER_HP_BENCHMARKS[clamped as RaidConsumableTier] ?? 850_000)
+        : (EARLY_RAID_TIER_HP_BENCHMARKS[clamped] ?? 22_000);
   const variance = randomRoll ? 0.95 + Math.random() * 0.1 : def.hpVarianceFactor;
   const cfg = getRaidIntensityConfig(intensity);
   return Math.round(benchmark * variance * cfg.hpMult);
+}
+
+export const RAID_FULL_ENRAGE_STACKS = 5;
+
+export function computeRaidEnragePct(enrageStacks: number): number {
+  if (enrageStacks <= 0) return 0;
+  return Math.min(100, Math.round((enrageStacks / RAID_FULL_ENRAGE_STACKS) * 100));
+}
+
+export function computeRaidMissingHpDamageMultiplier(
+  currentHp: number,
+  maxHp: number,
+  tier: number,
+  isInfiniteHp?: boolean
+): number {
+  if (isInfiniteHp || maxHp <= 0) return 1;
+  const clampedHp = Math.max(0, Math.min(maxHp, currentHp));
+  const missingRatio = (maxHp - clampedHp) / maxHp;
+  if (missingRatio <= 0.005) return 1;
+  const maxBonus = tier >= ASCENSION_RAID_TIER ? 1.55 : tier >= 10 ? 1.35 : 0.9;
+  return 1 + Math.pow(missingRatio, 1.1) * maxBonus;
 }
 
 export function scaleRaidBossForTier(
@@ -1992,17 +2033,29 @@ export function scaleRaidBossForTier(
   intensity: RaidIntensity = 'standard'
 ): EnemyTemplate {
   const def = RAID_BOSSES[bossId] ?? RAID_BOSS_LIST[0];
-  const validTier = clampValidRaidEncounterTier(targetTier);
+  const validTier = clampValidRaidEncounterTier(targetTier, ASCENSION_RAID_TIER);
   const cfg = getRaidIntensityConfig(intensity);
   const delta = validTier - def.baseTier;
-  const level = Math.min(255, Math.max(12, validTier * 25 - 8));
+  const level =
+    validTier >= ASCENSION_RAID_TIER
+      ? ASCENSION_RAID_LEVEL
+      : Math.min(275, Math.max(12, validTier * 25 - 8));
   const scaledHp = computeRaidTierHpPool(def, validTier, false, intensity);
   const baseXp =
-    validTier >= 5
-      ? (RAID_TIER_XP_REWARDS[validTier as RaidConsumableTier] ?? 750_000)
-      : (EARLY_RAID_TIER_XP_REWARDS[validTier] ?? 2_400);
+    validTier >= 11
+      ? (ASCENSION_RAID_TIER_XP_REWARDS[validTier] ?? ASCENSION_RAID_TIER_XP_REWARDS[12])
+      : validTier >= 5
+        ? (RAID_TIER_XP_REWARDS[validTier as RaidConsumableTier] ?? 750_000)
+        : (EARLY_RAID_TIER_XP_REWARDS[validTier] ?? 2_400);
   const xpReward = Math.round(baseXp * cfg.xpGoldMult);
-  const sigMult = intensity === 'mythic' ? 1.7 : intensity === 'hardened' ? 1.55 : 1.45;
+  const sigMult =
+    (intensity === 'mythic' ? 1.75 : intensity === 'hardened' ? 1.58 : 1.48) +
+    (validTier >= ASCENSION_RAID_TIER ? 0.25 : validTier >= 10 ? 0.2 : 0);
+  const t12OffMult =
+    validTier >= ASCENSION_RAID_TIER ? 1.58 : validTier === 11 ? 1.44 : validTier >= 10 ? 1.38 : 1;
+  const t12DefMult = validTier >= ASCENSION_RAID_TIER ? 1.32 : validTier >= 10 ? 1.15 : 1;
+  const t12SpdBonus = validTier >= ASCENSION_RAID_TIER ? 12 : validTier >= 10 ? 6 : 0;
+  const baseGold = validTier >= ASCENSION_RAID_TIER ? 18_500 : 750 + validTier * 950;
 
   return {
     id: def.id,
@@ -2015,16 +2068,16 @@ export function scaleRaidBossForTier(
     ...(def.isHellThemed ? { isHellThemed: true } : {}),
     level,
     hp: scaledHp,
-    atk: Math.max(18, Math.round(def.baseAtkAtTier * Math.pow(1.18, delta) * cfg.dmgMult)),
-    mag: Math.max(18, Math.round(def.baseMagAtTier * Math.pow(1.18, delta) * cfg.dmgMult)),
-    def: Math.max(12, Math.round(def.baseDefAtTier * Math.pow(1.15, delta) * cfg.defMult)),
-    spd: Math.max(10, Math.round(def.baseSpdAtTier + delta * 3 + cfg.spdBonus)),
+    atk: Math.max(18, Math.round(def.baseAtkAtTier * Math.pow(1.18, delta) * cfg.dmgMult * t12OffMult)),
+    mag: Math.max(18, Math.round(def.baseMagAtTier * Math.pow(1.18, delta) * cfg.dmgMult * t12OffMult)),
+    def: Math.max(12, Math.round(def.baseDefAtTier * Math.pow(1.15, delta) * cfg.defMult * t12DefMult)),
+    spd: Math.max(10, Math.round(def.baseSpdAtTier + delta * 3 + cfg.spdBonus + t12SpdBonus)),
     weakness: def.weakness,
     ...(def.resistantElements ? { resistantElements: [...def.resistantElements] } : {}),
     ...(def.immuneElements ? { immuneElements: [...def.immuneElements] } : {}),
     ...(def.statusImmunities ? { statusImmunities: [...def.statusImmunities] } : {}),
     xpReward,
-    goldReward: Math.round((750 + validTier * 950) * cfg.xpGoldMult),
+    goldReward: Math.round(baseGold * cfg.xpGoldMult),
     signatureSkill: {
       name: def.signatureSkill,
       element: def.element,
@@ -2040,7 +2093,7 @@ export function createInitialRaidState(
   intensity: RaidIntensity = 'standard'
 ): PersistentRaidState {
   const def = RAID_BOSSES[bossId] ?? RAID_BOSS_LIST[0];
-  const validTier = clampValidRaidEncounterTier(targetTier);
+  const validTier = clampValidRaidEncounterTier(targetTier, ASCENSION_RAID_TIER);
   const cfg = getRaidIntensityConfig(intensity);
   const scaled = scaleRaidBossForTier(def.id, validTier, intensity);
   const rolledMaxHp = computeRaidTierHpPool(def, validTier, true, intensity);

@@ -3245,24 +3245,24 @@ export function EncyclopaediaView({
                       <AstralSpireSvg64 className="w-14 h-14 shrink-0" />
                       <div className="space-y-1">
                         <p className="text-[10px] font-mono uppercase text-[#C084FC]">
-                          Continental Europe ({ASTRAL_SPIRE_COORDS.x}, {ASTRAL_SPIRE_COORDS.y})
+                          Japan Gate ({ASTRAL_SPIRE_COORDS.x}, {ASTRAL_SPIRE_COORDS.y}) · Tier 10 Unlock
                         </p>
                         <h4 className="text-sm font-bold text-[#F3F4F6]">{ASTRAL_SPIRE_COORDS.label}</h4>
                         <p className="text-xs text-[#C8D0DC]">
-                          Endless Tower Climb (Floors 1–100+) with full Buff/Debuff/Vital carryover, 5th-Floor Sanctuary Choices, and 10th-Floor Apex Guardians.
+                          Step through the Japan Teleport Gate (unlocked at Hero Tier 10) into the Astral Archive cosmic realm presided over by Aquarius. Houses the Celestial Spire Endless Shattered Gauntlet (Floors 1–100+), Constellation Web Observatory, and Star-Rift Orrery.
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#131926] border border-cyan-400/45 p-4 flex items-start gap-3.5">
+                    <div className="rounded-2xl bg-[#141822] border border-[#E6DC96]/50 p-4 flex items-start gap-3.5">
                       <PaleBastionSvg64 className="w-14 h-14 shrink-0" />
                       <div className="space-y-1">
-                        <p className="text-[10px] font-mono uppercase text-cyan-300">
-                          Stronghold ({PALE_BASTION_COORDS.x}, {PALE_BASTION_COORDS.y})
+                        <p className="text-[10px] font-mono uppercase text-[#E6DC96]">
+                          Iceland Gate ({PALE_BASTION_COORDS.x}, {PALE_BASTION_COORDS.y}) · Tier 10 Unlock
                         </p>
-                        <h4 className="text-sm font-bold text-[#F3F4F6]">{PALE_BASTION_COORDS.label}</h4>
+                        <h4 className="text-sm font-bold text-[#F7F2C6]">{PALE_BASTION_COORDS.label}</h4>
                         <p className="text-xs text-[#C8D0DC]">
-                          Upgradeable Stronghold Wings (Soul-Crucible passive potions, Hall of Reaped Trophies, Stygian Stables vault up to 500 slots), Affix Crafting Bench, and the secluded Pale Altar.
+                          Step through the secluded Iceland Teleport Gate (unlocked at Hero Tier 10) into a walkable pale sulfur-yellow Gothic Sanctum Realm housing the Stronghold Wings, Affix Crafting Bench, and the Pale Altar.
                         </p>
                       </div>
                     </div>

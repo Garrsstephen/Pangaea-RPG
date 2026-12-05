@@ -455,6 +455,11 @@ const BIOME_CRAFT_ORIGIN: Record<
     placeNoun: 'Albion',
     smithingLore: 'forged along misty Albion cairns and Cornish tin-mines',
   },
+  iceland: {
+    craftAdj: ['Basalt', 'Sulfur', 'Geyser', 'Rime-Forged', 'Tephra', 'Valkyr'],
+    placeNoun: 'Icelandic',
+    smithingLore: 'tempered in North Atlantic volcanic vents beneath the Pale Bastion gate',
+  },
   greenland: {
     craftAdj: ['Narwhal', 'Glacier', 'Fjord', 'Aurora', 'Soapstone', 'Permafrost'],
     placeNoun: 'Kalaallit',

@@ -316,7 +316,8 @@ export function syncWorldEventEntitiesForWeather(
   biomeWeatherMap: Record<BiomeId, CombatWeatherId>,
   mapGrid: MapTileCell[][],
   heroTier: number,
-  defeatedEventIdsThisCycle: string[] = []
+  defeatedEventIdsThisCycle: string[] = [],
+  options?: { isAscended?: boolean }
 ): {
   nextEntities: RoamingEntity[];
   newlySpawnedEvents: WorldEventDefinition[];
@@ -348,9 +349,11 @@ export function syncWorldEventEntitiesForWeather(
     const tile = findNearestWalkableBiomeTile(mapGrid, ev.biome, ev.targetX, ev.targetY);
     if (!tile) continue;
 
-    const scaledTier = Math.max(tpl.tier, Math.min(10, Math.max(1, heroTier + ev.tierBonus)));
+    const scaledTier = options?.isAscended
+      ? 12
+      : Math.max(tpl.tier, Math.min(10, Math.max(1, heroTier + ev.tierBonus)));
     const { minLevel, maxLevel } = getTierLevelBounds(scaledTier);
-    const level = Math.round((minLevel + maxLevel) / 2);
+    const level = options?.isAscended ? 300 : Math.round((minLevel + maxLevel) / 2);
     const weatherDef = WEATHER_CATALOG[ev.requiredWeatherId];
 
     nextEntities.push({
@@ -403,6 +406,7 @@ export function syncBloodMoonNightBossSpawns(params: {
   heroPos: { x: number; y: number };
   timeOfDay: 'day' | 'night';
   rng?: () => number;
+  isAscended?: boolean;
 }): {
   nextEntities: RoamingEntity[];
   newlySpawnedBosses: BloodMoonSpawnSummary[];
@@ -417,6 +421,7 @@ export function syncBloodMoonNightBossSpawns(params: {
     heroPos,
     timeOfDay,
     rng = Math.random,
+    isAscended = false,
   } = params;
 
   if (timeOfDay !== 'night') {
@@ -452,7 +457,7 @@ export function syncBloodMoonNightBossSpawns(params: {
         ? ['ancient_greece']
         : []
       : (Object.keys(biomeWeatherMap) as BiomeId[]).filter(
-          (b) => b !== 'ancient_greece' && isBloodMoonWeatherActiveInBiome(b)
+          (b) => b !== 'ancient_greece' && b !== 'iceland' && isBloodMoonWeatherActiveInBiome(b)
         );
 
   // Collect walkable candidate cells grouped by biome in a single pass
@@ -544,10 +549,13 @@ export function syncBloodMoonNightBossSpawns(params: {
       if (!chosenTile) break;
 
       occupied.add(`${chosenTile.x},${chosenTile.y}`);
-      const scaledTier = Math.max(1, Math.min(10, chosenTpl.biome === biome ? chosenTpl.tier : Math.max(1, Math.min(10, heroTier))));
+      const scaledTier = isAscended
+        ? 12
+        : Math.max(1, Math.min(10, chosenTpl.biome === biome ? chosenTpl.tier : Math.max(1, Math.min(10, heroTier))));
       const { minLevel, maxLevel } = getTierLevelBounds(scaledTier);
-      const level =
-        chosenTpl.biome === biome
+      const level = isAscended
+        ? 300
+        : chosenTpl.biome === biome
           ? chosenTpl.level
           : Math.round((minLevel + maxLevel) / 2);
 

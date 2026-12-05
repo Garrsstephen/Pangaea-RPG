@@ -762,9 +762,9 @@ export function ArtSpecView() {
           <div className="bg-[#0D1017] border border-white/10 rounded-xl p-4 space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-mono text-[#4BA3C7]">
               <PixelXpSparkleIcon className="w-4 h-4" />
-              <span>Mage Lineage</span>
+              <span>Omnimancer Lineage</span>
             </div>
-            <h4 className="text-sm font-bold text-[#F3F4F6]">Apprentice ➔ Prime Omnimancer</h4>
+            <h4 className="text-sm font-bold text-[#F3F4F6]">Apprentice ➔ Prime</h4>
             <p className="text-xs text-[#9AA4B2] leading-relaxed">
               Multi-layered ritual robes, scholar circlets, crystal wands, floating off-hand focuses, and T6–T10 Omnimancer tri-stat convergence staves.
             </p>
@@ -830,7 +830,7 @@ export function ArtSpecView() {
               <PixelShieldGuardIcon className="w-4 h-4" />
               <span>Blood Mage Lineage</span>
             </div>
-            <h4 className="text-sm font-bold text-[#F3F4F6]">Sanguimancer ➔ Nosferatu Archon</h4>
+            <h4 className="text-sm font-bold text-[#F3F4F6]">Sanguimancer ➔ Count</h4>
             <p className="text-xs text-[#9AA4B2] leading-relaxed">
               Carpathian crimson regalia, blood-crystal scepters, hemomantic wards, and Tier 7–10 crest variants.
             </p>
@@ -856,7 +856,7 @@ export function ArtSpecView() {
               </tr>
               <tr>
                 <td className="py-2.5 pr-4 text-[#4BA3C7] font-bold">Mage (Omnimancer)</td>
-                <td className="py-2.5 pr-4 text-[#38BDF8]">mage_t1_scribe ➔ mage_t10_prime_omnimancer</td>
+                <td className="py-2.5 pr-4 text-[#38BDF8]">mage_t1_scribe ➔ mage_t10_pangaean</td>
                 <td className="py-2.5 pr-4">Idle (4f), Walk (4f), Cast (4f), Float (2f)</td>
                 <td className="py-2.5">Wizard hat/circlet, robes, T6–T10 prismatic Omnimancer halo, wand &amp; focus</td>
               </tr>

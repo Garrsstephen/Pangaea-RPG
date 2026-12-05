@@ -64,6 +64,7 @@ export interface EnemyTemplate {
   level: number;
   isBoss: boolean;
   isInfiniteHp?: boolean;
+  isImmortalTrial?: boolean;
   isHellThemed?: boolean;
   hp: number;
   atk: number;
@@ -3225,7 +3226,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     name: 'Erebus Titan',
     category: 'Myth',
     faction: 'Primordial Night Pantheon',
-    lore: 'Manifestation of primordial Greek darkness rising over Cretan ruins between sunset and dawn.',
+    lore: 'Manifestation of primordial Atlantis darkness rising over sunken marble plazas between sunset and dawn.',
     biome: 'ancient_greece',
     habitat: 'ruin',
     spawnTime: 'night',
@@ -4348,8 +4349,8 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     id: 'greek_boss_t1_antinous',
     name: 'Usurper Antinous',
     category: 'Historical Warrior',
-    faction: 'Ithacan Suitors',
-    lore: 'Ringleader of the arrogant suitors seizing Odysseus’s stone halls on Tier 1 Ithaca.',
+    faction: 'Outer Reef Raiders',
+    lore: 'Ringleader of gilded reef-usurpers seizing sunken white marble colonnades in Outer Atlantis.',
     biome: 'ancient_greece',
     habitat: 'general',
     tier: 1,
@@ -4364,21 +4365,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 140,
     weakness: 'wind',
     signatureSkill: {
-      name: 'Gilded Banquet Spear',
+      name: 'Gilded Coral Spear',
       element: 'physical',
       multiplier: 1.42,
       appliesStatus: 'bleeding',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Hall of Ithaca Showdown', mechanic: 'Fights desperately (+16% ATK, +4 SPD).', atkBoostPct: 16, spdBoost: 4 },
+      { phase: 2, hpThresholdPct: 50, title: 'Sunken Agora Showdown', mechanic: 'Fights desperately (+16% ATK, +4 SPD).', atkBoostPct: 16, spdBoost: 4 },
     ],
   },
   greek_boss_t2_marsyas: {
     id: 'greek_boss_t2_marsyas',
     name: 'King Marsyas',
     category: 'Myth',
-    faction: 'Arcadian Olive Satyrs',
-    lore: 'Flute-master of Boeotia whose enchanted reeds whip coastal gales into a frenzy.',
+    faction: 'Sunken Aqueduct Satyrs',
+    lore: 'Conch-and-flute master of the Aqueduct Arches whose enchanted reeds whip abyssal tidal gales.',
     biome: 'ancient_greece',
     habitat: 'woodland',
     tier: 2,
@@ -4393,21 +4394,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 220,
     weakness: 'fire',
     signatureSkill: {
-      name: 'Aulos Tempest Melody',
+      name: 'Aqueduct Tempest Melody',
       element: 'wind',
       multiplier: 1.48,
       appliesStatus: 'slowed',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Crescendo of Dionysus', mechanic: 'Accelerates flute tempo (+18% ATK, +5 SPD).', atkBoostPct: 18, spdBoost: 5 },
+      { phase: 2, hpThresholdPct: 50, title: 'Crescendo of the Tides', mechanic: 'Accelerates tide-flute tempo (+18% ATK, +5 SPD).', atkBoostPct: 18, spdBoost: 5 },
     ],
   },
   greek_boss_t3_palladium: {
     id: 'greek_boss_t3_palladium',
-    name: 'Palladium Sentinel',
+    name: 'Orichalcum Palladium',
     category: 'Myth',
-    faction: 'Guardians of the Acropolis',
-    lore: 'Sacred bronze statue animated by Athena’s owl-crest to test heroes upon the Athenian Acropolis (unlocks Athenian Strategos skin!).',
+    faction: 'Guardians of the Sunken Plaza',
+    lore: 'Sacred white-and-gold automaton animated by orichalcum relays atop the Central Atlantis Plaza.',
     biome: 'ancient_greece',
     habitat: 'ruin',
     tier: 3,
@@ -4422,21 +4423,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 340,
     weakness: 'storm',
     signatureSkill: {
-      name: 'Athenian Aegis Spear',
+      name: 'Orichalcum Aegis Spear',
       element: 'astral',
       multiplier: 1.54,
       appliesStatus: 'stunned',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Owls of the Parthenon', mechanic: 'Aegis flashes blinding silver light (+20% ATK, +5 SPD).', atkBoostPct: 20, spdBoost: 5 },
+      { phase: 2, hpThresholdPct: 50, title: 'Beacon of Atlantis', mechanic: 'Orichalcum shield flashes blinding light (+20% ATK, +5 SPD).', atkBoostPct: 20, spdBoost: 5 },
     ],
   },
   greek_boss_t4_python: {
     id: 'greek_boss_t4_python',
-    name: 'Omphalos Python',
+    name: 'Coral-Bound Leviathan Python',
     category: 'Myth',
-    faction: 'Oracle Caverns of Delphi',
-    lore: 'Primordial earth-serpent coiled beneath Delphi’s prophetic chasm (unlocks Delphic Pythia skin!).',
+    faction: 'Bioluminescent Chasm of Atlantis',
+    lore: 'Primordial sea-serpent coiled beneath Atlantis’s glowing coral abyss.',
     biome: 'ancient_greece',
     habitat: 'highland',
     tier: 4,
@@ -4451,21 +4452,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 430,
     weakness: 'fire',
     signatureSkill: {
-      name: 'Omphalos Prophecy Fang',
+      name: 'Abyssal Prophecy Fang',
       element: 'earth',
       multiplier: 1.58,
       appliesStatus: 'venom',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Fumes of the Chasm', mechanic: 'Unleashes toxic oracle vapors (+22% ATK, +6 SPD).', atkBoostPct: 22, spdBoost: 6 },
+      { phase: 2, hpThresholdPct: 50, title: 'Bioluminescent Surge', mechanic: 'Unleashes toxic abyssal vapors (+22% ATK, +6 SPD).', atkBoostPct: 22, spdBoost: 6 },
     ],
   },
   greek_boss_t5_leonidas: {
     id: 'greek_boss_t5_leonidas',
-    name: 'King Leonidas',
+    name: 'Abyssal Commander Leonidas',
     category: 'Historical Warrior',
-    faction: 'Lacedaemonian Agema',
-    lore: 'Unbroken Spartan phalanx champion holding the Eurotas bronze pass (unlocks Spartan Agema skin!).',
+    faction: 'Atlantean Hoplite Agema',
+    lore: 'Unbroken Abyssal Hoplite champion holding Atlantis’s fractured marble causeway.',
     biome: 'ancient_greece',
     habitat: 'general',
     tier: 5,
@@ -4480,21 +4481,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 510,
     weakness: 'storm',
     signatureSkill: {
-      name: 'Thermopylae Spear-Wall',
+      name: 'Orichalcum Phalanx Wall',
       element: 'physical',
       multiplier: 1.62,
       appliesStatus: 'maimed',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 55, title: 'Molon Labe', mechanic: 'Locks crimson shield-wall (+25% ATK, +6 SPD).', atkBoostPct: 25, spdBoost: 6 },
+      { phase: 2, hpThresholdPct: 55, title: 'Sunken Phalanx Stand', mechanic: 'Locks crimson-gold shield wall (+25% ATK, +6 SPD).', atkBoostPct: 25, spdBoost: 6 },
     ],
   },
   greek_boss_t6_nemean_lion: {
     id: 'greek_boss_t6_nemean_lion',
-    name: 'Nemean Lion',
+    name: 'Orichalcum Sea-Lion',
     category: 'Myth',
-    faction: 'Beasts of the Peloponnese',
-    lore: 'Golden-maned apex beast whose impervious pelt turns ordinary blades aside (unlocks Nemean Champion skin!).',
+    faction: 'Beasts of the Outer Reefs',
+    lore: 'Golden-maned apex sea-beast patrolling Atlantis’s outer bioluminescent coral terraces.',
     biome: 'ancient_greece',
     habitat: 'general',
     tier: 6,
@@ -4509,21 +4510,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 610,
     weakness: 'water',
     signatureSkill: {
-      name: 'Golden Pelt Maul',
+      name: 'Golden Reef Maul',
       element: 'earth',
       multiplier: 1.66,
       appliesStatus: 'bleeding',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Roar of Nemea', mechanic: 'Bloodied fangs surge with primal fury (+26% ATK, +7 SPD).', atkBoostPct: 26, spdBoost: 7 },
+      { phase: 2, hpThresholdPct: 50, title: 'Roar of the Reef', mechanic: 'Bloodied fangs surge with primal fury (+26% ATK, +7 SPD).', atkBoostPct: 26, spdBoost: 7 },
     ],
   },
   greek_boss_t7_asterion: {
     id: 'greek_boss_t7_asterion',
-    name: 'Minotaur Asterion',
+    name: 'Tidal Minotaur Asterion',
     category: 'Myth',
-    faction: 'Labyrinth of Knossos',
-    lore: 'Crowned Bull-King of Crete guarding the spiral brass heart of Knossos’s Labyrinth.',
+    faction: 'Labyrinth of Sunken Vaults',
+    lore: 'Crowned Bull-Warden guarding the spiral brass heart of Atlantis’s flooded catacombs.',
     biome: 'ancient_greece',
     habitat: 'ruin',
     tier: 7,
@@ -4538,21 +4539,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 690,
     weakness: 'astral',
     signatureSkill: {
-      name: 'Knossos Labrys Cleaver',
+      name: 'Orichalcum Labrys Cleaver',
       element: 'earth',
       multiplier: 1.7,
       appliesStatus: 'stunned',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Bull-Rage of Crete', mechanic: 'Tramples stone corridors (+28% ATK, +7 SPD).', atkBoostPct: 28, spdBoost: 7 },
+      { phase: 2, hpThresholdPct: 50, title: 'Flooded Vault Fury', mechanic: 'Tramples sunken corridors (+28% ATK, +7 SPD).', atkBoostPct: 28, spdBoost: 7 },
     ],
   },
   greek_boss_t8_circe: {
     id: 'greek_boss_t8_circe',
-    name: 'Sorceress Circe',
+    name: 'Tide-Caller Circe',
     category: 'Myth',
-    faction: 'Coven of Aeaea',
-    lore: 'Immortal Sun-born sorceress ruling Aeaea’s misty cedar palace with golden wand and beast-potions.',
+    faction: 'Conclave of Coral Isles',
+    lore: 'Immortal Tide-Caller ruling the bioluminescent coral palaces of Upper Atlantis.',
     biome: 'ancient_greece',
     habitat: 'woodland',
     tier: 8,
@@ -4567,21 +4568,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 780,
     weakness: 'fire',
     signatureSkill: {
-      name: 'Aeaean Metamorphosis',
+      name: 'Abyssal Tide-Weave',
       element: 'curse',
       multiplier: 1.74,
       appliesStatus: 'cursed',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 50, title: 'Helios Loom Enchantment', mechanic: 'Wields solar-woven sorcery (+28% ATK, +8 SPD).', atkBoostPct: 28, spdBoost: 8 },
+      { phase: 2, hpThresholdPct: 50, title: 'Coral Loom Enchantment', mechanic: 'Wields luminous ocean sorcery (+28% ATK, +8 SPD).', atkBoostPct: 28, spdBoost: 8 },
     ],
   },
   greek_boss_t9_krios: {
     id: 'greek_boss_t9_krios',
-    name: 'Titan Krios',
+    name: 'Abyssal Titan Krios',
     category: 'Myth',
-    faction: 'Underworld Gatekeepers',
-    lore: 'Obsidian-armored Titan warden guarding the black brass gates where the River Styx meets Tartarus.',
+    faction: 'Trench Gatekeepers',
+    lore: 'Obsidian-armored Titan warden guarding the black brass gates of Atlantis’s deepest trench.',
     biome: 'ancient_greece',
     habitat: 'ruin',
     tier: 9,
@@ -4596,21 +4597,21 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 890,
     weakness: 'astral',
     signatureSkill: {
-      name: 'Tartarus Abyssal Cleave',
+      name: 'Trench Abyssal Cleave',
       element: 'curse',
       multiplier: 1.78,
       appliesStatus: 'cursed',
     },
     bossPhases: [
-      { phase: 2, hpThresholdPct: 55, title: 'Chained Titan Awakes', mechanic: 'Shatters bronze shackles (+32% ATK, +8 SPD).', atkBoostPct: 32, spdBoost: 8 },
+      { phase: 2, hpThresholdPct: 55, title: 'Chained Titan Awakes', mechanic: 'Shatters orichalcum shackles (+32% ATK, +8 SPD).', atkBoostPct: 32, spdBoost: 8 },
     ],
   },
   greek_boss_t10_typhon: {
     id: 'greek_boss_t10_typhon',
-    name: 'Typhon',
+    name: 'Coral-Bound Leviathan Typhon',
     category: 'Myth',
-    faction: 'Olympus Cataclysm',
-    lore: 'Hundred-headed storm-and-fire colossus towering above Mount Olympus in the final Tier 10 mythic trial of Greece.',
+    faction: 'Poseidon’s Inner Sanctum',
+    lore: 'Hundred-headed abyssal leviathan guarding the marble palace steps of Poseidon in Tier 10 Atlantis.',
     biome: 'ancient_greece',
     habitat: 'highland',
     tier: 10,
@@ -4625,15 +4626,15 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     goldReward: 1050,
     weakness: 'storm',
     signatureSkill: {
-      name: 'Hundred-Headed Hurricane',
-      element: 'fire',
+      name: 'Hundred-Headed Maelstrom',
+      element: 'water',
       multiplier: 1.84,
-      appliesStatus: 'burning',
+      appliesStatus: 'drenched',
     },
     bossPhases: [
-      { phase: 1, hpThresholdPct: 100, title: 'Phase I — Volcanic Wings', mechanic: 'Blots out Olympus skies with ash and storm-gales.', atkBoostPct: 0, spdBoost: 0 },
-      { phase: 2, hpThresholdPct: 60, title: 'Phase II — Hundred Serpent Heads', mechanic: 'Unleashes multi-elemental cataclysms (+30% ATK, +8 SPD).', atkBoostPct: 30, spdBoost: 8 },
-      { phase: 3, hpThresholdPct: 25, title: 'Phase III — Crown of the Olympian Peak', mechanic: 'Final apotheosis (+48% ATK, +12 SPD); Storm bolts break his storm-crest.', atkBoostPct: 48, spdBoost: 12 },
+      { phase: 1, hpThresholdPct: 100, title: 'Phase I — Abyssal Spires', mechanic: 'Roils Atlantis waters with crushing tidal force.', atkBoostPct: 0, spdBoost: 0 },
+      { phase: 2, hpThresholdPct: 60, title: 'Phase II — Hundred Coral Heads', mechanic: 'Unleashes multi-elemental tidal cataclysms (+30% ATK, +8 SPD).', atkBoostPct: 30, spdBoost: 8 },
+      { phase: 3, hpThresholdPct: 25, title: 'Phase III — Crown of the Sunken Throne', mechanic: 'Final apotheosis (+48% ATK, +12 SPD); Storm bolts shatter its coral crest.', atkBoostPct: 48, spdBoost: 12 },
     ],
   },
 };
@@ -4696,6 +4697,7 @@ export function scaleEnemyForHeroTier(
     isBossRuneSpawn?: boolean;
     isDungeonEncounter?: boolean;
     dungeonWavePowerMult?: number;
+    forceAscendedTier12?: boolean;
   }
 ): ScaledEnemyTemplate {
   const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
@@ -4707,6 +4709,10 @@ export function scaleEnemyForHeroTier(
   const isBossRuneSpawn = Boolean(spawnOverride?.isBossRuneSpawn);
   const isDungeonEncounter = Boolean(spawnOverride?.isDungeonEncounter);
   const dungeonWavePowerMult = spawnOverride?.dungeonWavePowerMult ?? 1;
+  const forceAscendedTier12 =
+    Boolean(spawnOverride?.forceAscendedTier12) ||
+    spawnOverride?.tier === 12 ||
+    template.tier >= 12;
 
   // Preserve ambient mobs' player-relative level spread, Boss Rune tiers, and Dungeon Wave scaling;
   // only trigger catch-up when hero far out-tiers a low-tier zone and the mob wasn't already rolled near hero level.
@@ -4718,6 +4724,7 @@ export function scaleEnemyForHeroTier(
     spawnLevel < heroMinTierFloor - 12;
   const isRegionalCoastalBoss = template.id === 'hippocampus_boss';
   const bossCatchup =
+    !forceAscendedTier12 &&
     !isDungeonEncounter &&
     template.isBoss &&
     !isBossRuneSpawn &&
@@ -4728,7 +4735,16 @@ export function scaleEnemyForHeroTier(
   let effectiveTier = spawnTier;
   let scaledLevel = spawnLevel;
 
-  if (bossCatchup) {
+  if (forceAscendedTier12) {
+    effectiveTier = 12;
+    scaledLevel =
+      isDungeonEncounter &&
+      spawnOverride?.level &&
+      spawnOverride.level >= 285 &&
+      spawnOverride.level < 300
+        ? spawnOverride.level
+        : Math.max(300, spawnOverride?.level ?? 300);
+  } else if (bossCatchup) {
     effectiveTier = clampedHeroTier;
     const tierFloorLevel = getTierLevelBounds(clampedHeroTier).minLevel + 3;
     scaledLevel = Math.max(spawnLevel, Math.min(250, tierFloorLevel + (spawnLevel % 18)));
@@ -4739,8 +4755,8 @@ export function scaleEnemyForHeroTier(
   }
 
   // Normalize out the mild legacy slope baked into ENEMY_BESTIARY raw templates
-  // so every creature sits on one consistent Level 1 -> 250 RPG power curve.
-  const baseT = Math.max(0, template.tier - 1);
+  // so every creature sits on one consistent Level 1 -> 250 (+ Ascension T12 Lv.300) power curve.
+  const baseT = Math.max(0, Math.min(9, template.tier - 1));
   const baseHp = template.hp / (1 + baseT * 0.23);
   const baseAtk = template.atk / (1 + baseT * 0.14);
   const baseMag = template.mag / (1 + baseT * 0.14);
@@ -4771,20 +4787,26 @@ export function scaleEnemyForHeroTier(
   const activeCurve = computeCurveFor(scaledLevel, effectiveTier, zoneEdge);
 
   const waveMult = isDungeonEncounter ? Math.max(0.7, dungeonWavePowerMult) : 1;
-  const scaledHp = Math.round(baseHp * activeCurve.hp * waveMult);
-  const scaledAtk = Math.round(baseAtk * activeCurve.off * (0.5 + waveMult * 0.5));
-  const scaledMag = Math.round(baseMag * activeCurve.off * (0.5 + waveMult * 0.5));
-  const scaledDef = Math.round(baseDef * activeCurve.def * (0.65 + waveMult * 0.35));
-  const scaledSpd = Math.round(baseSpd * activeCurve.spd);
+  const t12HpMult = effectiveTier >= 12 ? 1.6 : 1;
+  const t12OffMult = effectiveTier >= 12 ? 1.4 : 1;
+  const t12DefMult = effectiveTier >= 12 ? 1.3 : 1;
+  const t12SpdBonus = effectiveTier >= 12 ? 14 : 0;
+  const t12RewardMult = effectiveTier >= 12 ? 2.1 : 1;
+
+  const scaledHp = Math.round(baseHp * activeCurve.hp * waveMult * t12HpMult);
+  const scaledAtk = Math.round(baseAtk * activeCurve.off * (0.5 + waveMult * 0.5) * t12OffMult);
+  const scaledMag = Math.round(baseMag * activeCurve.off * (0.5 + waveMult * 0.5) * t12OffMult);
+  const scaledDef = Math.round(baseDef * activeCurve.def * (0.65 + waveMult * 0.35) * t12DefMult);
+  const scaledSpd = Math.round(baseSpd * activeCurve.spd + t12SpdBonus);
 
   const nativeHp = Math.max(1, Math.round(baseHp * nativeCurve.hp));
   const nativeAtk = Math.max(1, Math.round(baseAtk * nativeCurve.off));
   const anomalyTierBonus = Math.max(0, spawnTier - template.tier) * 0.4;
-  const rewardMult = 1 + tHero * 0.35 + tierGap * 0.14 + anomalyTierBonus;
+  const rewardMult = (1 + tHero * 0.35 + tierGap * 0.14 + anomalyTierBonus) * t12RewardMult;
   // Restructured XP economy:
   // - T1–T2: Mob farming yields brisk progression (~1.0x -> ~2.05x).
   // - T3–T7: Regular mob XP tapers gently (~1.30x/tier), while World Bosses gain a 4.5x–6.5x Boss XP surge.
-  // - T7–T10: Regular mob XP flattens (~1.12x/tier) so end-game leveling relies primarily on Raids.
+  // - T7–T12: End-game scaling rewards Ascension T12 clears proportionally.
   const mobTierCurve =
     effectiveTier <= 1
       ? 1
@@ -4794,13 +4816,15 @@ export function scaleEnemyForHeroTier(
       ? 2.05 * Math.pow(1.3, effectiveTier - 2)
       : 2.05 * Math.pow(1.3, 5) * Math.pow(1.12, effectiveTier - 7);
   const bossMetaBoost = template.isBoss
-    ? effectiveTier >= 7
+    ? effectiveTier >= 12
+      ? 8.5
+      : effectiveTier >= 7
       ? 6.5
       : effectiveTier >= 3
       ? 4.6
       : 2.2
     : 1.0;
-  const templateTierNorm = Math.max(1, 1 + (template.tier - 1) * 0.55);
+  const templateTierNorm = Math.max(1, 1 + (Math.min(10, template.tier) - 1) * 0.55);
   const heroBonusEdge = 1 + Math.max(0, tHero - Math.max(0, effectiveTier - 1)) * 0.08;
   const rawMobXpBase = Math.min(85, template.xpReward / templateTierNorm);
   const dungeonRewardMult = isDungeonEncounter ? 1.15 : 1;
@@ -4810,6 +4834,7 @@ export function scaleEnemyForHeroTier(
       bossMetaBoost *
       heroBonusEdge *
       dungeonRewardMult *
+      t12RewardMult *
       (1 + tierGap * 0.12 + anomalyTierBonus)
   );
 
@@ -4826,7 +4851,7 @@ export function scaleEnemyForHeroTier(
     goldReward: Math.round(template.goldReward * rewardMult * dungeonRewardMult),
     baseTier: spawnTier,
     baseLevel: spawnLevel,
-    isScaled: tierGap > 0 || scaledLevel !== template.level || isDungeonEncounter,
+    isScaled: forceAscendedTier12 || tierGap > 0 || scaledLevel !== template.level || isDungeonEncounter,
     hpScaleMultiplier: scaledHp / nativeHp,
     dmgScaleMultiplier: scaledAtk / nativeAtk,
   };
@@ -4843,17 +4868,25 @@ export function scaleRoamingEntity(
     isDungeonEncounter?: boolean;
     dungeonWavePowerMult?: number;
   },
-  heroTier: number
+  heroTier: number,
+  options?: { isAscended?: boolean }
 ): ScaledEnemyTemplate | null {
   const baseTpl = ENEMY_BESTIARY[entity.enemyId];
   if (!baseTpl) return null;
+  const forceAscendedTier12 = Boolean(
+    options?.isAscended && (entity.isBoss || entity.isDungeonEncounter)
+  );
   if (
     entity.isBoss &&
     !entity.isBossRuneSpawn &&
     !entity.isDungeonEncounter &&
     entity.enemyId !== 'hippocampus_boss'
   ) {
-    return scaleEnemyForHeroTier(baseTpl, heroTier);
+    return scaleEnemyForHeroTier(
+      baseTpl,
+      heroTier,
+      forceAscendedTier12 ? { forceAscendedTier12: true } : undefined
+    );
   }
   return scaleEnemyForHeroTier(baseTpl, heroTier, {
     level: entity.level ?? baseTpl.level,
@@ -4862,19 +4895,20 @@ export function scaleRoamingEntity(
     isBossRuneSpawn: entity.isBossRuneSpawn,
     isDungeonEncounter: entity.isDungeonEncounter,
     dungeonWavePowerMult: entity.dungeonWavePowerMult,
+    forceAscendedTier12,
   });
 }
 
 /**
  * Automatically rolls a Boss Rune encounter strictly within [Player Tier - 1] to [Player Tier + 1]
- * (clamped to valid tier bounds [1, 10]), favoring regional or recurrent common bosses.
+ * (clamped to valid tier bounds [1, 10]), or Tier 12 (Level 300) when playing an Ascension class.
  */
 export function rollBossRuneSummonSpec(
   heroTier: number,
   currentBiome: BiomeId,
   rng: () => number = Math.random,
   timeOfDay: 'day' | 'night' = 'night',
-  options?: { isBloodMoonWeather?: boolean }
+  options?: { isBloodMoonWeather?: boolean; isAscended?: boolean }
 ): {
   enemyId: string;
   name: string;
@@ -4885,12 +4919,16 @@ export function rollBossRuneSummonSpec(
   const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
   const offsets: (-1 | 0 | 1)[] = [-1, 0, 1];
   const offset = offsets[Math.floor(rng() * offsets.length)];
-  const targetTier = Math.max(1, Math.min(10, clampedHeroTier + offset));
+  const targetTier = options?.isAscended
+    ? 12
+    : Math.max(1, Math.min(10, clampedHeroTier + offset));
   const { minLevel, maxLevel } = getTierLevelBounds(targetTier);
-  const rolledLevel = Math.min(
-    maxLevel,
-    Math.max(minLevel, minLevel + 4 + Math.floor(rng() * Math.max(1, maxLevel - minLevel - 3)))
-  );
+  const rolledLevel = options?.isAscended
+    ? 300
+    : Math.min(
+        maxLevel,
+        Math.max(minLevel, minLevel + 4 + Math.floor(rng() * Math.max(1, maxLevel - minLevel - 3)))
+      );
 
   const allBosses = Object.values(ENEMY_BESTIARY).filter(
     (e) => e.isBoss && (timeOfDay === 'night' || e.spawnTime !== 'night')
@@ -4899,7 +4937,7 @@ export function rollBossRuneSummonSpec(
   const regionalNightBosses = nightBosses.filter((e) => e.biome === currentBiome);
   const regionalBosses = allBosses.filter((e) => e.biome === currentBiome);
   const juggler = ENEMY_BESTIARY['unsinkable_juggler_boss'];
-  const tierMatchedBosses = allBosses.filter((e) => Math.abs(e.tier - targetTier) <= 1);
+  const tierMatchedBosses = allBosses.filter((e) => Math.abs(e.tier - Math.min(10, targetTier)) <= 1);
 
   let pool: EnemyTemplate[] = [];
   if (timeOfDay === 'night' && options?.isBloodMoonWeather && nightBosses.length > 0 && rng() < 0.85) {
@@ -4936,12 +4974,16 @@ export interface LevelGapModifiers {
 /**
  * Enforces authentic RPG threat disparity when fighting far higher-level enemies
  * (e.g. a Level 11 hero engaging a Level 200 monster) without penalizing on-level play.
+ * Awakened Ascension heroes engaging Tier 12 Lv.300 content receive softened disparity caps
+ * so high boss stats drive the challenge without hard-gating outgoing damage.
  */
 export function computeLevelGapModifiers(
   heroLevel: number,
-  enemyLevel: number
+  enemyLevel: number,
+  options?: { isAscendedHero?: boolean }
 ): LevelGapModifiers {
-  const levelGap = enemyLevel - heroLevel;
+  const effectiveHeroLevel = options?.isAscendedHero ? Math.max(heroLevel, 250) : heroLevel;
+  const levelGap = enemyLevel - effectiveHeroLevel;
   if (levelGap <= 6) {
     return {
       levelGap,
@@ -4954,11 +4996,26 @@ export function computeLevelGapModifiers(
   }
 
   const excess = levelGap - 6;
+  const rawOutgoing = Math.max(0.12, 1 - excess * 0.024);
+  const rawIncoming = Math.min(1.85, 1 + excess * 0.022);
+  const rawStatusPenalty = Math.min(0.8, excess * 0.018);
+
+  if (options?.isAscendedHero) {
+    return {
+      levelGap,
+      heroOutgoingMult: Math.max(0.78, rawOutgoing),
+      enemyIncomingMult: Math.min(1.22, rawIncoming),
+      statusResistPenalty: Math.min(0.15, rawStatusPenalty),
+      minChipFloor: 8,
+      isOverwhelming: false,
+    };
+  }
+
   return {
     levelGap,
-    heroOutgoingMult: Math.max(0.12, 1 - excess * 0.024),
-    enemyIncomingMult: Math.min(1.85, 1 + excess * 0.022),
-    statusResistPenalty: Math.min(0.8, excess * 0.018),
+    heroOutgoingMult: rawOutgoing,
+    enemyIncomingMult: rawIncoming,
+    statusResistPenalty: rawStatusPenalty,
     minChipFloor: levelGap >= 20 ? 1 : 4,
     isOverwhelming: levelGap >= 15,
   };
@@ -5788,6 +5845,7 @@ export const BIOME_WEATHER_POOLS: Record<BiomeId, CombatWeatherId[]> = {
   asia: ['rain', 'thunderstorm', 'mist', 'heatwave'],
   japan: ['mist', 'rain', 'thunderstorm', 'blizzard'],
   australia: ['heatwave', 'sandstorm', 'heatwave', 'sandstorm'],
+  iceland: ['mist', 'blizzard', 'mist'],
   ancient_greece: ['thunderstorm', 'heatwave', 'mist', 'rain'],
 };
 
@@ -5799,6 +5857,7 @@ const BIOME_RARE_WEATHER_MAP: Record<BiomeId, CombatWeatherId> = {
   japan: 'blood_eclipse',
   scandinavia: 'astral_tempest',
   greenland: 'astral_tempest',
+  iceland: 'astral_tempest',
   north_america: 'astral_tempest',
   asia: 'astral_tempest',
   mediterranean: 'solar_zenith',
@@ -6971,20 +7030,25 @@ export function getEnemyAffinities(
 export function resolveEnemyElementMultiplier(
   enemy: Partial<EnemyTemplate> | null | undefined,
   elements: ElementType[],
-  weaknessBonusMultiplier = 1.25
+  weaknessBonusMultiplier = 1.25,
+  ignoreResistances = false
 ): EnemyElementHitResult {
   const affinities = getEnemyAffinities(enemy);
   const elList: ElementType[] = elements.length > 0 ? elements : ['physical'];
   const candidates: EnemyElementHitResult[] = elList.map(
     (el) => {
       if (affinities.immuneElements.includes(el)) {
-        return { multiplier: 0, outcome: 'immune', matchedElement: el };
+        return ignoreResistances
+          ? { multiplier: 1, outcome: 'normal', matchedElement: el }
+          : { multiplier: 0, outcome: 'immune', matchedElement: el };
       }
       if (affinities.weakness === el) {
         return { multiplier: weaknessBonusMultiplier, outcome: 'weakness', matchedElement: el };
       }
       if (affinities.resistantElements.includes(el)) {
-        return { multiplier: 0.5, outcome: 'resisted', matchedElement: el };
+        return ignoreResistances
+          ? { multiplier: 1, outcome: 'normal', matchedElement: el }
+          : { multiplier: 0.5, outcome: 'resisted', matchedElement: el };
       }
       return { multiplier: 1, outcome: 'normal', matchedElement: el };
     }

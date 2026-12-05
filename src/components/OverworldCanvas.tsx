@@ -16,6 +16,8 @@ import {
   isZoneAboveHeroTier,
 } from '../data/worldData';
 import { BIOME_SPELL_SHOPS } from '../data/shopSkillsData';
+import { OUTER_REALM_BY_ID, OuterRealmId } from '../data/realmImmortalData';
+import { getEffectiveAscensionId } from '../data/ascensionData';
 import { scaleRoamingEntity, WeatherDefinition } from '../data/combatData';
 import { computeHeroViewDistanceBreakdown } from '../data/lootData';
 import {
@@ -44,18 +46,26 @@ import {
 } from '../data/forgeEndgameData';
 import { drawPixelSprite, SpriteKey } from '../utils/pixelSprites';
 import { isHdHeroSpriteKey } from '../utils/sprites/hdHeroSprites';
+import { getHdMobOrBossCanvas } from '../utils/sprites/hdMobSprites';
+import {
+  getRealmPortalCanvas,
+  hasCustomRealmPortalSprite,
+} from '../utils/sprites/realmPortalSprites';
 import {
   getHdEnvCanvas,
   getHdTerrainPattern,
+  getHdTerrainPatternByKey,
   HD_TERRAIN_PATTERN_SCALE,
   HdEnvPropKey,
 } from '../utils/sprites/hdEnvironmentSprites';
 import { SpriteManager } from '../utils/SpriteManager';
 import {
   CanvasPixelBadgeKind,
+  SAVATHUN_GOTHIC_PALETTE,
   TownBuildingKind,
   WallOrientation,
   WorldBuildingKind,
+  drawBakedBastionGothicBuilding,
   drawBakedSpecialLandmark,
   drawBakedTownInteriorBuilding,
   drawBakedTownStructure,
@@ -119,6 +129,8 @@ interface OverworldCanvasProps {
   activePorts?: WorldPort[];
   isGreeceMap?: boolean;
   isTownMap?: boolean;
+  isPaleBastionRealm?: boolean;
+  isAstralSpireRealm?: boolean;
   onEnterPortal?: (node: WorldNode) => void;
   onOpenZoneQuestModal?: (zoneQuestId: string) => void;
   shrineCooldowns?: Record<string, number>;
@@ -946,20 +958,27 @@ function renderGroundDetails(
 
   switch (cell.tile) {
     case 'water': {
-      // Soft tranquil oceanic currents & subtle crest shimmer (no harsh high-contrast rectangles)
-      if (h1 > 0.46) {
+      // Soft tranquil oceanic currents & subtle crest shimmer (plus abyssal-teal bioluminescence in Atlantis)
+      const isAtlantisWater = cell.biome === 'ancient_greece';
+      if (h1 > 0.42) {
         drawSoftStamp(
           ctx,
-          '52,126,170',
+          isAtlantisWater ? '20,184,166' : '52,126,170',
           cx + jx * 0.7 + (waterPhase ? -K(3) : K(1.5)),
           cy + jy * 0.6,
           K(7.5 + h2 * 3.5),
           K(2.2),
-          0.26
+          isAtlantisWater ? 0.34 : 0.26
         );
       }
-      if (h2 > 0.72) {
-        ctx.fillStyle = waterPhase ? 'rgba(186, 230, 253, 0.26)' : 'rgba(125, 211, 252, 0.18)';
+      if (h2 > 0.68) {
+        ctx.fillStyle = isAtlantisWater
+          ? waterPhase
+            ? 'rgba(94, 234, 212, 0.36)'
+            : 'rgba(251, 113, 133, 0.22)'
+          : waterPhase
+            ? 'rgba(186, 230, 253, 0.26)'
+            : 'rgba(125, 211, 252, 0.18)';
         ctx.beginPath();
         ctx.ellipse(
           cx - jx * 0.6 + (waterPhase ? -K(2) : K(1.5)),
@@ -988,7 +1007,8 @@ function renderGroundDetails(
           t === 'astral_spire' ||
           t === 'pale_bastion' ||
           t === 'gates_tartarus' ||
-          t === 'colosseum'
+          t === 'colosseum' ||
+          t === 'portal'
         );
       };
       const targets: Point2D[] = [];
@@ -997,10 +1017,11 @@ function renderGroundDetails(
       if (isRoadConnect(x - 1, y)) targets.push(getEdgeMidPoint(x, y, false, TILE_PX));
       if (isRoadConnect(x + 1, y)) targets.push(getEdgeMidPoint(x + 1, y, false, TILE_PX));
 
+      const isAtlantisRoad = cell.biome === 'ancient_greece';
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      // Soft feathered earth rut & compacted sandy path crown
-      ctx.strokeStyle = 'rgba(42, 33, 22, 0.22)';
+      // Soft feathered earth rut or fractured white-gold Atlantean aqueduct causeway
+      ctx.strokeStyle = isAtlantisRoad ? 'rgba(15, 118, 110, 0.28)' : 'rgba(42, 33, 22, 0.22)';
       ctx.lineWidth = K(16);
       ctx.beginPath();
       if (targets.length === 0) {
@@ -1013,9 +1034,14 @@ function renderGroundDetails(
       }
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(156, 134, 102, 0.20)';
+      ctx.strokeStyle = isAtlantisRoad ? 'rgba(226, 232, 240, 0.34)' : 'rgba(156, 134, 102, 0.20)';
       ctx.lineWidth = K(9);
       ctx.stroke();
+
+      if (isAtlantisRoad && h2 > 0.4) {
+        ctx.fillStyle = h3 > 0.55 ? 'rgba(212, 162, 76, 0.42)' : 'rgba(45, 212, 191, 0.32)';
+        ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(1)), Math.round(K(4)), Math.round(K(2)));
+      }
 
       if (
         nTile === 'building' ||
@@ -1123,12 +1149,18 @@ function renderGroundDetails(
         ctx.fillStyle = inlay;
         ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(2)), Math.round(K(4)), Math.round(K(4)));
       }
+      if (cell.biome === 'ancient_greece' && h1 > 0.58) {
+        ctx.fillStyle = h3 > 0.5 ? 'rgba(45, 212, 191, 0.45)' : 'rgba(251, 113, 133, 0.42)';
+        ctx.beginPath();
+        ctx.arc(cx + K(4.5), cy + K(3.5), K(1.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
       if ((nTile !== 'forum' || sTile !== 'forum') && (wTile !== 'forum' || eTile !== 'forum')) {
         ctx.fillStyle = '#0B0E14';
         ctx.fillRect(Math.round(cx - K(10)), Math.round(cy - K(11)), Math.round(K(3)), Math.round(K(9)));
         ctx.fillStyle = inlay;
         ctx.fillRect(Math.round(cx - K(9.5)), Math.round(cy - K(12)), Math.round(K(2)), Math.round(K(2.5)));
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        ctx.fillStyle = cell.biome === 'ancient_greece' ? 'rgba(45, 212, 191, 0.28)' : 'rgba(251, 191, 36, 0.22)';
         ctx.beginPath();
         ctx.arc(cx - K(8.5), cy - K(11), K(5), 0, Math.PI * 2);
         ctx.fill();
@@ -1544,7 +1576,9 @@ function renderArchitecturalStructure(
   activeNodes: WorldNode[] = WORLD_NODES,
   shrineCooldowns?: Record<string, number>,
   isNight = false,
-  isTownMap = false
+  isTownMap = false,
+  isPaleBastionRealm = false,
+  isAstralSpireRealm = false
 ) {
   const cx = center.x - camX;
   const cy = center.y - camY;
@@ -1772,7 +1806,16 @@ function renderArchitecturalStructure(
       drawStructureShadow(K(17), K(7), K(9));
       const sz = Math.round(K(54));
       if (drawHdEnvSprite(ctx, 'struct_clay_ruin', cx - sz * 0.5, cy - sz * 0.62, sz)) {
-        if (cell.biome === 'mediterranean' || cell.biome === 'africa') {
+        if (cell.biome === 'ancient_greece') {
+          const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.005) * 0.28;
+          ctx.fillStyle = `rgba(45, 212, 191, ${(0.28 * pulse).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(cx, cy - K(10), K(7.5), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(251, 113, 133, ${(0.55 * pulse).toFixed(3)})`;
+          ctx.fillRect(cx - K(5), cy - K(6), K(2.2), K(2.2));
+          ctx.fillRect(cx + K(3.5), cy - K(4), K(2), K(2));
+        } else if (cell.biome === 'mediterranean' || cell.biome === 'africa') {
           const pulse = prefersReducedMotion ? 1 : 0.7 + Math.sin(nowMs * 0.0045) * 0.3;
           ctx.fillStyle = `rgba(245, 158, 11, ${(0.2 * pulse).toFixed(3)})`;
           ctx.beginPath();
@@ -1826,9 +1869,12 @@ function renderArchitecturalStructure(
       const sz = Math.round(K(52));
       if (drawHdEnvSprite(ctx, 'struct_stepwell', cx - sz * 0.5, cy - sz * 0.54, sz)) {
         const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.0045) * 0.28;
-        ctx.fillStyle = `rgba(56, 189, 248, ${(0.22 * pulse).toFixed(3)})`;
+        ctx.fillStyle =
+          cell.biome === 'ancient_greece'
+            ? `rgba(20, 184, 166, ${(0.34 * pulse).toFixed(3)})`
+            : `rgba(56, 189, 248, ${(0.22 * pulse).toFixed(3)})`;
         ctx.beginPath();
-        ctx.ellipse(cx, cy + K(1), K(7), K(3.5), 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy + K(1), K(7.5), K(3.8), 0, 0, Math.PI * 2);
         ctx.fill();
         break;
       }
@@ -1898,44 +1944,128 @@ function renderArchitecturalStructure(
       const pNode = activeNodes.find(
         (n) => n.kind === 'portal' && n.x === cell.x && n.y === cell.y
       );
-      const isHellPortal = pNode?.portalTheme === 'hell';
+      const outerRealm = pNode?.outerRealmId ? OUTER_REALM_BY_ID[pNode.outerRealmId as OuterRealmId] : undefined;
+      const isHellPortal = pNode?.portalTheme === 'hell' || outerRealm?.id === 'hell';
+      const isPaleBastionPortal =
+        pNode?.portalTheme === 'pale_bastion' || outerRealm?.id === 'pale_bastion';
+      const isAstralSpirePortal =
+        pNode?.portalTheme === 'astral_spire' || outerRealm?.id === 'astral_archive';
       const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0055) * 0.22;
       const halo = ctx.createRadialGradient(cx, cy - K(6), K(3), cx, cy - K(6), K(25));
       if (isHellPortal) {
         halo.addColorStop(0, `rgba(239, 68, 68, ${(0.52 * pulse).toFixed(3)})`);
         halo.addColorStop(0.55, `rgba(249, 115, 22, ${(0.3 * pulse).toFixed(3)})`);
+      } else if (isPaleBastionPortal) {
+        halo.addColorStop(0, `rgba(52, 211, 153, ${(0.48 * pulse).toFixed(3)})`);
+        halo.addColorStop(0.55, `rgba(230, 220, 150, ${(0.32 * pulse).toFixed(3)})`);
+      } else if (isAstralSpirePortal) {
+        halo.addColorStop(0, `rgba(168, 85, 247, ${(0.52 * pulse).toFixed(3)})`);
+        halo.addColorStop(0.55, `rgba(216, 180, 254, ${(0.32 * pulse).toFixed(3)})`);
+      } else if (outerRealm) {
+        halo.addColorStop(0, outerRealm.primaryHex);
+        halo.addColorStop(0.6, outerRealm.glowHex);
       } else {
         halo.addColorStop(0, `rgba(45, 212, 191, ${(0.44 * pulse).toFixed(3)})`);
         halo.addColorStop(0.6, `rgba(56, 189, 248, ${(0.24 * pulse).toFixed(3)})`);
       }
       halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.save();
+      if (outerRealm && !isHellPortal && !isPaleBastionPortal && !isAstralSpirePortal) {
+        ctx.globalAlpha = 0.45 * pulse;
+      }
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(cx, cy - K(6), K(25), 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
 
-      drawBakedSpecialLandmark(
-        ctx,
-        isHellPortal ? 'portal_hell' : 'portal',
-        cx,
-        cy,
-        Math.round(K(48)),
-        flamePhase
-      );
+      const isCustomRealmPortal = Boolean(outerRealm && hasCustomRealmPortalSprite(outerRealm.id));
+      const portalSz =
+        isPaleBastionPortal || isAstralSpirePortal
+          ? Math.round(K(62))
+          : isCustomRealmPortal
+            ? Math.round(K(58))
+            : Math.round(K(56));
+      const customPortalCanvas =
+        outerRealm && hasCustomRealmPortalSprite(outerRealm.id)
+          ? getRealmPortalCanvas(outerRealm.id, flamePhase)
+          : null;
+      const portalKey: HdEnvPropKey = isHellPortal
+        ? 'struct_portal_hell'
+        : isPaleBastionPortal
+          ? 'portal_pale_bastion_gate'
+          : isAstralSpirePortal
+            ? 'portal_astral_spire_gate'
+            : 'struct_portal_aegean';
+
+      if (customPortalCanvas) {
+        const prevSmooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(
+          customPortalCanvas,
+          Math.round(cx - portalSz * 0.5),
+          Math.round(cy - portalSz * 0.66),
+          portalSz,
+          portalSz
+        );
+        ctx.imageSmoothingEnabled = prevSmooth;
+      } else if (
+        !drawHdEnvSprite(
+          ctx,
+          portalKey,
+          cx - portalSz * 0.5,
+          cy - portalSz * 0.66,
+          portalSz
+        )
+      ) {
+        drawBakedSpecialLandmark(
+          ctx,
+          isHellPortal ? 'portal_hell' : 'portal',
+          cx,
+          cy,
+          Math.round(K(48)),
+          flamePhase
+        );
+      }
+
+      if (outerRealm && !isHellPortal && !isPaleBastionPortal && !isAstralSpirePortal) {
+        ctx.save();
+        ctx.strokeStyle = outerRealm.primaryHex;
+        ctx.globalAlpha = 0.52 * pulse;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + K(5), K(15), K(5.2), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (!prefersReducedMotion) {
         const spin = nowMs * 0.004;
-        for (let m = 0; m < (isHellPortal ? 6 : 4); m++) {
-          const ph = ((nowMs * 0.0014 + m * (isHellPortal ? 0.166 : 0.25)) % 1);
+        const moteCount = isHellPortal ? 6 : isPaleBastionPortal || isAstralSpirePortal ? 5 : 4;
+        const moteStep = isHellPortal ? 0.166 : isPaleBastionPortal || isAstralSpirePortal ? 0.2 : 0.25;
+        for (let m = 0; m < moteCount; m++) {
+          const ph = ((nowMs * 0.0014 + m * moteStep) % 1);
           const mx = Math.round(cx + Math.sin(spin + m * 1.6) * K(7.5));
           const my = Math.round(cy + K(2) - ph * K(22));
           ctx.fillStyle = isHellPortal
             ? m % 2 === 0
               ? '#FB923C'
               : '#FEF08A'
-            : m % 2 === 0
-              ? '#5EEAD4'
-              : '#FDE68A';
+            : isPaleBastionPortal
+              ? m % 2 === 0
+                ? '#34D399'
+                : SAVATHUN_GOTHIC_PALETTE.wallLight
+              : isAstralSpirePortal
+                ? m % 2 === 0
+                  ? '#C084FC'
+                  : '#F3E8FF'
+                : outerRealm
+                  ? m % 2 === 0
+                    ? outerRealm.primaryHex
+                    : outerRealm.secondaryHex
+                  : m % 2 === 0
+                    ? '#5EEAD4'
+                    : '#FDE68A';
           ctx.fillRect(mx, my, 2, 2);
         }
       }
@@ -1953,7 +2083,10 @@ function renderArchitecturalStructure(
       ctx.arc(cx, cy - K(4), K(26), 0, Math.PI * 2);
       ctx.fill();
 
-      drawBakedTownStructure(ctx, cx, cy, Math.round(K(56)), cell.biome, isNight, flamePhase);
+      const townSz = Math.round(K(62));
+      if (!drawHdEnvSprite(ctx, 'struct_town_citadel', cx - townSz * 0.5, cy - townSz * 0.66, townSz)) {
+        drawBakedTownStructure(ctx, cx, cy, Math.round(K(56)), cell.biome, isNight, flamePhase);
+      }
 
       if (isNight) {
         ctx.fillStyle = 'rgba(251, 191, 36, 0.26)';
@@ -1966,13 +2099,453 @@ function renderArchitecturalStructure(
     case 'building': {
       const pal = getBiomeArchPalette64(cell.biome);
 
-      // Walkable 24x18 Safe Town Interior Buildings
+      // Walkable 24x18 Safe Town / Realm Interior Buildings
       if (isTownMap) {
         const isCornerWatchtower =
           (cell.x === 1 || cell.x === 22) && (cell.y === 1 || cell.y === 16);
         const isWallRing = cell.x === 1 || cell.y === 1 || cell.x === 22 || cell.y === 16;
         const wallOrient: WallOrientation =
           (cell.x === 1 || cell.x === 22) && !isCornerWatchtower ? 'v' : 'h';
+
+        if (isAstralSpireRealm) {
+          const isGateFlankTower = (cell.x === 10 || cell.x === 14) && cell.y === 16;
+          const isArchiveSpire =
+            isCornerWatchtower ||
+            isGateFlankTower ||
+            ((cell.x === 5 || cell.x === 18) && cell.y === 12) ||
+            ((cell.x === 9 || cell.x === 15) && cell.y === 4);
+
+          if (isCornerWatchtower || isWallRing) {
+            const detCx = (cell.x + 0.5) * TILE_PX - camX;
+            const detCy = (cell.y + 0.5) * TILE_PX - camY;
+            if (isCornerWatchtower || isGateFlankTower) {
+              ctx.fillStyle = 'rgba(10, 6, 24, 0.5)';
+              ctx.beginPath();
+              ctx.ellipse(detCx, detCy + K(8), K(21), K(8.5), 0, 0, Math.PI * 2);
+              ctx.fill();
+              const twSz = Math.round(K(58));
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  'astral_corner_tower',
+                  detCx - twSz * 0.5,
+                  detCy - twSz * 0.68,
+                  twSz
+                )
+              ) {
+                drawBakedTownInteriorBuilding(
+                  ctx,
+                  'corner_watchtower',
+                  detCx,
+                  detCy,
+                  Math.round(K(54)),
+                  cell.biome,
+                  isNight,
+                  flamePhase,
+                  wallOrient
+                );
+              }
+              ctx.fillStyle = 'rgba(168, 85, 247, 0.22)';
+              ctx.beginPath();
+              ctx.arc(detCx, detCy - K(2), K(13), 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              const wKey: HdEnvPropKey = wallOrient === 'v' ? 'astral_wall_v' : 'astral_wall_h';
+              const wSz = Math.round(K(wallOrient === 'v' ? 48 : 44));
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  wKey,
+                  detCx - wSz * 0.5,
+                  detCy - wSz * 0.6,
+                  wSz
+                )
+              ) {
+                drawBakedTownInteriorBuilding(
+                  ctx,
+                  'curtain_wall',
+                  detCx,
+                  detCy,
+                  Math.round(K(50)),
+                  cell.biome,
+                  isNight,
+                  flamePhase,
+                  wallOrient
+                );
+              }
+            }
+            break;
+          }
+
+          drawStructureShadow(K(24), K(10), K(9));
+          if (cell.x === 12 && cell.y === 3) {
+            const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0035) * 0.22;
+            const citadelGlow = ctx.createRadialGradient(cx, cy - K(10), K(4), cx, cy - K(10), K(36));
+            citadelGlow.addColorStop(0, `rgba(192, 132, 252, ${(0.34 * pulse).toFixed(3)})`);
+            citadelGlow.addColorStop(0.6, `rgba(124, 58, 237, ${(0.2 * pulse).toFixed(3)})`);
+            citadelGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = citadelGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(10), K(36), 0, Math.PI * 2);
+            ctx.fill();
+
+            const citSz = Math.round(K(82));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'astral_archive_citadel',
+                cx - citSz * 0.5,
+                cy - citSz * 0.72,
+                citSz
+              )
+            ) {
+              drawBakedTownInteriorBuilding(
+                ctx,
+                'civic_keep',
+                cx,
+                cy,
+                Math.round(K(68)),
+                cell.biome,
+                isNight,
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (cell.x === 12 && cell.y === 9) {
+            const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
+            const spireGlow = ctx.createRadialGradient(cx, cy - K(6), K(3), cx, cy - K(6), K(30));
+            spireGlow.addColorStop(0, `rgba(216, 180, 254, ${(0.34 * pulse).toFixed(3)})`);
+            spireGlow.addColorStop(0.6, `rgba(147, 51, 234, ${(0.2 * pulse).toFixed(3)})`);
+            spireGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = spireGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(6), K(30), 0, Math.PI * 2);
+            ctx.fill();
+
+            const spireSz = Math.round(K(70));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'astral_spire_tower',
+                cx - spireSz * 0.5,
+                cy - spireSz * 0.7,
+                spireSz
+              )
+            ) {
+              drawBakedTownInteriorBuilding(
+                ctx,
+                'civic_keep',
+                cx,
+                cy,
+                Math.round(K(58)),
+                cell.biome,
+                isNight,
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (cell.x === 6 && cell.y === 6) {
+            const webSz = Math.round(K(64));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'astral_spire_tower',
+                cx - webSz * 0.5,
+                cy - webSz * 0.68,
+                webSz
+              )
+            ) {
+              drawBakedTownInteriorBuilding(
+                ctx,
+                'scriptorium',
+                cx,
+                cy,
+                Math.round(K(56)),
+                cell.biome,
+                isNight,
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (cell.x === 17 && cell.y === 6) {
+            const orrSz = Math.round(K(64));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'astral_corner_tower',
+                cx - orrSz * 0.5,
+                cy - orrSz * 0.68,
+                orrSz
+              )
+            ) {
+              drawBakedTownInteriorBuilding(
+                ctx,
+                'scriptorium',
+                cx,
+                cy,
+                Math.round(K(56)),
+                cell.biome,
+                isNight,
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (isArchiveSpire) {
+            const turSz = Math.round(K(56));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'astral_corner_tower',
+                cx - turSz * 0.5,
+                cy - turSz * 0.68,
+                turSz
+              )
+            ) {
+              drawBakedTownInteriorBuilding(
+                ctx,
+                'corner_watchtower',
+                cx,
+                cy,
+                Math.round(K(52)),
+                cell.biome,
+                isNight,
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else {
+            const fallSz = Math.round(K(56));
+            drawHdEnvSprite(ctx, 'astral_corner_tower', cx - fallSz * 0.5, cy - fallSz * 0.68, fallSz);
+          }
+          ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
+          ctx.beginPath();
+          ctx.arc(cx, cy - K(2), K(12), 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+
+        if (isPaleBastionRealm) {
+          const isGateFlankTower = (cell.x === 10 || cell.x === 14) && cell.y === 16;
+          const isBastionSpire =
+            isCornerWatchtower ||
+            isGateFlankTower ||
+            ((cell.x === 5 || cell.x === 18) && cell.y === 12) ||
+            ((cell.x === 9 || cell.x === 15) && cell.y === 4);
+
+          if (isCornerWatchtower || isWallRing) {
+            // Anchor perimeter walls & bastion corners cleanly to deterministic tile centers (zero Voronoi jitter gaps)
+            const detCx = (cell.x + 0.5) * TILE_PX - camX;
+            const detCy = (cell.y + 0.5) * TILE_PX - camY;
+            if (isCornerWatchtower || isGateFlankTower) {
+              ctx.fillStyle = 'rgba(5, 8, 14, 0.45)';
+              ctx.beginPath();
+              ctx.ellipse(detCx, detCy + K(8), K(21), K(8.5), 0, 0, Math.PI * 2);
+              ctx.fill();
+              const twSz = Math.round(K(58));
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  'bastion_corner_tower',
+                  detCx - twSz * 0.5,
+                  detCy - twSz * 0.68,
+                  twSz
+                )
+              ) {
+                drawBakedBastionGothicBuilding(
+                  ctx,
+                  'corner_watchtower',
+                  detCx,
+                  detCy,
+                  Math.round(K(54)),
+                  flamePhase,
+                  wallOrient
+                );
+              }
+            } else {
+              const wKey: HdEnvPropKey = wallOrient === 'v' ? 'bastion_wall_v' : 'bastion_wall_h';
+              const wSz = Math.round(K(wallOrient === 'v' ? 48 : 44));
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  wKey,
+                  detCx - wSz * 0.5,
+                  detCy - wSz * 0.6,
+                  wSz
+                )
+              ) {
+                drawBakedBastionGothicBuilding(
+                  ctx,
+                  'curtain_wall',
+                  detCx,
+                  detCy,
+                  Math.round(K(50)),
+                  flamePhase,
+                  wallOrient
+                );
+              }
+            }
+            if (isCornerWatchtower || isGateFlankTower) {
+              ctx.fillStyle = 'rgba(52, 211, 153, 0.16)';
+              ctx.beginPath();
+              ctx.arc(detCx, detCy - K(2), K(12), 0, Math.PI * 2);
+              ctx.fill();
+            }
+            break;
+          }
+
+          drawStructureShadow(K(24), K(10), K(9));
+          if (cell.x === 12 && cell.y === 3) {
+            const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0035) * 0.22;
+            const keepGlow = ctx.createRadialGradient(cx, cy - K(10), K(4), cx, cy - K(10), K(34));
+            keepGlow.addColorStop(0, `rgba(230, 220, 150, ${(0.28 * pulse).toFixed(3)})`);
+            keepGlow.addColorStop(0.6, `rgba(52, 211, 153, ${(0.18 * pulse).toFixed(3)})`);
+            keepGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = keepGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(10), K(34), 0, Math.PI * 2);
+            ctx.fill();
+
+            const keepSz = Math.round(K(82));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_throne_keep',
+                cx - keepSz * 0.5,
+                cy - keepSz * 0.72,
+                keepSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(
+                ctx,
+                'chapel',
+                cx,
+                cy,
+                Math.round(K(68)),
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (cell.x === 6 && cell.y === 6) {
+            const wingSz = Math.round(K(66));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_gothic_wing',
+                cx - wingSz * 0.5,
+                cy - wingSz * 0.66,
+                wingSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(
+                ctx,
+                'watchtower',
+                cx,
+                cy,
+                Math.round(K(58)),
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (cell.x === 17 && cell.y === 6) {
+            const forgeSz = Math.round(K(66));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_crafting_forge_bldg',
+                cx - forgeSz * 0.5,
+                cy - forgeSz * 0.66,
+                forgeSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(
+                ctx,
+                'watchtower',
+                cx,
+                cy,
+                Math.round(K(58)),
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (cell.x === 12 && cell.y === 9) {
+            const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
+            const altarGlow = ctx.createRadialGradient(cx, cy - K(6), K(3), cx, cy - K(6), K(28));
+            altarGlow.addColorStop(0, `rgba(45, 212, 191, ${(0.28 * pulse).toFixed(3)})`);
+            altarGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = altarGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(6), K(28), 0, Math.PI * 2);
+            ctx.fill();
+
+            const altarSz = Math.round(K(68));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_pale_altar_bldg',
+                cx - altarSz * 0.5,
+                cy - altarSz * 0.68,
+                altarSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(
+                ctx,
+                'chapel',
+                cx,
+                cy,
+                Math.round(K(58)),
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else if (isBastionSpire) {
+            const spireSz = Math.round(K(56));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_corner_tower',
+                cx - spireSz * 0.5,
+                cy - spireSz * 0.68,
+                spireSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(
+                ctx,
+                'watchtower',
+                cx,
+                cy,
+                Math.round(K(52)),
+                flamePhase,
+                wallOrient
+              );
+            }
+          } else {
+            const wingFallbackSz = Math.round(K(58));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_gothic_wing',
+                cx - wingFallbackSz * 0.5,
+                cy - wingFallbackSz * 0.66,
+                wingFallbackSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(
+                ctx,
+                'watchtower',
+                cx,
+                cy,
+                Math.round(K(52)),
+                flamePhase,
+                wallOrient
+              );
+            }
+          }
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
+          ctx.beginPath();
+          ctx.arc(cx, cy - K(2), K(12), 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
 
         let tKind: TownBuildingKind = 'cottage';
         if (isCornerWatchtower) tKind = 'corner_watchtower';
@@ -1997,17 +2570,40 @@ function renderArchitecturalStructure(
             : tKind === 'curtain_wall'
               ? Math.round(K(48))
               : Math.round(K(52));
-        drawBakedTownInteriorBuilding(
-          ctx,
-          tKind,
-          cx,
-          cy,
-          drawSz,
-          cell.biome,
-          isNight,
-          flamePhase,
-          wallOrient
-        );
+        const townHdKeyMap: Record<TownBuildingKind, HdEnvPropKey> = {
+          corner_watchtower: 'bldg_corner_watchtower',
+          curtain_wall: wallOrient === 'v' ? 'bldg_curtain_wall_v' : 'bldg_curtain_wall_h',
+          scriptorium: 'bldg_scriptorium',
+          provisioner: 'bldg_provisioner',
+          inn: 'bldg_inn',
+          smithy: 'bldg_smithy',
+          civic_keep: 'bldg_civic_keep',
+          bounty_hall: 'bldg_bounty_hall',
+          duelist_pavilion: 'bldg_duelist_pavilion',
+          storehouse: 'bldg_storehouse',
+          apothecary: 'bldg_apothecary',
+          garrison: 'bldg_garrison',
+          cottage: 'bldg_cottage',
+        };
+        const hdSz =
+          tKind === 'civic_keep'
+            ? Math.round(K(60))
+            : tKind === 'curtain_wall'
+              ? Math.round(K(52))
+              : Math.round(K(56));
+        if (!drawHdEnvSprite(ctx, townHdKeyMap[tKind], cx - hdSz * 0.5, cy - hdSz * 0.64, hdSz)) {
+          drawBakedTownInteriorBuilding(
+            ctx,
+            tKind,
+            cx,
+            cy,
+            drawSz,
+            cell.biome,
+            isNight,
+            flamePhase,
+            wallOrient
+          );
+        }
 
         // Animated rooftop / chimney / forge pixel particles
         if (tKind === 'inn' && !prefersReducedMotion) {
@@ -2062,17 +2658,35 @@ function renderArchitecturalStructure(
             : wKind === 'citadel_rampart'
               ? Math.round(K(48))
               : Math.round(K(52));
-        drawBakedWorldBuilding(
-          ctx,
-          wKind,
-          cx,
-          cy,
-          citadelSz,
-          cell.biome,
-          isNight,
-          flamePhase,
-          wallOrient
-        );
+        const citadelHdKey: HdEnvPropKey =
+          wKind === 'citadel_corner'
+            ? 'bldg_corner_watchtower'
+            : wKind === 'citadel_keep'
+              ? 'bldg_civic_keep'
+              : wKind === 'citadel_gate'
+                ? 'bldg_citadel_gate'
+                : wallOrient === 'v'
+                  ? 'bldg_curtain_wall_v'
+                  : 'bldg_curtain_wall_h';
+        const citadelHdSz =
+          wKind === 'citadel_keep'
+            ? Math.round(K(60))
+            : wKind === 'citadel_rampart'
+              ? Math.round(K(52))
+              : Math.round(K(56));
+        if (!drawHdEnvSprite(ctx, citadelHdKey, cx - citadelHdSz * 0.5, cy - citadelHdSz * 0.64, citadelHdSz)) {
+          drawBakedWorldBuilding(
+            ctx,
+            wKind,
+            cx,
+            cy,
+            citadelSz,
+            cell.biome,
+            isNight,
+            flamePhase,
+            wallOrient
+          );
+        }
         if (isNight && wKind !== 'citadel_rampart') {
           ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
           ctx.beginPath();
@@ -2094,31 +2708,51 @@ function renderArchitecturalStructure(
               : buildingKindIdx === 4
                 ? 'chapel'
                 : 'cottage';
+      const worldHdKey: HdEnvPropKey =
+        wType === 'watchtower'
+          ? 'bldg_watchtower'
+          : wType === 'windmill'
+            ? 'bldg_windmill'
+            : wType === 'smithy'
+              ? 'bldg_smithy'
+              : wType === 'chapel'
+                ? 'bldg_chapel'
+                : 'bldg_cottage';
       drawStructureShadow(K(21), K(8.5), K(9));
-      drawBakedWorldBuilding(ctx, wType, cx, cy, Math.round(K(51)), cell.biome, isNight, flamePhase);
+      const worldHdSz = Math.round(K(56));
+      const drewWorldHd = drawHdEnvSprite(
+        ctx,
+        worldHdKey,
+        cx - worldHdSz * 0.5,
+        cy - worldHdSz * 0.64,
+        worldHdSz
+      );
+      if (!drewWorldHd) {
+        drawBakedWorldBuilding(ctx, wType, cx, cy, Math.round(K(51)), cell.biome, isNight, flamePhase);
 
-      if (
-        wType === 'windmill' &&
-        (pal.style === 'timber_gable' ||
-          pal.style === 'travertine_terracotta' ||
-          pal.style === 'turret_gothic')
-      ) {
-        const rot = prefersReducedMotion ? 0.35 : (nowMs * 0.0014 + cell.x * 0.7) % (Math.PI * 2);
-        ctx.save();
-        ctx.translate(cx, cy - K(9));
-        ctx.rotate(rot);
-        for (let b = 0; b < 4; b++) {
-          ctx.rotate(Math.PI / 2);
-          ctx.fillStyle = pal.timber;
-          ctx.fillRect(-K(0.9), -K(11), K(1.8), K(11));
-          ctx.fillStyle = '#F5E6C8';
-          ctx.fillRect(K(0.8), -K(10), K(3), K(7.5));
+        if (
+          wType === 'windmill' &&
+          (pal.style === 'timber_gable' ||
+            pal.style === 'travertine_terracotta' ||
+            pal.style === 'turret_gothic')
+        ) {
+          const rot = prefersReducedMotion ? 0.35 : (nowMs * 0.0014 + cell.x * 0.7) % (Math.PI * 2);
+          ctx.save();
+          ctx.translate(cx, cy - K(9));
+          ctx.rotate(rot);
+          for (let b = 0; b < 4; b++) {
+            ctx.rotate(Math.PI / 2);
+            ctx.fillStyle = pal.timber;
+            ctx.fillRect(-K(0.9), -K(11), K(1.8), K(11));
+            ctx.fillStyle = '#F5E6C8';
+            ctx.fillRect(K(0.8), -K(10), K(3), K(7.5));
+          }
+          ctx.restore();
+          ctx.fillStyle = '#0B0E14';
+          ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(11)), Math.round(K(4)), Math.round(K(4)));
+          ctx.fillStyle = pal.trim;
+          ctx.fillRect(Math.round(cx - K(1.2)), Math.round(cy - K(10.2)), Math.round(K(2.4)), Math.round(K(2.4)));
         }
-        ctx.restore();
-        ctx.fillStyle = '#0B0E14';
-        ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(11)), Math.round(K(4)), Math.round(K(4)));
-        ctx.fillStyle = pal.trim;
-        ctx.fillRect(Math.round(cx - K(1.2)), Math.round(cy - K(10.2)), Math.round(K(2.4)), Math.round(K(2.4)));
       }
 
       if (isNight) {
@@ -2142,13 +2776,16 @@ function renderArchitecturalStructure(
       ctx.arc(cx, cy - K(10), K(27), 0, Math.PI * 2);
       ctx.fill();
 
-      drawBakedSpecialLandmark(ctx, 'astral_spire', cx, cy, Math.round(K(50)), flamePhase);
+      const spireSz = Math.round(K(58));
+      if (!drawHdEnvSprite(ctx, 'struct_astral_spire', cx - spireSz * 0.5, cy - spireSz * 0.72, spireSz)) {
+        drawBakedSpecialLandmark(ctx, 'astral_spire', cx, cy, Math.round(K(50)), flamePhase);
 
-      // Floating Crown Prism
-      ctx.fillStyle = '#0B0E14';
-      ctx.fillRect(Math.round(cx - K(3)), Math.round(cy - K(29) + floatOff), Math.round(K(6)), Math.round(K(6)));
-      ctx.fillStyle = '#E9D5FF';
-      ctx.fillRect(Math.round(cx - K(1.8)), Math.round(cy - K(27.8) + floatOff), Math.round(K(3.6)), Math.round(K(3.6)));
+        // Floating Crown Prism fallback
+        ctx.fillStyle = '#0B0E14';
+        ctx.fillRect(Math.round(cx - K(3)), Math.round(cy - K(29) + floatOff), Math.round(K(6)), Math.round(K(6)));
+        ctx.fillStyle = '#E9D5FF';
+        ctx.fillRect(Math.round(cx - K(1.8)), Math.round(cy - K(27.8) + floatOff), Math.round(K(3.6)), Math.round(K(3.6)));
+      }
 
       if (!prefersReducedMotion) {
         for (let m = 0; m < 4; m++) {
@@ -2170,7 +2807,10 @@ function renderArchitecturalStructure(
       ctx.arc(cx, cy - K(6), K(26), 0, Math.PI * 2);
       ctx.fill();
 
-      drawBakedSpecialLandmark(ctx, 'pale_bastion', cx, cy, Math.round(K(52)), flamePhase);
+      const bastionSz = Math.round(K(58));
+      if (!drawHdEnvSprite(ctx, 'struct_pale_bastion', cx - bastionSz * 0.5, cy - bastionSz * 0.66, bastionSz)) {
+        drawBakedSpecialLandmark(ctx, 'pale_bastion', cx, cy, Math.round(K(52)), flamePhase);
+      }
       break;
     }
     case 'gates_tartarus': {
@@ -2185,7 +2825,10 @@ function renderArchitecturalStructure(
       ctx.arc(cx, cy - K(8), K(27), 0, Math.PI * 2);
       ctx.fill();
 
-      drawBakedSpecialLandmark(ctx, 'gates_tartarus', cx, cy, Math.round(K(52)), flamePhase);
+      const tartarusSz = Math.round(K(58));
+      if (!drawHdEnvSprite(ctx, 'struct_gates_tartarus', cx - tartarusSz * 0.5, cy - tartarusSz * 0.68, tartarusSz)) {
+        drawBakedSpecialLandmark(ctx, 'gates_tartarus', cx, cy, Math.round(K(52)), flamePhase);
+      }
       if (!prefersReducedMotion) {
         for (let e = 0; e < 3; e++) {
           const ph = (nowMs * 0.0015 + e * 0.33) % 1;
@@ -2197,7 +2840,10 @@ function renderArchitecturalStructure(
     }
     case 'colosseum': {
       drawStructureShadow(K(23), K(9.5), K(9));
-      drawBakedSpecialLandmark(ctx, 'colosseum', cx, cy, Math.round(K(52)), flamePhase);
+      const colosseumSz = Math.round(K(60));
+      if (!drawHdEnvSprite(ctx, 'struct_colosseum', cx - colosseumSz * 0.5, cy - colosseumSz * 0.64, colosseumSz)) {
+        drawBakedSpecialLandmark(ctx, 'colosseum', cx, cy, Math.round(K(52)), flamePhase);
+      }
       break;
     }
   }
@@ -2427,6 +3073,8 @@ export function OverworldCanvas({
   activePorts,
   isGreeceMap,
   isTownMap,
+  isPaleBastionRealm,
+  isAstralSpireRealm,
   onEnterPortal,
   onOpenZoneQuestModal,
   shrineCooldowns,
@@ -2448,6 +3096,8 @@ export function OverworldCanvas({
   const resolvedPorts = activePorts ?? WORLD_PORTS;
   const resolvedIsGreece = Boolean(isGreeceMap);
   const resolvedIsTown = Boolean(isTownMap);
+  const resolvedIsPaleBastion = Boolean(isPaleBastionRealm);
+  const resolvedIsAstralSpire = Boolean(isAstralSpireRealm);
   const mapCols = mapGrid[0]?.length ?? MAP_WIDTH;
   const mapRows = mapGrid.length || MAP_HEIGHT;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -2487,6 +3137,14 @@ export function OverworldCanvas({
   const pointerDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const dragLastRef = useRef<{ x: number; y: number; didDrag: boolean } | null>(null);
   const isDraggingRef = useRef(false);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    prevMidX: number;
+    prevMidY: number;
+  } | null>(null);
+  const hadMultiTouchRef = useRef(false);
   const hoveredInteractableRef = useRef<{ x: number; y: number } | null>(null);
   const [isHoveringInteractable, setIsHoveringInteractable] = useState(false);
 
@@ -2496,7 +3154,7 @@ export function OverworldCanvas({
     y: initialHeroCentroid.y + cameraPan.y - (viewport.height / cameraZoom) * 0.46,
   });
 
-  const mapIdentityKey = `${resolvedIsGreece}:${resolvedIsTown}:${mapCols}x${mapRows}`;
+  const mapIdentityKey = `${resolvedIsGreece}:${resolvedIsTown}:${resolvedIsPaleBastion}:${resolvedIsAstralSpire}:${mapCols}x${mapRows}`;
   const prevMapKeyRef = useRef<string>(mapIdentityKey);
 
   // Sync external position changes (e.g., Portal map swap, Town teleport, Ship sail, Shrine respawn, Slot load)
@@ -2572,6 +3230,8 @@ export function OverworldCanvas({
     activePorts: resolvedPorts,
     isGreeceMap: resolvedIsGreece,
     isTownMap: resolvedIsTown,
+    isPaleBastionRealm: resolvedIsPaleBastion,
+    isAstralSpireRealm: resolvedIsAstralSpire,
     hero,
     heroPos,
     setHeroPos,
@@ -2588,6 +3248,7 @@ export function OverworldCanvas({
     setHeroDir,
     timeOfDay,
     cameraZoom,
+    onChangeCameraZoom,
     cameraPan,
     onChangeCameraPan,
     onOpenTaweretGuide,
@@ -2625,6 +3286,8 @@ export function OverworldCanvas({
     activePorts: resolvedPorts,
     isGreeceMap: resolvedIsGreece,
     isTownMap: resolvedIsTown,
+    isPaleBastionRealm: resolvedIsPaleBastion,
+    isAstralSpireRealm: resolvedIsAstralSpire,
     hero,
     heroPos,
     setHeroPos,
@@ -2641,6 +3304,7 @@ export function OverworldCanvas({
     setHeroDir,
     timeOfDay,
     cameraZoom,
+    onChangeCameraZoom,
     cameraPan,
     onChangeCameraPan,
     onOpenTaweretGuide,
@@ -2738,7 +3402,11 @@ export function OverworldCanvas({
         const nearTownNpc = s.activeNodes
           .filter((n) => n.kind === 'npc' && n.townNpcRole && distTo(n.x, n.y) <= interactRadius)
           .sort((a, b) => distTo(a.x, a.y) - distTo(b.x, b.y))[0];
-        if (nearTownNpc && distTo(nearTownNpc.x, nearTownNpc.y) <= 2.8) {
+        if (
+          nearTownNpc &&
+          distTo(nearTownNpc.x, nearTownNpc.y) <=
+            (s.isPaleBastionRealm || s.isAstralSpireRealm ? 3.2 : 2.8)
+        ) {
           soundFx.playMerchantBell();
           s.onInteractTownNpc?.(nearTownNpc);
           return;
@@ -2963,7 +3631,15 @@ export function OverworldCanvas({
         heroVelRef.current = { vx: 0, vy: 0 };
         soundFx.playEncounter();
         s.onTriggerCombat(
-          auditEntityAtCoordinate(nearestMob, s.mapGrid, s.hero.tier, s.heroPos, s.hero.level, s.timeOfDay)
+          auditEntityAtCoordinate(
+            nearestMob,
+            s.mapGrid,
+            s.hero.tier,
+            s.heroPos,
+            s.hero.level,
+            s.timeOfDay,
+            { isAscended: Boolean(getEffectiveAscensionId(s.hero)) }
+          )
         );
       }
     };
@@ -3495,17 +4171,52 @@ export function OverworldCanvas({
               break;
           }
 
+          if (s.isPaleBastionRealm) {
+            baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#122E32' : '#D5CA82';
+          } else if (s.isAstralSpireRealm) {
+            baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#190F30' : '#4C4363';
+          } else if (cell.biome === 'ancient_greece') {
+            if (cell.tile === 'water' || cell.tile === 'port' || cell.tile === 'stepwell') {
+              baseFill = '#0D4A54';
+            } else if (cell.tile === 'forum') {
+              baseFill = '#DDE4EC';
+            } else if (cell.tile === 'road') {
+              baseFill = '#708498';
+            } else if (cell.tile === 'clay_ruin' || cell.tile === 'ziggurat') {
+              baseFill = '#1A5E63';
+            }
+          }
+
           ctx.fillStyle = baseFill;
           ctx.fill();
           const effectiveTerrainTile = getEffectiveGroundTile(cell.tile, s.hero.tier);
-          const hdTerrainPat = getHdTerrainPattern(effectiveTerrainTile, ctx);
+          const hdTerrainPat = s.isPaleBastionRealm
+            ? getHdTerrainPatternByKey(
+                cell.tile === 'water' || cell.tile === 'port'
+                  ? 'terrain_savathun_water'
+                  : 'terrain_savathun_flagstone',
+                ctx
+              )
+            : s.isAstralSpireRealm
+              ? getHdTerrainPatternByKey(
+                  cell.tile === 'water' || cell.tile === 'port'
+                    ? 'terrain_astral_void'
+                    : 'terrain_astral_flagstone',
+                  ctx
+                )
+              : getHdTerrainPattern(effectiveTerrainTile, ctx);
           if (hdTerrainPat) {
             ctx.save();
             ctx.imageSmoothingEnabled = true;
             if ('imageSmoothingQuality' in ctx) {
               ctx.imageSmoothingQuality = 'high';
             }
-            ctx.globalAlpha = cell.tile === 'road' ? 0.84 : 0.91;
+            ctx.globalAlpha =
+              s.isPaleBastionRealm || s.isAstralSpireRealm
+                ? 1.0
+                : cell.tile === 'road'
+                  ? 0.84
+                  : 0.91;
             if (
               terrainMatrix &&
               !syncedTerrainPatterns.has(hdTerrainPat) &&
@@ -3517,7 +4228,7 @@ export function OverworldCanvas({
             ctx.fillStyle = hdTerrainPat;
             ctx.fill();
             ctx.strokeStyle = hdTerrainPat;
-            ctx.lineWidth = 0.95;
+            ctx.lineWidth = s.isPaleBastionRealm || s.isAstralSpireRealm ? 0.55 : 0.95;
             ctx.stroke();
             ctx.restore();
           } else {
@@ -3710,7 +4421,9 @@ export function OverworldCanvas({
           s.activeNodes,
           s.shrineCooldowns,
           isNight,
-          Boolean(s.isTownMap)
+          Boolean(s.isTownMap),
+          Boolean(s.isPaleBastionRealm),
+          Boolean(s.isAstralSpireRealm)
         );
         const structShadow = getTileShadowAlpha(st.fog, st.dist) * 0.88;
         if (structShadow > 0) {
@@ -4081,6 +4794,8 @@ export function OverworldCanvas({
         y: number;
         sprite: SpriteKey;
         isWaystone?: boolean;
+        hdPropKey?: HdEnvPropKey;
+        hdPropSize?: number;
         badgeIcon: CanvasPixelBadgeKind;
         label: string;
         textColor: string;
@@ -4207,6 +4922,152 @@ export function OverworldCanvas({
                 auraColor: 'rgba(45, 212, 191, 0.24)',
               };
             }
+            if (n.townNpcRole === 'bastion_death_throne') {
+              const questDone = Boolean(
+                s.hero.paleBastionQuest?.completed ||
+                  s.hero.ascensionId ||
+                  s.hero.classAscensions?.[s.hero.archetype]
+              );
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'death_fourth_horseman' as SpriteKey,
+                isWaystone: false,
+                hdPropKey: 'bastion_death_throne' as HdEnvPropKey,
+                hdPropSize: 54,
+                badgeIcon: (questDone ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
+                label: 'Death · 4th Horseman',
+                textColor: '#F7F2C6',
+                borderColor: 'rgba(230, 220, 150, 0.98)',
+                auraColor: 'rgba(52, 211, 153, 0.36)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_altar') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'mage_t4_archmage') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'diamond' as CanvasPixelBadgeKind,
+                label: 'Pale Altar · Ascension',
+                textColor: '#5EEAD4',
+                borderColor: 'rgba(45, 212, 191, 0.96)',
+                auraColor: 'rgba(52, 211, 153, 0.34)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_wings') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'warrior_t4_centurion') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'shield' as CanvasPixelBadgeKind,
+                label: 'Stronghold Wings Hall',
+                textColor: '#E6DC96',
+                borderColor: 'rgba(52, 211, 153, 0.92)',
+                auraColor: 'rgba(230, 220, 150, 0.26)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_crafting') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'duelist_imperial_tactician') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'anvil' as CanvasPixelBadgeKind,
+                label: 'Affix Crafting Forge',
+                textColor: '#FDE68A',
+                borderColor: 'rgba(212, 162, 76, 0.95)',
+                auraColor: 'rgba(212, 162, 76, 0.28)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_training_dummy') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'warrior_t6_vanguard') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'sword' as CanvasPixelBadgeKind,
+                label: 'DPS Training Dummy',
+                textColor: '#FCA5A5',
+                borderColor: 'rgba(248, 113, 113, 0.95)',
+                auraColor: 'rgba(239, 68, 68, 0.3)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_war_pinnacle') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'warrior_t10_deicide') as SpriteKey,
+                isWaystone: false,
+                hdMobKey: 'immortal_war',
+                hdMobSize: 44,
+                badgeIcon: 'sword' as CanvasPixelBadgeKind,
+                label: 'War · 1st Horseman',
+                textColor: '#FDE68A',
+                borderColor: 'rgba(239, 68, 68, 0.98)',
+                auraColor: 'rgba(239, 68, 68, 0.38)',
+              };
+            }
+            if (n.townNpcRole === 'astral_aquarius') {
+              const spireQuestDone = Boolean(
+                s.hero.astralSpireQuest?.completed || (s.hero.gauntletHighestFloor ?? 0) >= 1
+              );
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t9_celestial' as SpriteKey,
+                isWaystone: false,
+                hdPropKey: 'astral_aquarius_leader' as HdEnvPropKey,
+                hdPropSize: 54,
+                badgeIcon: (spireQuestDone ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
+                label: 'Aquarius · Archive Keeper',
+                textColor: '#F3E8FF',
+                borderColor: 'rgba(192, 132, 252, 0.98)',
+                auraColor: 'rgba(168, 85, 247, 0.38)',
+              };
+            }
+            if (n.townNpcRole === 'astral_gauntlet') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t10_pangaean' as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'diamond' as CanvasPixelBadgeKind,
+                label: s.hero.gauntletActiveRun?.active
+                  ? `Shattered Gauntlet · F${s.hero.gauntletActiveRun.floor}`
+                  : 'Shattered Gauntlet Spire',
+                textColor: '#E9D5FF',
+                borderColor: 'rgba(168, 85, 247, 0.96)',
+                auraColor: 'rgba(168, 85, 247, 0.34)',
+              };
+            }
+            if (n.townNpcRole === 'astral_constellation') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t2_starreader' as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'scroll' as CanvasPixelBadgeKind,
+                label: 'Constellation Web',
+                textColor: '#F5D0FE',
+                borderColor: 'rgba(217, 70, 239, 0.94)',
+                auraColor: 'rgba(217, 70, 239, 0.3)',
+              };
+            }
+            if (n.townNpcRole === 'astral_rift_orrery') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t5_archon' as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'rift' as CanvasPixelBadgeKind,
+                label: 'Star-Rift Orrery',
+                textColor: '#DDD6FE',
+                borderColor: 'rgba(139, 92, 246, 0.94)',
+                auraColor: 'rgba(139, 92, 246, 0.3)',
+              };
+            }
             return {
               x: n.x,
               y: n.y,
@@ -4283,7 +5144,79 @@ export function OverworldCanvas({
             if (!inProximity) ctx.globalAlpha = 0.42;
             const cxPos = nCenter.x - camX;
             const cyPos = nCenter.y - camY;
-            if ('isWaystone' in npc && npc.isWaystone) {
+            const hdMobKey =
+              'hdMobKey' in npc && typeof npc.hdMobKey === 'string' ? npc.hdMobKey : null;
+            if (hdMobKey) {
+              const mobSz =
+                'hdMobSize' in npc && typeof npc.hdMobSize === 'number' ? npc.hdMobSize : 42;
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0045) * 0.22;
+              const warAura = ctx.createRadialGradient(cxPos, cyPos - 2, 2, cxPos, cyPos - 2, mobSz * 0.56);
+              warAura.addColorStop(0, `rgba(239, 68, 68, ${(0.42 * pulse).toFixed(2)})`);
+              warAura.addColorStop(0.55, `rgba(245, 158, 11, ${(0.24 * pulse).toFixed(2)})`);
+              warAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = warAura;
+              ctx.beginPath();
+              ctx.arc(cxPos, cyPos - 2, mobSz * 0.56, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.fillStyle = 'rgba(5, 8, 14, 0.52)';
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 10, mobSz * 0.36, mobSz * 0.14, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              const mobCanvas = getHdMobOrBossCanvas(hdMobKey);
+              if (mobCanvas) {
+                const prevSmooth = ctx.imageSmoothingEnabled;
+                ctx.imageSmoothingEnabled = true;
+                ctx.drawImage(
+                  mobCanvas,
+                  Math.round(cxPos - mobSz * 0.5),
+                  Math.round(cyPos - mobSz * 0.72 + npcBob),
+                  mobSz,
+                  mobSz
+                );
+                ctx.imageSmoothingEnabled = prevSmooth;
+              } else {
+                drawPixelSprite(
+                  ctx,
+                  npc.sprite,
+                  Math.round(nx + npcOffset),
+                  Math.round(ny + npcOffset + npcBob),
+                  npcSize
+                );
+              }
+            } else if ('hdPropKey' in npc && npc.hdPropKey) {
+              const propSz = ('hdPropSize' in npc && npc.hdPropSize) ? npc.hdPropSize : 50;
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
+              const throneAura = ctx.createRadialGradient(cxPos, cyPos - 2, 2, cxPos, cyPos - 2, propSz * 0.54);
+              if (s.isAstralSpireRealm) {
+                throneAura.addColorStop(0, `rgba(216, 180, 254, ${(0.38 * pulse).toFixed(2)})`);
+                throneAura.addColorStop(0.55, `rgba(147, 51, 234, ${(0.24 * pulse).toFixed(2)})`);
+              } else {
+                throneAura.addColorStop(0, `rgba(230, 220, 150, ${(0.34 * pulse).toFixed(2)})`);
+                throneAura.addColorStop(0.55, `rgba(52, 211, 153, ${(0.22 * pulse).toFixed(2)})`);
+              }
+              throneAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = throneAura;
+              ctx.beginPath();
+              ctx.arc(cxPos, cyPos - 2, propSz * 0.54, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.fillStyle = 'rgba(5, 8, 14, 0.48)';
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 10, propSz * 0.36, propSz * 0.14, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              if (!drawHdEnvSprite(ctx, npc.hdPropKey, cxPos - propSz * 0.5, cyPos - propSz * 0.68, propSz)) {
+                drawPixelSprite(
+                  ctx,
+                  npc.sprite,
+                  Math.round(nx + npcOffset),
+                  Math.round(ny + npcOffset + npcBob),
+                  npcSize
+                );
+              }
+            } else if ('isWaystone' in npc && npc.isWaystone) {
               const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0055) * 0.22;
               const floatY = s.prefersReducedMotion ? 0 : Math.sin(nowMs * 0.004) * 1.4;
               const halo = ctx.createRadialGradient(cxPos, cyPos - 3, 1, cxPos, cyPos - 3, 13);
@@ -4300,7 +5233,18 @@ export function OverworldCanvas({
               ctx.ellipse(cxPos, cyPos + 4.5, 9, 3, 0, 0, Math.PI * 2);
               ctx.stroke();
 
-              drawBakedSpecialLandmark(ctx, 'waystone', cxPos, cyPos + floatY * 0.45, 22, Math.floor(nowMs / 240) % 2);
+              const wsSz = 26;
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  'prop_waystone',
+                  cxPos - wsSz * 0.5,
+                  cyPos - wsSz * 0.66 + floatY * 0.45,
+                  wsSz
+                )
+              ) {
+                drawBakedSpecialLandmark(ctx, 'waystone', cxPos, cyPos + floatY * 0.45, 22, Math.floor(nowMs / 240) % 2);
+              }
             } else {
               ctx.fillStyle = inProximity ? npc.auraColor : 'rgba(0, 0, 0, 0.35)';
               ctx.beginPath();
@@ -4349,7 +5293,18 @@ export function OverworldCanvas({
               ctx.beginPath();
               ctx.ellipse(mx, my + 5, 11, 3.5, 0, 0, Math.PI * 2);
               ctx.fill();
-              drawBakedSpecialLandmark(ctx, 'merchant_wagon', mx - 2, my + bob, 22, Math.floor(nowMs / 240) % 2);
+              const wgSz = 26;
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  'prop_merchant_wagon',
+                  mx - 2 - wgSz * 0.5,
+                  my - wgSz * 0.62 + bob,
+                  wgSz
+                )
+              ) {
+                drawBakedSpecialLandmark(ctx, 'merchant_wagon', mx - 2, my + bob, 22, Math.floor(nowMs / 240) % 2);
+              }
               drawPixelSprite(
                 ctx,
                 'peddler_venetian_masquerade',
@@ -4389,7 +5344,18 @@ export function OverworldCanvas({
               ctx.beginPath();
               ctx.ellipse(cxPos, cyPos + 4.5, 11.5, 3.8, 0, 0, Math.PI * 2);
               ctx.stroke();
-              drawBakedSpecialLandmark(ctx, 'caravan_ambush', cxPos - 2, cyPos, 21, Math.floor(nowMs / 240) % 2);
+              const caSz = 25;
+              if (
+                !drawHdEnvSprite(
+                  ctx,
+                  'prop_merchant_wagon',
+                  cxPos - 2 - caSz * 0.5,
+                  cyPos - caSz * 0.62,
+                  caSz
+                )
+              ) {
+                drawBakedSpecialLandmark(ctx, 'caravan_ambush', cxPos - 2, cyPos, 21, Math.floor(nowMs / 240) % 2);
+              }
               drawPixelSprite(
                 ctx,
                 'celtic_woad_raider',
@@ -4534,8 +5500,15 @@ export function OverworldCanvas({
         const drawCy = mPos.y + motion.dy;
         const ey = drawCy - TILE_PX / 2 - camY;
 
-        const scaledTpl = scaleRoamingEntity(ent, s.hero.tier);
-        const displayLevel = ent.isRaid ? ent.level : (scaledTpl ? scaledTpl.level : ent.level);
+        const isAscendedCanvas = Boolean(getEffectiveAscensionId(s.hero));
+        const scaledTpl = scaleRoamingEntity(ent, s.hero.tier, { isAscended: isAscendedCanvas });
+        const displayLevel = ent.isRaid
+          ? isAscendedCanvas
+            ? Math.max(300, ent.level)
+            : ent.level
+          : scaledTpl
+            ? scaledTpl.level
+            : ent.level;
         const labelText = !inProximity
           ? ent.isRaid
             ? '??? ★'
@@ -4662,27 +5635,50 @@ export function OverworldCanvas({
         });
       }
 
-      // Portal Rift Overhead Badges
+      // Portal Rift Overhead Badges (single consolidated badge per portal so no double text layers occur)
       ctx.font = ELITE_BADGE_FONT;
       for (const st of visibleStructures) {
         if (st.cell.tile !== 'portal') continue;
         if (st.fog === 0) continue;
         if (st.dist > maxViewRadius) continue;
         const pNode = s.activeNodes.find((n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y);
+        if (s.isTownMap) continue;
+        if (pNode?.portalTheme === 'pale_bastion' || pNode?.portalTheme === 'astral_spire') continue;
+        const outerRealm = pNode?.outerRealmId ? OUTER_REALM_BY_ID[pNode.outerRealmId as OuterRealmId] : undefined;
         const inProx = st.dist <= proximityRadius;
-        const isHellPortal = pNode?.portalTheme === 'hell';
+        const isHellPortal = pNode?.portalTheme === 'hell' || outerRealm?.id === 'hell';
+        const isLockedRealm = Boolean(outerRealm) && s.hero.tier < 10;
+        const portalBadgeLabel = isHellPortal
+          ? s.hero.tier >= 10
+            ? 'Hell Portal: Beelzebub (∞)'
+            : 'Hell Realm (Locked T10)'
+          : outerRealm
+            ? isLockedRealm
+              ? `${outerRealm.name} (Locked T10)`
+              : outerRealm.name
+            : pNode?.portalTargetMap === 'world'
+              ? 'Return to Earth'
+              : 'Portal: Atlantis';
         drawFloatingPixelBadgeWithIcon(ctx, {
           cx: Math.round(st.center.x - camX),
           boxY: Math.round(st.center.y - camY - 26),
           boxH: 5.4,
-          label: isHellPortal
-            ? 'Hell Portal: Beelzebub (∞)'
-            : pNode?.portalTargetMap === 'world'
-              ? 'Return to Earth'
-              : 'Portal: Ancient Greece',
-          icon: 'rift',
-          iconPrimaryHex: isHellPortal ? (inProx ? '#FB923C' : '#EF4444') : inProx ? '#2DD4BF' : '#64748B',
-          iconHighlightHex: isHellPortal ? '#FEF08A' : '#ECFEFF',
+          label: portalBadgeLabel,
+          icon: isLockedRealm ? 'shield' : 'rift',
+          iconPrimaryHex: isHellPortal
+            ? inProx
+              ? '#FB923C'
+              : '#EF4444'
+            : outerRealm
+              ? outerRealm.primaryHex
+              : inProx
+                ? '#2DD4BF'
+                : '#64748B',
+          iconHighlightHex: isHellPortal
+            ? '#FEF08A'
+            : outerRealm
+              ? outerRealm.secondaryHex
+              : '#ECFEFF',
           bgColor: isHellPortal
             ? inProx
               ? 'rgba(69, 10, 10, 0.94)'
@@ -4694,10 +5690,24 @@ export function OverworldCanvas({
             ? inProx
               ? 'rgba(251, 146, 60, 0.95)'
               : 'rgba(220, 38, 38, 0.65)'
-            : inProx
-              ? 'rgba(45, 212, 191, 0.95)'
-              : 'rgba(100, 116, 139, 0.4)',
-          textColor: isHellPortal ? (inProx ? '#FEF08A' : '#FCA5A5') : inProx ? '#5EEAD4' : '#64748B',
+            : outerRealm
+              ? inProx
+                ? outerRealm.primaryHex
+                : outerRealm.glowHex
+              : inProx
+                ? 'rgba(45, 212, 191, 0.95)'
+                : 'rgba(100, 116, 139, 0.4)',
+          textColor: isHellPortal
+            ? inProx
+              ? '#FEF08A'
+              : '#FCA5A5'
+            : outerRealm
+              ? isLockedRealm
+                ? '#FDE68A'
+                : outerRealm.secondaryHex
+              : inProx
+                ? '#5EEAD4'
+                : '#64748B',
         });
       }
 
@@ -4744,10 +5754,14 @@ export function OverworldCanvas({
         const npcBob = s.prefersReducedMotion ? 0 : Math.floor(tick / 7) % 2 === 0 ? 0 : -1;
 
         ctx.font = ELITE_BADGE_FONT;
-        const spriteTopY = ny + npcOffset + npcBob;
+        const hasHdProp = 'hdPropKey' in npc && Boolean(npc.hdPropKey);
+        const propSz = 'hdPropSize' in npc && npc.hdPropSize ? npc.hdPropSize : 50;
+        const spriteTopY = hasHdProp
+          ? nCenter.y - camY - propSz * 0.68
+          : ny + npcOffset + npcBob;
         drawFloatingPixelBadgeWithIcon(ctx, {
           cx: Math.round(nCenter.x - camX),
-          boxY: Math.round(spriteTopY - 7),
+          boxY: Math.round(spriteTopY - (hasHdProp ? 4 : 7)),
           boxH: 5.2,
           label: inProximity ? npc.label : '???',
           icon: inProximity ? npc.badgeIcon : 'exclamation',
@@ -4811,14 +5825,81 @@ export function OverworldCanvas({
             cx: Math.round(st.center.x - camX),
             boxY: Math.round(st.center.y - camY - 25),
             boxH: 5.4,
-            label: 'Exit Town Gate',
+            label: s.isPaleBastionRealm
+              ? 'Return to Iceland'
+              : s.isAstralSpireRealm
+                ? 'Return to Japan'
+                : 'Exit Town Gate',
             icon: 'door',
-            iconPrimaryHex: '#5EEAD4',
-            iconHighlightHex: '#FDE68A',
-            bgColor: 'rgba(6, 20, 16, 0.94)',
-            borderColor: 'rgba(45, 212, 191, 0.95)',
-            textColor: '#99F6E4',
+            iconPrimaryHex: s.isPaleBastionRealm
+              ? '#E6DC96'
+              : s.isAstralSpireRealm
+                ? '#C084FC'
+                : '#5EEAD4',
+            iconHighlightHex: s.isPaleBastionRealm
+              ? '#34D399'
+              : s.isAstralSpireRealm
+                ? '#F3E8FF'
+                : '#FDE68A',
+            bgColor: s.isPaleBastionRealm
+              ? 'rgba(18, 22, 31, 0.94)'
+              : s.isAstralSpireRealm
+                ? 'rgba(20, 12, 38, 0.94)'
+                : 'rgba(6, 20, 16, 0.94)',
+            borderColor: s.isPaleBastionRealm
+              ? 'rgba(230, 220, 150, 0.92)'
+              : s.isAstralSpireRealm
+                ? 'rgba(168, 85, 247, 0.94)'
+                : 'rgba(45, 212, 191, 0.95)',
+            textColor: s.isPaleBastionRealm
+              ? '#F7F2C6'
+              : s.isAstralSpireRealm
+                ? '#F3E8FF'
+                : '#99F6E4',
           });
+        } else if (!s.isTownMap && st.cell.tile === 'portal') {
+          const pNode = s.activeNodes.find(
+            (n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y
+          );
+          if (pNode?.portalTheme === 'pale_bastion') {
+            const unlocked = s.hero.tier >= 10;
+            const inProx = st.dist <= proximityRadius;
+            drawFloatingPixelBadgeWithIcon(ctx, {
+              cx: Math.round(st.center.x - camX),
+              boxY: Math.round(st.center.y - camY - 28),
+              boxH: 5.4,
+              label: unlocked ? 'Pale Bastion Gate' : 'Pale Bastion (Locked T10)',
+              icon: unlocked ? 'diamond' : 'shield',
+              iconPrimaryHex: unlocked ? '#34D399' : '#F59E0B',
+              iconHighlightHex: unlocked ? '#F7F2C6' : '#FDE68A',
+              bgColor: inProx ? 'rgba(18, 22, 31, 0.95)' : 'rgba(12, 15, 22, 0.84)',
+              borderColor: unlocked
+                ? inProx
+                  ? 'rgba(230, 220, 150, 0.95)'
+                  : 'rgba(52, 211, 153, 0.65)'
+                : 'rgba(245, 158, 11, 0.78)',
+              textColor: unlocked ? '#F7F2C6' : '#FDE68A',
+            });
+          } else if (pNode?.portalTheme === 'astral_spire') {
+            const unlocked = s.hero.tier >= 10;
+            const inProx = st.dist <= proximityRadius;
+            drawFloatingPixelBadgeWithIcon(ctx, {
+              cx: Math.round(st.center.x - camX),
+              boxY: Math.round(st.center.y - camY - 28),
+              boxH: 5.4,
+              label: unlocked ? 'Astral Spire Gate' : 'Astral Spire (Locked T10)',
+              icon: unlocked ? 'diamond' : 'shield',
+              iconPrimaryHex: unlocked ? '#C084FC' : '#F59E0B',
+              iconHighlightHex: unlocked ? '#F3E8FF' : '#FDE68A',
+              bgColor: inProx ? 'rgba(20, 12, 38, 0.95)' : 'rgba(12, 8, 24, 0.84)',
+              borderColor: unlocked
+                ? inProx
+                  ? 'rgba(192, 132, 252, 0.96)'
+                  : 'rgba(168, 85, 247, 0.65)'
+                : 'rgba(245, 158, 11, 0.78)',
+              textColor: unlocked ? '#F3E8FF' : '#FDE68A',
+            });
+          }
         }
       }
 
@@ -4880,7 +5961,15 @@ export function OverworldCanvas({
       ctx.restore();
 
       // PASS 7: Atmospheric Day / Night Lighting Overlay
-      if (isNight) {
+      if (s.isPaleBastionRealm) {
+        // Soft Savathûn Throne World lucent-gold & sulfur atmospheric haze
+        ctx.fillStyle = 'rgba(22, 32, 28, 0.14)';
+        ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
+      } else if (s.isAstralSpireRealm) {
+        // Astral Archive purple nebula & starlit stone atmospheric veil
+        ctx.fillStyle = 'rgba(26, 12, 48, 0.14)';
+        ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
+      } else if (isNight) {
         const isBloodMoonNight = Boolean(s.activeWeather?.nightOnly);
         // Moonlit atmospheric filter over the overworld map & explored terrain (crimson-shifted during Blood Moon)
         ctx.fillStyle = isBloodMoonNight
@@ -5087,9 +6176,43 @@ export function OverworldCanvas({
           },
         };
       }
-      const tappedTownNpc = s.activeNodes.find(
-        (n) => n.kind === 'npc' && Boolean(n.townNpcRole) && isHitTileOrSprite(n.x, n.y)
-      );
+      const tappedTownNpc = s.activeNodes.find((n) => {
+        if (n.kind !== 'npc' || !n.townNpcRole) return false;
+        if (isHitTileOrSprite(n.x, n.y)) return true;
+        // Also allow tapping directly onto dedicated Pale Bastion building roofs or Throne Keep
+        if (s.isPaleBastionRealm) {
+          if (n.townNpcRole === 'bastion_wings' && isHitTileOrSprite(6, 6, 30, 42, 22)) return true;
+          if (n.townNpcRole === 'bastion_crafting' && isHitTileOrSprite(17, 6, 30, 42, 22)) return true;
+          if (n.townNpcRole === 'bastion_altar' && isHitTileOrSprite(12, 9, 30, 42, 22)) return true;
+          if (n.townNpcRole === 'bastion_training_dummy' && isHitTileOrSprite(9, 7, 26, 34, 18)) return true;
+          if (n.townNpcRole === 'bastion_war_pinnacle' && isHitTileOrSprite(15, 7, 26, 34, 18)) return true;
+          if (
+            n.townNpcRole === 'bastion_death_throne' &&
+            (isHitTileOrSprite(12, 5, 28, 36, 20) || isHitTileOrSprite(12, 3, 34, 46, 24))
+          ) {
+            return true;
+          }
+        }
+        // Also allow tapping directly onto Astral Archive structures or Aquarius dais
+        if (s.isAstralSpireRealm) {
+          if (n.townNpcRole === 'astral_constellation' && isHitTileOrSprite(6, 6, 30, 42, 22)) {
+            return true;
+          }
+          if (n.townNpcRole === 'astral_rift_orrery' && isHitTileOrSprite(17, 6, 30, 42, 22)) {
+            return true;
+          }
+          if (n.townNpcRole === 'astral_gauntlet' && isHitTileOrSprite(12, 9, 30, 42, 22)) {
+            return true;
+          }
+          if (
+            n.townNpcRole === 'astral_aquarius' &&
+            (isHitTileOrSprite(12, 5, 28, 36, 20) || isHitTileOrSprite(12, 3, 34, 46, 24))
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
       if (tappedTownNpc) {
         return {
           tx,
@@ -5397,7 +6520,8 @@ export function OverworldCanvas({
                 s.hero.tier,
                 s.heroPos,
                 s.hero.level,
-                s.timeOfDay
+                s.timeOfDay,
+                { isAscended: Boolean(getEffectiveAscensionId(s.hero)) }
               )
             );
           },
@@ -5610,21 +6734,91 @@ export function OverworldCanvas({
     }
   };
 
+  const beginPinchFromActivePointers = () => {
+    const pts = Array.from(activePointersRef.current.values());
+    if (pts.length < 2) return;
+    const [p1, p2] = pts;
+    const startDist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+    pinchRef.current = {
+      startDist,
+      startZoom: stateRef.current.cameraZoom,
+      prevMidX: (p1.x + p2.x) / 2,
+      prevMidY: (p1.y + p2.y) / 2,
+    };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (isModalOpen) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    pointerDownRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
-    dragLastRef.current = { x: e.clientX, y: e.clientY, didDrag: false };
-    isDraggingRef.current = false;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // Ignore
     }
+
+    if (activePointersRef.current.size >= 2) {
+      hadMultiTouchRef.current = true;
+      pointerDownRef.current = null;
+      dragLastRef.current = null;
+      isDraggingRef.current = false;
+      hoveredInteractableRef.current = null;
+      if (isHoveringInteractable) setIsHoveringInteractable(false);
+      beginPinchFromActivePointers();
+      return;
+    }
+
+    pinchRef.current = null;
+    pointerDownRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+    dragLastRef.current = { x: e.clientX, y: e.clientY, didDrag: false };
+    isDraggingRef.current = false;
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (isModalOpen) return;
+
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (activePointersRef.current.size >= 2) {
+      hadMultiTouchRef.current = true;
+      if (!pinchRef.current) {
+        beginPinchFromActivePointers();
+      }
+      const pts = Array.from(activePointersRef.current.values());
+      const pinch = pinchRef.current;
+      if (pts.length >= 2 && pinch) {
+        const [p1, p2] = pts;
+        const curDist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+        const scale = curDist / pinch.startDist;
+        const nextZoom = Math.max(
+          MIN_OVERWORLD_ZOOM,
+          Math.min(MAX_OVERWORLD_ZOOM, Math.round(pinch.startZoom * scale * 100) / 100)
+        );
+        onChangeCameraZoom(nextZoom);
+
+        const midX = (p1.x + p2.x) / 2;
+        const midY = (p1.y + p2.y) / 2;
+        const dxScreen = midX - pinch.prevMidX;
+        const dyScreen = midY - pinch.prevMidY;
+        pinch.prevMidX = midX;
+        pinch.prevMidY = midY;
+        if (Math.abs(dxScreen) > 0.01 || Math.abs(dyScreen) > 0.01) {
+          const canvas = canvasRef.current;
+          const rect = canvas?.getBoundingClientRect();
+          const scaleX = rect && rect.width > 0 ? viewport.width / rect.width : 1;
+          const scaleY = rect && rect.height > 0 ? viewport.height / rect.height : 1;
+          const worldDx = -(dxScreen * scaleX) / nextZoom;
+          const worldDy = -(dyScreen * scaleY) / nextZoom;
+          onChangeCameraPan((prev) =>
+            clampCameraPan({ x: prev.x + worldDx, y: prev.y + worldDy }, heroPos, mapCols, mapRows)
+          );
+        }
+      }
+      return;
+    }
+
     if (pointerDownRef.current && dragLastRef.current) {
       const totalDist = Math.hypot(
         e.clientX - pointerDownRef.current.x,
@@ -5643,8 +6837,9 @@ export function OverworldCanvas({
         const rect = canvas?.getBoundingClientRect();
         const scaleX = rect && rect.width > 0 ? viewport.width / rect.width : 1;
         const scaleY = rect && rect.height > 0 ? viewport.height / rect.height : 1;
-        const worldDx = -(dxScreen * scaleX) / cameraZoom;
-        const worldDy = -(dyScreen * scaleY) / cameraZoom;
+        const activeZoom = stateRef.current.cameraZoom;
+        const worldDx = -(dxScreen * scaleX) / activeZoom;
+        const worldDy = -(dyScreen * scaleY) / activeZoom;
         onChangeCameraPan((prev) =>
           clampCameraPan({ x: prev.x + worldDx, y: prev.y + worldDy }, heroPos, mapCols, mapRows)
         );
@@ -5665,8 +6860,7 @@ export function OverworldCanvas({
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    isDraggingRef.current = false;
+  const cleanupEndedPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -5674,13 +6868,34 @@ export function OverworldCanvas({
     } catch {
       // Ignore
     }
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    cleanupEndedPointer(e);
+    isDraggingRef.current = false;
     if (isModalOpen) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    if (activePointersRef.current.size === 1 && hadMultiTouchRef.current) {
+      const rem = Array.from(activePointersRef.current.values())[0];
+      pointerDownRef.current = { x: rem.x, y: rem.y, time: Date.now() };
+      dragLastRef.current = { x: rem.x, y: rem.y, didDrag: true };
+      return;
+    }
+
     const start = pointerDownRef.current;
     const wasDrag = dragLastRef.current?.didDrag ?? false;
+    const wasMultiTouch = hadMultiTouchRef.current;
     pointerDownRef.current = null;
     dragLastRef.current = null;
-    if (wasDrag) return;
+    if (activePointersRef.current.size === 0) {
+      hadMultiTouchRef.current = false;
+    }
+    if (wasDrag || wasMultiTouch) return;
     if (start) {
       const dragDist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
       if (dragDist > 10) return;
@@ -5689,18 +6904,15 @@ export function OverworldCanvas({
   };
 
   const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    cleanupEndedPointer(e);
     isDraggingRef.current = false;
-    pointerDownRef.current = null;
-    dragLastRef.current = null;
+    if (activePointersRef.current.size === 0) {
+      hadMultiTouchRef.current = false;
+      pointerDownRef.current = null;
+      dragLastRef.current = null;
+    }
     hoveredInteractableRef.current = null;
     if (isHoveringInteractable) setIsHoveringInteractable(false);
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // Ignore
-    }
   };
 
   const handlePointerLeave = () => {
@@ -5708,14 +6920,39 @@ export function OverworldCanvas({
     if (isHoveringInteractable) setIsHoveringInteractable(false);
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (isModalOpen) return;
-    const delta = e.deltaY < 0 ? 0.14 : -0.14;
-    onChangeCameraZoom((prev) => {
-      const next = Math.round((prev + delta) * 100) / 100;
-      return Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, next));
-    });
-  };
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      const s = stateRef.current;
+      if (s.isModalOpen) return;
+      e.preventDefault();
+      s.onChangeCameraZoom((prev) => {
+        const next = e.ctrlKey
+          ? Math.round(prev * Math.exp(-e.deltaY * 0.01) * 100) / 100
+          : Math.round((prev + (e.deltaY < 0 ? 0.14 : -0.14)) * 100) / 100;
+        return Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, next));
+      });
+    };
+    const onTouchMoveMulti = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+      }
+    };
+    const onGesturePrevent = (e: Event) => {
+      e.preventDefault();
+    };
+    canvas.addEventListener('wheel', onNativeWheel, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMoveMulti, { passive: false });
+    canvas.addEventListener('gesturestart', onGesturePrevent, { passive: false });
+    canvas.addEventListener('gesturechange', onGesturePrevent, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', onNativeWheel);
+      canvas.removeEventListener('touchmove', onTouchMoveMulti);
+      canvas.removeEventListener('gesturestart', onGesturePrevent);
+      canvas.removeEventListener('gesturechange', onGesturePrevent);
+    };
+  }, []);
 
   return (
     <div ref={containerRef} className="w-full h-full relative overflow-hidden bg-[#000000]">
@@ -5728,7 +6965,6 @@ export function OverworldCanvas({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
-        onWheel={handleWheel}
         style={{ touchAction: 'none' }}
         className={`w-full h-full block select-none ${
           isHoveringInteractable

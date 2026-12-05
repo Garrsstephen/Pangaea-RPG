@@ -1,4 +1,5 @@
 import { ENEMY_BESTIARY, EnemyTemplate } from '../data/combatData';
+import { IMMORTAL_ENCOUNTERS, isImmortalEnemyId } from '../data/realmImmortalData';
 import {
   BIOMES,
   BiomeId,
@@ -201,7 +202,6 @@ export function rollVerifiedMobAtTile(
       : allBiomeEnemies;
   const biomeEnemies = dayFilteredEnemies.length > 0 ? dayFilteredEnemies : allBiomeEnemies;
 
-  // Strict tier window check: never pick an enemy template above the zone's maxTier
   const tierValidBiomeEnemies = biomeEnemies.filter(
     (e) => e.tier >= ctx.zoneMinTier && e.tier <= ctx.zoneMaxTier
   );
@@ -209,7 +209,12 @@ export function rollVerifiedMobAtTile(
     tierValidBiomeEnemies.length > 0
       ? tierValidBiomeEnemies
       : biomeEnemies.filter((e) => e.tier <= ctx.zoneMaxTier);
-  const basePool = cappedPool.length > 0 ? cappedPool : biomeEnemies;
+  const basePool =
+    cappedPool.length > 0
+      ? cappedPool
+      : biomeEnemies.length > 0
+        ? biomeEnemies
+        : Object.values(ENEMY_BESTIARY).filter((e) => !e.isBoss);
 
   // Strict spatial habitat filtering:
   // Coastal / aquatic / mer-folk / deep-sea entities NEVER spawn on non-coastal inland tiles.
@@ -437,6 +442,7 @@ export function rollCoastalHippocampusSpawn(
     minHeroDist?: number;
     maxHeroDist?: number;
     emergedAtMs?: number;
+    isAscended?: boolean;
   }
 ): RoamingEntity | null {
   const tpl = ENEMY_BESTIARY['hippocampus_boss'];
@@ -452,8 +458,9 @@ export function rollCoastalHippocampusSpawn(
   if (!pick) return null;
 
   const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
-  const scaledTier =
-    clampedHeroTier >= pick.zoneMinTier && clampedHeroTier <= pick.zoneMaxTier
+  const scaledTier = options?.isAscended
+    ? 12
+    : clampedHeroTier >= pick.zoneMinTier && clampedHeroTier <= pick.zoneMaxTier
       ? clampedHeroTier
       : pick.biome === tpl.biome
         ? Math.max(pick.zoneMinTier, Math.min(pick.zoneMaxTier, tpl.tier))
@@ -461,10 +468,12 @@ export function rollCoastalHippocampusSpawn(
 
   const { minLevel, maxLevel } = getTierLevelBounds(scaledTier);
   const levelSpan = Math.max(1, maxLevel - minLevel);
-  const scaledLevel = Math.min(
-    maxLevel,
-    Math.max(minLevel, minLevel + Math.floor(levelSpan * 0.35) + Math.floor(rng() * Math.max(1, Math.floor(levelSpan * 0.5))))
-  );
+  const scaledLevel = options?.isAscended
+    ? 300
+    : Math.min(
+        maxLevel,
+        Math.max(minLevel, minLevel + Math.floor(levelSpan * 0.35) + Math.floor(rng() * Math.max(1, Math.floor(levelSpan * 0.5))))
+      );
 
   return {
     id: `boss-hippocampus-${pick.biome}-${pick.x}-${pick.y}`,
@@ -497,10 +506,21 @@ export function auditEntityAtCoordinate(
   heroTier = 1,
   heroPos: { x: number; y: number } | null = null,
   heroLevel?: number,
-  timeOfDay: 'day' | 'night' = 'day'
+  timeOfDay: 'day' | 'night' = 'day',
+  options?: { isAscended?: boolean }
 ): RoamingEntity {
   const ctx = auditTerrainContext(mapGrid, entity.x, entity.y, heroPos);
+  const isAscended = Boolean(options?.isAscended);
   if (entity.isRaid || entity.isBossRuneSpawn || entity.isDungeonEncounter || entity.isWorldEvent) {
+    if (isAscended && entity.tier < 12) {
+      return {
+        ...entity,
+        terrainTile: entity.terrainTile ?? ctx.tile,
+        tier: 12,
+        level: Math.max(300, entity.level),
+        ...(entity.isRaid ? { raidTier: 12 } : {}),
+      };
+    }
     return { ...entity, terrainTile: entity.terrainTile ?? ctx.tile };
   }
 
@@ -524,9 +544,11 @@ export function auditEntityAtCoordinate(
       }
     }
     const zone = BIOMES[targetCtx.biome];
-    const cappedTier = Math.max(zone.minTier, Math.min(zone.maxTier, entity.tier));
+    const cappedTier = isAscended
+      ? 12
+      : Math.max(zone.minTier, Math.min(zone.maxTier, entity.tier));
     const { minLevel, maxLevel } = getTierLevelBounds(cappedTier);
-    const cappedLevel = Math.max(minLevel, Math.min(maxLevel, entity.level));
+    const cappedLevel = isAscended ? 300 : Math.max(minLevel, Math.min(maxLevel, entity.level));
     return {
       ...entity,
       x: targetCtx.x,
@@ -544,18 +566,29 @@ export function auditEntityAtCoordinate(
     );
     const expectedBiome = node?.biome ?? ctx.biome;
     const zone = BIOMES[expectedBiome];
+    const immortalDef = isImmortalEnemyId(entity.enemyId)
+      ? IMMORTAL_ENCOUNTERS[entity.enemyId]
+      : null;
     const tpl = ENEMY_BESTIARY[entity.enemyId];
     const greeceIsland =
       expectedBiome === 'ancient_greece' ? getGreeceIslandAt(entity.x, entity.y) : null;
-    const cappedTier = greeceIsland
-      ? Math.max(1, Math.min(10, tpl?.tier ?? greeceIsland.tier))
-      : Math.max(zone.minTier, Math.min(zone.maxTier, tpl?.tier ?? entity.tier));
+    const cappedTier = isAscended
+      ? 12
+      : immortalDef
+        ? immortalDef.tier
+        : greeceIsland
+          ? Math.max(1, Math.min(10, tpl?.tier ?? greeceIsland.tier))
+          : Math.max(zone.minTier, Math.min(zone.maxTier, tpl?.tier ?? entity.tier));
     const { minLevel, maxLevel } = getTierLevelBounds(cappedTier);
-    const cappedLevel = Math.max(minLevel, Math.min(maxLevel, entity.level));
+    const cappedLevel = isAscended
+      ? Math.max(300, immortalDef ? immortalDef.level + 35 : 300)
+      : immortalDef
+        ? immortalDef.level
+        : Math.max(minLevel, Math.min(maxLevel, entity.level));
     return {
       ...entity,
-      biome: expectedBiome,
-      terrainTile: ctx.tile,
+      biome: immortalDef ? immortalDef.biome : expectedBiome,
+      terrainTile: entity.terrainTile ?? ctx.tile,
       tier: cappedTier,
       level: cappedLevel,
     };

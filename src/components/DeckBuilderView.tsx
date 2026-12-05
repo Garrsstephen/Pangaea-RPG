@@ -49,6 +49,7 @@ interface DeckBuilderViewProps {
 
 const BIOME_ORDER: BiomeId[] = [
   'uk',
+  'iceland',
   'greenland',
   'scandinavia',
   'europe',

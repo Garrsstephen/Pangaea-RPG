@@ -79,7 +79,7 @@ interface ItemSheetSpec {
 
 const ITEM_SHEETS: readonly ItemSheetSpec[] = [
   {
-    url: '/src/assets/images/item_sheet_weapons_1_1795795941942.jpg',
+    url: '/src/assets/images/item_sheet_weapons_1_1795795941942.webp',
     slots: [
       { kind: 'single', key: 'base_khopesh' },
       { kind: 'single', key: 'base_cleaver' },
@@ -93,7 +93,7 @@ const ITEM_SHEETS: readonly ItemSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/item_sheet_armor_shields_1795795943644.jpg',
+    url: '/src/assets/images/item_sheet_armor_shields_1795795943644.webp',
     slots: [
       { kind: 'single', key: 'base_buckler' },
       { kind: 'single', key: 'base_tower_shield' },
@@ -107,7 +107,7 @@ const ITEM_SHEETS: readonly ItemSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/item_sheet_consumables_relics_1795795945381.jpg',
+    url: '/src/assets/images/item_sheet_consumables_relics_1795795945381.webp',
     slots: [
       { kind: 'single', key: 'base_health_potion' },
       { kind: 'single', key: 'base_mana_potion' },
@@ -121,7 +121,7 @@ const ITEM_SHEETS: readonly ItemSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/item_sheet_accessories_crowns_1795795945260.jpg',
+    url: '/src/assets/images/item_sheet_accessories_crowns_1795795945260.webp',
     slots: [
       { kind: 'single', key: 'base_scarab_amulet' },
       { kind: 'single', key: 'base_astrolabe_amulet' },
@@ -135,7 +135,7 @@ const ITEM_SHEETS: readonly ItemSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/relics_greece_items_sheet_1795973297468.jpg',
+    url: '/src/assets/images/relics_greece_items_sheet_1795973297468.webp',
     slots: [
       { kind: 'single', key: 'tablet_uruk_flood_ward' },
       { kind: 'single', key: 'macuahuitl_fifth_sun' },
@@ -149,7 +149,7 @@ const ITEM_SHEETS: readonly ItemSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/item_sheet_bows_quivers_crossbows_1796156770460.jpg',
+    url: '/src/assets/images/item_sheet_bows_quivers_crossbows_1796156770460.webp',
     slots: [
       { kind: 'single', key: 'base_hunter_bow' },
       { kind: 'single', key: 'base_war_bow' },
