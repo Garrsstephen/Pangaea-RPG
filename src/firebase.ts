@@ -1,129 +1,19 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import {
-  doc,
-  getDocFromServer,
-  getFirestore,
-  initializeFirestore,
-  type Firestore,
-  type FirestoreSettings,
-} from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { initializeApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+const firebaseConfig = {
+  apiKey: "AIzaSyDaEquQnY2pwCnCy55iEtnW8mwJMVu8VDQ",
+  authDomain: "pangaea-rpg.firebaseapp.com",
+  projectId: "pangaea-rpg",
+  storageBucket: "pangaea-rpg.firebasestorage.app",
+  messagingSenderId: "765162253777",
+  appId: "1:765162253777:web:d01cbb8c9da4642b7144f0",
+  measurementId: "G-H89V1JDTZE",
+};
 
-function createFirestoreDb(): Firestore {
-  const settings = {
-    experimentalForceLongPolling: true,
-    experimentalLongPollingOptions: { timeoutSeconds: 10 },
-    useFetchStreams: true,
-    ignoreUndefinedProperties: true,
-  } as FirestoreSettings;
+const app = initializeApp(firebaseConfig);
 
-  try {
-    return initializeFirestore(
-      app,
-      settings,
-      firebaseConfig.firestoreDatabaseId
-    );
-  } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-  }
-}
-
-export const db = createFirestoreDb();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null
-): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) ?? [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
-
-async function isFirestoreEndpointReachable(): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return false;
-  }
-  if (typeof fetch !== 'function') {
-    return true;
-  }
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3000);
-  try {
-    const response = await fetch('https://firestore.googleapis.com/$discovery/rest?version=v1', {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    void response.body?.cancel();
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-async function testConnection(): Promise<void> {
-  const reachable = await isFirestoreEndpointReachable();
-  if (!reachable) {
-    return;
-  }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();
+export const db = getFirestore(app);

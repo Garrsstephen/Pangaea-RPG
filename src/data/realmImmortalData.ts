@@ -38,7 +38,8 @@ export type ImmortalId =
   | 'immortal_krampus'
   | 'immortal_quetzalcoatl'
   | 'immortal_shiva'
-  | 'immortal_sun_wukong';
+  | 'immortal_sun_wukong'
+  | 'immortal_thor';
 
 export interface OuterRealmDef {
   id: OuterRealmId;
@@ -96,12 +97,276 @@ export interface ImmortalSkillSpec {
   critDmgMarkPct?: number;
   stripBuff?: boolean;
   isEnrageWipe?: boolean;
+  isTelegraphedHeavy?: boolean;
+  telegraphWarning?: string;
+  /** Bonus multiplier dealt to hero Wards/Shields on Tank-Buster impact (e.g. 2.25x) */
+  wardShredMult?: number;
+  /** Applies N stacks of Armor Fracture (-12% DEF & -5% passive DR cap per stack, max 5) */
+  appliesArmorFracture?: number;
+  /** Realm God raises a reactive stance countered by Armor Break / Cursed / Dispel / Stagger */
+  triggersReactiveStance?: 'aegis_bulwark' | 'power_surge';
+  /** Applies 2-turn Doom Hex countdown on hero (detonates unless cleansed or guarded) */
+  appliesDoomHex?: boolean;
   description: string;
+}
+
+export interface ImmortalPhaseState {
+  phase: 1 | 2 | 3;
+  remainingStabilityPct: number;
+  title: string;
+  atkMult: number;
+  spdBonus: number;
+  nextThresholdPct: 70 | 35 | null;
+}
+
+/**
+ * Resolves deterministic 3-phase Immortal state based on remaining Seal Stability
+ * (mirroring 70% and 35% HP phase transitions for infinite-HP Realm Immortals).
+ */
+export function resolveImmortalSealPhase(
+  damageDealt: number,
+  sealDamageThreshold: number
+): ImmortalPhaseState {
+  const safeThreshold = Math.max(1, sealDamageThreshold);
+  const pctProgress = Math.min(100, Math.max(0, (damageDealt / safeThreshold) * 100));
+  const remainingStabilityPct = Math.max(0, Math.round(100 - pctProgress));
+  if (remainingStabilityPct <= 35) {
+    return {
+      phase: 3,
+      remainingStabilityPct,
+      title: 'Phase III · 35% Immortal Overdrive',
+      atkMult: 1.32,
+      spdBonus: 10,
+      nextThresholdPct: null,
+    };
+  }
+  if (remainingStabilityPct <= 70) {
+    return {
+      phase: 2,
+      remainingStabilityPct,
+      title: 'Phase II · 70% Aegis Surge',
+      atkMult: 1.15,
+      spdBonus: 5,
+      nextThresholdPct: 35,
+    };
+  }
+  return {
+    phase: 1,
+    remainingStabilityPct,
+    title: 'Phase I · Trial Awakening',
+    atkMult: 1.0,
+    spdBonus: 0,
+    nextThresholdPct: 70,
+  };
+}
+
+export const DAMAGE_PUSH_ULT_MIN_TURNS = 3;
+export const DAMAGE_PUSH_ULT_MAX_TURNS = 14;
+export const DAMAGE_PUSH_ULT_MIN_DAMAGE = 100_000;
+export const DAMAGE_PUSH_ULT_MAX_DAMAGE = 30_000_000;
+export const DAMAGE_PUSH_ULT_MIN_HP_PCT = 50;
+export const DAMAGE_PUSH_ULT_MAX_HP_PCT = 100;
+
+export interface DamagePushEscalationState {
+  turnMultiplier: number;
+  damageMultiplier: number;
+  totalMultiplier: number;
+  escalationPct: number;
+  escalationTier: number;
+}
+
+export interface DamagePushUltimateState {
+  turnsSinceLastUlt: number;
+  damageSinceLastUlt: number;
+  nextTurnThreshold: number;
+  nextDamageThreshold: number;
+  ultimatesTriggered: number;
+  lastTriggerReason: 'turns' | 'damage' | null;
+  lastHpPctRolled: number | null;
+}
+
+/**
+ * Uncapped Damage-Push Trial boss escalation:
+ * Every single turn AND every point of damage inflicted on the boss scales the boss's
+ * outgoing damage higher across early, mid, and multi-million endgame damage pushes.
+ */
+export function computeDamagePushEscalation(
+  turnsElapsed: number,
+  totalDamageInflicted: number
+): DamagePushEscalationState {
+  const safeTurns = Math.max(0, turnsElapsed);
+  const safeDmg = Math.max(0, totalDamageInflicted);
+  // Every turn taken increases boss damage: +12% linear per turn + gentle superlinear ramp
+  const turnBonus = safeTurns * 0.12 + Math.pow(safeTurns, 1.42) * 0.0085;
+  // Every chunk of damage inflicted ramps boss fury smoothly from 10k through 30M+
+  const dmgUnits = safeDmg / 100_000;
+  const damageBonus =
+    safeDmg > 0
+      ? Math.log10(1 + safeDmg / 10_000) * 0.18 + Math.sqrt(dmgUnits) * 0.14
+      : 0;
+  const turnMultiplier = Number((1 + turnBonus).toFixed(3));
+  const damageMultiplier = Number((1 + damageBonus).toFixed(3));
+  const totalMultiplier = Number(
+    (1 + turnBonus + damageBonus + turnBonus * damageBonus * 0.25).toFixed(3)
+  );
+  const escalationPct = Math.round((totalMultiplier - 1) * 100);
+  const escalationTier = Math.max(
+    1,
+    1 + Math.floor(Math.log2(Math.max(1, totalMultiplier)) * 2.2)
+  );
+  return {
+    turnMultiplier,
+    damageMultiplier,
+    totalMultiplier,
+    escalationPct,
+    escalationTier,
+  };
+}
+
+/**
+ * Rolls the next Boss Ultimate triggers for an uncapped Damage-Push Trial:
+ * - Between 3 and 14 boss turns since last ultimate, OR
+ * - Between 100,000 and 30,000,000 damage inflicted since last ultimate (log-uniform).
+ */
+export function rollNextDamagePushUltimateThresholds(): {
+  nextTurnThreshold: number;
+  nextDamageThreshold: number;
+} {
+  const nextTurnThreshold =
+    DAMAGE_PUSH_ULT_MIN_TURNS +
+    Math.floor(
+      Math.random() * (DAMAGE_PUSH_ULT_MAX_TURNS - DAMAGE_PUSH_ULT_MIN_TURNS + 1)
+    );
+  const logMin = Math.log(DAMAGE_PUSH_ULT_MIN_DAMAGE);
+  const logMax = Math.log(DAMAGE_PUSH_ULT_MAX_DAMAGE);
+  const rawDmg = Math.exp(logMin + Math.random() * (logMax - logMin));
+  const nextDamageThreshold = Math.max(
+    DAMAGE_PUSH_ULT_MIN_DAMAGE,
+    Math.min(DAMAGE_PUSH_ULT_MAX_DAMAGE, Math.round(rawDmg / 10_000) * 10_000)
+  );
+  return { nextTurnThreshold, nextDamageThreshold };
+}
+
+export function createInitialDamagePushUltimateState(): DamagePushUltimateState {
+  const { nextTurnThreshold, nextDamageThreshold } = rollNextDamagePushUltimateThresholds();
+  return {
+    turnsSinceLastUlt: 0,
+    damageSinceLastUlt: 0,
+    nextTurnThreshold,
+    nextDamageThreshold,
+    ultimatesTriggered: 0,
+    lastTriggerReason: null,
+    lastHpPctRolled: null,
+  };
+}
+
+/**
+ * Rolls a Damage-Push Boss Ultimate strike potency between 50% and 100% of player Max HP.
+ */
+export function rollDamagePushUltimateMaxHpPct(): number {
+  return (
+    DAMAGE_PUSH_ULT_MIN_HP_PCT +
+    Math.floor(
+      Math.random() * (DAMAGE_PUSH_ULT_MAX_HP_PCT - DAMAGE_PUSH_ULT_MIN_HP_PCT + 1)
+    )
+  );
+}
+
+export function formatCompactDamagePushValue(val: number): string {
+  const n = Math.max(0, Math.floor(val));
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 1 : 2)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
+/**
+ * Resolves the deterministic 3-step rotation for any of the 17 Realm Immortals:
+ * - Turn % 3 === 1 -> Skill 1 (Primary Art)
+ * - Turn % 3 === 2 -> Skill 2 (Disruption Art + 1-turn Heavy Telegraph Charge)
+ * - Turn % 3 === 0 -> Telegraphed Heavy Strike (Overcharged Signature Cataclysm, 2.35x unless Guarded/Warded/Staggered)
+ * - In uncapped Damage-Push Trials (`opts.isDamagePush === true`), there is NO turn cap wipe:
+ *   boss damage escalates every turn and per damage inflicted, and Skill 3 unleashes dynamically
+ *   as a 50–100% Max HP Realm Ultimate every 3–14 boss turns or 100k–30M damage inflicted.
+ */
+export function getImmortalRotationSkill(
+  def: ImmortalEncounterDef,
+  turnNumber: number,
+  opts?: { isDamagePush?: boolean }
+): {
+  skill: ImmortalSkillSpec;
+  rotationSlot: 0 | 1 | 2;
+  isTelegraphedHeavy: boolean;
+  chargesTelegraphForNextTurn: boolean;
+  nextHeavySkillName: string;
+} {
+  const isDamagePush = Boolean(opts?.isDamagePush);
+  const heavyName = `${def.skills[0].name} (Overcharged Cataclysm)`;
+  if (!isDamagePush && turnNumber >= def.enrageTurn) {
+    return {
+      skill: def.skills[2],
+      rotationSlot: 2,
+      isTelegraphedHeavy: true,
+      chargesTelegraphForNextTurn: false,
+      nextHeavySkillName: def.skills[2].name,
+    };
+  }
+  const slot = ((Math.max(1, turnNumber) - 1) % 3) as 0 | 1 | 2;
+  const cycleIndex = Math.floor(Math.max(0, turnNumber - 1) / 3);
+  if (slot === 0) {
+    return {
+      skill: {
+        ...def.skills[0],
+        appliesArmorFracture: turnNumber >= 4 ? 1 : undefined,
+      },
+      rotationSlot: 0,
+      isTelegraphedHeavy: false,
+      chargesTelegraphForNextTurn: false,
+      nextHeavySkillName: heavyName,
+    };
+  }
+  if (slot === 1) {
+    const reactiveStance: 'aegis_bulwark' | 'power_surge' =
+      cycleIndex % 2 === 0 ? 'aegis_bulwark' : 'power_surge';
+    return {
+      skill: {
+        ...def.skills[1],
+        triggersReactiveStance: reactiveStance,
+        appliesDoomHex: true,
+      },
+      rotationSlot: 1,
+      isTelegraphedHeavy: false,
+      chargesTelegraphForNextTurn: true,
+      nextHeavySkillName:
+        !isDamagePush && turnNumber + 1 >= def.enrageTurn ? def.skills[2].name : heavyName,
+    };
+  }
+  // Slot 2: Telegraphed Heavy Tank-Buster Strike
+  const basePrimary = def.skills[0];
+  const heavySkill: ImmortalSkillSpec = {
+    ...basePrimary,
+    id: `${basePrimary.id}_telegraphed_heavy`,
+    name: heavyName,
+    multiplier: Number(Math.max(2.35, basePrimary.multiplier * 1.4).toFixed(2)),
+    hitCount: 1,
+    shredWardPct: Math.max(basePrimary.shredWardPct ?? 0, 35),
+    wardShredMult: 2.25,
+    appliesArmorFracture: 2,
+    isTelegraphedHeavy: true,
+    telegraphWarning: `TANK-BUSTER · ${def.name} charges ${heavyName} (2.25× Ward Shred + Armor Fracture)! Use Active Guard, Ward Spell, or Stagger!`,
+    description: `Telegraphed Tank-Buster (3/3): Overcharged ${basePrimary.element.toUpperCase()} strike shredding Wards 2.25× & applying +2 Armor Fracture. Active Guard/Ward Spell halves impact; unguarded hits deal +55% lethal punch!`,
+  };
+  return {
+    skill: heavySkill,
+    rotationSlot: 2,
+    isTelegraphedHeavy: true,
+    chargesTelegraphForNextTurn: false,
+    nextHeavySkillName: heavyName,
+  };
 }
 
 export interface ImmortalEncounterDef {
   id: ImmortalId;
-  realmKey: OuterRealmId | 'atlantis';
+  realmKey: OuterRealmId | 'atlantis' | 'iceland';
   realmName: string;
   name: string;
   title: string;
@@ -1288,6 +1553,58 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
       },
     ],
   },
+  immortal_thor: {
+    id: 'immortal_thor',
+    realmKey: 'iceland',
+    realmName: 'Iceland · Glacial Caldera',
+    name: 'Thor',
+    title: 'Thunderer of the Glacial Caldera',
+    biome: 'iceland',
+    element: 'storm',
+    weakness: 'earth',
+    resistantElements: ['storm', 'water', 'fire'],
+    statusImmunities: ['stunned', 'slowed'],
+    enrageTurn: 9,
+    sealDamageThreshold: 2_250_000,
+    tier: 12,
+    level: 285,
+    atk: 465,
+    mag: 430,
+    def: 215,
+    spd: 146,
+    accentHex: '#38BDF8',
+    lore: 'Lord of Fire and Frost enthroned where Iceland’s volcanic caldera splits the eternal glacier beneath the Northern Lights — unlocked only by besting every standard Realm God across Pangaea.',
+    skills: [
+      {
+        id: 'thor_mjolnir_thunderstrike',
+        name: 'Mjölnir Thunderstrike',
+        element: 'storm',
+        multiplier: 2.25,
+        shredWardPct: 30,
+        appliesStatus: 'stunned',
+        description: 'Volcanic lightning hammer blow shredding 30% Ward and threatening Stun.',
+      },
+      {
+        id: 'thor_caldera_tempest',
+        name: 'Caldera Fire-and-Frost Tempest',
+        element: 'fire',
+        multiplier: 1.4,
+        hitCount: 2,
+        appliesStatus: 'burning',
+        extraStatus: 'slowed',
+        selfAtkScalePct: 18,
+        description: 'Twin volcanic-glacial shockwaves inflicting Burn & Slow while ramping Thunderer Fury.',
+      },
+      {
+        id: 'thor_ragnarok_hammerfall',
+        name: 'Ragnarök Hammerfall',
+        element: 'storm',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Realm Ultimate: Mjölnir splits the glacier and caldera sky in a blinding lightning cataclysm.',
+      },
+    ],
+  },
 };
 
 export const IMMORTAL_LIST: ImmortalEncounterDef[] = Object.values(IMMORTAL_ENCOUNTERS);
@@ -1300,29 +1617,37 @@ export function isImmortalEnemyId(enemyId: string | undefined | null): enemyId i
   return Boolean(enemyId && enemyId in IMMORTAL_ENCOUNTERS);
 }
 
-export function buildImmortalEnemyTemplate(immortalId: ImmortalId, isAscended = false): EnemyTemplate {
+export function buildImmortalEnemyTemplate(
+  immortalId: ImmortalId,
+  isAscended = false,
+  mode: 'damage_push' | 'standard' = 'damage_push'
+): EnemyTemplate {
   const def = IMMORTAL_ENCOUNTERS[immortalId];
   const ascScale = isAscended ? 1.25 : 1;
+  const isDamagePush = mode === 'damage_push';
+  const standardFiniteHp = Math.round(def.sealDamageThreshold * (isAscended ? 0.85 : 0.65));
   return {
     id: def.id,
     name: def.name,
     category: 'Legend',
-    faction: `${def.realmName} · Immortal Trial`,
+    faction: isDamagePush
+      ? `${def.realmName} · Damage-Push Trial`
+      : `${def.realmName} · Standard Realm Battle`,
     lore: def.lore,
     biome: def.biome,
     tier: isAscended ? 12 : def.tier,
     level: isAscended ? Math.max(300, def.level + 35) : def.level,
     isBoss: true,
-    isInfiniteHp: true,
-    isImmortalTrial: true,
+    isInfiniteHp: isDamagePush,
+    isImmortalTrial: isDamagePush,
     isHellThemed: immortalId === 'raid_beelzebub',
-    hp: 999_999_999,
+    hp: isDamagePush ? 999_999_999 : standardFiniteHp,
     atk: Math.round(def.atk * ascScale),
     mag: Math.round(def.mag * ascScale),
     def: Math.round(def.def * ascScale),
     spd: def.spd + (isAscended ? 12 : 0),
-    xpReward: 120_000,
-    goldReward: 25_000,
+    xpReward: isDamagePush ? 120_000 : 185_000,
+    goldReward: isDamagePush ? 25_000 : 42_000,
     weakness: def.weakness,
     resistantElements: [...def.resistantElements],
     statusImmunities: [...def.statusImmunities],
@@ -1343,6 +1668,9 @@ export interface OuterRealmProgressState {
   attunedRealmIds: OuterRealmId[];
   brokenSealImmortalIds: ImmortalId[];
   bestDamageByImmortal: Partial<Record<ImmortalId, number>>;
+  defeatedStandardRealms?: string[];
+  claimedRealmBlessings?: string[];
+  icelandRealmRoomUnlocked?: boolean;
 }
 
 const OUTER_REALM_STORAGE_PREFIX = 'pantheon_outer_realms_v1_slot_';
@@ -1352,6 +1680,9 @@ export function createEmptyOuterRealmProgress(): OuterRealmProgressState {
     attunedRealmIds: [],
     brokenSealImmortalIds: [],
     bestDamageByImmortal: {},
+    defeatedStandardRealms: [],
+    claimedRealmBlessings: [],
+    icelandRealmRoomUnlocked: false,
   };
 }
 
@@ -1384,10 +1715,20 @@ export function readOuterRealmProgress(slot: SaveSlotId): OuterRealmProgressStat
         }
       }
     }
+    const defeatedStandardRealms = Array.isArray(parsed.defeatedStandardRealms)
+      ? Array.from(new Set(parsed.defeatedStandardRealms.filter((x): x is string => typeof x === 'string')))
+      : [];
+    const claimedRealmBlessings = Array.isArray(parsed.claimedRealmBlessings)
+      ? Array.from(new Set(parsed.claimedRealmBlessings.filter((x): x is string => typeof x === 'string')))
+      : [];
+    const icelandRealmRoomUnlocked = Boolean(parsed.icelandRealmRoomUnlocked);
     return {
       attunedRealmIds: migratedAttuned,
       brokenSealImmortalIds: brokenSeals,
       bestDamageByImmortal: bestDamage,
+      defeatedStandardRealms,
+      claimedRealmBlessings,
+      icelandRealmRoomUnlocked,
     };
   } catch {
     return createEmptyOuterRealmProgress();

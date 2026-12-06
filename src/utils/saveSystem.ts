@@ -8,6 +8,18 @@ import {
   scaleWorldCoord,
 } from '../data/worldData';
 import { HeroBuildState, RoamingEntity } from '../types/game';
+import {
+  ENTITLEMENTS_STORAGE_KEY,
+  getStoredEntitlements,
+  mergeEntitlements,
+  sanitizeEntitlementsState,
+  type PlayerEntitlementsState,
+} from '../shopService';
+import {
+  hydrateLocalStorageFromNative,
+  mirrorToNativeStorage,
+  removeFromNativeStorage,
+} from './platformBridge';
 
 export type SaveSlotId = 1 | 2 | 3;
 
@@ -77,10 +89,21 @@ export function getStoredActiveSlot(): SaveSlotId {
 
 export function setStoredActiveSlot(slot: SaveSlotId): void {
   try {
-    localStorage.setItem(ACTIVE_SLOT_STORAGE_KEY, String(slot));
+    const val = String(slot);
+    localStorage.setItem(ACTIVE_SLOT_STORAGE_KEY, val);
+    mirrorToNativeStorage(ACTIVE_SLOT_STORAGE_KEY, val);
   } catch {
     // Ignore storage errors
   }
+}
+
+export async function hydrateLocalSavesFromNativeStorage(): Promise<number> {
+  const keys = [
+    ACTIVE_SLOT_STORAGE_KEY,
+    ENTITLEMENTS_STORAGE_KEY,
+    ...SAVE_SLOT_IDS.map((slot) => getSlotStorageKey(slot)),
+  ];
+  return hydrateLocalStorageFromNative(keys);
 }
 
 export function formatPlaytime(totalSeconds: number | undefined): string {
@@ -282,7 +305,9 @@ export function writeSaveSlotRecord(
       activeTownId: extra?.activeTownId ?? null,
       townHeroPos: extra?.townHeroPos ?? null,
     };
-    localStorage.setItem(getSlotStorageKey(slot), JSON.stringify(record));
+    const serialized = JSON.stringify(record);
+    localStorage.setItem(getSlotStorageKey(slot), serialized);
+    mirrorToNativeStorage(getSlotStorageKey(slot), serialized);
     setStoredActiveSlot(slot);
     return record;
   } catch {
@@ -292,7 +317,9 @@ export function writeSaveSlotRecord(
 
 export function deleteSaveSlot(slot: SaveSlotId): void {
   try {
-    localStorage.removeItem(getSlotStorageKey(slot));
+    const key = getSlotStorageKey(slot);
+    localStorage.removeItem(key);
+    removeFromNativeStorage(key);
   } catch {
     // Ignore storage errors
   }
@@ -383,7 +410,10 @@ export interface FullSaveBackupBundle {
   slots: Partial<Record<SaveSlotId, SaveSlotRecord>>;
   forgeExtrasByKey: Record<string, Record<string, unknown>>;
   settings: Record<string, string>;
+  entitlements?: PlayerEntitlementsState;
 }
+
+export const SOUL_KEY_PREFIX = 'PANGAEA1:';
 
 /**
  * Versioned boot migration that safely backfills missing Ascension, Mastery,
@@ -491,9 +521,41 @@ export function exportFullSaveBundleJson(): string {
     slots,
     forgeExtrasByKey,
     settings,
+    entitlements: getStoredEntitlements(),
   };
 
   return JSON.stringify(bundle, null, 2);
+}
+
+function encodeUtf8Base64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function decodeUtf8Base64Url(encoded: string): string {
+  const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Exports all local save slots, settings, and entitlements as a portable
+ * offline Soul-Key string prefixed with `PANGAEA1:`.
+ */
+export function exportSoulKey(): string {
+  const rawJson = exportFullSaveBundleJson();
+  const compactJson = JSON.stringify(JSON.parse(rawJson));
+  return `${SOUL_KEY_PREFIX}${encodeUtf8Base64Url(compactJson)}`;
 }
 
 export function importFullSaveBundleJson(
@@ -544,7 +606,9 @@ export function importFullSaveBundleJson(
             ? rawRec.townHeroPos
             : null,
       };
-      localStorage.setItem(getSlotStorageKey(slot), JSON.stringify(rec));
+      const serializedRec = JSON.stringify(rec);
+      localStorage.setItem(getSlotStorageKey(slot), serializedRec);
+      mirrorToNativeStorage(getSlotStorageKey(slot), serializedRec);
       restoredSlots.push(slot);
     }
 
@@ -568,6 +632,10 @@ export function importFullSaveBundleJson(
       }
     }
 
+    if (parsed.entitlements && typeof parsed.entitlements === 'object') {
+      mergeEntitlements(getStoredEntitlements(), sanitizeEntitlementsState(parsed.entitlements));
+    }
+
     const candidateActive =
       parsed.activeSlot === 1 || parsed.activeSlot === 2 || parsed.activeSlot === 3
         ? parsed.activeSlot
@@ -579,5 +647,44 @@ export function importFullSaveBundleJson(
     return { ok: true, restoredSlots, activeSlot: resolvedActive };
   } catch {
     return { ok: false, error: 'Failed to parse JSON save backup.', restoredSlots: [], activeSlot: getStoredActiveSlot() };
+  }
+}
+
+/**
+ * Imports a `PANGAEA1:...` Soul-Key (or raw JSON backup fallback) into local
+ * and native Capacitor storage without requiring a network connection.
+ */
+export function importSoulKey(
+  rawInput: string,
+  mapGrid: MapTileCell[][],
+  greeceMapGrid: MapTileCell[][],
+  sanitizeHero: (raw: Partial<HeroBuildState> | null) => HeroBuildState
+): {
+  ok: boolean;
+  error?: string;
+  restoredSlots: SaveSlotId[];
+  activeSlot: SaveSlotId;
+} {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: 'Paste a valid PANGAEA1:... Soul-Key first.',
+      restoredSlots: [],
+      activeSlot: getStoredActiveSlot(),
+    };
+  }
+  try {
+    const jsonPayload = trimmed.startsWith(SOUL_KEY_PREFIX)
+      ? decodeUtf8Base64Url(trimmed.slice(SOUL_KEY_PREFIX.length))
+      : trimmed;
+    return importFullSaveBundleJson(jsonPayload, mapGrid, greeceMapGrid, sanitizeHero);
+  } catch {
+    return {
+      ok: false,
+      error: 'Invalid or corrupted PANGAEA1 Soul-Key.',
+      restoredSlots: [],
+      activeSlot: getStoredActiveSlot(),
+    };
   }
 }

@@ -5087,49 +5087,69 @@ export function computeStatusElementDamageModifier(
   targetStatuses: StatusEffectId[],
   attackElement: ElementType
 ): StatusElementModifierResult {
-  let multiplier = 1.0;
+  let bonusPct = 0;
   const notes: string[] = [];
 
   if (targetStatuses.includes('drenched')) {
     if (attackElement === 'storm') {
-      multiplier *= 1.3;
-      notes.push('+30% Storm vs Drenched');
+      bonusPct += 28;
+      notes.push('+28% Storm vs Drenched');
+    } else if (attackElement === 'wind') {
+      bonusPct += 16;
+      notes.push('+16% Wind vs Drenched');
     } else if (attackElement === 'fire') {
-      multiplier *= 0.72;
-      notes.push('-28% Fire vs Drenched');
+      bonusPct -= 25;
+      notes.push('-25% Fire vs Drenched');
     }
   }
 
   if (targetStatuses.includes('oiled') && attackElement === 'fire') {
-    multiplier *= 1.28;
-    notes.push('+28% Fire vs Oiled');
+    bonusPct += 25;
+    notes.push('+25% Fire vs Oiled');
+  }
+
+  if (targetStatuses.includes('burning')) {
+    if (attackElement === 'wind') {
+      bonusPct += 20;
+      notes.push('+20% Wind vs Burning');
+    } else if (attackElement === 'fire' || attackElement === 'astral') {
+      bonusPct += 15;
+      notes.push(`+15% ${attackElement === 'fire' ? 'Fire' : 'Astral'} vs Burning`);
+    }
   }
 
   if (targetStatuses.includes('bleeding')) {
     if (attackElement === 'blood') {
-      multiplier *= 1.24;
-      notes.push('+24% Blood vs Bleeding');
+      bonusPct += 22;
+      notes.push('+22% Blood vs Bleeding');
     } else if (attackElement === 'physical') {
-      multiplier *= 1.15;
-      notes.push('+15% Physical vs Bleeding');
+      bonusPct += 18;
+      notes.push('+18% Physical vs Bleeding');
     } else if (attackElement === 'storm') {
-      multiplier *= 1.12;
+      bonusPct += 12;
       notes.push('+12% Storm vs Bleeding');
+    }
+  }
+
+  if (targetStatuses.includes('venom')) {
+    if (attackElement === 'physical' || attackElement === 'curse') {
+      bonusPct += 15;
+      notes.push(`+15% ${attackElement === 'physical' ? 'Physical' : 'Curse'} vs Venom`);
     }
   }
 
   if (targetStatuses.includes('maimed')) {
     if (attackElement === 'physical') {
-      multiplier *= 1.22;
-      notes.push('+22% Physical vs Maimed');
+      bonusPct += 20;
+      notes.push('+20% Physical vs Maimed');
     } else {
-      multiplier *= 1.1;
+      bonusPct += 10;
       notes.push('+10% vs Maimed');
     }
   }
 
   if (targetStatuses.includes('slowed') && attackElement === 'earth') {
-    multiplier *= 1.18;
+    bonusPct += 18;
     notes.push('+18% Earth vs Slowed');
   }
 
@@ -5137,30 +5157,22 @@ export function computeStatusElementDamageModifier(
     targetStatuses.includes('cursed') &&
     (attackElement === 'astral' || attackElement === 'curse' || attackElement === 'blood')
   ) {
-    multiplier *= attackElement === 'blood' ? 1.18 : 1.15;
+    const add = attackElement === 'blood' ? 18 : 16;
+    bonusPct += add;
     notes.push(
-      `+${attackElement === 'blood' ? '18' : '15'}% ${
+      `+${add}% ${
         attackElement === 'astral' ? 'Astral' : attackElement === 'blood' ? 'Blood' : 'Curse'
       } vs Cursed`
     );
   }
 
-  if (targetStatuses.includes('burning') && attackElement === 'wind') {
-    multiplier *= 1.2;
-    notes.push('+20% Wind vs Burning');
-  }
-
-  if (targetStatuses.includes('drenched') && attackElement === 'wind') {
-    multiplier *= 1.18;
-    notes.push('+18% Wind vs Drenched');
-  }
-
   if (targetStatuses.includes('stunned')) {
-    multiplier *= 1.2;
-    notes.push('+20% vs Stunned');
+    bonusPct += 18;
+    notes.push('+18% vs Stunned');
   }
 
-  return { multiplier, notes };
+  const clampedBonusPct = Math.max(-35, Math.min(65, bonusPct));
+  return { multiplier: 1 + clampedBonusPct / 100, notes };
 }
 
 export interface StatusDotModifierResult {
@@ -7031,23 +7043,23 @@ export function resolveEnemyElementMultiplier(
   enemy: Partial<EnemyTemplate> | null | undefined,
   elements: ElementType[],
   weaknessBonusMultiplier = 1.25,
-  ignoreResistances = false
+  pierceHalfResistances = false
 ): EnemyElementHitResult {
   const affinities = getEnemyAffinities(enemy);
   const elList: ElementType[] = elements.length > 0 ? elements : ['physical'];
   const candidates: EnemyElementHitResult[] = elList.map(
     (el) => {
       if (affinities.immuneElements.includes(el)) {
-        return ignoreResistances
-          ? { multiplier: 1, outcome: 'normal', matchedElement: el }
+        return pierceHalfResistances
+          ? { multiplier: 0.5, outcome: 'resisted', matchedElement: el }
           : { multiplier: 0, outcome: 'immune', matchedElement: el };
       }
       if (affinities.weakness === el) {
         return { multiplier: weaknessBonusMultiplier, outcome: 'weakness', matchedElement: el };
       }
       if (affinities.resistantElements.includes(el)) {
-        return ignoreResistances
-          ? { multiplier: 1, outcome: 'normal', matchedElement: el }
+        return pierceHalfResistances
+          ? { multiplier: 0.75, outcome: 'resisted', matchedElement: el }
           : { multiplier: 0.5, outcome: 'resisted', matchedElement: el };
       }
       return { multiplier: 1, outcome: 'normal', matchedElement: el };

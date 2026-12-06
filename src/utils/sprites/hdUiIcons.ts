@@ -7,6 +7,12 @@ import {
   disposeCanvas,
   enqueueImageLoad,
 } from './hdSpriteQueue';
+import {
+  cropAndFinalizePixelSprite,
+  isEnclosedWhitePocket,
+  isSpriteBackdropNeutral,
+  stripWhiteHaloAndSnapAlpha,
+} from './spriteEdgeCleaner';
 
 export type HdUiIconKey =
   | 'icon_equipment'
@@ -88,18 +94,14 @@ export function subscribeHdUiIconLoad(cb: () => void): () => void {
   };
 }
 
+
 function isLightNeutralBg(r: number, g: number, b: number): boolean {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const mean = (r + g + b) / 3;
-  return mean >= 228 && min >= 210 && max - min <= 28;
+  return isSpriteBackdropNeutral(r, g, b);
 }
 
 // Strict neutral pure-white cutout check so warm ivory stars/scrolls/highlights are never punched through
 function isPureWhitePocket(r: number, g: number, b: number): boolean {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  return min >= 244 && max - min <= 12;
+  return isEnclosedWhitePocket(r, g, b);
 }
 
 function findValleySplit(
@@ -284,41 +286,8 @@ function processUiCellCutout(
     }
   }
 
-  // 3. Anti-halo alpha feathering along exterior edges
-  const borderAlpha = new Uint8Array(total);
-  borderAlpha.fill(255);
-  for (let i = 0; i < total; i++) {
-    if (isBg[i]) {
-      borderAlpha[i] = 0;
-      continue;
-    }
-    const x = i % cw;
-    const y = (i - x) / cw;
-    let bgNeighbors = 0;
-    if (x > 0 && isBg[i - 1]) bgNeighbors++;
-    if (x < cw - 1 && isBg[i + 1]) bgNeighbors++;
-    if (y > 0 && isBg[i - cw]) bgNeighbors++;
-    if (y < ch - 1 && isBg[i + cw]) bgNeighbors++;
-    if (bgNeighbors === 0) continue;
-
-    const p = i * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const mean = (r + g + b) / 3;
-    const sat = Math.max(r, g, b) - Math.min(r, g, b);
-
-    if (mean >= 220 && sat <= 24) {
-      borderAlpha[i] = Math.max(0, Math.min(140, Math.round((242 - mean) * 5)));
-      data[p] = Math.max(0, Math.round(r * 0.78));
-      data[p + 1] = Math.max(0, Math.round(g * 0.78));
-      data[p + 2] = Math.max(0, Math.round(b * 0.78));
-    } else if (bgNeighbors >= 2 && mean >= 190 && sat <= 28) {
-      borderAlpha[i] = 175;
-    } else {
-      borderAlpha[i] = bgNeighbors >= 2 ? 215 : 235;
-    }
-  }
+  // 3. Two-pass white-halo matte strip & strict 1-bit alpha snap
+  stripWhiteHaloAndSnapAlpha(data, cw, ch, isBg);
 
   let minX = cw;
   let minY = ch;
@@ -326,9 +295,7 @@ function processUiCellCutout(
   let maxY = -1;
 
   for (let i = 0; i < total; i++) {
-    const a = borderAlpha[i];
-    data[i * 4 + 3] = a;
-    if (a > 24) {
+    if (data[i * 4 + 3] >= 200) {
       const x = i % cw;
       const y = (i - x) / cw;
       if (x < minX) minX = x;
@@ -345,34 +312,17 @@ function processUiCellCutout(
     return '';
   }
 
-  const bw = maxX - minX + 1;
-  const bh = maxY - minY + 1;
-  const side = Math.max(bw, bh);
-  const pad = Math.max(4, Math.round(side * 0.06));
-  const cropSide = side + pad * 2;
-  const outSize = 192;
-
-  const out = document.createElement('canvas');
-  out.width = outSize;
-  out.height = outSize;
-  const octx = out.getContext('2d');
-  if (!octx) {
-    disposeCanvas(cellCanvas);
-    return '';
-  }
-
-  octx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in octx) {
-    octx.imageSmoothingQuality = 'high';
-  }
-  const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
-  const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
-  const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
-  const dh = Math.max(1, Math.round((bh / cropSide) * outSize));
-  octx.drawImage(cellCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
+  const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 192, 0.06, {
+    alphaThreshold: 200,
+    outlineHex: '#11131B',
+    reinforceDarkOutline: true,
+    pruneStrayDust: true,
+  });
   const url = out.toDataURL('image/png');
   disposeCanvas(cellCanvas);
-  disposeCanvas(out);
+  if (out !== cellCanvas) {
+    disposeCanvas(out);
+  }
   return url;
 }
 
@@ -386,6 +336,7 @@ function sliceUiIconSheet3x3(img: HTMLImageElement): string[] {
   const wctx = work.getContext('2d', { willReadFrequently: true });
   if (!wctx) return [];
 
+  wctx.imageSmoothingEnabled = false;
   wctx.drawImage(img, 0, 0, w, h);
   const sheetData = wctx.getImageData(0, 0, w, h).data;
 

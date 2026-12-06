@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronDown, Wrench, X } from 'lucide-react';
+import { ChevronDown, Sparkles, Trophy, Wrench, X } from 'lucide-react';
+import { ALL_THRONE_REALM_IDS } from '../../data/realmShrinesData';
 import {
   BiomeDefinition,
   BIOMES,
@@ -81,6 +82,8 @@ interface GameHudProps {
   onOpenTownWaystone?: () => void;
   devModeActive?: boolean;
   onOpenDevMode?: () => void;
+  onOpenLeaderboards?: () => void;
+  onOpenRealmShrines?: () => void;
   multiplayerHudSlot?: React.ReactNode;
 }
 
@@ -137,6 +140,8 @@ export function GameHud({
   onOpenTownWaystone,
   devModeActive = false,
   onOpenDevMode,
+  onOpenLeaderboards,
+  onOpenRealmShrines,
   multiplayerHudSlot,
 }: GameHudProps) {
   const [endgameMenuOpen, setEndgameMenuOpen] = useState(false);
@@ -320,6 +325,42 @@ export function GameHud({
                   )}
                 </div>
               )}
+
+            {onOpenLeaderboards && (
+              <button
+                type="button"
+                onClick={onOpenLeaderboards}
+                title="Global Cross-Platform Realm Damage-Push Leaderboards"
+                className="pointer-events-auto inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-[5px] rpg-btn-stone border border-amber-400/55 hover:border-amber-300 text-[10px] font-mono font-bold text-[#FDE68A] transition-colors cursor-pointer"
+              >
+                <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Leaderboards</span>
+              </button>
+            )}
+
+            {onOpenRealmShrines && (() => {
+              const claimed = hero.claimedRealmBlessings ?? [];
+              const defeated = hero.defeatedStandardRealms ?? [];
+              const unclaimedReady = defeated.filter((r) => !claimed.includes(r)).length;
+              return (
+                <button
+                  type="button"
+                  onClick={onOpenRealmShrines}
+                  title="Realm Shrines & Permanent +5% Stat Blessings Tracker"
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-[5px] rpg-btn-stone border text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                    unclaimedReady > 0
+                      ? 'border-amber-300/80 text-amber-100 animate-pulse motion-reduce:animate-none'
+                      : 'border-emerald-400/55 hover:border-emerald-300 text-emerald-200'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>
+                    Shrines {claimed.length}/{ALL_THRONE_REALM_IDS.length}
+                    {unclaimedReady > 0 ? ` (+${unclaimedReady})` : ''}
+                  </span>
+                </button>
+              );
+            })()}
 
             {multiplayerHudSlot}
           </div>

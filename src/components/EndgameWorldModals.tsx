@@ -2099,7 +2099,7 @@ export function OuterRealmSanctuaryModal({
                   {sealBroken ? 'REALM SEAL SHATTERED' : 'IMMORTAL DAMAGE-PUSH TRIAL'}
                 </span>
                 <span className="text-[11px] font-mono text-slate-300">
-                  Enrage Wipe: Turn {imm.enrageTurn} · Weak: {ELEMENT_VISUALS[imm.weakness].shortLabel}
+                  Uncapped Trial · Ult 3–14T / 100k–30M DMG · Weak: {ELEMENT_VISUALS[imm.weakness].shortLabel}
                 </span>
               </div>
               <span className="font-mono text-[11px] text-[#FDE68A] tabular-nums">
@@ -2213,7 +2213,7 @@ export function OuterRealmSanctuaryModal({
             >
               <Sparkles className="w-4 h-4 shrink-0" />
               {canEnterTrial
-                ? `Challenge ${imm.name} (Turn ${imm.enrageTurn} DPS Push)`
+                ? `Challenge ${imm.name} (Uncapped DPS Push)`
                 : 'Locked · Requires Hero Tier 10'}
             </button>
           </div>

@@ -325,17 +325,25 @@ import {
   equipBestClassMythicGear,
   verifyDevSession,
 } from './utils/developerMode';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from './firebase';
+import {
+  type AuthUser,
+  loginWithGoogle,
+  logoutPlayer,
+  watchAuthState,
+} from './authService';
+import {
+  buildShopSku,
+  executeInGamePurchase,
+  onShopTransaction,
+} from './shopService';
 import {
   CloudPlayerGameStateSummary,
+  applyCloudInventoryToHero,
   collectClientSettings,
   deleteCloudSlot,
-  loadAndMergeCloudPlayerBundle,
   readStoredAudioBoolean,
   saveSlotToCloud,
-  signInWithGooglePopup,
-  signOutFromGoogle,
+  syncAndHydrateCloudProfile,
   syncSettingsToCloud,
   writeStoredAudioBoolean,
 } from './utils/cloudSaveService';
@@ -347,7 +355,10 @@ import {
   SavedMapState,
   createEmptyFogGrid,
   deleteSaveSlot,
+  exportSoulKey,
   getStoredActiveSlot,
+  hydrateLocalSavesFromNativeStorage,
+  importSoulKey,
   listSaveSlotSummaries,
   migrateLegacySaveToSlot1,
   migrateMapStateToCurrentDimensions,
@@ -371,11 +382,32 @@ import {
   ColosseumTournamentModal,
   DeathsBastionQuestModal,
   DeathsLedgerHadesModal,
-  OuterRealmSanctuaryModal,
   PaleBastionModal,
   PaleBastionTrainingDummyModal,
   StygianRiftModal,
 } from './components/EndgameWorldModals';
+import {
+  RealmThroneRoomModal,
+  type RealmBattleMode,
+} from './components/RealmThroneRoomModal';
+import {
+  CharacterNamePromptModal,
+  LeaderboardsModal,
+} from './components/LeaderboardsModal';
+import { RealmShrinesTrackerModal } from './components/RealmShrinesTrackerModal';
+import { getRealmTheme, type ThroneRealmId } from './data/realmThemes';
+import {
+  getRealmShrineByRealmId,
+  hasDefeatedAllStandardRealms,
+} from './data/realmShrinesData';
+import {
+  flushPendingLeaderboardScores,
+  renamePlayerOnLeaderboards,
+  resolveRealmIdFromImmortal,
+  submitRealmDamageScore,
+} from './leaderboardService';
+import { validateCharacterName } from './utils/nameFilter';
+import { combatAudio } from './audio/combatAudio';
 import {
   ASTRAL_SPIRE_COORDS,
   SAFE_TOWNS,
@@ -2559,9 +2591,20 @@ export default function App() {
   );
   const outerRealmProgressRef = useRef<OuterRealmProgressState>(outerRealmProgress);
   outerRealmProgressRef.current = outerRealmProgress;
-  const [activeOuterRealmSanctuaryId, setActiveOuterRealmSanctuaryId] = useState<OuterRealmId | null>(
+  const [activeOuterRealmSanctuaryId, setActiveOuterRealmSanctuaryId] = useState<ThroneRealmId | null>(
     null
   );
+  const [showLeaderboardsModal, setShowLeaderboardsModal] = useState(false);
+  const [showRealmShrinesModal, setShowRealmShrinesModal] = useState(false);
+  const [showIcelandUnlockBanner, setShowIcelandUnlockBanner] = useState(false);
+  const [leaderboardsInitialRealmId, setLeaderboardsInitialRealmId] =
+    useState<ThroneRealmId>('atlantis');
+  const [pendingLeaderboardNamePrompt, setPendingLeaderboardNamePrompt] = useState<{
+    realmId: ThroneRealmId;
+    realmName: string;
+    damage: number;
+    turnsSurvived: number;
+  } | null>(null);
   const [customCombatTemplate, setCustomCombatTemplate] = useState<EnemyTemplate | undefined>(
     undefined
   );
@@ -2619,8 +2662,8 @@ export default function App() {
   );
   const [optionsPlaytimeSnapshot, setOptionsPlaytimeSnapshot] = useState(0);
   const [showPortsDirectory, setShowPortsDirectory] = useState(false);
-  const [cloudUser, setCloudUser] = useState<User | null>(null);
-  const cloudUserRef = useRef<User | null>(null);
+  const [cloudUser, setCloudUser] = useState<AuthUser | null>(null);
+  const cloudUserRef = useRef<AuthUser | null>(null);
   cloudUserRef.current = cloudUser;
   const [cloudAuthLoading, setCloudAuthLoading] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>(
@@ -2635,6 +2678,11 @@ export default function App() {
   showCollisionOverlayRef.current = showCollisionOverlay;
   const cloudSlotSyncTimerRef = useRef<number | null>(null);
   const cloudSettingsSyncTimerRef = useRef<number | null>(null);
+  const cloudInventorySyncTimerRef = useRef<number | null>(null);
+  const syncedCloudUidRef = useRef<string | null>(null);
+  const hydratingCloudUidRef = useRef<string | null>(null);
+  const prevInCombatForCloudRef = useRef<boolean>(false);
+  const lastInventoryCheckpointSigRef = useRef<string>('');
   const latestCloudPushRef = useRef<{
     record: ReturnType<typeof writeSaveSlotRecord>;
     overrideHero?: HeroBuildState;
@@ -4330,57 +4378,112 @@ export default function App() {
     regionalMusic.refreshAudioSettings();
   }, [muted]);
 
+  const hydrateCloudUser = useCallback(
+    async (user: AuthUser) => {
+      if (syncedCloudUidRef.current === user.uid || hydratingCloudUidRef.current === user.uid) {
+        return;
+      }
+      hydratingCloudUidRef.current = user.uid;
+      setCloudSyncStatus('syncing');
+      setCloudError(null);
+      try {
+        const result = await syncAndHydrateCloudProfile(user, buildCurrentCloudSettings());
+        syncedCloudUidRef.current = user.uid;
+
+        if (result.hasCloudSettings) {
+          const restored = result.settings;
+          setMuted(restored.muted);
+          writeStoredAudioBoolean('muted', restored.muted);
+          soundFx.setMuted(restored.muted);
+          regionalMusic.setMuted(restored.muted);
+
+          setShowCollisionOverlay(restored.showCollisionOverlay);
+          writeStoredAudioBoolean('collision', restored.showCollisionOverlay);
+        }
+
+        setSaveSlotSummaries(listSaveSlotSummaries());
+        setActiveSaveSlot(result.activeSaveSlot);
+        setStoredActiveSlot(result.activeSaveSlot);
+        setCloudPrimarySummary(result.primarySummary);
+        setCloudSyncStatus('synced');
+
+        if (screenStateRef.current === 'title' && result.hasCloudSettings) {
+          setHero((prev) => ({
+            ...prev,
+            hudScale: result.settings.hudScale,
+            autoEquip: result.settings.autoEquip,
+            salvageBelowRarity: result.settings.salvageBelowRarity,
+          }));
+        } else if (screenStateRef.current === 'playing') {
+          const activeSlotMatch = result.slots.find((s) => s.slot === activeSaveSlotRef.current);
+          if (result.loadedFromCloud && activeSlotMatch) {
+            setHero((prev) => {
+              const base = sanitizeLoadedHero(activeSlotMatch.hero);
+              const withInv = result.cloudInventory
+                ? applyCloudInventoryToHero(base, result.cloudInventory)
+                : base;
+              return {
+                ...withInv,
+                hudScale: result.hasCloudSettings ? result.settings.hudScale : prev.hudScale,
+                autoEquip: result.hasCloudSettings ? result.settings.autoEquip : prev.autoEquip,
+                salvageBelowRarity: result.hasCloudSettings
+                  ? result.settings.salvageBelowRarity
+                  : prev.salvageBelowRarity,
+              };
+            });
+          } else if (result.cloudInventory) {
+            setHero((prev) => applyCloudInventoryToHero(prev, result.cloudInventory));
+          }
+        }
+      } catch {
+        setCloudSyncStatus('error');
+        setCloudError('Failed to sync cloud saves from Firestore.');
+      } finally {
+        if (hydratingCloudUidRef.current === user.uid) {
+          hydratingCloudUidRef.current = null;
+        }
+      }
+    },
+    [buildCurrentCloudSettings]
+  );
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    void hydrateLocalSavesFromNativeStorage().then((restoredCount) => {
+      if (restoredCount > 0) {
+        setSaveSlotSummaries(listSaveSlotSummaries());
+        setActiveSaveSlot(getStoredActiveSlot());
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = watchAuthState((user) => {
       setCloudUser(user);
       cloudUserRef.current = user;
       if (!user) {
+        syncedCloudUidRef.current = null;
+        hydratingCloudUidRef.current = null;
         setCloudSyncStatus('idle');
         setCloudPrimarySummary(null);
         setCloudError(null);
         return;
       }
-
-      setCloudSyncStatus('syncing');
-      setCloudError(null);
-      try {
-        const bundle = await loadAndMergeCloudPlayerBundle(user, buildCurrentCloudSettings());
-        const restored = bundle.profile.settings;
-        setMuted(restored.muted);
-        writeStoredAudioBoolean('muted', restored.muted);
-        soundFx.setMuted(restored.muted);
-        regionalMusic.setMuted(restored.muted);
-
-        setShowCollisionOverlay(restored.showCollisionOverlay);
-        writeStoredAudioBoolean('collision', restored.showCollisionOverlay);
-
-        setSaveSlotSummaries(listSaveSlotSummaries());
-        setActiveSaveSlot(bundle.profile.activeSaveSlot);
-        setStoredActiveSlot(bundle.profile.activeSaveSlot);
-        setCloudPrimarySummary(bundle.primarySummary);
-        setCloudSyncStatus('synced');
-
-        if (screenStateRef.current === 'title') {
-          setHero((prev) => ({
-            ...prev,
-            hudScale: restored.hudScale,
-            autoEquip: restored.autoEquip,
-            salvageBelowRarity: restored.salvageBelowRarity,
-          }));
-        }
-      } catch {
-        setCloudSyncStatus('error');
-        setCloudError('Failed to sync cloud saves from Firestore.');
-      }
+      void hydrateCloudUser(user);
+      void flushPendingLeaderboardScores(user.uid, heroRef.current.name);
     });
     return () => unsubscribe();
-  }, [buildCurrentCloudSettings]);
+  }, [hydrateCloudUser]);
 
   const handleSignInWithGoogle = useCallback(async () => {
     setCloudAuthLoading(true);
     setCloudError(null);
     try {
-      await signInWithGooglePopup();
+      const signedInUser = await loginWithGoogle();
+      if (signedInUser) {
+        setCloudUser(signedInUser);
+        cloudUserRef.current = signedInUser;
+        await hydrateCloudUser(signedInUser);
+      }
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
@@ -4389,7 +4492,7 @@ export default function App() {
     } finally {
       setCloudAuthLoading(false);
     }
-  }, []);
+  }, [hydrateCloudUser]);
 
   const handleSignOutGoogle = useCallback(async () => {
     if (cloudSlotSyncTimerRef.current !== null) {
@@ -4400,8 +4503,16 @@ export default function App() {
       window.clearTimeout(cloudSettingsSyncTimerRef.current);
       cloudSettingsSyncTimerRef.current = null;
     }
+    if (cloudInventorySyncTimerRef.current !== null) {
+      window.clearTimeout(cloudInventorySyncTimerRef.current);
+      cloudInventorySyncTimerRef.current = null;
+    }
     try {
-      await signOutFromGoogle();
+      await logoutPlayer();
+      syncedCloudUidRef.current = null;
+      hydratingCloudUidRef.current = null;
+      setCloudUser(null);
+      cloudUserRef.current = null;
       setCloudPrimarySummary(null);
       setCloudSyncStatus('idle');
       setCloudError(null);
@@ -4427,7 +4538,14 @@ export default function App() {
   };
 
   const handleRenameHero = (newName: string) => {
-    setHero((prev) => ({ ...prev, name: newName }));
+    const check = validateCharacterName(newName);
+    if (!check.valid) return;
+    setHero((prev) => {
+      const next = { ...prev, name: check.normalized };
+      scheduleCloudSettingsSync(next);
+      return next;
+    });
+    void renamePlayerOnLeaderboards(cloudUserRef.current?.uid ?? null, check.normalized);
   };
 
   const handleUpdateHudScale = (scale: number) => {
@@ -4503,21 +4621,31 @@ export default function App() {
     const offer = WORLD_EVENT_EXCHANGE_OFFERS.find((o) => o.id === offerId);
     if (!offer) return;
     const currentMarks = heroRef.current.eventCurrency ?? 0;
-    if (currentMarks < offer.costMarks) {
-      soundFx.playHit();
-      setWorldMessage(
-        `Insufficient ${WORLD_EVENT_CURRENCY_NAME}: need ${offer.costMarks} (have ${currentMarks}).`
-      );
+    const alreadyOwned =
+      offer.kind === 'equipment' && Boolean(offer.templateId)
+        ? (heroRef.current.lootInventory ?? []).some((item) => item.templateId === offer.templateId)
+        : false;
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('event_reward', offer.id),
+      label: offer.name,
+      currency: 'event_marks',
+      cost: offer.costMarks,
+      currentBalance: currentMarks,
+      alreadyOwned,
+    });
+    if (!purchase.ok) {
+      if (purchase.errorCode === 'insufficient_funds') {
+        soundFx.playHit();
+        setWorldMessage(
+          `Insufficient ${WORLD_EVENT_CURRENCY_NAME}: need ${offer.costMarks} (have ${currentMarks}).`
+        );
+      }
       return;
     }
 
     if (offer.kind === 'equipment' && offer.templateId) {
       const tpl = getLootTemplate(offer.templateId);
       if (!tpl) return;
-      const alreadyOwned = (heroRef.current.lootInventory ?? []).some(
-        (item) => item.templateId === offer.templateId
-      );
-      if (alreadyOwned) return;
 
       const newInst: LootItemInstance = {
         instanceId: `event-gear-${offer.templateId}-${Date.now()}`,
@@ -4698,12 +4826,14 @@ export default function App() {
     };
   }, []);
 
-  // Explicit multi-trigger save serializer (Auto-Save 30s, Combat Start, Pre-Defeat, Port Entry, Wayshrine, Manual, Exit)
+  // Explicit multi-trigger save serializer (Local Auto-Save 30s; Cloud sync on Battle End, Inventory/Equip, Safe Zone, Port, Manual, Exit)
   const persistGameState = useCallback(
     (
       reason:
         | 'auto'
         | 'combat_start'
+        | 'combat_end'
+        | 'inventory_change'
         | 'defeat_snapshot'
         | 'port_entry'
         | 'safe_zone'
@@ -4759,7 +4889,11 @@ export default function App() {
           townHeroPos: activeTownIdRef.current ? townHeroPosRef.current : null,
         });
         setSaveSlotSummaries(listSaveSlotSummaries());
-        pushRecordToCloud(savedRec, reason !== 'auto', heroWithPlaytime);
+        // Sync to Firestore strictly at meaningful checkpoints (never on routine 30s/frame ticks)
+        const isCloudCheckpoint = reason !== 'auto' && reason !== 'combat_start';
+        if (isCloudCheckpoint) {
+          pushRecordToCloud(savedRec, reason !== 'inventory_change', heroWithPlaytime);
+        }
         if (reason === 'manual') {
           soundFx.playObelisk();
           setWorldMessage(
@@ -4807,7 +4941,7 @@ export default function App() {
         currentMapId === 'world' ? livePayload : inactiveWorldMapRef.current;
       const greeceMapPayload =
         currentMapId === 'ancient_greece' ? livePayload : inactiveGreeceMapRef.current;
-      const savedRec = writeSaveSlotRecord(
+      writeSaveSlotRecord(
         activeSaveSlotRef.current,
         liveHero,
         earthMapPayload,
@@ -4819,13 +4953,117 @@ export default function App() {
           townHeroPos: activeTownIdRef.current ? townHeroPosRef.current : null,
         }
       );
-      if (savedRec) {
-        pushRecordToCloud(savedRec, false, liveHero);
-      }
     } catch {
       // Ignore storage quota errors
     }
-  }, [mapGrid, pushRecordToCloud]);
+  }, [mapGrid]);
+
+  // Cloud Checkpoint #1: Sync progress to Firestore immediately after battles conclude (victory, defeat, or flee)
+  useEffect(() => {
+    const inCombat = Boolean(activeCombatEntity);
+    if (prevInCombatForCloudRef.current && !inCombat && screenState === 'playing') {
+      persistGameState('combat_end');
+    }
+    prevInCombatForCloudRef.current = inCombat;
+  }, [activeCombatEntity, persistGameState, screenState]);
+
+  // Cloud Checkpoint #2: Sync progress to Firestore when inventory, equipment, pets, quests, regions, or currencies change
+  const inventoryCheckpointSig = useMemo(() => {
+    const equippedSig = Object.entries(hero.equippedSlots ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([slot, id]) => `${slot}:${id ?? ''}`)
+      .join('|');
+    const lootList = hero.lootInventory ?? [];
+    const lootSig = `${lootList.length}:${lootList[0]?.instanceId ?? ''}:${
+      lootList[lootList.length - 1]?.instanceId ?? ''
+    }:${lootList.reduce((acc, item) => acc + (item.affixes?.length ?? 0), 0)}`;
+    const consumablesSig = `${hero.potions}:${hero.manaPotions ?? 0}:${hero.energyPotions ?? 0}:${
+      hero.cleansingPotions ?? 0
+    }:${hero.torches ?? 0}:${hero.viewDistancePotions ?? 0}:${hero.bossRunes ?? 0}:${
+      hero.raidRunes ?? 0
+    }`;
+    const petsSig = `${(hero.ownedPetIds ?? []).length}:${hero.equippedPetId ?? ''}`;
+    const economySig = `${hero.gold}:${hero.souls ?? 0}:${hero.eventCurrency ?? 0}:${hero.level}:${hero.tier}`;
+    const completedZoneQuestsCount = Object.values(hero.zoneQuests ?? {}).filter((q) =>
+      Boolean(q?.completed)
+    ).length;
+    const completedBountiesCount = (hero.bounties ?? []).filter((b) => Boolean(b?.completed)).length;
+    const progressionSig = `${completedZoneQuestsCount}:${completedBountiesCount}:${
+      (hero.defeatedBossIds ?? []).length
+    }:${(hero.unlockedAchievementIds ?? []).length}:${(hero.unlockedShrineIds ?? []).length}:${
+      (hero.activatedObeliskIds ?? []).length
+    }:${(hero.openedChestIds ?? []).length}:${(hero.purchasedSkillIds ?? []).length}:${
+      (hero.unlockedMerchantSkins ?? []).length
+    }`;
+    return `${activeSaveSlot}#${equippedSig}#${lootSig}#${consumablesSig}#${petsSig}#${economySig}#${progressionSig}`;
+  }, [
+    activeSaveSlot,
+    hero.activatedObeliskIds,
+    hero.bossRunes,
+    hero.bounties,
+    hero.cleansingPotions,
+    hero.defeatedBossIds,
+    hero.energyPotions,
+    hero.equippedPetId,
+    hero.equippedSlots,
+    hero.eventCurrency,
+    hero.gold,
+    hero.level,
+    hero.lootInventory,
+    hero.manaPotions,
+    hero.openedChestIds,
+    hero.ownedPetIds,
+    hero.potions,
+    hero.purchasedSkillIds,
+    hero.raidRunes,
+    hero.souls,
+    hero.tier,
+    hero.torches,
+    hero.unlockedAchievementIds,
+    hero.unlockedMerchantSkins,
+    hero.unlockedShrineIds,
+    hero.viewDistancePotions,
+    hero.zoneQuests,
+  ]);
+
+  useEffect(() => {
+    if (screenState !== 'playing') {
+      lastInventoryCheckpointSigRef.current = '';
+      if (cloudInventorySyncTimerRef.current !== null) {
+        window.clearTimeout(cloudInventorySyncTimerRef.current);
+        cloudInventorySyncTimerRef.current = null;
+      }
+      return;
+    }
+    if (!lastInventoryCheckpointSigRef.current) {
+      lastInventoryCheckpointSigRef.current = inventoryCheckpointSig;
+      return;
+    }
+    if (lastInventoryCheckpointSigRef.current === inventoryCheckpointSig) return;
+    lastInventoryCheckpointSigRef.current = inventoryCheckpointSig;
+    if (!cloudUserRef.current || activeCombatEntity) return;
+    if (cloudInventorySyncTimerRef.current !== null) {
+      window.clearTimeout(cloudInventorySyncTimerRef.current);
+    }
+    cloudInventorySyncTimerRef.current = window.setTimeout(() => {
+      cloudInventorySyncTimerRef.current = null;
+      persistGameState('inventory_change');
+    }, 1500);
+  }, [activeCombatEntity, inventoryCheckpointSig, persistGameState, screenState]);
+
+  // Cloud Checkpoint #3: Trigger checkpoint sync after any shopService merchant/IAP transaction
+  useEffect(() => {
+    return onShopTransaction(() => {
+      if (screenStateRef.current !== 'playing' || !cloudUserRef.current) return;
+      if (cloudInventorySyncTimerRef.current !== null) {
+        window.clearTimeout(cloudInventorySyncTimerRef.current);
+      }
+      cloudInventorySyncTimerRef.current = window.setTimeout(() => {
+        cloudInventorySyncTimerRef.current = null;
+        persistGameState('inventory_change');
+      }, 900);
+    });
+  }, [persistGameState]);
 
   // Flush any pending local save safely on tab background / close
   useEffect(() => {
@@ -6048,24 +6286,27 @@ export default function App() {
   };
 
   const launchImmortalTrial = useCallback(
-    (immortalId: ImmortalId, opts?: { realmId?: OuterRealmId; spawnNode?: WorldNode }) => {
+    (
+      immortalId: ImmortalId,
+      opts?: { realmId?: ThroneRealmId; spawnNode?: WorldNode; mode?: RealmBattleMode }
+    ) => {
       const immDef = IMMORTAL_ENCOUNTERS[immortalId];
       if (!immDef) return;
+      const battleMode: RealmBattleMode = opts?.mode ?? 'damage_push';
       const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
-      const realmId =
-        opts?.realmId ??
-        (immDef.realmKey !== 'atlantis' ? (immDef.realmKey as OuterRealmId) : undefined);
+      const resolvedRealmId: ThroneRealmId =
+        opts?.realmId ?? (immDef.realmKey as ThroneRealmId);
 
-      if (realmId) {
+      if (resolvedRealmId !== 'atlantis' && resolvedRealmId !== 'iceland') {
         setOuterRealmProgress((prev) =>
-          prev.attunedRealmIds.includes(realmId)
+          prev.attunedRealmIds.includes(resolvedRealmId)
             ? prev
-            : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, realmId] }
+            : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, resolvedRealmId] }
         );
       }
       setActiveOuterRealmSanctuaryId(null);
 
-      if (immortalId === 'raid_beelzebub') {
+      if (immortalId === 'raid_beelzebub' && battleMode === 'damage_push') {
         const bossDef = RAID_BOSSES.raid_beelzebub;
         if (bossDef) {
           const chosenIntensity: RaidIntensity = heroRef.current.raidIntensity ?? 'standard';
@@ -6091,16 +6332,16 @@ export default function App() {
           };
           soundFx.playBossFloorHorn();
           setWorldMessage(
-            'Stepped through the Hell Rift Anchor — Engaging Beelzebub, Lord of the Flies!'
+            'Stepped into the Seventh Pit — Engaging Beelzebub in Damage-Push Trial!'
           );
           initiateCombat(beelzebubEntity, { closeModals: true });
         }
         return;
       }
 
-      const tpl = buildImmortalEnemyTemplate(immortalId, isAscended);
+      const tpl = buildImmortalEnemyTemplate(immortalId, isAscended, battleMode);
       const immortalEntity: RoamingEntity = {
-        id: `immortal-trial-${immDef.id}-${Date.now()}`,
+        id: `immortal-${battleMode}-${immDef.id}-${Date.now()}`,
         enemyId: immDef.id,
         sprite: immDef.id as SpriteKey,
         name: immDef.name,
@@ -6114,34 +6355,70 @@ export default function App() {
       };
       soundFx.playBossFloorHorn();
       setWorldMessage(
-        `Entered ${immDef.realmName} — Challenging ${immDef.name} (${immDef.title})!`
+        battleMode === 'standard'
+          ? `Entered ${immDef.realmName} Throne — Standard Realm Battle vs. ${immDef.name}!`
+          : `Entered ${immDef.realmName} Throne — Damage-Push Trial vs. ${immDef.name}!`
       );
       initiateCombat(immortalEntity, { closeModals: true, customTemplate: tpl });
     },
     [setWorldMessage]
   );
 
+  const handleClaimRealmShrineBlessing = useCallback(
+    (realmId: ThroneRealmId) => {
+      const shrine = getRealmShrineByRealmId(realmId);
+      if (!shrine) return;
+      const curHero = heroRef.current;
+      const prevClaimed = curHero.claimedRealmBlessings ?? [];
+      if (prevClaimed.includes(realmId)) return;
+      const nextClaimed = [...prevClaimed, realmId];
+      const nextDefeated = (curHero.defeatedStandardRealms ?? []).includes(realmId)
+        ? (curHero.defeatedStandardRealms ?? [])
+        : [...(curHero.defeatedStandardRealms ?? []), realmId];
+      const nextIceland = Boolean(
+        curHero.icelandRealmRoomUnlocked || hasDefeatedAllStandardRealms(nextDefeated)
+      );
+
+      setOuterRealmProgress((prev) => ({
+        ...prev,
+        defeatedStandardRealms: Array.from(
+          new Set([...(prev.defeatedStandardRealms ?? []), ...nextDefeated])
+        ),
+        claimedRealmBlessings: Array.from(
+          new Set([...(prev.claimedRealmBlessings ?? []), realmId])
+        ),
+        icelandRealmRoomUnlocked: Boolean(prev.icelandRealmRoomUnlocked || nextIceland),
+      }));
+
+      const draftHero: HeroBuildState = {
+        ...curHero,
+        defeatedStandardRealms: nextDefeated,
+        claimedRealmBlessings: nextClaimed,
+        icelandRealmRoomUnlocked: nextIceland,
+      };
+      const totals = computeHeroTotalStats(draftHero, forgeEndgameRef.current);
+      const nextHero: HeroBuildState = {
+        ...draftHero,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, Math.max(curHero.hp, curHero.hp + Math.max(0, totals.maxHp - curHero.maxHp))),
+        resource: Math.min(totals.maxResource, curHero.resource ?? totals.maxResource),
+      };
+      setHero(nextHero);
+      soundFx.playObelisk();
+      setWorldMessage(
+        `${shrine.shrineName} Claimed! Permanent ${shrine.shortLabel} (${shrine.godName}) is now active.`
+      );
+      persistGameState('safe_zone', nextHero);
+    },
+    [setWorldMessage]
+  );
+
   const handleEnterOuterRealm = useCallback(
     (realmId: OuterRealmId, _source: 'anchor' | 'overview') => {
-      if (!devSessionRef.current && heroRef.current.tier < 10) {
-        const realm = OUTER_REALM_MAP[realmId];
-        setWorldMessage(
-          `Sealed Threshold: ${realm?.name ?? 'Outer Realm'} requires Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
-        );
-        return;
-      }
-      if (realmId === 'pale_bastion') {
-        handleEnterPaleBastionRealm();
-        return;
-      }
-      if (realmId === 'astral_archive') {
-        handleEnterAstralSpireRealm();
-        return;
-      }
       soundFx.playObelisk();
       setActiveOuterRealmSanctuaryId(realmId);
     },
-    [handleEnterAstralSpireRealm, handleEnterPaleBastionRealm, setWorldMessage]
+    []
   );
 
   const handleEnterPortal = (node: WorldNode) => {
@@ -6150,35 +6427,24 @@ export default function App() {
       return;
     }
     if (node.portalTargetRealmId === PALE_BASTION_REALM_ID) {
-      handleEnterPaleBastionRealm();
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId('pale_bastion');
       return;
     }
     if (node.portalTargetRealmId === ASTRAL_SPIRE_REALM_ID) {
-      handleEnterAstralSpireRealm();
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId('astral_archive');
       return;
     }
     if (node.outerRealmId && node.outerRealmId in OUTER_REALM_MAP) {
       const realmId = node.outerRealmId as OuterRealmId;
-      const realmDef = OUTER_REALM_MAP[realmId];
-      if (!devSessionRef.current && heroRef.current.tier < 10) {
-        soundFx.playLockedLatch();
-        setWorldMessage(
-          `Sealed Threshold: ${realmDef.name} Portal Anchor is locked until Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
-        );
-        return;
-      }
-      launchImmortalTrial(realmDef.immortalId, { realmId, spawnNode: node });
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId(realmId);
       return;
     }
     if (node.portalRaidBossId === 'raid_beelzebub') {
-      if (!devSessionRef.current && heroRef.current.tier < 10) {
-        soundFx.playLockedLatch();
-        setWorldMessage(
-          `Sealed Threshold: Hell Rift Anchor is locked until Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
-        );
-        return;
-      }
-      launchImmortalTrial('raid_beelzebub', { realmId: 'hell', spawnNode: node });
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId('hell');
       return;
     }
     const outgoingMapId = activeMapIdRef.current;
@@ -7025,22 +7291,31 @@ export default function App() {
   const handlePurchaseShopSkill = (skillId: string) => {
     const item = SHOP_SKILLS.find((s) => s.id === skillId);
     if (!item) return;
+    const current = heroRef.current;
+    const cost = item.goldCost ?? 0;
+    const requirementError =
+      item.tierUnlock > current.tier
+        ? `Requires Tier ${item.tierUnlock}.`
+        : item.archetype !== 'universal' && item.archetype !== current.archetype
+          ? `Exclusive to ${item.archetype} lineage.`
+          : null;
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('skill', item.id),
+      label: item.name,
+      currency: 'gold',
+      cost,
+      currentBalance: current.gold,
+      alreadyOwned: (current.purchasedSkillIds ?? []).includes(skillId),
+      requirementError,
+    });
+    if (!purchase.ok) return;
+
     const shopTheme = BIOME_SPELL_SHOPS[activeShopBiome ?? currentBiome.id] ?? BIOME_SPELL_SHOPS.uk;
-    let purchased = false;
     let autoEquipped = false;
 
     setHero((prev) => {
       const owned = prev.purchasedSkillIds ?? [];
-      const cost = item.goldCost ?? 0;
-      if (owned.includes(skillId)) return prev;
-      // Strict Tier & Archetype Restriction: cannot purchase spells/skills above current Hero Tier or for locked exclusive lineages
-      if (item.tierUnlock > prev.tier) return prev;
-      if (item.archetype !== 'universal' && item.archetype !== prev.archetype) {
-        return prev;
-      }
-      if (prev.gold < cost) return prev;
-
-      purchased = true;
+      if (owned.includes(skillId) || prev.gold < cost) return prev;
       const nextOwned = [...owned, skillId];
       const maxTier = Math.max(
         prev.tier,
@@ -7075,32 +7350,42 @@ export default function App() {
       };
     });
 
-    if (purchased) {
-      soundFx.playVictory();
-      setWorldMessage(
-        `Purchased "${item.name}" at ${shopTheme.shopName}!${
-          autoEquipped ? ' Equipped to combat bar.' : ' Visit Skills tab to equip it.'
-        }`
-      );
-    }
+    soundFx.playVictory();
+    setWorldMessage(
+      `Purchased "${item.name}" at ${shopTheme.shopName}!${
+        autoEquipped ? ' Equipped to combat bar.' : ' Visit Skills tab to equip it.'
+      }`
+    );
   };
 
   const handlePurchaseProvision = (provisionId: VendorProvisionId, goldCost: number) => {
     const current = heroRef.current;
-    const effectiveCost = goldCost;
-    if (current.gold < effectiveCost) return;
-
-    if (
+    const labelByProvision: Record<VendorProvisionId, string> = {
+      cleansing_potion: 'Cleansing Potion',
+      torch: 'Exploration Torch (+3% View Distance · 30m)',
+      view_potion: 'View Distance Potion (+20% View Distance · 30m)',
+      boss_rune: 'Boss Summoning Rune',
+      health_potion: 'Reed-Honey Health Draught',
+      firepike: 'Firepike (+10% Passive View Distance Weapon)',
+    };
+    const alreadyOwned =
       provisionId === 'firepike' &&
-      (current.lootInventory ?? []).some((i) => i.templateId === 'weapon_firepike')
-    ) {
-      return;
-    }
+      (current.lootInventory ?? []).some((i) => i.templateId === 'weapon_firepike');
+
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('provision', provisionId),
+      label: labelByProvision[provisionId],
+      currency: 'gold',
+      cost: goldCost,
+      currentBalance: current.gold,
+      alreadyOwned,
+    });
+    if (!purchase.ok) return;
 
     soundFx.playVictory();
     setHero((prev) => {
-      if (prev.gold < effectiveCost) return prev;
-      const nextGold = prev.gold - effectiveCost;
+      if (prev.gold < goldCost) return prev;
+      const nextGold = prev.gold - goldCost;
       if (provisionId === 'cleansing_potion') {
         return {
           ...prev,
@@ -7154,32 +7439,32 @@ export default function App() {
       return prev;
     });
 
-    const labelByProvision: Record<VendorProvisionId, string> = {
-      cleansing_potion: 'Cleansing Potion',
-      torch: 'Exploration Torch (+3% View Distance · 30m)',
-      view_potion: 'View Distance Potion (+20% View Distance · 30m)',
-      boss_rune: 'Boss Summoning Rune',
-      health_potion: 'Reed-Honey Health Draught',
-      firepike: 'Firepike (+10% Passive View Distance Weapon)',
-    };
     setWorldMessage(`Purchased ${labelByProvision[provisionId]} from regional vendor!`);
   };
 
   const handlePurchasePet = (petId: string) => {
     const pet = getPetById(petId);
     if (!pet || typeof pet.shopPriceGold !== 'number') return;
+    const current = heroRef.current;
+    const cost = pet.shopPriceGold;
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('pet', pet.id),
+      label: pet.name,
+      currency: 'gold',
+      cost,
+      currentBalance: current.gold,
+      alreadyOwned: (current.ownedPetIds ?? []).includes(petId),
+      requirementError: pet.tier > current.tier ? `Requires Tier ${pet.tier}.` : null,
+    });
+    if (!purchase.ok) return;
+
     const shopTheme = BIOME_SPELL_SHOPS[activeShopBiome ?? currentBiome.id] ?? BIOME_SPELL_SHOPS.uk;
-    let purchased = false;
     let autoEquipped = false;
     let summonerBlockedEquip = false;
 
     setHero((prev) => {
       const owned = prev.ownedPetIds ?? [];
-      if (owned.includes(petId)) return prev;
-      const cost = pet.shopPriceGold ?? 0;
-      if (pet.tier > prev.tier) return prev;
-      if (prev.gold < cost) return prev;
-      purchased = true;
+      if (owned.includes(petId) || prev.gold < cost) return prev;
       const canUse = canHeroUsePets(prev.archetype);
       if (!canUse) summonerBlockedEquip = true;
       const shouldAutoEquip = canUse && !prev.equippedPetId;
@@ -7192,18 +7477,16 @@ export default function App() {
       };
     });
 
-    if (purchased) {
-      soundFx.playVictory();
-      setWorldMessage(
-        `Adopted [${pet.rarity}] ${pet.name} (${PET_TYPE_META[pet.petType].label}) at ${shopTheme.shopName}!${
-          autoEquipped
-            ? ' Equipped at your side.'
-            : summonerBlockedEquip
-              ? ' Saved in Player → Pets (Summoners cannot equip pets).'
-              : ' Manage in Player → Pets.'
-        }`
-      );
-    }
+    soundFx.playVictory();
+    setWorldMessage(
+      `Adopted [${pet.rarity}] ${pet.name} (${PET_TYPE_META[pet.petType].label}) at ${shopTheme.shopName}!${
+        autoEquipped
+          ? ' Equipped at your side.'
+          : summonerBlockedEquip
+            ? ' Saved in Player → Pets (Summoners cannot equip pets).'
+            : ' Manage in Player → Pets.'
+      }`
+    );
   };
 
   const handleEquipPet = (petId: string | null) => {
@@ -8870,7 +9153,14 @@ export default function App() {
     itemKind: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune',
     cost: number
   ) => {
-    if (heroRef.current.gold < cost) {
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('town_item', itemKind),
+      label: itemKind,
+      currency: 'gold',
+      cost,
+      currentBalance: heroRef.current.gold,
+    });
+    if (!purchase.ok) {
       soundFx.playHit();
       return;
     }
@@ -8895,10 +9185,21 @@ export default function App() {
     const merchant = wanderingMerchantRef.current;
     const item = WANDERING_PEDDLER_STOCK.find((x) => x.id === offerId);
     if (!merchant || !item) return;
-    if (merchant.purchasedIds.includes(offerId)) return;
-    if (item.skinId && (heroRef.current.unlockedMerchantSkins ?? []).includes(item.skinId)) return;
-    if (heroRef.current.gold < item.goldCost) {
-      soundFx.playHit();
+    const alreadyOwned =
+      merchant.purchasedIds.includes(offerId) ||
+      Boolean(item.skinId && (heroRef.current.unlockedMerchantSkins ?? []).includes(item.skinId));
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('peddler', item.id),
+      label: item.name,
+      currency: 'gold',
+      cost: item.goldCost,
+      currentBalance: heroRef.current.gold,
+      alreadyOwned,
+    });
+    if (!purchase.ok) {
+      if (purchase.errorCode === 'insufficient_funds') {
+        soundFx.playHit();
+      }
       return;
     }
     soundFx.playVictory();
@@ -9513,6 +9814,37 @@ export default function App() {
     const isColosseumEncounter = combatId.startsWith('colosseum-');
     const isStygianRiftEncounter = combatId.startsWith('stygian-rift-');
     const isHadesBoss = enemyId === 'hades_underworld_boss';
+    const isStandardRealmGodVictory = isImmortalEnemyId(enemyId);
+    const bestedStandardRealmId: ThroneRealmId | null = isStandardRealmGodVictory
+      ? resolveRealmIdFromImmortal(enemyId)
+      : null;
+
+    if (bestedStandardRealmId) {
+      const prevOuterDefeated = outerRealmProgressRef.current.defeatedStandardRealms ?? [];
+      const prevHeroDefeated = heroRef.current.defeatedStandardRealms ?? [];
+      const combinedDefeated = Array.from(
+        new Set([...prevOuterDefeated, ...prevHeroDefeated, bestedStandardRealmId])
+      );
+      const wasIcelandUnlocked = Boolean(
+        heroRef.current.icelandRealmRoomUnlocked ||
+          outerRealmProgressRef.current.icelandRealmRoomUnlocked
+      );
+      const nowIcelandUnlocked =
+        wasIcelandUnlocked || hasDefeatedAllStandardRealms(combinedDefeated);
+
+      setOuterRealmProgress((prev) => ({
+        ...prev,
+        defeatedStandardRealms: Array.from(
+          new Set([...(prev.defeatedStandardRealms ?? []), ...combinedDefeated])
+        ),
+        icelandRealmRoomUnlocked: Boolean(prev.icelandRealmRoomUnlocked || nowIcelandUnlocked),
+      }));
+
+      if (!wasIcelandUnlocked && nowIcelandUnlocked) {
+        soundFx.playImmortalSealBreak();
+        setShowIcelandUnlockBanner(true);
+      }
+    }
 
     const dungeonRunSnap = activeDungeonRunRef.current;
     const dungeonWave = currentCombat?.dungeonWave ?? dungeonRunSnap?.currentWave ?? 1;
@@ -9696,7 +10028,7 @@ export default function App() {
             instanceId: `colosseum-relic-${relicTpl.templateId}-${Date.now()}`,
             templateId: relicTpl.templateId,
             rarity: 'Ornate',
-            rarityRollPct: 200,
+            rarityRollPct: rollRarityRollPct('Ornate'),
             dropBiome: arena.biome,
             acquiredAtTurnOrTime: Date.now(),
           });
@@ -9719,7 +10051,7 @@ export default function App() {
             instanceId: `hades-mythic-${mythId}-${Date.now()}`,
             templateId: mythId,
             rarity: 'Ornate',
-            rarityRollPct: 200,
+            rarityRollPct: rollRarityRollPct('Ornate'),
             dropBiome: 'southern_europe',
             acquiredAtTurnOrTime: Date.now(),
           });
@@ -9763,7 +10095,7 @@ export default function App() {
             instanceId: `rift-aegis-${Date.now()}`,
             templateId: aegisTpl.templateId,
             rarity: 'Ornate',
-            rarityRollPct: 200,
+            rarityRollPct: rollRarityRollPct('Ornate'),
             dropBiome: curRift.biomeId,
             acquiredAtTurnOrTime: Date.now(),
           });
@@ -9775,7 +10107,7 @@ export default function App() {
               instanceId: `rift-scythe-${Date.now()}`,
               templateId: scytheTpl.templateId,
               rarity: 'Ornate',
-              rarityRollPct: 200,
+              rarityRollPct: rollRarityRollPct('Ornate'),
               dropBiome: curRift.biomeId,
               acquiredAtTurnOrTime: Date.now(),
             });
@@ -10079,6 +10411,17 @@ export default function App() {
           wasBoss && !isDungeonEncounter && !isGauntletEncounter && !isColosseumEncounter && !prev.defeatedBossIds.includes(enemyId)
             ? [...prev.defeatedBossIds, enemyId]
             : prev.defeatedBossIds,
+        defeatedStandardRealms: bestedStandardRealmId
+          ? Array.from(new Set([...(prev.defeatedStandardRealms ?? []), bestedStandardRealmId]))
+          : prev.defeatedStandardRealms,
+        icelandRealmRoomUnlocked: bestedStandardRealmId
+          ? Boolean(
+              prev.icelandRealmRoomUnlocked ||
+                hasDefeatedAllStandardRealms(
+                  Array.from(new Set([...(prev.defeatedStandardRealms ?? []), bestedStandardRealmId]))
+                )
+            )
+          : prev.icelandRealmRoomUnlocked,
         enemyKillCounts: {
           ...(prev.enemyKillCounts ?? {}),
           [enemyId]: (prev.enemyKillCounts?.[enemyId] ?? 0) + 1,
@@ -10952,6 +11295,37 @@ export default function App() {
           },
         };
       });
+
+      // Submit Damage-Push Trial score to Cross-Platform Leaderboard (local-first + Firestore)
+      if (beelzebubReckoning.damageDealt > 0) {
+        const lbRealmId = resolveRealmIdFromImmortal(immId);
+        const curHero = heroRef.current;
+        const nameCheck = validateCharacterName(curHero.name);
+        if (nameCheck.valid) {
+          void submitRealmDamageScore({
+            realmId: lbRealmId,
+            uid: cloudUserRef.current?.uid ?? null,
+            characterName: nameCheck.normalized,
+            classId: curHero.archetype,
+            ascensionId: getEffectiveAscensionId(curHero),
+            tier: curHero.tier,
+            maxDamage: beelzebubReckoning.damageDealt,
+            turnsSurvived: beelzebubReckoning.turnsSurvived,
+          }).then((res) => {
+            if (res.isNewPersonalBest) {
+              combatAudio.playDamagePushRecord();
+            }
+          });
+        } else {
+          const rTheme = getRealmTheme(lbRealmId);
+          setPendingLeaderboardNamePrompt({
+            realmId: lbRealmId,
+            realmName: rTheme.realmName,
+            damage: beelzebubReckoning.damageDealt,
+            turnsSurvived: beelzebubReckoning.turnsSurvived,
+          });
+        }
+      }
 
       if (beelzebubReckoning.reapedSoulsGained > 0) {
         soundFx.playSoulHarvest();
@@ -11916,7 +12290,7 @@ export default function App() {
     setSaveSlotSummaries(listSaveSlotSummaries());
     const user = cloudUserRef.current;
     if (user) {
-      deleteCloudSlot(user, slot)
+      deleteCloudSlot(user, slot, buildCurrentCloudSettings())
         .then(() => {
           setCloudPrimarySummary((prev) => (prev?.slot === slot ? null : prev));
         })
@@ -12424,6 +12798,9 @@ export default function App() {
     Boolean(activeColosseumArenaId) ||
     showStygianRiftModal ||
     Boolean(activeOuterRealmSanctuaryId) ||
+    showLeaderboardsModal ||
+    showRealmShrinesModal ||
+    Boolean(pendingLeaderboardNamePrompt) ||
     showOptionsModal ||
     showTaweretModal ||
     showVanHelsingModal ||
@@ -12474,6 +12851,37 @@ export default function App() {
     />
   );
 
+  const handleExportSoulKey = useCallback(() => {
+    if (screenStateRef.current === 'playing') {
+      persistGameState('manual');
+    }
+    return exportSoulKey();
+  }, [persistGameState]);
+
+  const handleImportSoulKey = useCallback(
+    (rawKey: string): { ok: boolean; message: string } => {
+      const res = importSoulKey(rawKey, mapGrid, greeceMapGrid, sanitizeLoadedHero);
+      if (!res.ok) {
+        return { ok: false, message: res.error ?? 'Invalid PANGAEA1 Soul-Key.' };
+      }
+      setSaveSlotSummaries(listSaveSlotSummaries());
+      setActiveSaveSlot(res.activeSlot);
+      setStoredActiveSlot(res.activeSlot);
+      const restoredRec = readSaveSlotRecord(res.activeSlot);
+      if (restoredRec && cloudUserRef.current) {
+        pushRecordToCloud(restoredRec, true, restoredRec.hero);
+      }
+      if (screenStateRef.current === 'playing' && restoredRec) {
+        setHero(sanitizeLoadedHero(restoredRec.hero));
+      }
+      return {
+        ok: true,
+        message: `Restored ${res.restoredSlots.length} save slot(s) from Soul-Key (Active Slot ${res.activeSlot}).`,
+      };
+    },
+    [greeceMapGrid, mapGrid, pushRecordToCloud]
+  );
+
   const optionsModalElement = (
     <OptionsModal
       isOpen={showOptionsModal}
@@ -12496,6 +12904,14 @@ export default function App() {
       onSettingsChanged={() => scheduleCloudSettingsSync()}
       devModeActive={Boolean(devSession)}
       onOpenDevMode={() => setShowDevModeModal(true)}
+      cloudUser={cloudUser}
+      cloudAuthLoading={cloudAuthLoading}
+      cloudSyncStatus={cloudSyncStatus}
+      cloudError={cloudError}
+      onSignInWithGoogle={handleSignInWithGoogle}
+      onSignOutGoogle={handleSignOutGoogle}
+      onExportSoulKey={handleExportSoulKey}
+      onImportSoulKey={handleImportSoulKey}
     />
   );
 
@@ -12727,6 +13143,14 @@ export default function App() {
           onExitToTitle={handleExitToTitle}
           devModeActive={Boolean(devSession)}
           onOpenDevMode={() => setShowDevModeModal(true)}
+          onOpenLeaderboards={() => {
+            soundFx.playUiConfirm();
+            setShowLeaderboardsModal(true);
+          }}
+          onOpenRealmShrines={() => {
+            soundFx.playUiConfirm();
+            setShowRealmShrinesModal(true);
+          }}
           multiplayerHudSlot={
             <div className="relative pointer-events-auto">
               <button
@@ -13209,7 +13633,21 @@ export default function App() {
         outerRealmProgress={outerRealmProgress}
         isDevRealmsUnlocked={Boolean(devSession)}
         onEnterOuterRealm={handleEnterOuterRealm}
-        onChallengeImmortal={(immId) => launchImmortalTrial(immId)}
+        onEnterIcelandRealm={() => {
+          setPlayerScreenOpen(false);
+          soundFx.playObelisk();
+          setActiveOuterRealmSanctuaryId('iceland');
+        }}
+        onOpenRealmShrines={() => {
+          setPlayerScreenOpen(false);
+          soundFx.playUiConfirm();
+          setShowRealmShrinesModal(true);
+        }}
+        onChallengeImmortal={(immId) => {
+          setPlayerScreenOpen(false);
+          soundFx.playObelisk();
+          setActiveOuterRealmSanctuaryId(resolveRealmIdFromImmortal(immId));
+        }}
         onOpenOptions={() => {
           setPlayerScreenOpen(false);
           setEncyclopaediaFocus(null);
@@ -13363,13 +13801,147 @@ export default function App() {
       />
 
       {activeOuterRealmSanctuaryId && !activeCombatEntity && (
-        <OuterRealmSanctuaryModal
+        <RealmThroneRoomModal
           realmId={activeOuterRealmSanctuaryId}
           heroTier={hero.tier}
+          currentUid={cloudUser?.uid ?? null}
           outerRealmProgress={outerRealmProgress}
+          defeatedStandardRealms={
+            hero.defeatedStandardRealms ?? outerRealmProgress.defeatedStandardRealms ?? []
+          }
+          claimedRealmBlessings={
+            hero.claimedRealmBlessings ?? outerRealmProgress.claimedRealmBlessings ?? []
+          }
           isDevRealmsUnlocked={Boolean(devSession)}
           onClose={() => setActiveOuterRealmSanctuaryId(null)}
-          onChallengeImmortal={(immortalId) => launchImmortalTrial(immortalId)}
+          onLaunchBattle={(immortalId, mode, rId) =>
+            launchImmortalTrial(immortalId, { realmId: rId, mode })
+          }
+          onClaimRealmShrineBlessing={handleClaimRealmShrineBlessing}
+          onOpenFullLeaderboards={(rId) => {
+            setActiveOuterRealmSanctuaryId(null);
+            setLeaderboardsInitialRealmId(rId);
+            setShowLeaderboardsModal(true);
+          }}
+          onEnterCitadelSanctuary={(outerId) => {
+            if (outerId === 'pale_bastion') {
+              handleEnterPaleBastionRealm();
+            } else if (outerId === 'astral_archive') {
+              handleEnterAstralSpireRealm();
+            }
+          }}
+        />
+      )}
+
+      {showRealmShrinesModal && !activeCombatEntity && (
+        <RealmShrinesTrackerModal
+          isOpen={showRealmShrinesModal}
+          heroTier={hero.tier}
+          defeatedStandardRealms={
+            hero.defeatedStandardRealms ?? outerRealmProgress.defeatedStandardRealms ?? []
+          }
+          claimedRealmBlessings={
+            hero.claimedRealmBlessings ?? outerRealmProgress.claimedRealmBlessings ?? []
+          }
+          icelandRealmRoomUnlocked={Boolean(
+            hero.icelandRealmRoomUnlocked || outerRealmProgress.icelandRealmRoomUnlocked
+          )}
+          isDevRealmsUnlocked={Boolean(devSession)}
+          onClose={() => setShowRealmShrinesModal(false)}
+          onClaimShrineBlessing={handleClaimRealmShrineBlessing}
+          onOpenRealmThroneRoom={(rId) => {
+            setShowRealmShrinesModal(false);
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId(rId);
+          }}
+        />
+      )}
+
+      {showIcelandUnlockBanner && !activeCombatEntity && (
+        <div
+          className="fixed inset-x-0 top-16 sm:top-20 z-[60] flex justify-center px-3 pointer-events-none"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="pointer-events-auto w-full max-w-2xl rounded-xl border-2 border-sky-300/85 bg-gradient-to-r from-[#071526]/95 via-[#0E1E38]/95 to-[#24160A]/95 shadow-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="space-y-0.5 text-center sm:text-left">
+              <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-300 font-bold">
+                ⚡ World Event Unlocked · 17/17 Standard Realm Gods Bested
+              </p>
+              <p className="text-sm sm:text-base font-display font-bold text-white">
+                Iceland · Glacial Caldera Throne Room Unsealed!
+              </p>
+              <p className="text-xs text-sky-100/90">
+                Thor awaits in the storm-lit caldera — claim his +5% All Core Stats Shrine and
+                challenge him at Tier 10 for Mjölnir!
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowIcelandUnlockBanner(false);
+                  soundFx.playObelisk();
+                  setActiveOuterRealmSanctuaryId('iceland');
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-gradient-to-r from-sky-400 via-indigo-400 to-amber-400 hover:brightness-110 text-[#070B12] font-bold text-xs cursor-pointer shadow-lg"
+              >
+                Enter Iceland Throne
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowIcelandUnlockBanner(false)}
+                className="min-h-[44px] px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-xs cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLeaderboardsModal && !activeCombatEntity && (
+        <LeaderboardsModal
+          isOpen={showLeaderboardsModal}
+          initialRealmId={leaderboardsInitialRealmId}
+          hero={hero}
+          currentUid={cloudUser?.uid ?? null}
+          onClose={() => setShowLeaderboardsModal(false)}
+          onEnterThroneRoom={(rId) => {
+            setShowLeaderboardsModal(false);
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId(rId);
+          }}
+        />
+      )}
+
+      {pendingLeaderboardNamePrompt && !activeCombatEntity && (
+        <CharacterNamePromptModal
+          isOpen={true}
+          initialName={hero.name}
+          realmName={pendingLeaderboardNamePrompt.realmName}
+          damageScore={pendingLeaderboardNamePrompt.damage}
+          onCancel={() => setPendingLeaderboardNamePrompt(null)}
+          onConfirmName={(validName) => {
+            const prompt = pendingLeaderboardNamePrompt;
+            setPendingLeaderboardNamePrompt(null);
+            handleRenameHero(validName);
+            const curHero = heroRef.current;
+            void submitRealmDamageScore({
+              realmId: prompt.realmId,
+              uid: cloudUserRef.current?.uid ?? null,
+              characterName: validName,
+              classId: curHero.archetype,
+              ascensionId: getEffectiveAscensionId(curHero),
+              tier: curHero.tier,
+              maxDamage: prompt.damage,
+              turnsSurvived: prompt.turnsSurvived,
+            }).then((res) => {
+              if (res.isNewPersonalBest) {
+                combatAudio.playDamagePushRecord();
+              }
+            });
+          }}
         />
       )}
 
@@ -13431,6 +14003,7 @@ export default function App() {
               onEchoTriggered={handleEchoTriggered}
               onRaidProgressUpdate={handleRaidProgressUpdate}
               onUseBattleConsumable={handleUseBattleConsumable}
+              onClaimRealmShrineBlessing={handleClaimRealmShrineBlessing}
               onInspectEncyclopaedia={(focus, returnLabel) =>
                 handleOpenEncyclopaedia({
                   ...focus,

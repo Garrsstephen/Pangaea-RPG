@@ -9,6 +9,10 @@ import {
   disposeCanvas,
   enqueueImageLoad,
 } from './hdSpriteQueue';
+import {
+  enforceHardAlphaAndCrispOutline,
+  stripWhiteHaloAndSnapAlpha,
+} from './spriteEdgeCleaner';
 
 export type HdItemBaseKey =
   | 'base_khopesh'
@@ -695,11 +699,10 @@ function cropAndCenterRegion(
   const out = document.createElement('canvas');
   out.width = outSize;
   out.height = outSize;
-  const octx = out.getContext('2d');
+  const octx = out.getContext('2d', { willReadFrequently: true });
   if (!octx) return workCanvas;
 
-  octx.imageSmoothingEnabled = true;
-  octx.imageSmoothingQuality = 'high';
+  octx.imageSmoothingEnabled = false;
   const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
   const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
   const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
@@ -708,7 +711,12 @@ function cropAndCenterRegion(
   if (workCanvas !== srcCanvas) {
     disposeCanvas(workCanvas);
   }
-  return out;
+  return enforceHardAlphaAndCrispOutline(out, {
+    alphaThreshold: 200,
+    outlineHex: '#11131B',
+    reinforceDarkOutline: true,
+    pruneStrayDust: true,
+  });
 }
 
 function splitDualCellComponents(
@@ -960,35 +968,8 @@ function processItemCellCutout(
     }
   }
 
-  // 3. Anti-halo fringe pass
-  const fringe = new Uint8Array(total);
-  for (let i = 0; i < total; i++) {
-    if (isBg[i]) continue;
-    const p = i * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const mean = (r + g + b) / 3;
-    const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (mean < 204 || sat > 24) continue;
-
-    const x = i % cw;
-    const y = (i - x) / cw;
-    if (
-      (x > 0 && isBg[i - 1]) ||
-      (x < cw - 1 && isBg[i + 1]) ||
-      (y > 0 && isBg[i - cw]) ||
-      (y < ch - 1 && isBg[i + cw])
-    ) {
-      fringe[i] = 1;
-    }
-  }
-
-  for (let i = 0; i < total; i++) {
-    if (isBg[i] || fringe[i]) {
-      data[i * 4 + 3] = 0;
-    }
-  }
+  // 3. Two-pass white-halo matte strip & strict 1-bit alpha snap
+  stripWhiteHaloAndSnapAlpha(data, cw, ch, isBg);
   cctx.putImageData(imgData, 0, 0);
 
   const results = isDual
@@ -1274,10 +1255,7 @@ export function drawHdCrownOverlay(
   const dy = Math.round(by - bSize * 0.04);
 
   const prevSmoothing = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = cw < 96;
-  if (ctx.imageSmoothingEnabled && 'imageSmoothingQuality' in ctx) {
-    ctx.imageSmoothingQuality = 'high';
-  }
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(crownCanvas, dx, dy, cw, ch);
   ctx.imageSmoothingEnabled = prevSmoothing;
   return true;

@@ -108,10 +108,7 @@ export const PixelSprite = memo(function PixelSprite({
 
     const paint = () => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.imageSmoothingEnabled = isHdSprite;
-      if (isHdSprite && 'imageSmoothingQuality' in ctx) {
-        ctx.imageSmoothingQuality = 'high';
-      }
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, renderSize, renderSize);
       drawPixelSprite(ctx, effectiveSprite, 0, 0, renderSize, crownAccessory, {
         showAura,
@@ -167,8 +164,8 @@ export const PixelSprite = memo(function PixelSprite({
         ref={canvasRef}
         width={size}
         height={size}
-        style={{ width: size, height: size }}
-        className={`${isHdSprite ? '' : 'pixelated '}shrink-0 ${className}`.trim()}
+        style={{ width: size, height: size, imageRendering: 'pixelated' }}
+        className={`pixelated shrink-0 ${className}`.trim()}
         aria-hidden="true"
       />
     );
@@ -186,6 +183,7 @@ export const PixelSprite = memo(function PixelSprite({
       {Boolean(resolvedAscId) && animateAscension && (
         <svg
           viewBox="0 0 100 100"
+          shapeRendering="crispEdges"
           className={`pointer-events-none absolute -inset-1.5 h-[calc(100%+12px)] w-[calc(100%+12px)] ${
             reduceAnimations ? '' : 'ascension-vfx-aura'
           }`}
@@ -219,6 +217,7 @@ export const PixelSprite = memo(function PixelSprite({
       {clampedAwakening > 0 && (
         <svg
           viewBox="0 0 100 100"
+          shapeRendering="crispEdges"
           className={`pointer-events-none absolute -inset-2.5 h-[calc(100%+20px)] w-[calc(100%+20px)] ${
             reduceAnimations ? '' : clampedAwakening >= 2 ? 'awakening-trail-orbit' : 'awakening-trail-ring'
           }`}
@@ -265,8 +264,8 @@ export const PixelSprite = memo(function PixelSprite({
         ref={canvasRef}
         width={size}
         height={size}
-        style={{ width: size, height: size }}
-        className={`${isHdSprite ? '' : 'pixelated '}relative z-[1] shrink-0`.trim()}
+        style={{ width: size, height: size, imageRendering: 'pixelated' }}
+        className="pixelated relative z-[1] shrink-0"
         aria-hidden="true"
       />
     </span>

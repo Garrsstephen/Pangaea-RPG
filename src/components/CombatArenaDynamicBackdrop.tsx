@@ -1,4 +1,4 @@
-import { CSSProperties, useEffect, useMemo, useState } from 'react';
+import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { BiomeId, TileType } from '../data/worldData';
 import { CombatWeatherId, WeatherDefinition } from '../data/combatData';
 import {
@@ -7,6 +7,10 @@ import {
   subscribeHdEnvLoad,
 } from '../utils/sprites/hdEnvironmentSprites';
 import type { VfxQuality } from '../utils/performanceSettings';
+import {
+  renderWhisperingBarrowsBackdrop,
+  WHISPERING_BARROWS_DIMS,
+} from '../utils/sprites/whisperingBarrowsArt';
 
 import type { ImmortalEncounterDef } from '../data/realmImmortalData';
 
@@ -277,6 +281,23 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     ],
     hasUnderwaterRays: true,
     isStarry: false,
+  },
+  iceland: {
+    skyStops: ['#040C1C', '#0C2446', '#164E63', '#0F766E'],
+    floorStops: ['#1B2B3F', '#111C2B', '#090F1A'],
+    orbCoreHex: '#FEF3C7',
+    orbMidHex: '#38BDF8',
+    orbEdgeHex: '#F59E0B',
+    haloRgba: 'rgba(56, 189, 248, 0.34)',
+    particleColor: '#7DD3FC',
+    accentHex: '#38BDF8',
+    horizonProps: [
+      { id: 'ice-pk-l', spriteKey: 'prop_mountain_peak', leftPct: 14, sizePx: 96, animKind: 'reed', delaySec: 0, speedMult: 4, opacity: 0.92 },
+      { id: 'ice-bld-r', spriteKey: 'prop_boulder_snow', leftPct: 86, sizePx: 68, animKind: 'reed', delaySec: -1, speedMult: 4, opacity: 0.9 },
+    ],
+    hasAurora: true,
+    hasMagmaGlow: true,
+    isStarry: true,
   },
 };
 
@@ -687,6 +708,66 @@ export function CombatArenaDynamicBackdrop({
           : weather.id === 'solar_zenith'
             ? 'brightness(1.08) saturate(1.12) drop-shadow(0 0 6px rgba(250,204,21,0.28))'
             : undefined;
+
+  const isWhisperingBarrows = biome === 'uk' && terrainTile === 'stone_circle' && !realmKey && !isRaid;
+  const barrowCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!isWhisperingBarrows) return;
+    const canvas = barrowCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let tick = 0;
+    let lastDraw = 0;
+
+    const draw = (now: number) => {
+      if (reduceAnimations) {
+        renderWhisperingBarrowsBackdrop(ctx, 0, true);
+        return;
+      }
+      if (now - lastDraw >= 95) {
+        lastDraw = now;
+        tick += 1;
+        renderWhisperingBarrowsBackdrop(ctx, tick, false);
+      }
+      rafId = window.requestAnimationFrame(draw);
+    };
+
+    renderWhisperingBarrowsBackdrop(ctx, 0, Boolean(reduceAnimations));
+    if (!reduceAnimations) {
+      rafId = window.requestAnimationFrame(draw);
+    }
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [isWhisperingBarrows, reduceAnimations]);
+
+  if (isWhisperingBarrows) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden z-[1]"
+      >
+        <canvas
+          ref={barrowCanvasRef}
+          width={WHISPERING_BARROWS_DIMS.width}
+          height={WHISPERING_BARROWS_DIMS.height}
+          style={{ imageRendering: 'pixelated' }}
+          className="pixelated absolute inset-0 w-full h-full object-cover"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(4,8,15,0.28) 0%, rgba(4,8,15,0.08) 52%, rgba(4,8,15,0.45) 100%)',
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div

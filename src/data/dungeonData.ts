@@ -54,10 +54,10 @@ export interface DungeonThemeMeta {
 export const DUNGEON_THEME_META: Record<DungeonThemeKind, DungeonThemeMeta> = {
   'Stonehenge Sanctum': {
     themeKind: 'Stonehenge Sanctum',
-    shortBadge: 'SANCTUM GEAR',
-    mapBadge: '⚔ Stonehenge',
-    archonTitle: 'Sanctum Archon Vanquished',
-    wardenPrefix: 'Sanctum Warden',
+    shortBadge: 'BARROW GEAR',
+    mapBadge: '⚔ Whispering Barrows',
+    archonTitle: 'Barrow Archon Vanquished',
+    wardenPrefix: 'Barrow Warden',
     accentHex: '#4ADE80',
     strokeRgba: 'rgba(45, 212, 191, 0.90)',
     mapTextHex: '#99F6E4',
@@ -173,10 +173,10 @@ export const DUNGEON_THEME_META: Record<DungeonThemeKind, DungeonThemeMeta> = {
   },
   'Xibalba Ziggurat': {
     themeKind: 'Xibalba Ziggurat',
-    shortBadge: 'XIBALBA',
-    mapBadge: '⚔ Xibalba',
-    archonTitle: 'Xibalba Archon Vanquished',
-    wardenPrefix: 'Xibalba Warden',
+    shortBadge: 'CENOTE',
+    mapBadge: '⚔ Chichen Itza',
+    archonTitle: 'Cenote Archon Vanquished',
+    wardenPrefix: 'Cenote Warden',
     accentHex: '#34D399',
     strokeRgba: 'rgba(52, 211, 153, 0.92)',
     mapTextHex: '#A7F3D0',
@@ -1406,11 +1406,11 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
 export const STONEHENGE_DUNGEONS: Record<string, StonehengeDungeonDef> = {
   dungeon_stonehenge_sarsen: {
     id: 'dungeon_stonehenge_sarsen',
-    name: 'Stonehenge Sarsen Sanctum',
-    subtitle: 'Salisbury Plain · 20-Wave Megalithic Gauntlet',
+    name: 'The Whispering Barrows',
+    subtitle: 'Salisbury Downs · 20-Wave Ancient Barrow Gauntlet',
     themeKind: 'Stonehenge Sanctum',
     biome: 'uk',
-    lore: 'Descend into the subterranean leyline beneath Stonehenge’s great sarsen trilithons. Twenty escalating waves of Celtic guardians and stone colossi guard the Sanctum Vault.',
+    lore: 'Descend beneath moss-covered earthen barrow-mounds framed by carved Celtic knotwork and flickering pale-blue will-o’-the-wisps. Twenty escalating waves of barrow wights and Celtic guardians defend the burial vault.',
     accentHex: '#4ADE80',
     bossEnemyId: 'stonehenge_trilithon_boss',
     bossSprite: 'standing_stone_warden',
@@ -1591,7 +1591,7 @@ export const STONEHENGE_DUNGEONS: Record<string, StonehengeDungeonDef> = {
   },
   dungeon_xibalba_pyramid: {
     id: 'dungeon_xibalba_pyramid',
-    name: 'Stepped Temple of Xibalba',
+    name: 'Stepped Temple of Chichen Itza',
     subtitle: 'Mesoamerica · 20-Wave Cenote Ziggurat',
     themeKind: 'Xibalba Ziggurat',
     biome: 'north_america',

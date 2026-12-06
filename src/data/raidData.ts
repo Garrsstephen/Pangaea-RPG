@@ -50,6 +50,20 @@ export interface RaidSkillSpec {
   drainsResourcePct?: number;
   debuffStat?: 'atk' | 'mag' | 'def' | 'spd';
   debuffPct?: number;
+  /** Deterministic 3-skill rotation slot (0 = Signature, 1 = Tactical + Charge, 2 = Telegraphed Heavy) */
+  rotationSlot?: 0 | 1 | 2;
+  /** True when this skill is the boss's 1-turn telegraphed Heavy Tank-Buster (mitigated by Guard/Ward Spell or interrupted by Stagger) */
+  isTelegraphedHeavy?: boolean;
+  /** Explicit telegraph warning text displayed 1 turn before this heavy strike lands */
+  telegraphWarning?: string;
+  /** Bonus multiplier dealt to hero Wards/Shields on impact (e.g. 2.25 = 2.25x Ward shred) */
+  wardShredMult?: number;
+  /** Applies N stacks of Armor Fracture (-12% DEF & -5% passive DR cap per stack, max 5) */
+  appliesArmorFracture?: number;
+  /** Boss raises a reactive stance countered by Armor Break / Cursed / Dispel / Stagger */
+  triggersReactiveStance?: 'aegis_bulwark' | 'power_surge';
+  /** Applies 2-turn Doom Hex countdown on hero (detonates for 32% Max HP + +25% DMG amp unless cleansed or guarded) */
+  appliesDoomHex?: boolean;
   description: string;
 }
 
@@ -227,75 +241,75 @@ function buildTierStats(tier: RaidConsumableTier): {
   switch (tier) {
     case 5:
       return {
-        atk: 68,
-        mag: 76,
-        def: 42,
+        atk: 72,
+        mag: 78,
+        def: 44,
         spd: 30,
-        shieldGates: [65, 30],
-        shieldGateHpRatio: 0.055,
+        shieldGates: [70, 35],
+        shieldGateHpRatio: 0.06,
         enrageEveryTurns: 5,
-        minionHpRatio: 0.036,
-        minionAtkRatio: 0.78,
+        minionHpRatio: 0.038,
+        minionAtkRatio: 0.80,
       };
     case 6:
       return {
-        atk: 94,
-        mag: 86,
+        atk: 98,
+        mag: 92,
         def: 62,
         spd: 34,
         shieldGates: [70, 35],
-        shieldGateHpRatio: 0.058,
+        shieldGateHpRatio: 0.062,
         enrageEveryTurns: 5,
-        minionHpRatio: 0.034,
-        minionAtkRatio: 0.80,
+        minionHpRatio: 0.036,
+        minionAtkRatio: 0.82,
       };
     case 7:
       return {
-        atk: 122,
-        mag: 118,
+        atk: 126,
+        mag: 122,
         def: 76,
         spd: 42,
-        shieldGates: [75, 45, 20],
-        shieldGateHpRatio: 0.062,
-        enrageEveryTurns: 4,
-        minionHpRatio: 0.032,
-        minionAtkRatio: 0.84,
+        shieldGates: [70, 35],
+        shieldGateHpRatio: 0.066,
+        enrageEveryTurns: 5,
+        minionHpRatio: 0.034,
+        minionAtkRatio: 0.85,
       };
     case 8:
       return {
-        atk: 152,
-        mag: 144,
+        atk: 156,
+        mag: 148,
         def: 96,
         spd: 48,
-        shieldGates: [75, 45, 20],
-        shieldGateHpRatio: 0.065,
-        enrageEveryTurns: 4,
-        minionHpRatio: 0.030,
-        minionAtkRatio: 0.86,
+        shieldGates: [70, 35],
+        shieldGateHpRatio: 0.068,
+        enrageEveryTurns: 5,
+        minionHpRatio: 0.032,
+        minionAtkRatio: 0.88,
       };
     case 9:
       return {
-        atk: 182,
-        mag: 194,
-        def: 112,
+        atk: 188,
+        mag: 198,
+        def: 114,
         spd: 56,
-        shieldGates: [75, 50, 25],
-        shieldGateHpRatio: 0.068,
-        enrageEveryTurns: 4,
-        minionHpRatio: 0.028,
-        minionAtkRatio: 0.89,
+        shieldGates: [70, 35],
+        shieldGateHpRatio: 0.072,
+        enrageEveryTurns: 5,
+        minionHpRatio: 0.030,
+        minionAtkRatio: 0.90,
       };
     case 10:
       return {
-        atk: 218,
-        mag: 228,
-        def: 136,
+        atk: 224,
+        mag: 234,
+        def: 138,
         spd: 64,
-        shieldGates: [75, 50, 25],
-        shieldGateHpRatio: 0.072,
-        enrageEveryTurns: 3,
-        minionHpRatio: 0.026,
-        minionAtkRatio: 0.92,
+        shieldGates: [70, 35],
+        shieldGateHpRatio: 0.076,
+        enrageEveryTurns: 5,
+        minionHpRatio: 0.028,
+        minionAtkRatio: 0.94,
       };
   }
 }
@@ -303,18 +317,30 @@ function buildTierStats(tier: RaidConsumableTier): {
 function hydrateRaidBoss(seed: RaidBossSeed): RaidBossDefinition {
   const st = buildTierStats(seed.baseTier);
   const benchmarkHp = RAID_TIER_HP_BENCHMARKS[seed.baseTier];
-  const thresholds =
-    seed.phaseTitles.length === 4
-      ? st.shieldGates.length === 3
-        ? [100, ...st.shieldGates]
-        : [100, 75, 45, 20]
-      : [100, 65, 30];
-  const phases: RaidPhaseSpec[] = seed.phaseTitles.map((title, idx) => ({
-    thresholdPct: thresholds[idx] ?? 100,
-    title,
-    battleCry: seed.phaseCries[idx] ?? '',
-    atkMult: idx === 0 ? 1 : Number((1 + idx * 0.18).toFixed(2)),
-    spdBonus: idx * 4,
+  // Deterministic 3-phase structure aligned to 100% -> 70% HP (Shield + Add) -> 35% HP (Apex Shield + Add + Charge)
+  const phaseThresholds = [100, 70, 35];
+  const resolvedTitles =
+    seed.phaseTitles.length >= 3
+      ? [
+          seed.phaseTitles[0],
+          seed.phaseTitles[1],
+          seed.phaseTitles[seed.phaseTitles.length - 1],
+        ]
+      : [seed.phaseTitles[0] ?? 'Phase I', 'Phase II · 70% Barrier', 'Phase III · 35% Apex'];
+  const resolvedCries =
+    seed.phaseCries.length >= 3
+      ? [
+          seed.phaseCries[0],
+          seed.phaseCries[1],
+          seed.phaseCries[seed.phaseCries.length - 1],
+        ]
+      : [seed.phaseCries[0] ?? '', seed.phaseCries[1] ?? '', seed.phaseCries[2] ?? ''];
+  const phases: RaidPhaseSpec[] = phaseThresholds.map((thresholdPct, idx) => ({
+    thresholdPct,
+    title: resolvedTitles[idx] ?? `Phase ${idx + 1}`,
+    battleCry: resolvedCries[idx] ?? '',
+    atkMult: idx === 0 ? 1 : idx === 1 ? 1.15 : 1.32,
+    spdBonus: idx * 5,
   }));
 
   const mapElementStatus = (el: ElementType): StatusEffectId => {
@@ -343,6 +369,8 @@ function hydrateRaidBoss(seed: RaidBossSeed): RaidBossDefinition {
   const shortName = seed.name.split(',')[0];
   const secondaryCataclysmEl: ElementType =
     seed.minionElement !== seed.element ? seed.minionElement : seed.element === 'curse' ? 'blood' : 'astral';
+  // Deterministic 3-Skill Rotation:
+  // [0] Signature Strike -> [1] Tactical Anathema/Bastion (+1T Heavy Charge Telegraph) -> [2] Telegraphed Heavy Cataclysm
   const skills: RaidSkillSpec[] = seed.customSkills && seed.customSkills.length > 0
     ? seed.customSkills
     : [
@@ -352,39 +380,39 @@ function hydrateRaidBoss(seed: RaidBossSeed): RaidBossDefinition {
       element: seed.element,
       multiplier: 1.56,
       appliesStatus: mapElementStatus(seed.element),
-      description: seed.signatureEffect,
+      appliesArmorFracture: 1,
+      rotationSlot: 0,
+      description: `Rotation 1/3: ${seed.signatureEffect} Inflicts +1 Armor Fracture.`,
     },
     {
-      id: `${seed.id}_siphon`,
+      id: `${seed.id}_tactical`,
       name: `${shortName}'s Pantheon Anathema`,
       element: 'curse',
       secondaryElement: seed.minionElement,
-      multiplier: 1.38,
+      multiplier: 1.28,
       appliesStatus: 'cursed',
-      drainsResourcePct: 0.16,
+      selfWardPct: 0.14,
+      drainsResourcePct: 0.14,
       debuffStat: 'def',
       debuffPct: 18,
-      description: `Curses hero, drains 16% Resource, and sunders -18% DEF (2T).`,
-    },
-    {
-      id: `${seed.id}_bastion`,
-      name: `${seed.blessingTitle} Bastion`,
-      element: seed.element,
-      multiplier: 1.05,
-      selfWardPct: 0.16,
-      healBossPct: 0.012,
-      debuffStat: 'atk',
-      debuffPct: 15,
-      description: `Raises Raid Shield Gate/Ward, mends 1.2% Boss HP, and weakens hero ATK.`,
+      triggersReactiveStance: seed.baseTier % 2 === 0 ? 'aegis_bulwark' : 'power_surge',
+      appliesDoomHex: true,
+      rotationSlot: 1,
+      description: `Rotation 2/3: Inflicts 2T Doom Hex (Cleanse/Guard!), raises Reactive Stance (Dispel/Armor Break/Curse!) & charges ${shortName} Tank-Buster!`,
     },
     {
       id: `${seed.id}_cataclysm`,
       name: `${shortName} Apex Cataclysm`,
       element: seed.element,
       secondaryElement: secondaryCataclysmEl,
-      multiplier: 1.88,
+      multiplier: 2.35,
       appliesStatus: mapElementStatus(secondaryCataclysmEl),
-      description: `Dual-element raid finisher (${seed.element.toUpperCase()} + ${secondaryCataclysmEl.toUpperCase()}).`,
+      wardShredMult: 2.25,
+      appliesArmorFracture: 2,
+      rotationSlot: 2,
+      isTelegraphedHeavy: true,
+      telegraphWarning: `TANK-BUSTER · ${shortName} Apex Cataclysm (${seed.element.toUpperCase()}/${secondaryCataclysmEl.toUpperCase()} · 2.25× Ward Shred + Armor Fracture)! Use Active Guard, Ward Spell, or Stagger!`,
+      description: `Rotation 3/3 (Telegraphed Tank-Buster): 235% dual-element strike shredding Wards 2.25× and applying +2 Armor Fracture. Active Guard/Ward Spell halves impact; unguarded hits deal +55% lethal punch!`,
     },
   ];
 
@@ -1713,41 +1741,42 @@ const RAID_BOSS_SEEDS: RaidBossSeed[] = [
         name: 'Lord of the Flies · Plague Swarm',
         element: 'curse',
         secondaryElement: 'fire',
-        multiplier: 1.75,
+        multiplier: 1.72,
         appliesStatus: 'cursed',
+        appliesArmorFracture: 1,
         debuffStat: 'def',
         debuffPct: 20,
-        description: 'Black chitinous swarms tear at armor, inflicting Cursed and -20% DEF (2T).',
+        rotationSlot: 0,
+        description: 'Rotation 1/3: Black chitinous swarms tear at armor, inflicting Cursed, +1 Armor Fracture & -20% DEF (2T).',
       },
       {
         id: 'raid_beelzebub_brimstone',
-        name: 'Brimstone Deluge of the Pit',
+        name: 'Brimstone Deluge & Abyssal Miasma',
         element: 'fire',
         secondaryElement: 'curse',
-        multiplier: 1.95,
+        multiplier: 1.85,
         appliesStatus: 'burning',
-        drainsResourcePct: 0.18,
-        description: 'Erupting hellfire scorches the stage, inflicting Burning and draining 18% Resource.',
-      },
-      {
-        id: 'raid_beelzebub_stench',
-        name: 'Abyssal Venom & Shattered Grace',
-        element: 'curse',
-        secondaryElement: 'blood',
-        multiplier: 1.82,
-        appliesStatus: 'venom',
+        drainsResourcePct: 0.16,
         debuffStat: 'atk',
-        debuffPct: 20,
-        description: 'Fetid miasma poisons the hero with Venom and saps -20% ATK (2T).',
+        debuffPct: 18,
+        triggersReactiveStance: 'power_surge',
+        appliesDoomHex: true,
+        rotationSlot: 1,
+        description: 'Rotation 2/3: Inflicts 2T Doom Hex & Power Surge (+35% ATK — Dispel/Debuff!) and charges Seventh Pit Tank-Buster!',
       },
       {
         id: 'raid_beelzebub_judgement',
         name: 'Seventh Pit Apocalyptic Maw',
         element: 'fire',
         secondaryElement: 'blood',
-        multiplier: 2.30,
+        multiplier: 2.55,
         appliesStatus: 'bleeding',
-        description: 'Relentless infernal reckoning strike amplified by Beelzebub’s escalating Enrage & Hellfire Pierce.',
+        wardShredMult: 2.25,
+        appliesArmorFracture: 2,
+        rotationSlot: 2,
+        isTelegraphedHeavy: true,
+        telegraphWarning: 'TANK-BUSTER · Seventh Pit Apocalyptic Maw (2.25× Ward Shred + Armor Fracture)! Use Active Guard, Ward Spell, or Stagger!',
+        description: 'Rotation 3/3 (Telegraphed Tank-Buster): Infernal reckoning shredding Wards 2.25× and fracturing armor. Active Guard/Ward Spell halves impact!',
       },
     ],
     phaseTitles: [
@@ -1948,7 +1977,7 @@ export const RAID_INTENSITY_CONFIG: Record<RaidIntensity, RaidIntensitySpec> = {
     spdBonus: 26,
     shieldGateRatioMult: 1.65,
     minionHpMult: 1.85,
-    enrageIntervalReduction: 2,
+    enrageIntervalReduction: 0,
     xpGoldMult: 3.25,
     guaranteedDrops: 4,
     extraDropChance: 0.75,
@@ -1957,7 +1986,7 @@ export const RAID_INTENSITY_CONFIG: Record<RaidIntensity, RaidIntensitySpec> = {
     mythicCollectibleMult: 1,
     lootSummary: '4–5 Ornate Raid Gear · Mythic & Ultra-Mythic Pool',
     currencySummary: '+24–36 Aether Marks',
-    description: 'Apex Siege intensity: +250% Raid Boss HP, +180% ATK/MAG, +65% DEF & Shield Gates, accelerated Enrage, Ward-piercing strikes & reinforced Minions.',
+    description: 'Apex Siege intensity: +250% Raid Boss HP, +180% ATK/MAG, +65% DEF & Shield Gates, stronger 5-turn Enrage escalation (+DMG & +Debuff RES) & reinforced Minions.',
     accentHex: '#F43F5E',
   },
 };
@@ -2006,11 +2035,38 @@ export function computeRaidTierHpPool(
   return Math.round(benchmark * variance * cfg.hpMult);
 }
 
+export const RAID_ENRAGE_INTERVAL_TURNS = 5;
 export const RAID_FULL_ENRAGE_STACKS = 5;
+export const RAID_STUN_UNSTOPPABLE_TURNS = 3;
+export const BOSS_ARMOR_FRACTURE_MAX_STACKS = 5;
+export const BOSS_ARMOR_FRACTURE_DEF_LOSS_PCT = 12;
+
+/**
+ * Escalating Boss Healing & Ward Suppression Aura active in all Raid & Realm God fights.
+ * Reduces player healing & Ward generation by -8% every 3 turns (capped at -72%).
+ */
+export function computeBossHealWardSuppressionPct(turnNumber: number): number {
+  const safeTurn = Math.max(1, Math.floor(turnNumber));
+  const steps = Math.floor((safeTurn - 1) / 3);
+  return Math.min(72, steps * 8);
+}
 
 export function computeRaidEnragePct(enrageStacks: number): number {
   if (enrageStacks <= 0) return 0;
   return Math.min(100, Math.round((enrageStacks / RAID_FULL_ENRAGE_STACKS) * 100));
+}
+
+/**
+ * Escalating boss Debuff Resistance gained from Enrage stacks (every 5 turns).
+ * Capped at 72% so early debuffs land reliably and late-fight bosses harden progressively.
+ */
+export function computeRaidEnrageDebuffResistPct(
+  enrageStacks: number,
+  isMythic = false
+): number {
+  if (enrageStacks <= 0) return 0;
+  const perStack = isMythic ? 15 : 12;
+  return Math.min(72, enrageStacks * perStack);
 }
 
 export function computeRaidMissingHpDamageMultiplier(

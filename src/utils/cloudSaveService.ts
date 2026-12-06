@@ -1,16 +1,4 @@
-import { User, signInWithPopup, signOut } from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
+import type { AuthUser } from '../authService';
 import {
   BIOMES,
   BiomeId,
@@ -19,10 +7,25 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
 } from '../data/worldData';
-
-const GREECE_DEFAULT_SPAWN = { x: 36, y: 86 };
-import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
-import { EquipmentSlot, HeroBuildState, LootRarity, RoamingEntity } from '../types/game';
+import {
+  ensurePlayerProfile,
+  savePlayerProgress,
+  type PlayerSavePayload,
+} from '../cloudSave';
+import {
+  EquipmentSlot,
+  HeroBuildState,
+  LootItemInstance,
+  LootRarity,
+  RoamingEntity,
+} from '../types/game';
+import {
+  getStoredEntitlements,
+  mergeEntitlements,
+  sanitizeEntitlementsState,
+  type PlayerEntitlementsState,
+} from '../shopService';
+import { getRuntimePlatform, mirrorToNativeStorage } from './platformBridge';
 import {
   VfxQuality,
   getPerformanceSettings,
@@ -32,7 +35,6 @@ import {
   ActiveWorldMapId,
   SaveSlotId,
   SaveSlotRecord,
-  SavedMapState,
   createEmptyFogGrid,
   getSlotStorageKey,
   getStoredActiveSlot,
@@ -40,6 +42,13 @@ import {
   readSaveSlotRecord,
   setStoredActiveSlot,
 } from './saveSystem';
+import {
+  readOuterRealmProgress,
+  writeOuterRealmProgress,
+} from '../data/realmImmortalData';
+import { hasDefeatedAllStandardRealms } from '../data/realmShrinesData';
+
+const GREECE_DEFAULT_SPAWN = { x: 36, y: 86 };
 
 export interface CloudGameSettings {
   hudScale: number;
@@ -55,15 +64,6 @@ export interface CloudGameSettings {
   disableWeatherOverlays: boolean;
 }
 
-export interface CloudUserProfileDoc {
-  uid: string;
-  displayName: string;
-  email: string;
-  photoURL: string;
-  activeSaveSlot: SaveSlotId;
-  settings: CloudGameSettings;
-}
-
 export interface CloudPlayerGameStateSummary {
   slot: SaveSlotId;
   level: number;
@@ -75,11 +75,57 @@ export interface CloudPlayerGameStateSummary {
   savedAt: number;
 }
 
-export interface CloudPlayerBundle {
-  profile: CloudUserProfileDoc;
+/**
+ * Clean, flat, cross-platform inventory structure stored in users/{uid}.inventory.
+ * Supports backward-compatible reading of v1 top-level fields as well as v2 nested wallet/pets/items/equipment.
+ */
+export interface CloudInventorySnapshot {
+  slot?: SaveSlotId;
+  /** Canonical v2 fields */
+  items?: LootItemInstance[];
+  equipment?: Partial<Record<EquipmentSlot, string>>;
+  consumables?: {
+    potions?: number;
+    manaPotions?: number;
+    energyPotions?: number;
+    cleansingPotions?: number;
+    torches?: number;
+    viewDistancePotions?: number;
+    bossRunes?: number;
+    raidRunes?: number;
+  };
+  pets?: {
+    ownedPetIds?: string[];
+    equippedPetId?: string | null;
+  };
+  wallet?: {
+    gold?: number;
+    souls?: number;
+    eventCurrency?: number;
+  };
+  /** Unlocked paid/cosmetic entitlements & active XP boosts synced across devices */
+  entitlements?: string[];
+  boosts?: PlayerEntitlementsState['activeXpBoosts'];
+  /** Legacy v1 aliases read for backward compatibility */
+  equippedSlots?: Partial<Record<EquipmentSlot, string>>;
+  lootInventory?: LootItemInstance[];
+  ownedPetIds?: string[];
+  equippedPetId?: string | null;
+  gold?: number;
+  souls?: number;
+}
+
+export interface CloudHydrationResult {
+  displayName: string;
+  activeSaveSlot: SaveSlotId;
+  settings: CloudGameSettings;
+  hasCloudSettings: boolean;
   slots: SaveSlotRecord[];
   summaries: CloudPlayerGameStateSummary[];
   primarySummary: CloudPlayerGameStateSummary | null;
+  hydratedActiveRecord: SaveSlotRecord | null;
+  cloudInventory: CloudInventorySnapshot | null;
+  loadedFromCloud: boolean;
 }
 
 const VALID_SALVAGE_RARITIES = new Set<LootRarity>([
@@ -89,6 +135,16 @@ const VALID_SALVAGE_RARITIES = new Set<LootRarity>([
   'Legendary',
   'Ornate',
   'Mythic',
+]);
+
+const VALID_EQUIPMENT_SLOTS = new Set<EquipmentSlot>([
+  'Weapon',
+  'Off-Hand',
+  'Helmet',
+  'Armor',
+  'Legs',
+  'Feet',
+  'Amulet',
 ]);
 
 const BGM_VOL_STORAGE_KEY = 'pangaea_bgm_vol';
@@ -109,7 +165,10 @@ export function readStoredAudioBoolean(key: 'muted' | 'collision', fallback = fa
 
 export function writeStoredAudioBoolean(key: 'muted' | 'collision', value: boolean): void {
   try {
-    localStorage.setItem(key === 'muted' ? MUTED_STORAGE_KEY : COLLISION_STORAGE_KEY, String(value));
+    localStorage.setItem(
+      key === 'muted' ? MUTED_STORAGE_KEY : COLLISION_STORAGE_KEY,
+      String(value)
+    );
   } catch {
     // Ignore storage errors
   }
@@ -133,7 +192,7 @@ export function computeHeroScore(hero: HeroBuildState): number {
     Math.max(0, Math.floor(hero.tier || 1)) * 2500 +
     Math.max(0, Math.floor(hero.xp || 0)) +
     Math.max(0, Math.floor(grind.enemiesSlain || 0)) * 50 +
-    Math.max(0, (hero.defeatedBossIds?.length ?? 0)) * 1500 +
+    Math.max(0, hero.defeatedBossIds?.length ?? 0) * 1500 +
     Math.max(0, Math.floor(grind.mapExploredPct || 0)) * 250 +
     Math.max(0, Math.floor((grind.goldEarnedTotal || hero.gold || 0) / 10));
   return Math.max(0, Math.floor(score));
@@ -185,7 +244,9 @@ export function collectClientSettings(overrides?: {
   };
 }
 
-export function sanitizeCloudSettings(raw: Partial<CloudGameSettings> | null | undefined): CloudGameSettings {
+export function sanitizeCloudSettings(
+  raw: Partial<CloudGameSettings> | null | undefined
+): CloudGameSettings {
   const fallback = collectClientSettings();
   if (!raw || typeof raw !== 'object') return fallback;
   const hudScale =
@@ -335,10 +396,22 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
-function sanitizeCappedLootInventory(hero: HeroBuildState) {
+function safeCloudInt(val: unknown, fallback = 0, min = 0): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  const floored = Math.max(min, Math.floor(n));
+  return floored === 0 ? 0 : floored;
+}
+
+function normalizeCloudStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === 'string');
+}
+
+function sanitizeCappedLootInventory(hero: HeroBuildState, cap = 200): LootItemInstance[] {
   const rawLoot = Array.isArray(hero.lootInventory)
     ? hero.lootInventory.filter(
-        (item): item is HeroBuildState['lootInventory'][number] =>
+        (item): item is LootItemInstance =>
           Boolean(item && typeof item === 'object' && !Array.isArray(item))
       )
     : [];
@@ -347,16 +420,9 @@ function sanitizeCappedLootInventory(hero: HeroBuildState) {
   );
   const equippedItems = rawLoot.filter((item) => equippedIds.has(item.instanceId));
   const bagItems = rawLoot.filter((item) => !equippedIds.has(item.instanceId));
-  const remainingQuota = Math.max(0, 500 - equippedItems.length);
-  const combined = [...equippedItems, ...bagItems.slice(-remainingQuota)].slice(0, 500);
+  const remainingQuota = Math.max(0, cap - equippedItems.length);
+  const combined = [...equippedItems, ...bagItems.slice(-remainingQuota)].slice(0, cap);
   return stripUndefinedDeep(combined);
-}
-
-function safeCloudInt(val: unknown, fallback = 0, min = 0): number {
-  const n = typeof val === 'number' ? val : Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  const floored = Math.max(min, Math.floor(n));
-  return floored === 0 ? 0 : floored;
 }
 
 function normalizeCloudHeroGrind(rawGrind: unknown) {
@@ -378,13 +444,8 @@ function normalizeCloudHeroGrind(rawGrind: unknown) {
   };
 }
 
-function normalizeCloudStringArray(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((v): v is string => typeof v === 'string');
-}
-
 function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
-  const safeLoot = sanitizeCappedLootInventory(hero);
+  const safeLoot = sanitizeCappedLootInventory(hero, 200);
   const rawName = typeof hero.name === 'string' ? hero.name.trim() : '';
   const safeName = (rawName || 'Wanderer').slice(0, 64) || 'Wanderer';
   const safeLevel = Math.min(10000, safeCloudInt(hero.level, 1, 1));
@@ -420,6 +481,12 @@ function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
     activatedObeliskIds: normalizeCloudStringArray(hero.activatedObeliskIds),
     openedChestIds: normalizeCloudStringArray(hero.openedChestIds),
     defeatedBossIds: normalizeCloudStringArray(hero.defeatedBossIds),
+    defeatedStandardRealms: normalizeCloudStringArray(hero.defeatedStandardRealms),
+    claimedRealmBlessings: normalizeCloudStringArray(hero.claimedRealmBlessings),
+    icelandRealmRoomUnlocked: Boolean(
+      hero.icelandRealmRoomUnlocked ||
+        hasDefeatedAllStandardRealms(normalizeCloudStringArray(hero.defeatedStandardRealms))
+    ),
     unlockedAchievementIds: normalizeCloudStringArray(hero.unlockedAchievementIds),
     ownedPetIds: normalizeCloudStringArray(hero.ownedPetIds),
     bounties: Array.isArray(hero.bounties) ? hero.bounties : [],
@@ -428,25 +495,21 @@ function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
   return stripUndefinedDeep(sanitized);
 }
 
-const VALID_EQUIPMENT_SLOTS = new Set<EquipmentSlot>([
-  'Weapon',
-  'Off-Hand',
-  'Helmet',
-  'Armor',
-  'Legs',
-  'Feet',
-  'Amulet',
-]);
-
-function buildCloudInventoryPayload(hero: HeroBuildState) {
-  const equippedSlotsClean: Partial<Record<EquipmentSlot, string>> = {};
+/**
+ * Clean, flat inventory structure: items, equipment, consumables, pets, wallet.
+ */
+export function buildCloudInventoryPayload(
+  hero: HeroBuildState,
+  slot: SaveSlotId
+): Record<string, unknown> {
+  const equipment: Partial<Record<EquipmentSlot, string>> = {};
   for (const [slotKey, instanceId] of Object.entries(hero.equippedSlots ?? {})) {
     if (
       VALID_EQUIPMENT_SLOTS.has(slotKey as EquipmentSlot) &&
       typeof instanceId === 'string' &&
       instanceId.length > 0
     ) {
-      equippedSlotsClean[slotKey as EquipmentSlot] = instanceId;
+      equipment[slotKey as EquipmentSlot] = instanceId;
     }
   }
   const ownedPetIds = Array.isArray(hero.ownedPetIds)
@@ -460,9 +523,11 @@ function buildCloudInventoryPayload(hero: HeroBuildState) {
       ? hero.equippedPetId.slice(0, 64)
       : null;
 
-  return {
-    equippedSlots: equippedSlotsClean,
-    lootInventory: sanitizeCappedLootInventory(hero),
+  const entitlements = getStoredEntitlements();
+  return stripUndefinedDeep({
+    slot,
+    items: sanitizeCappedLootInventory(hero, 200),
+    equipment,
     consumables: {
       potions: safeCloudInt(hero.potions, 0, 0),
       manaPotions: safeCloudInt(hero.manaPotions, 0, 0),
@@ -473,9 +538,81 @@ function buildCloudInventoryPayload(hero: HeroBuildState) {
       bossRunes: safeCloudInt(hero.bossRunes, 0, 0),
       raidRunes: safeCloudInt(hero.raidRunes, 0, 0),
     },
-    ownedPetIds,
-    equippedPetId,
-  };
+    pets: {
+      ownedPetIds,
+      equippedPetId,
+    },
+    wallet: {
+      gold: safeCloudInt(hero.gold, 0, 0),
+      souls: safeCloudInt(hero.souls, 0, 0),
+      eventCurrency: safeCloudInt(hero.eventCurrency, 0, 0),
+    },
+    entitlements: entitlements.unlockedEntitlementIds,
+    boosts: entitlements.activeXpBoosts,
+  });
+}
+
+function buildFlatProgressSections(record: SaveSlotRecord | null) {
+  if (!record) {
+    return {
+      stats: {},
+      questFlags: {},
+      unlockedRegions: {},
+    };
+  }
+  const h = record.hero;
+  const grind = normalizeCloudHeroGrind(h.grind);
+  const completedZoneQuestIds = Object.entries(h.zoneQuests ?? {})
+    .filter(([, q]) => Boolean(q?.completed))
+    .map(([id]) => id);
+  const completedBountyIds = (h.bounties ?? [])
+    .filter((b) => Boolean(b?.completed))
+    .map((b) => b.id);
+
+  return stripUndefinedDeep({
+    stats: {
+      heroName: h.name || 'Wanderer',
+      archetype: h.archetype || 'warrior',
+      level: safeCloudInt(h.level, 1, 1),
+      tier: safeCloudInt(h.tier, 1, 1),
+      xp: safeCloudInt(h.xp, 0, 0),
+      hp: safeCloudInt(h.hp, 1, 0),
+      maxHp: safeCloudInt(h.maxHp, 100, 1),
+      score: computeHeroScore(h),
+      playtimeSeconds: safeCloudInt(h.playtimeSeconds, 0, 0),
+      enemiesSlain: grind.enemiesSlain,
+      bossesDefeated: (h.defeatedBossIds ?? []).length,
+      mapExploredPct: grind.mapExploredPct,
+    },
+    questFlags: {
+      completedZoneQuestIds,
+      completedBountyIds,
+      defeatedBossIds: normalizeCloudStringArray(h.defeatedBossIds),
+      unlockedAchievementIds: normalizeCloudStringArray(h.unlockedAchievementIds),
+      activatedObeliskIds: normalizeCloudStringArray(h.activatedObeliskIds),
+      openedChestIds: normalizeCloudStringArray(h.openedChestIds),
+      unlockedSubClasses: normalizeCloudStringArray(h.unlockedSubClasses),
+      purchasedSkillIds: normalizeCloudStringArray(h.purchasedSkillIds),
+      unlockedMerchantSkins: normalizeCloudStringArray(h.unlockedMerchantSkins),
+      defeatedStandardRealms: normalizeCloudStringArray(h.defeatedStandardRealms),
+      claimedRealmBlessings: normalizeCloudStringArray(h.claimedRealmBlessings),
+      icelandRealmRoomUnlocked: Boolean(
+        h.icelandRealmRoomUnlocked ||
+          hasDefeatedAllStandardRealms(normalizeCloudStringArray(h.defeatedStandardRealms))
+      ),
+    },
+    unlockedRegions: {
+      activeMapId: record.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world',
+      biomeId: record.biomeId || 'uk',
+      unlockedShrineIds: normalizeCloudStringArray(h.unlockedShrineIds),
+      icelandRealmRoomUnlocked: Boolean(
+        h.icelandRealmRoomUnlocked ||
+          hasDefeatedAllStandardRealms(normalizeCloudStringArray(h.defeatedStandardRealms))
+      ),
+      activeTownId: record.activeTownId ?? null,
+      heroPos: sanitizeCoord(record.map?.heroPos, BIOMES.uk.spawnTile),
+    },
+  });
 }
 
 function sanitizeRevealCenters(centers: { x: number; y: number; r: number }[] | undefined) {
@@ -485,7 +622,7 @@ function sanitizeRevealCenters(centers: { x: number; y: number; r: number }[] | 
       (c): c is { x: number; y: number; r: number } =>
         Boolean(c && typeof c === 'object' && !Array.isArray(c))
     )
-    .slice(-1000)
+    .slice(-500)
     .map((c) => ({
       x: Number.isFinite(Number(c.x)) ? Math.round(Number(c.x)) : 0,
       y: Number.isFinite(Number(c.y)) ? Math.round(Number(c.y)) : 0,
@@ -509,7 +646,7 @@ function sanitizeWorldRaids(raids: RoamingEntity[] | undefined) {
   return stripUndefinedDeep(
     raids
       .filter((r): r is RoamingEntity => Boolean(r && typeof r === 'object' && !Array.isArray(r)))
-      .slice(0, 100)
+      .slice(0, 60)
   );
 }
 
@@ -524,7 +661,7 @@ function buildCloudMapPayload(record: SaveSlotRecord) {
     typeof record.countryLabel === 'string' ? record.countryLabel : BIOMES.uk.countryLabel;
   const countryLabel = rawCountryLabel.slice(0, 80);
 
-  return {
+  return stripUndefinedDeep({
     activeMapId,
     biomeId,
     biomeName,
@@ -536,7 +673,256 @@ function buildCloudMapPayload(record: SaveSlotRecord) {
     fogRleGreece: encodeFogGridRle(record.greeceMap?.fogGrid),
     greeceRevealCenters: sanitizeRevealCenters(record.greeceMap?.permanentRevealCenters),
     worldRaids: sanitizeWorldRaids(record.map?.worldRaids),
+    activeTownId: record.activeTownId ?? null,
+    townHeroPos: record.townHeroPos ?? null,
+  });
+}
+
+function serializeSlotForCloud(record: SaveSlotRecord): Record<string, unknown> {
+  const safeSlot = normalizeSaveSlotId(record.slot);
+  const heroData = sanitizeHeroForCloud(record.hero);
+  const level = Math.min(10000, safeCloudInt(heroData.level, 1, 1));
+  const tier = Math.min(10, safeCloudInt(heroData.tier, 1, 1));
+  const score = safeCloudInt(computeHeroScore(heroData), 0, 0);
+  const savedAt = safeCloudInt(record.savedAt, Date.now(), 0);
+
+  return stripUndefinedDeep({
+    slot: safeSlot,
+    savedAt,
+    level,
+    score,
+    tier,
+    heroName: heroData.name,
+    archetype: heroData.archetype,
+    heroData,
+    mapData: buildCloudMapPayload(record),
+  });
+}
+
+function decodeSlotFromCloud(
+  rawSlot: unknown,
+  fallbackSlotId: SaveSlotId
+): { record: SaveSlotRecord; summary: CloudPlayerGameStateSummary } | null {
+  if (!rawSlot || typeof rawSlot !== 'object' || Array.isArray(rawSlot)) return null;
+  const raw = rawSlot as Record<string, unknown>;
+  const slot = normalizeSaveSlotId(raw.slot ?? fallbackSlotId);
+  const heroData = raw.heroData as HeroBuildState | undefined;
+  if (!heroData || typeof heroData !== 'object') return null;
+
+  const mapData = (raw.mapData && typeof raw.mapData === 'object'
+    ? raw.mapData
+    : {}) as Record<string, unknown>;
+
+  const biomeIdRaw = typeof mapData.biomeId === 'string' ? mapData.biomeId : 'uk';
+  const biomeId = (biomeIdRaw in BIOMES ? biomeIdRaw : 'uk') as BiomeId;
+  const biome = BIOMES[biomeId];
+
+  const worldFogGrid = decodeFogGridRle(mapData.fogRleWorld, MAP_WIDTH, MAP_HEIGHT);
+  const greeceFogGrid = decodeFogGridRle(
+    mapData.fogRleGreece,
+    GREECE_MAP_WIDTH,
+    GREECE_MAP_HEIGHT
+  );
+
+  const worldHeroPos = sanitizeCoord(
+    mapData.heroPos as { x: number; y: number } | undefined,
+    biome.spawnTile
+  );
+  const greeceHeroPos = sanitizeCoord(
+    mapData.greeceHeroPos as { x: number; y: number } | undefined,
+    GREECE_DEFAULT_SPAWN
+  );
+
+  const normalizedHero = sanitizeHeroForCloud(heroData);
+  const savedAt = typeof raw.savedAt === 'number' ? raw.savedAt : Date.now();
+
+  const record: SaveSlotRecord = {
+    slot,
+    savedAt,
+    biomeId,
+    biomeName:
+      typeof mapData.biomeName === 'string' && mapData.biomeName
+        ? mapData.biomeName
+        : biome.name,
+    countryLabel:
+      typeof mapData.countryLabel === 'string' && mapData.countryLabel
+        ? mapData.countryLabel
+        : biome.countryLabel,
+    hero: normalizedHero,
+    map: {
+      heroPos: worldHeroPos,
+      fogGrid: worldFogGrid,
+      permanentRevealCenters: Array.isArray(mapData.permanentRevealCenters)
+        ? (mapData.permanentRevealCenters as { x: number; y: number; r: number }[])
+        : [],
+      worldRaids: Array.isArray(mapData.worldRaids)
+        ? (mapData.worldRaids as RoamingEntity[])
+        : [],
+    },
+    activeMapId: mapData.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world',
+    greeceMap: {
+      heroPos: greeceHeroPos,
+      fogGrid: greeceFogGrid,
+      permanentRevealCenters: Array.isArray(mapData.greeceRevealCenters)
+        ? (mapData.greeceRevealCenters as { x: number; y: number; r: number }[])
+        : [],
+    },
+    activeTownId:
+      typeof mapData.activeTownId === 'string' && mapData.activeTownId.length > 0
+        ? (mapData.activeTownId as SaveSlotRecord['activeTownId'])
+        : null,
+    townHeroPos:
+      mapData.townHeroPos && typeof mapData.townHeroPos === 'object'
+        ? (mapData.townHeroPos as { x: number; y: number })
+        : null,
   };
+
+  const summary: CloudPlayerGameStateSummary = {
+    slot,
+    level: typeof raw.level === 'number' ? raw.level : normalizedHero.level,
+    score: typeof raw.score === 'number' ? raw.score : computeHeroScore(normalizedHero),
+    tier: typeof raw.tier === 'number' ? raw.tier : normalizedHero.tier,
+    heroName: typeof raw.heroName === 'string' ? raw.heroName : normalizedHero.name,
+    archetype: typeof raw.archetype === 'string' ? raw.archetype : normalizedHero.archetype,
+    inventoryCount: normalizedHero.lootInventory?.length ?? 0,
+    savedAt,
+  };
+
+  return { record, summary };
+}
+
+/**
+ * Backward-compatible hydration of both v2 (items, equipment, pets, wallet)
+ * and v1 (lootInventory, equippedSlots, ownedPetIds, gold, souls) cloud inventories.
+ */
+export function applyCloudInventoryToHero(
+  hero: HeroBuildState,
+  cloudInv: CloudInventorySnapshot | null | undefined
+): HeroBuildState {
+  if (!cloudInv || typeof cloudInv !== 'object') return hero;
+  const next = { ...hero };
+
+  const rawItems = Array.isArray(cloudInv.items)
+    ? cloudInv.items
+    : Array.isArray(cloudInv.lootInventory)
+      ? cloudInv.lootInventory
+      : null;
+  if (rawItems && rawItems.length > 0) {
+    next.lootInventory = rawItems.filter(
+      (item): item is LootItemInstance => Boolean(item && typeof item === 'object')
+    );
+  }
+
+  const rawEquipment =
+    cloudInv.equipment && typeof cloudInv.equipment === 'object'
+      ? cloudInv.equipment
+      : cloudInv.equippedSlots && typeof cloudInv.equippedSlots === 'object'
+        ? cloudInv.equippedSlots
+        : null;
+  if (rawEquipment) {
+    const cleanEquipped: Partial<Record<EquipmentSlot, string>> = {};
+    for (const [k, v] of Object.entries(rawEquipment)) {
+      if (VALID_EQUIPMENT_SLOTS.has(k as EquipmentSlot) && typeof v === 'string' && v.length > 0) {
+        cleanEquipped[k as EquipmentSlot] = v;
+      }
+    }
+    if (Object.keys(cleanEquipped).length > 0) {
+      next.equippedSlots = cleanEquipped;
+    }
+  }
+
+  if (cloudInv.consumables && typeof cloudInv.consumables === 'object') {
+    const c = cloudInv.consumables;
+    if (typeof c.potions === 'number') next.potions = safeCloudInt(c.potions, next.potions, 0);
+    if (typeof c.manaPotions === 'number') {
+      next.manaPotions = safeCloudInt(c.manaPotions, next.manaPotions ?? 0, 0);
+    }
+    if (typeof c.energyPotions === 'number') {
+      next.energyPotions = safeCloudInt(c.energyPotions, next.energyPotions ?? 0, 0);
+    }
+    if (typeof c.cleansingPotions === 'number') {
+      next.cleansingPotions = safeCloudInt(c.cleansingPotions, next.cleansingPotions ?? 0, 0);
+    }
+    if (typeof c.torches === 'number') next.torches = safeCloudInt(c.torches, next.torches ?? 0, 0);
+    if (typeof c.viewDistancePotions === 'number') {
+      next.viewDistancePotions = safeCloudInt(
+        c.viewDistancePotions,
+        next.viewDistancePotions ?? 0,
+        0
+      );
+    }
+    if (typeof c.bossRunes === 'number') {
+      next.bossRunes = safeCloudInt(c.bossRunes, next.bossRunes ?? 0, 0);
+    }
+    if (typeof c.raidRunes === 'number') {
+      next.raidRunes = safeCloudInt(c.raidRunes, next.raidRunes ?? 0, 0);
+    }
+  }
+
+  const rawOwnedPets = Array.isArray(cloudInv.pets?.ownedPetIds)
+    ? cloudInv.pets.ownedPetIds
+    : Array.isArray(cloudInv.ownedPetIds)
+      ? cloudInv.ownedPetIds
+      : null;
+  if (rawOwnedPets) {
+    next.ownedPetIds = normalizeCloudStringArray(rawOwnedPets);
+  }
+
+  const rawEquippedPet =
+    cloudInv.pets && 'equippedPetId' in cloudInv.pets
+      ? cloudInv.pets.equippedPetId
+      : 'equippedPetId' in cloudInv
+        ? cloudInv.equippedPetId
+        : undefined;
+  if (typeof rawEquippedPet === 'string' || rawEquippedPet === null) {
+    next.equippedPetId = rawEquippedPet;
+  }
+
+  const rawGold =
+    typeof cloudInv.wallet?.gold === 'number'
+      ? cloudInv.wallet.gold
+      : typeof cloudInv.gold === 'number'
+        ? cloudInv.gold
+        : undefined;
+  if (typeof rawGold === 'number') {
+    next.gold = safeCloudInt(rawGold, next.gold, 0);
+  }
+
+  const rawSouls =
+    typeof cloudInv.wallet?.souls === 'number'
+      ? cloudInv.wallet.souls
+      : typeof cloudInv.souls === 'number'
+        ? cloudInv.souls
+        : undefined;
+  if (typeof rawSouls === 'number') {
+    next.souls = safeCloudInt(rawSouls, next.souls ?? 0, 0);
+  }
+
+  if (typeof cloudInv.wallet?.eventCurrency === 'number') {
+    next.eventCurrency = safeCloudInt(cloudInv.wallet.eventCurrency, next.eventCurrency ?? 0, 0);
+  }
+
+  return next;
+}
+
+function buildSummaryFromRecord(record: SaveSlotRecord): CloudPlayerGameStateSummary {
+  return {
+    slot: record.slot,
+    level: safeCloudInt(record.hero.level, 1, 1),
+    score: computeHeroScore(record.hero),
+    tier: safeCloudInt(record.hero.tier, 1, 1),
+    heroName: record.hero.name || 'Wanderer',
+    archetype: record.hero.archetype || 'warrior',
+    inventoryCount: record.hero.lootInventory?.length ?? 0,
+    savedAt: record.savedAt || Date.now(),
+  };
+}
+
+function normalizeSaveSlotId(slot: unknown): SaveSlotId {
+  const n = Number(slot);
+  if (n === 2) return 2;
+  if (n === 3) return 3;
+  return 1;
 }
 
 let cloudOpQueue: Promise<unknown> = Promise.resolve();
@@ -547,524 +933,338 @@ function enqueueCloudOp<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-function normalizeSaveSlotId(slot: unknown): SaveSlotId {
-  const n = Number(slot);
-  if (n === 2) return 2;
-  if (n === 3) return 3;
-  return 1;
-}
-
-export async function signInWithGooglePopup(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
-}
-
-export async function signOutFromGoogle(): Promise<void> {
-  await signOut(auth);
-}
-
-async function syncUserToCloudSql(user: User): Promise<void> {
-  if (typeof fetch !== 'function') return;
-  try {
-    const idToken = await user.getIdToken();
-    await fetch('/api/cloudsql/sync-user', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({}),
-    });
-  } catch {
-    // Silent fallback when offline or backend unreachable
-  }
-}
-
-async function upsertSlotInCloudSql(
-  user: User,
-  slot: SaveSlotId,
-  record: SaveSlotRecord,
-  score: number
-): Promise<void> {
-  if (typeof fetch !== 'function') return;
-  try {
-    const idToken = await user.getIdToken();
-    await fetch(`/api/cloudsql/saves/${slot}`, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        heroName: record.hero.name,
-        archetype: record.hero.archetype,
-        tier: record.hero.tier,
-        level: record.hero.level,
-        score,
-        payloadJson: JSON.stringify(record),
-      }),
-    });
-  } catch {
-    // Silent fallback when offline or backend unreachable
-  }
-}
-
-async function deleteSlotInCloudSql(user: User, slot: SaveSlotId): Promise<void> {
-  if (typeof fetch !== 'function') return;
-  try {
-    const idToken = await user.getIdToken();
-    await fetch(`/api/cloudsql/saves/${slot}`, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-      },
-    });
-  } catch {
-    // Silent fallback when offline or backend unreachable
-  }
-}
-
-async function ensureCloudUserProfileInternal(
-  user: User,
+function buildFullProgressPayload(
+  user: AuthUser,
   activeSaveSlot: SaveSlotId,
-  settings: CloudGameSettings
-): Promise<CloudUserProfileDoc> {
+  settings: CloudGameSettings,
+  overrideRecord?: SaveSlotRecord | null,
+  deletedSlot?: SaveSlotId
+): { payload: PlayerSavePayload; summaries: CloudPlayerGameStateSummary[] } {
   const safeSlot = normalizeSaveSlotId(activeSaveSlot);
   const safeSettings = sanitizeCloudSettings(settings);
-  const userPath = `users/${user.uid}`;
-  const userRef = doc(db, 'users', user.uid);
-  const displayName = (user.displayName || 'Pangaea Adventurer').slice(0, 100);
-  const email = (user.email || '').slice(0, 256);
-  const photoURL = (user.photoURL || '').slice(0, 500);
+  const slotsMap: Record<string, unknown> = {};
+  const summaries: CloudPlayerGameStateSummary[] = [];
+  let activeRecord: SaveSlotRecord | null = null;
 
-  let existingSnap;
-  try {
-    existingSnap = await getDoc(userRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
+  for (const slot of [1, 2, 3] as SaveSlotId[]) {
+    if (deletedSlot === slot) continue;
+    const rec =
+      overrideRecord && overrideRecord.slot === slot ? overrideRecord : readSaveSlotRecord(slot);
+    if (!rec) continue;
+    slotsMap[`slot_${slot}`] = serializeSlotForCloud(rec);
+    summaries.push(buildSummaryFromRecord(rec));
+    if (slot === safeSlot || !activeRecord) {
+      activeRecord = rec;
+    }
   }
 
-  if (!existingSnap.exists()) {
-    const profilePayload = {
-      uid: user.uid,
-      displayName,
-      email,
-      photoURL,
+  const flatSections = buildFlatProgressSections(activeRecord);
+  const entitlements = getStoredEntitlements();
+  const inventory = activeRecord
+    ? buildCloudInventoryPayload(activeRecord.hero, activeRecord.slot)
+    : stripUndefinedDeep({
+        entitlements: entitlements.unlockedEntitlementIds,
+        boosts: entitlements.activeXpBoosts,
+      });
+
+  const outerProg = readOuterRealmProgress(safeSlot);
+  const mergedDefeatedStandardRealms = Array.from(
+    new Set([
+      ...normalizeCloudStringArray(activeRecord?.hero?.defeatedStandardRealms),
+      ...normalizeCloudStringArray(outerProg.defeatedStandardRealms),
+    ])
+  );
+  const mergedClaimedRealmBlessings = Array.from(
+    new Set([
+      ...normalizeCloudStringArray(activeRecord?.hero?.claimedRealmBlessings),
+      ...normalizeCloudStringArray(outerProg.claimedRealmBlessings),
+    ])
+  );
+  const mergedIcelandUnlocked = Boolean(
+    activeRecord?.hero?.icelandRealmRoomUnlocked ||
+      outerProg.icelandRealmRoomUnlocked ||
+      hasDefeatedAllStandardRealms(mergedDefeatedStandardRealms)
+  );
+
+  const payload: PlayerSavePayload = {
+    displayName: user.displayName ?? user.email ?? 'Adventurer',
+    lastPlatform: getRuntimePlatform(),
+    saveData: stripUndefinedDeep({
+      schemaVersion: 2,
       activeSaveSlot: safeSlot,
+      characterName: activeRecord?.hero?.name ?? '',
+      defeatedStandardRealms: mergedDefeatedStandardRealms,
+      claimedRealmBlessings: mergedClaimedRealmBlessings,
+      icelandRealmRoomUnlocked: mergedIcelandUnlocked,
+      stats: flatSections.stats,
+      questFlags: flatSections.questFlags,
+      unlockedRegions: flatSections.unlockedRegions,
+      entitlements,
       settings: safeSettings,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    try {
-      await setDoc(userRef, profilePayload);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, userPath);
-    }
-    return {
-      uid: user.uid,
-      displayName,
-      email,
-      photoURL,
-      activeSaveSlot: safeSlot,
-      settings: safeSettings,
-    };
-  }
-
-  const data = existingSnap.data() as Partial<CloudUserProfileDoc>;
-  const restoredSettings = sanitizeCloudSettings(data.settings);
-  const restoredSlot: SaveSlotId =
-    data.activeSaveSlot === 1 || data.activeSaveSlot === 2 || data.activeSaveSlot === 3
-      ? data.activeSaveSlot
-      : safeSlot;
-
-  try {
-    await updateDoc(userRef, {
-      displayName,
-      email,
-      photoURL,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, userPath);
-  }
-
-  return {
-    uid: user.uid,
-    displayName,
-    email,
-    photoURL,
-    activeSaveSlot: restoredSlot,
-    settings: restoredSettings,
+      slots: slotsMap,
+      updatedAtMs: Date.now(),
+    }),
+    inventory,
   };
+
+  return { payload, summaries };
 }
 
-export async function ensureCloudUserProfile(
-  user: User,
-  activeSaveSlot: SaveSlotId,
-  settings: CloudGameSettings
-): Promise<CloudUserProfileDoc> {
-  void syncUserToCloudSql(user);
-  return enqueueCloudOp(() => ensureCloudUserProfileInternal(user, activeSaveSlot, settings));
-}
-
-async function saveSlotToCloudInternal(
-  user: User,
-  record: SaveSlotRecord,
-  settings: CloudGameSettings
-): Promise<CloudPlayerGameStateSummary> {
-  const safeSlot = normalizeSaveSlotId(record.slot);
-  const safeSettings = sanitizeCloudSettings(settings);
-  const userPath = `users/${user.uid}`;
-  const userRef = doc(db, 'users', user.uid);
-
-  // Master Gate: guarantee parent /users/{uid} exists before writing /gameState/{stateId}
-  let userSnap;
-  try {
-    userSnap = await getDoc(userRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
-  }
-
-  if (!userSnap.exists()) {
-    await ensureCloudUserProfileInternal(user, safeSlot, safeSettings);
-  } else {
-    try {
-      await updateDoc(userRef, {
-        activeSaveSlot: safeSlot,
-        settings: safeSettings,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
-    }
-  }
-
-  const stateId = `slot_${safeSlot}`;
-  const slotPath = `users/${user.uid}/gameState/${stateId}`;
-  const slotRef = doc(db, 'users', user.uid, 'gameState', stateId);
-
-  const heroData = sanitizeHeroForCloud(record.hero);
-  const level = Math.min(10000, safeCloudInt(heroData.level, 1, 1));
-  const tier = Math.min(10, safeCloudInt(heroData.tier, 1, 1));
-  const score = safeCloudInt(computeHeroScore(heroData), 0, 0);
-  const heroName = heroData.name;
-  const archetype = heroData.archetype;
-  const inventory = buildCloudInventoryPayload(heroData);
-  const mapData = buildCloudMapPayload(record);
-  const savedAt = safeCloudInt(record.savedAt, Date.now(), 0);
-
-  let existingSlotSnap;
-  try {
-    existingSlotSnap = await getDoc(slotRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, slotPath);
-  }
-
-  if (!existingSlotSnap.exists()) {
-    try {
-      await setDoc(slotRef, {
-        ownerId: user.uid,
-        slot: safeSlot,
-        level,
-        score,
-        tier,
-        heroName,
-        archetype,
-        inventory,
-        settings: safeSettings,
-        heroData,
-        mapData,
-        savedAt,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, slotPath);
-    }
-  } else {
-    try {
-      await updateDoc(slotRef, {
-        level,
-        score,
-        tier,
-        heroName,
-        archetype,
-        inventory,
-        settings: safeSettings,
-        heroData,
-        mapData,
-        savedAt,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, slotPath);
-    }
-  }
-
-  return {
-    slot: safeSlot,
-    level,
-    score,
-    tier,
-    heroName,
-    archetype,
-    inventoryCount: inventory.lootInventory.length,
-    savedAt,
-  };
-}
-
-export async function saveSlotToCloud(
-  user: User,
-  record: SaveSlotRecord,
-  settings: CloudGameSettings
-): Promise<CloudPlayerGameStateSummary> {
-  void upsertSlotInCloudSql(user, normalizeSaveSlotId(record.slot), record, computeHeroScore(record.hero));
-  return enqueueCloudOp(() => saveSlotToCloudInternal(user, record, settings));
-}
-
-export async function deleteCloudSlot(user: User, slot: SaveSlotId): Promise<void> {
-  void deleteSlotInCloudSql(user, normalizeSaveSlotId(slot));
+/**
+ * Ensures the Firestore users/{uid} profile exists via ensurePlayerProfile,
+ * then hydrates saveData, inventory, and entitlements into local & native save slots.
+ */
+export async function syncAndHydrateCloudProfile(
+  user: AuthUser,
+  currentSettings: CloudGameSettings
+): Promise<CloudHydrationResult> {
   return enqueueCloudOp(async () => {
-    const safeSlot = normalizeSaveSlotId(slot);
-    const userRef = doc(db, 'users', user.uid);
-    const userPath = `users/${user.uid}`;
-    let userSnap;
-    try {
-      userSnap = await getDoc(userRef);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, userPath);
-    }
-    if (!userSnap.exists()) return;
+    const currentActiveSlot = getStoredActiveSlot();
+    const profile = await ensurePlayerProfile(user.uid, user.displayName, getRuntimePlatform());
 
-    const stateId = `slot_${safeSlot}`;
-    const slotPath = `users/${user.uid}/gameState/${stateId}`;
-    const slotRef = doc(db, 'users', user.uid, 'gameState', stateId);
-    try {
-      const slotSnap = await getDoc(slotRef);
-      if (slotSnap.exists()) {
-        await deleteDoc(slotRef);
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, slotPath);
+    const rawSaveData =
+      profile?.saveData && typeof profile.saveData === 'object' && !Array.isArray(profile.saveData)
+        ? (profile.saveData as Record<string, unknown>)
+        : {};
+    const rawInventory =
+      profile?.inventory &&
+      typeof profile.inventory === 'object' &&
+      !Array.isArray(profile.inventory)
+        ? (profile.inventory as CloudInventorySnapshot)
+        : null;
+
+    // Merge unlocked entitlements & active XP boosts across devices without losing local unlocks
+    const remoteEntitlementsCandidate =
+      rawSaveData.entitlements && typeof rawSaveData.entitlements === 'object'
+        ? sanitizeEntitlementsState(rawSaveData.entitlements)
+        : rawInventory
+          ? sanitizeEntitlementsState({
+              unlockedEntitlementIds: rawInventory.entitlements ?? [],
+              activeXpBoosts: rawInventory.boosts ?? {},
+            })
+          : null;
+    if (remoteEntitlementsCandidate) {
+      mergeEntitlements(getStoredEntitlements(), remoteEntitlementsCandidate);
     }
+
+    const hasCloudSettings = Boolean(
+      rawSaveData.settings && typeof rawSaveData.settings === 'object'
+    );
+    const resolvedSettings = hasCloudSettings
+      ? sanitizeCloudSettings(rawSaveData.settings as Partial<CloudGameSettings>)
+      : sanitizeCloudSettings(currentSettings);
+
+    const cloudSlotsRaw =
+      rawSaveData.slots && typeof rawSaveData.slots === 'object' && !Array.isArray(rawSaveData.slots)
+        ? (rawSaveData.slots as Record<string, unknown>)
+        : {};
+
+    const cloudBySlot = new Map<
+      SaveSlotId,
+      { record: SaveSlotRecord; summary: CloudPlayerGameStateSummary }
+    >();
+
+    for (const slot of [1, 2, 3] as SaveSlotId[]) {
+      const decoded = decodeSlotFromCloud(cloudSlotsRaw[`slot_${slot}`], slot);
+      if (decoded) {
+        if (
+          rawInventory &&
+          Object.keys(rawInventory).length > 0 &&
+          (rawInventory.slot === undefined || normalizeSaveSlotId(rawInventory.slot) === slot)
+        ) {
+          decoded.record.hero = applyCloudInventoryToHero(decoded.record.hero, rawInventory);
+          decoded.summary.inventoryCount = decoded.record.hero.lootInventory?.length ?? 0;
+        }
+        cloudBySlot.set(slot, decoded);
+      }
+    }
+
+    const finalRecords: SaveSlotRecord[] = [];
+    const finalSummaries: CloudPlayerGameStateSummary[] = [];
+    let needsUploadToCloud = false;
+    let loadedFromCloud = false;
+
+    // Merge Realm Shrine progression & Iceland Realm Room unlock across cloud & local without losing unlocks
+    const localOuterProg = readOuterRealmProgress(currentActiveSlot);
+    const cloudDefeatedStandard = normalizeCloudStringArray(rawSaveData.defeatedStandardRealms);
+    const cloudClaimedBlessings = normalizeCloudStringArray(rawSaveData.claimedRealmBlessings);
+    const mergedDefeatedStandard = Array.from(
+      new Set([
+        ...normalizeCloudStringArray(localOuterProg.defeatedStandardRealms),
+        ...cloudDefeatedStandard,
+      ])
+    );
+    const mergedClaimedBlessings = Array.from(
+      new Set([
+        ...normalizeCloudStringArray(localOuterProg.claimedRealmBlessings),
+        ...cloudClaimedBlessings,
+      ])
+    );
+    const mergedIcelandUnlocked = Boolean(
+      localOuterProg.icelandRealmRoomUnlocked ||
+        rawSaveData.icelandRealmRoomUnlocked ||
+        hasDefeatedAllStandardRealms(mergedDefeatedStandard)
+    );
+    if (
+      mergedDefeatedStandard.length > 0 ||
+      mergedClaimedBlessings.length > 0 ||
+      mergedIcelandUnlocked
+    ) {
+      writeOuterRealmProgress(currentActiveSlot, {
+        ...localOuterProg,
+        defeatedStandardRealms: mergedDefeatedStandard,
+        claimedRealmBlessings: mergedClaimedBlessings,
+        icelandRealmRoomUnlocked: mergedIcelandUnlocked,
+      });
+    }
+
+    for (const slot of [1, 2, 3] as SaveSlotId[]) {
+      const cloudEntry = cloudBySlot.get(slot);
+      const localRec = readSaveSlotRecord(slot);
+
+      if (cloudEntry && (!localRec || cloudEntry.record.savedAt >= localRec.savedAt)) {
+        const heroDefeated = Array.from(
+          new Set([
+            ...normalizeCloudStringArray(cloudEntry.record.hero.defeatedStandardRealms),
+            ...mergedDefeatedStandard,
+          ])
+        );
+        const heroClaimed = Array.from(
+          new Set([
+            ...normalizeCloudStringArray(cloudEntry.record.hero.claimedRealmBlessings),
+            ...mergedClaimedBlessings,
+          ])
+        );
+        cloudEntry.record.hero = {
+          ...cloudEntry.record.hero,
+          defeatedStandardRealms: heroDefeated,
+          claimedRealmBlessings: heroClaimed,
+          icelandRealmRoomUnlocked: Boolean(
+            cloudEntry.record.hero.icelandRealmRoomUnlocked ||
+              mergedIcelandUnlocked ||
+              hasDefeatedAllStandardRealms(heroDefeated)
+          ),
+        };
+        try {
+          const serialized = JSON.stringify(cloudEntry.record);
+          localStorage.setItem(getSlotStorageKey(slot), serialized);
+          mirrorToNativeStorage(getSlotStorageKey(slot), serialized);
+        } catch {
+          // Ignore storage quota errors
+        }
+        finalRecords.push(cloudEntry.record);
+        finalSummaries.push(cloudEntry.summary);
+        loadedFromCloud = true;
+      } else if (localRec) {
+        finalRecords.push(localRec);
+        finalSummaries.push(buildSummaryFromRecord(localRec));
+        needsUploadToCloud = true;
+      }
+    }
+
+    if (hasCloudSettings) {
+      applyCloudSettingsToLocal(resolvedSettings);
+    }
+
+    const cloudPreferredSlot =
+      rawSaveData.activeSaveSlot === 1 ||
+      rawSaveData.activeSaveSlot === 2 ||
+      rawSaveData.activeSaveSlot === 3
+        ? (rawSaveData.activeSaveSlot as SaveSlotId)
+        : currentActiveSlot;
+
+    const activeCandidate = finalSummaries.find((s) => s.slot === cloudPreferredSlot)
+      ? cloudPreferredSlot
+      : finalSummaries[0]?.slot ?? currentActiveSlot;
+    setStoredActiveSlot(activeCandidate);
+
+    if (needsUploadToCloud) {
+      const { payload } = buildFullProgressPayload(user, activeCandidate, resolvedSettings);
+      await savePlayerProgress(user.uid, payload);
+    }
+
+    const primarySummary =
+      finalSummaries.find((s) => s.slot === activeCandidate) ??
+      finalSummaries.slice().sort((a, b) => b.savedAt - a.savedAt)[0] ??
+      null;
+
+    const hydratedActiveRecord =
+      finalRecords.find((r) => r.slot === activeCandidate) ??
+      finalRecords.slice().sort((a, b) => b.savedAt - a.savedAt)[0] ??
+      null;
+
+    listSaveSlotSummaries();
+
+    return {
+      displayName:
+        (typeof profile?.displayName === 'string' && profile.displayName) ||
+        user.displayName ||
+        'Adventurer',
+      activeSaveSlot: activeCandidate,
+      settings: resolvedSettings,
+      hasCloudSettings,
+      slots: finalRecords,
+      summaries: finalSummaries,
+      primarySummary,
+      hydratedActiveRecord,
+      cloudInventory: rawInventory && Object.keys(rawInventory).length > 0 ? rawInventory : null,
+      loadedFromCloud,
+    };
   });
 }
 
+/**
+ * Syncs the current save slot, flat cross-platform progress sections, settings, and inventory to Firestore via savePlayerProgress.
+ */
+export async function saveSlotToCloud(
+  user: AuthUser,
+  record: SaveSlotRecord,
+  settings: CloudGameSettings
+): Promise<CloudPlayerGameStateSummary> {
+  return enqueueCloudOp(async () => {
+    const safeSlot = normalizeSaveSlotId(record.slot);
+    const { payload, summaries } = buildFullProgressPayload(user, safeSlot, settings, record);
+    await savePlayerProgress(user.uid, payload);
+    return summaries.find((s) => s.slot === safeSlot) ?? buildSummaryFromRecord(record);
+  });
+}
+
+/**
+ * Syncs updated game settings (and current local saveData/inventory) to Firestore via savePlayerProgress.
+ */
 export async function syncSettingsToCloud(
-  user: User,
+  user: AuthUser,
   activeSaveSlot: SaveSlotId,
   settings: CloudGameSettings
 ): Promise<void> {
   return enqueueCloudOp(async () => {
     const safeSlot = normalizeSaveSlotId(activeSaveSlot);
-    const safeSettings = sanitizeCloudSettings(settings);
-    const userPath = `users/${user.uid}`;
-    const userRef = doc(db, 'users', user.uid);
-    let userSnap;
-    try {
-      userSnap = await getDoc(userRef);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, userPath);
-    }
-
-    if (!userSnap.exists()) {
-      await ensureCloudUserProfileInternal(user, safeSlot, safeSettings);
-      return;
-    }
-
-    try {
-      await updateDoc(userRef, {
-        activeSaveSlot: safeSlot,
-        settings: safeSettings,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
-    }
-
-    const slotId = `slot_${safeSlot}`;
-    const slotPath = `users/${user.uid}/gameState/${slotId}`;
-    const slotRef = doc(db, 'users', user.uid, 'gameState', slotId);
-    try {
-      const slotSnap = await getDoc(slotRef);
-      if (slotSnap.exists()) {
-        await updateDoc(slotRef, {
-          settings: safeSettings,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, slotPath);
-    }
+    const { payload } = buildFullProgressPayload(user, safeSlot, settings);
+    await savePlayerProgress(user.uid, payload);
   });
 }
 
-export async function loadAndMergeCloudPlayerBundle(
-  user: User,
-  currentSettings: CloudGameSettings
-): Promise<CloudPlayerBundle> {
-  void syncUserToCloudSql(user);
+/**
+ * Removes a deleted save slot from the user's cloud saveData via savePlayerProgress.
+ */
+export async function deleteCloudSlot(
+  user: AuthUser,
+  slot: SaveSlotId,
+  settings?: CloudGameSettings
+): Promise<void> {
   return enqueueCloudOp(async () => {
-    const currentActiveSlot = getStoredActiveSlot();
-    const profile = await ensureCloudUserProfileInternal(user, currentActiveSlot, currentSettings);
-
-  const gameStateColPath = `users/${user.uid}/gameState`;
-  const gameStateQuery = query(
-    collection(db, 'users', user.uid, 'gameState'),
-    where('ownerId', '==', user.uid)
-  );
-
-  let docsSnap;
-  try {
-    docsSnap = await getDocs(gameStateQuery);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, gameStateColPath);
-  }
-
-  const cloudBySlot = new Map<SaveSlotId, { record: SaveSlotRecord; summary: CloudPlayerGameStateSummary }>();
-  let latestCloudSettings: CloudGameSettings | null = null;
-  let latestCloudSavedAt = -1;
-
-  for (const docSnap of docsSnap.docs) {
-    const raw = docSnap.data() as Record<string, unknown>;
-    const slot = raw.slot;
-    if (slot !== 1 && slot !== 2 && slot !== 3) continue;
-
-    const heroData = raw.heroData as HeroBuildState | undefined;
-    const mapData = (raw.mapData ?? {}) as Record<string, unknown>;
-    if (!heroData || typeof heroData !== 'object') continue;
-
-    const biomeIdRaw = typeof mapData.biomeId === 'string' ? mapData.biomeId : 'uk';
-    const biomeId = (biomeIdRaw in BIOMES ? biomeIdRaw : 'uk') as BiomeId;
-    const biome = BIOMES[biomeId];
-
-    const worldFogGrid = decodeFogGridRle(mapData.fogRleWorld, MAP_WIDTH, MAP_HEIGHT);
-    const greeceFogGrid = decodeFogGridRle(
-      mapData.fogRleGreece,
-      GREECE_MAP_WIDTH,
-      GREECE_MAP_HEIGHT
+    const safeSlot = normalizeSaveSlotId(slot);
+    const remainingSlot = ([1, 2, 3] as SaveSlotId[]).find(
+      (s) => s !== safeSlot && Boolean(readSaveSlotRecord(s))
     );
-
-    const worldHeroPos = sanitizeCoord(
-      mapData.heroPos as { x: number; y: number } | undefined,
-      biome.spawnTile
+    const nextActiveSlot = remainingSlot ?? 1;
+    const { payload } = buildFullProgressPayload(
+      user,
+      nextActiveSlot,
+      settings ?? collectClientSettings(),
+      null,
+      safeSlot
     );
-    const greeceHeroPos = sanitizeCoord(
-      mapData.greeceHeroPos as { x: number; y: number } | undefined,
-      GREECE_DEFAULT_SPAWN
-    );
-
-    const normalizedHero = sanitizeHeroForCloud(heroData);
-
-    const record: SaveSlotRecord = {
-      slot,
-      savedAt: typeof raw.savedAt === 'number' ? raw.savedAt : Date.now(),
-      biomeId,
-      biomeName:
-        typeof mapData.biomeName === 'string' && mapData.biomeName
-          ? mapData.biomeName
-          : biome.name,
-      countryLabel:
-        typeof mapData.countryLabel === 'string' && mapData.countryLabel
-          ? mapData.countryLabel
-          : biome.countryLabel,
-      hero: normalizedHero,
-      map: {
-        heroPos: worldHeroPos,
-        fogGrid: worldFogGrid,
-        permanentRevealCenters: Array.isArray(mapData.permanentRevealCenters)
-          ? (mapData.permanentRevealCenters as { x: number; y: number; r: number }[])
-          : [],
-        worldRaids: Array.isArray(mapData.worldRaids)
-          ? (mapData.worldRaids as RoamingEntity[])
-          : [],
-      },
-      activeMapId: mapData.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world',
-      greeceMap: {
-        heroPos: greeceHeroPos,
-        fogGrid: greeceFogGrid,
-        permanentRevealCenters: Array.isArray(mapData.greeceRevealCenters)
-          ? (mapData.greeceRevealCenters as { x: number; y: number; r: number }[])
-          : [],
-      },
-    };
-
-    const inv = (raw.inventory ?? {}) as Record<string, unknown>;
-    const invArr = Array.isArray(inv.lootInventory)
-      ? inv.lootInventory
-      : heroData.lootInventory ?? [];
-
-    const summary: CloudPlayerGameStateSummary = {
-      slot,
-      level: typeof raw.level === 'number' ? raw.level : heroData.level,
-      score: typeof raw.score === 'number' ? raw.score : computeHeroScore(heroData),
-      tier: typeof raw.tier === 'number' ? raw.tier : heroData.tier,
-      heroName: typeof raw.heroName === 'string' ? raw.heroName : heroData.name,
-      archetype: typeof raw.archetype === 'string' ? raw.archetype : heroData.archetype,
-      inventoryCount: invArr.length,
-      savedAt: record.savedAt,
-    };
-
-    if (record.savedAt > latestCloudSavedAt && raw.settings) {
-      latestCloudSavedAt = record.savedAt;
-      latestCloudSettings = sanitizeCloudSettings(raw.settings as Partial<CloudGameSettings>);
-    }
-
-    cloudBySlot.set(slot, { record, summary });
-  }
-
-  // Merge cloud slots & local slots: newest savedAt wins; upload newer/local-only slots to Firestore
-  const finalRecords: SaveSlotRecord[] = [];
-  const finalSummaries: CloudPlayerGameStateSummary[] = [];
-  const resolvedSettings = latestCloudSettings ?? profile.settings;
-
-  for (const slot of [1, 2, 3] as SaveSlotId[]) {
-    const cloudEntry = cloudBySlot.get(slot);
-    const localRec = readSaveSlotRecord(slot);
-
-    if (cloudEntry && (!localRec || cloudEntry.record.savedAt >= localRec.savedAt)) {
-      try {
-        localStorage.setItem(getSlotStorageKey(slot), JSON.stringify(cloudEntry.record));
-      } catch {
-        // Ignore quota errors
-      }
-      finalRecords.push(cloudEntry.record);
-      finalSummaries.push(cloudEntry.summary);
-    } else if (localRec && (!cloudEntry || localRec.savedAt > cloudEntry.record.savedAt)) {
-      const uploadedSummary = await saveSlotToCloudInternal(user, localRec, resolvedSettings);
-      finalRecords.push(localRec);
-      finalSummaries.push(uploadedSummary);
-    }
-  }
-
-  // Apply cloud settings if cloud has an existing save or profile
-  if (docsSnap.docs.length > 0 || profile.settings) {
-    applyCloudSettingsToLocal(resolvedSettings);
-  }
-
-  // Sync active slot preference if cloud points to a valid slot
-  const activeCandidate = finalSummaries.find((s) => s.slot === profile.activeSaveSlot)
-    ? profile.activeSaveSlot
-    : finalSummaries[0]?.slot ?? currentActiveSlot;
-  setStoredActiveSlot(activeCandidate);
-
-  const primarySummary =
-    finalSummaries.find((s) => s.slot === activeCandidate) ??
-    finalSummaries.slice().sort((a, b) => b.savedAt - a.savedAt)[0] ??
-    null;
-
-  // Refresh local summary state
-  listSaveSlotSummaries();
-
-    return {
-      profile: {
-        ...profile,
-        activeSaveSlot: activeCandidate,
-        settings: resolvedSettings,
-      },
-      slots: finalRecords,
-      summaries: finalSummaries,
-      primarySummary,
-    };
+    await savePlayerProgress(user.uid, payload);
   });
 }

@@ -23,6 +23,7 @@ import {
   computeObeliskPassiveBonuses,
   getActiveShrineRemainingSec,
 } from './explorationGauntletData';
+import { computeActiveRealmShrineBonuses } from './realmShrinesData';
 import {
   LocalForgeEndgameSave,
   computeEquippedRegionalSets,
@@ -4397,196 +4398,226 @@ export function computeHeroTotalStats(
   }
 
   const boosted = applyLineageStatBoosts(hero.archetype, { maxHp, atk, mag, def, spd, crit });
+
+  // Unified additive percentage bonus pools (prevents exponential multiplicative compounding)
+  let hpBonusPct = 0;
+  let atkBonusPct = 0;
+  let magBonusPct = 0;
+  let defBonusPct = 0;
+  let spdBonusPct = 0;
+  let wardBonusPct = 0;
+  let manaBonusPct = 0;
+  let critAddTotal = 0;
+  let wardBaselineFraction = 0;
+
+  const ensureWardBaseline = (frac: number) => {
+    if (frac > wardBaselineFraction) wardBaselineFraction = frac;
+  };
+
   const activeDuelistBuffs = (hero.temporaryDuelistBuffs ?? []).filter((b) => b.remainingSec > 0);
   if (activeDuelistBuffs.length > 0) {
-    let atkPct = 0;
-    let magPct = 0;
-    let defPct = 0;
-    let spdPct = 0;
-    let hpPct = 0;
-    let critAdd = 0;
     for (const buff of activeDuelistBuffs) {
-      if (buff.stat === 'atk') atkPct += buff.pct;
-      else if (buff.stat === 'mag') magPct += buff.pct;
-      else if (buff.stat === 'def') defPct += buff.pct;
-      else if (buff.stat === 'spd') spdPct += buff.pct;
-      else if (buff.stat === 'maxHp') hpPct += buff.pct;
-      else if (buff.stat === 'crit') critAdd += buff.pct;
+      if (buff.stat === 'atk') atkBonusPct += buff.pct;
+      else if (buff.stat === 'mag') magBonusPct += buff.pct;
+      else if (buff.stat === 'def') defBonusPct += buff.pct;
+      else if (buff.stat === 'spd') spdBonusPct += buff.pct;
+      else if (buff.stat === 'maxHp') hpBonusPct += buff.pct;
+      else if (buff.stat === 'crit') critAddTotal += buff.pct;
     }
-    boosted.atk = Math.round(boosted.atk * (1 + atkPct / 100));
-    boosted.mag = Math.round(boosted.mag * (1 + magPct / 100));
-    boosted.def = Math.round(boosted.def * (1 + defPct / 100));
-    boosted.spd = Math.round(boosted.spd * (1 + spdPct / 100));
-    boosted.maxHp = Math.round(boosted.maxHp * (1 + hpPct / 100));
-    boosted.crit = Math.min(95, boosted.crit + critAdd);
   }
 
-  // Regional 2-Piece & 4-Piece Set Bonuses
+  // Regional 2-Piece & 4-Piece Set Bonuses + Stronghold Trophy Aura
   if (forgeExtras) {
     const setBonuses = computeEquippedRegionalSets(
       hero,
       resolveLootInstanceTemplate,
       forgeExtras.itemDropBiomes
     );
-    if (setBonuses.maxHpPct > 0) {
-      boosted.maxHp = Math.round(boosted.maxHp * (1 + setBonuses.maxHpPct / 100));
-    }
-    if (setBonuses.defPct > 0) {
-      boosted.def = Math.round(boosted.def * (1 + setBonuses.defPct / 100));
-    }
-    if (setBonuses.spdPct > 0) {
-      boosted.spd = Math.round(boosted.spd * (1 + setBonuses.spdPct / 100));
-    }
+    hpBonusPct += setBonuses.maxHpPct;
+    defBonusPct += setBonuses.defPct;
+    spdBonusPct += setBonuses.spdPct;
     if (setBonuses.maxWardPct > 0) {
-      const baseWard = ward > 0 ? ward : Math.round(boosted.maxHp * 0.1);
-      ward = Math.round(baseWard * (1 + setBonuses.maxWardPct / 100));
+      ensureWardBaseline(0.1);
+      wardBonusPct += setBonuses.maxWardPct;
     }
-    if (setBonuses.critAdd > 0) {
-      boosted.crit = Math.min(95, boosted.crit + setBonuses.critAdd);
-    }
+    critAddTotal += setBonuses.critAdd;
 
-    // Pale Bastion Hall of Reaped Trophies Permanent Aura
     const shBonuses = computeStrongholdBonuses(
       forgeExtras.stronghold,
       hero.defeatedBossIds?.length ?? 0,
       forgeExtras.hadesDefeated
     );
-    if (shBonuses.trophyCritPct > 0) {
-      boosted.crit = Math.min(95, boosted.crit + shBonuses.trophyCritPct);
-    }
+    critAddTotal += shBonuses.trophyCritPct;
     if (shBonuses.trophyMaxWardPct > 0) {
-      const baseWard = ward > 0 ? ward : Math.round(boosted.maxHp * 0.08);
-      ward = Math.round(baseWard * (1 + shBonuses.trophyMaxWardPct / 100));
+      ensureWardBaseline(0.08);
+      wardBonusPct += shBonuses.trophyMaxWardPct;
     }
   }
 
   // Regional Lore Obelisk permanent passive bonuses
   const obeliskBonuses = computeObeliskPassiveBonuses(hero);
-  if (obeliskBonuses.maxHpPct > 0) {
-    boosted.maxHp = Math.round(boosted.maxHp * (1 + obeliskBonuses.maxHpPct / 100));
-  }
-  if (obeliskBonuses.maxWardPct > 0) {
-    ward = Math.round(ward * (1 + obeliskBonuses.maxWardPct / 100));
-  }
-  if (obeliskBonuses.critPct > 0) {
-    boosted.crit = Math.min(95, boosted.crit + obeliskBonuses.critPct);
-  }
+  hpBonusPct += obeliskBonuses.maxHpPct;
+  wardBonusPct += obeliskBonuses.maxWardPct;
+  critAddTotal += obeliskBonuses.critPct;
 
-  // Shrine of Astral Aegis active buff (+25% Max Ward & +15% Crit/Dodge)
+  // Permanent +5% Realm Shrine Blessings (claimed from bested Realm Gods across the 18 Realms)
+  const realmShrineBonuses = computeActiveRealmShrineBonuses(hero.claimedRealmBlessings);
+  hpBonusPct += realmShrineBonuses.maxHpPct;
+  atkBonusPct += realmShrineBonuses.atkPct;
+  magBonusPct += realmShrineBonuses.magPct;
+  defBonusPct += realmShrineBonuses.defPct;
+  spdBonusPct += realmShrineBonuses.spdPct;
+  if (realmShrineBonuses.wardPct > 0) {
+    ensureWardBaseline(0.08);
+    wardBonusPct += realmShrineBonuses.wardPct;
+  }
+  critAddTotal += realmShrineBonuses.critChancePct;
+  res += realmShrineBonuses.resPct;
+
+  // Shrine of Astral Aegis active buff (+25% Additive Max Ward & +15% Crit/Dodge)
   if (getActiveShrineRemainingSec(hero.activeShrineBuffs, 'astral_aegis') > 0) {
-    const baselineWard = ward > 0 ? ward : Math.round(boosted.maxHp * 0.12);
-    ward = Math.round(baselineWard * 1.25);
-    boosted.crit = Math.min(95, boosted.crit + 15);
+    ensureWardBaseline(0.12);
+    wardBonusPct += 25;
+    critAddTotal += 15;
   }
 
-  // Tier 10 Class Ascension Stat Modifiers + Ascension-Reactive Ultra-Mythic Passive Stat Multipliers
+  // Procedural Item Affixes (flat additions before additive % pool; % stats enter additive pool)
+  const affixBonuses = computeEquippedAffixBonuses(hero, resolveLootInstanceTemplate);
+  boosted.atk += affixBonuses.flatWeaponDmg;
+  boosted.mag += affixBonuses.flatSpellDmg;
+  boosted.maxHp += affixBonuses.maxHp;
+  ward += affixBonuses.maxWard;
+  spdBonusPct += affixBonuses.attackCastSpdPct;
+  critAddTotal += affixBonuses.critChancePct;
+  res += affixBonuses.statusResistPct;
+
+  // Tier 10 Class Ascension Stat Modifiers (Normalized power budgets; additive % pool)
   const ascId: ClassAscensionId | null = hero.classAscensions?.[hero.archetype] ?? hero.ascensionId ?? null;
   const masteryBonuses = computeAscensionMasteryBonuses(hero, ascId);
   const hasEquippedUltra = (tplId: string) =>
     Object.values(equipped).some((entry) => entry?.template.templateId === tplId);
-  let resourceAscMult = 1;
+
   if (ascId) {
     switch (ascId) {
       case 'warden_spirit': {
-        boosted.maxHp = Math.round(boosted.maxHp * 1.18);
-        boosted.atk = Math.round(boosted.atk * 1.18);
-        boosted.mag = Math.round(boosted.mag * 1.22);
-        const baselineWard = ward > 0 ? ward : Math.round(boosted.maxHp * 0.1);
-        ward = Math.round(baselineWard * 1.35);
+        hpBonusPct += 18;
+        atkBonusPct += 14;
+        magBonusPct += 18;
+        ensureWardBaseline(0.1);
+        wardBonusPct += 30;
         break;
       }
       case 'warden_druid': {
-        boosted.maxHp = Math.round(boosted.maxHp * 1.35);
-        boosted.atk = Math.round(boosted.atk * 1.2);
-        boosted.mag = Math.round(boosted.mag * 1.2);
+        hpBonusPct += 20;
+        atkBonusPct += 12;
+        magBonusPct += 12;
         const druidForm: DruidFormId | null = hero.druidForm ?? null;
         const hasChimeraPelt = hasEquippedUltra('ultra_warden_druid');
         if (druidForm === 'bear') {
-          boosted.def = Math.round(boosted.def * 1.55);
-          boosted.atk = Math.round(boosted.atk * 1.35);
-          const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.12);
-          ward = Math.round(baseW * 1.35);
+          defBonusPct += 35;
+          atkBonusPct += 15;
+          ensureWardBaseline(0.12);
+          wardBonusPct += 25;
         } else if (druidForm === 'dire_wolf') {
-          boosted.spd = Math.round(boosted.spd * 1.5);
-          boosted.atk = Math.round(boosted.atk * 1.25);
-          boosted.crit = Math.min(98, boosted.crit + 28);
+          spdBonusPct += 25;
+          atkBonusPct += 18;
+          critAddTotal += 18;
         } else if (druidForm === 'storm_eagle') {
-          boosted.spd = Math.round(boosted.spd * 1.3);
-          boosted.mag = Math.round(boosted.mag * 1.3);
+          spdBonusPct += 20;
+          magBonusPct += 20;
         }
-        // Pelt of the Tri-Horned Chimera: grants 35% of the inactive shapeshift forms simultaneously
+        // Pelt of the Tri-Horned Chimera: grants 35% of inactive shapeshift bonuses additively
         if (hasChimeraPelt) {
           if (druidForm !== 'bear') {
-            boosted.def = Math.round(boosted.def * 1.1925);
-            boosted.atk = Math.round(boosted.atk * 1.1225);
-            const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.12);
-            ward = Math.round(baseW * 1.1225);
+            defBonusPct += 12;
+            atkBonusPct += 5;
+            ensureWardBaseline(0.12);
+            wardBonusPct += 9;
           }
           if (druidForm !== 'dire_wolf') {
-            boosted.spd = Math.round(boosted.spd * 1.175);
-            boosted.atk = Math.round(boosted.atk * 1.0875);
-            boosted.crit = Math.min(98, boosted.crit + 10);
+            spdBonusPct += 9;
+            atkBonusPct += 6;
+            critAddTotal += 6;
           }
           if (druidForm !== 'storm_eagle') {
-            boosted.spd = Math.round(boosted.spd * 1.105);
-            boosted.mag = Math.round(boosted.mag * 1.105);
+            spdBonusPct += 7;
+            magBonusPct += 7;
           }
         }
         break;
       }
       case 'warrior_dreadnought': {
-        boosted.def = Math.round(boosted.def * 1.25);
-        const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.12);
-        ward = Math.round(baseW * 1.25);
-        if (dualWieldInfo.isDreadnoughtShieldEquipped) {
-          const defToAtkRatio = hasEquippedUltra('ultra_warrior_dreadnought') ? 1.8 : 0.9;
-          boosted.atk += Math.round(boosted.def * defToAtkRatio);
-        }
+        defBonusPct += 22;
+        ensureWardBaseline(0.12);
+        wardBonusPct += 22;
         break;
       }
       case 'warrior_berserker': {
-        boosted.atk = Math.round(boosted.atk * 1.15);
+        atkBonusPct += 18;
         break;
       }
       case 'mage_astral_omnimancer': {
-        boosted.mag = Math.round(boosted.mag * 1.2);
-        resourceAscMult = 1.2;
+        magBonusPct += 20;
+        manaBonusPct += 20;
         break;
       }
       case 'mage_shadow_weaver': {
-        boosted.spd = Math.round(boosted.spd * 1.22);
+        spdBonusPct += 20;
+        magBonusPct += 10;
+        break;
+      }
+      case 'rogue_nightblade': {
+        spdBonusPct += 14;
+        atkBonusPct += 12;
         break;
       }
       case 'rogue_crimson_duelist': {
-        boosted.atk = Math.round(boosted.atk * 1.25);
+        atkBonusPct += 20;
+        critAddTotal += 8;
+        break;
+      }
+      case 'shadowmancer_necro_sovereign': {
+        hpBonusPct += 14;
+        magBonusPct += 14;
         break;
       }
       case 'shadowmancer_void_channeler': {
-        boosted.mag = Math.round(boosted.mag * 1.25);
-        boosted.crit = Math.min(98, boosted.crit + 20);
+        magBonusPct += 22;
+        critAddTotal += 16;
         break;
       }
       case 'monk_eight_limb': {
-        boosted.atk = Math.round(boosted.atk * 1.25);
-        boosted.spd = Math.round(boosted.spd * 1.25);
+        atkBonusPct += 15;
+        spdBonusPct += 15;
         break;
       }
       case 'monk_astral': {
-        boosted.mag = Math.round(boosted.mag * 1.35);
-        const baselineWard = ward > 0 ? ward : Math.round(boosted.maxHp * 0.22);
-        const wardMult =
-          (hasEquippedUltra('ultra_monk_astral') ? 4 : 2.5) *
-          (1 + (masteryBonuses.mechanicPctByOrder[1] ?? 0) / 100);
-        ward = Math.round(baselineWard * wardMult);
+        magBonusPct += 22;
+        ensureWardBaseline(0.2);
+        const astralWardBonus =
+          (hasEquippedUltra('ultra_monk_astral') ? 135 : 75) +
+          (masteryBonuses.mechanicPctByOrder[1] ?? 0);
+        wardBonusPct += astralWardBonus;
+        break;
+      }
+      case 'sword_dancer_master_ansei': {
+        atkBonusPct += 14;
+        spdBonusPct += 12;
         break;
       }
       case 'sword_dancer_astral': {
-        boosted.mag = Math.round(boosted.mag * 1.3);
-        resourceAscMult = 1.3;
+        magBonusPct += 22;
+        manaBonusPct += 25;
         break;
       }
       case 'blood_mage_crimson_lord': {
-        boosted.mag = Math.round(boosted.mag * 1.12);
+        magBonusPct += 14;
+        hpBonusPct += 12;
+        break;
+      }
+      case 'blood_mage_reaver': {
+        magBonusPct += 16;
+        atkBonusPct += 12;
         break;
       }
       default:
@@ -4594,83 +4625,65 @@ export function computeHeroTotalStats(
     }
   }
 
-  // Procedural Item Affixes (non-Ultra-Mythic gear)
-  const affixBonuses = computeEquippedAffixBonuses(hero, resolveLootInstanceTemplate);
-  boosted.atk += affixBonuses.flatWeaponDmg;
-  boosted.mag += affixBonuses.flatSpellDmg;
-  boosted.maxHp += affixBonuses.maxHp;
-  ward += affixBonuses.maxWard;
-  if (affixBonuses.attackCastSpdPct > 0) {
-    boosted.spd = Math.round(boosted.spd * (1 + affixBonuses.attackCastSpdPct / 100));
-  }
-  if (affixBonuses.critChancePct > 0) {
-    boosted.crit = Math.min(98, boosted.crit + affixBonuses.critChancePct);
-  }
-  res += affixBonuses.statusResistPct;
-
-  // Tier 10-15 Stygian Soul-Rift Mastery Nodes (applied before hard class overrides)
-  if (masteryBonuses.hpPct > 0) {
-    boosted.maxHp = Math.round(boosted.maxHp * (1 + masteryBonuses.hpPct / 100));
-  }
-  if (masteryBonuses.atkPct > 0) {
-    boosted.atk = Math.round(boosted.atk * (1 + masteryBonuses.atkPct / 100));
-  }
-  if (masteryBonuses.magPct > 0) {
-    boosted.mag = Math.round(boosted.mag * (1 + masteryBonuses.magPct / 100));
-  }
-  if (masteryBonuses.defPct > 0) {
-    boosted.def = Math.round(boosted.def * (1 + masteryBonuses.defPct / 100));
-  }
-  if (masteryBonuses.spdPct > 0) {
-    boosted.spd = Math.round(boosted.spd * (1 + masteryBonuses.spdPct / 100));
-  }
+  // Tier 10-15 Stygian Soul-Rift Mastery Nodes (additive pool)
+  hpBonusPct += masteryBonuses.hpPct;
+  atkBonusPct += masteryBonuses.atkPct;
+  magBonusPct += masteryBonuses.magPct;
+  defBonusPct += masteryBonuses.defPct;
+  spdBonusPct += masteryBonuses.spdPct;
   if (masteryBonuses.wardPct > 0) {
-    const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.1);
-    ward = Math.round(baseW * (1 + masteryBonuses.wardPct / 100));
+    ensureWardBaseline(0.1);
+    wardBonusPct += masteryBonuses.wardPct;
   }
-  if (masteryBonuses.manaPct > 0) {
-    resourceAscMult *= 1 + masteryBonuses.manaPct / 100;
-  }
-  if (masteryBonuses.critBonus > 0) {
-    boosted.crit = Math.min(98, boosted.crit + masteryBonuses.critBonus);
-  }
+  manaBonusPct += masteryBonuses.manaPct;
+  critAddTotal += masteryBonuses.critBonus;
 
-  // Tier 10 Astral Constellation Web, Glyphs & Keystones
+  // Tier 10 Astral Constellation Web, Glyphs & Keystones (additive pool)
   const constellationBonuses = computeAstralConstellationBonuses(hero, forgeExtras);
-  if (constellationBonuses.hpPct > 0) {
-    boosted.maxHp = Math.round(boosted.maxHp * (1 + constellationBonuses.hpPct / 100));
-  }
-  if (constellationBonuses.atkPct > 0) {
-    boosted.atk = Math.round(boosted.atk * (1 + constellationBonuses.atkPct / 100));
-  }
-  if (constellationBonuses.magPct > 0) {
-    boosted.mag = Math.round(boosted.mag * (1 + constellationBonuses.magPct / 100));
-  }
-  if (constellationBonuses.defPct > 0) {
-    boosted.def = Math.round(boosted.def * (1 + constellationBonuses.defPct / 100));
-  }
-  if (constellationBonuses.spdPct > 0) {
-    boosted.spd = Math.round(boosted.spd * (1 + constellationBonuses.spdPct / 100));
-  }
+  hpBonusPct += constellationBonuses.hpPct;
+  atkBonusPct += constellationBonuses.atkPct;
+  magBonusPct += constellationBonuses.magPct;
+  defBonusPct += constellationBonuses.defPct;
+  spdBonusPct += constellationBonuses.spdPct;
   if (constellationBonuses.wardPct > 0) {
-    const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.1);
-    ward = Math.round(baseW * (1 + constellationBonuses.wardPct / 100));
+    ensureWardBaseline(0.1);
+    wardBonusPct += constellationBonuses.wardPct;
   }
-  if (constellationBonuses.manaPct > 0) {
-    resourceAscMult *= 1 + constellationBonuses.manaPct / 100;
-  }
-  if (constellationBonuses.critAdd > 0) {
-    boosted.crit = Math.min(98, boosted.crit + constellationBonuses.critAdd);
-  }
+  manaBonusPct += constellationBonuses.manaPct;
+  critAddTotal += constellationBonuses.critAdd;
   res += constellationBonuses.statusResistAdd;
 
-  // Keystone: Ironclad Bastion (converts 100% of Dodge Rating into Armor & Parry)
+  // Apply unified additive percentage pools with sensible caps (no exponential runaway)
+  const capStatPct = (pct: number, cap = 260) => Math.max(-50, Math.min(cap, pct));
+  boosted.maxHp = Math.round(boosted.maxHp * (1 + capStatPct(hpBonusPct, 260) / 100));
+  boosted.atk = Math.round(boosted.atk * (1 + capStatPct(atkBonusPct, 260) / 100));
+  boosted.mag = Math.round(boosted.mag * (1 + capStatPct(magBonusPct, 260) / 100));
+  boosted.def = Math.round(boosted.def * (1 + capStatPct(defBonusPct, 260) / 100));
+  boosted.spd = Math.round(boosted.spd * (1 + capStatPct(spdBonusPct, 200) / 100));
+  boosted.crit = Math.min(95, boosted.crit + critAddTotal);
+
+  if (ward === 0 && wardBaselineFraction > 0) {
+    ward = Math.round(boosted.maxHp * wardBaselineFraction);
+  }
+  if (ward > 0 && wardBonusPct !== 0) {
+    ward = Math.round(ward * (1 + capStatPct(wardBonusPct, 300) / 100));
+  }
+
+  // Dreadnought Shield DEF -> ATK conversion (55% base / 110% Ultra-Mythic; applied after DEF pool)
+  if (ascId === 'warrior_dreadnought' && dualWieldInfo.isDreadnoughtShieldEquipped) {
+    const defToAtkRatio = hasEquippedUltra('ultra_warrior_dreadnought') ? 1.1 : 0.55;
+    boosted.atk += Math.round(boosted.def * defToAtkRatio);
+  }
+
+  // Keystone: Ironclad Bastion (converts Dodge Rating into Armor & Parry, capped)
   if (constellationBonuses.hasIroncladBastion) {
-    const dodgeRating =
-      Math.max(0, Math.round(boosted.spd * 0.25)) +
-      masteryBonuses.dodgeBonus +
-      affixBonuses.dodgeParryPct +
-      (getActiveShrineRemainingSec(hero.activeShrineBuffs, 'astral_aegis') > 0 ? 15 : 0);
+    const dodgeRating = Math.min(
+      90,
+      Math.max(0, Math.round(boosted.spd * 0.2)) +
+        masteryBonuses.dodgeBonus +
+        affixBonuses.dodgeParryPct +
+        (getActiveShrineRemainingSec(hero.activeShrineBuffs, 'astral_aegis') > 0 ? 15 : 0)
+    );
     boosted.def = Math.round(boosted.def * (1 + dodgeRating / 100)) + dodgeRating;
   }
 
@@ -4687,6 +4700,7 @@ export function computeHeroTotalStats(
     ward = 0;
   }
 
+  const resourceAscMult = 1 + capStatPct(manaBonusPct, 200) / 100;
   const maxResource = Math.round(
     computeHeroMaxResourceFromComputed(
       hero,
@@ -4863,7 +4877,7 @@ export function rollMythicCollectibleDrop(
     instanceId: instId,
     templateId: picked.templateId,
     rarity: 'Ornate',
-    rarityRollPct: 200,
+    rarityRollPct: rollRarityRollPct('Ornate'),
     affixes: rollProceduralAffixesForItem(picked, 'Ornate', picked.minTier ?? 7, instId),
     acquiredAtTurnOrTime: now,
   };

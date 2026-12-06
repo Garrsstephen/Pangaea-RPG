@@ -13,6 +13,7 @@ import {
   WeaponHandedness,
 } from '../types/game';
 import { SpriteKey } from '../utils/pixelSprites';
+import { rollRarityRollPct } from './forgeEndgameData';
 
 interface ImmortalLootSeed {
   immortalId: ImmortalId;
@@ -54,13 +55,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_poseidon',
     prefix: 'poseidon',
     ultra: {
-      name: 'Triaina of the Abyssal Reef',
+      name: 'Trident of Poseidon (Triaina)',
       slot: 'Weapon',
       icon: 'item_greece_keraunos_staff',
       weaponHandedness: 'two_handed',
       stats: { atk: 44, mag: 46, def: 18, spd: 20, crit: 12, hpBonus: 180, wardBonus: 95, resBonus: 12 },
-      perk: 'Poseidon Sovereign: Water & Storm attacks ignore 35% enemy DEF and grant +20% Ward on Crit.',
-      lore: 'A three-pronged orichalcum trident forged in Atlantis’s deepest luminous trench, humming with tidal lightning.',
+      perk: 'Earth-Shaker’s Triaina: Water & Storm attacks ignore 35% enemy DEF and grant +20% Ward on Crit.',
+      lore: 'The legendary three-pronged orichalcum trident forged by the Cyclopes for Poseidon, Lord of the Seas and Atlantis.',
     },
     mythics: [
       {
@@ -99,13 +100,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_odin',
     prefix: 'odin',
     ultra: {
-      name: 'Gungnir, the Unerring Spear',
+      name: 'Gungnir, Spear of the All-Father',
       slot: 'Weapon',
       icon: 'item_greece_keraunos_staff',
       weaponHandedness: 'two_handed',
       stats: { atk: 48, mag: 44, def: 16, spd: 22, crit: 14, hpBonus: 170, wardBonus: 85, resBonus: 12 },
       perk: 'All-Father’s Omen: Strikes never miss, pierce 40% Ward, and gain +20% Crit Damage.',
-      lore: 'The runed ash-spear of Valhalla forged by Ivaldi’s sons; once loosed, it strikes true through every shield.',
+      lore: 'Odin’s runed ash-spear forged by the Sons of Ivaldi; sworn oaths bind to its point and it never misses its mark.',
     },
     mythics: [
       {
@@ -144,12 +145,12 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'raid_beelzebub',
     prefix: 'beelzebub',
     ultra: {
-      name: 'Brimstone Wings of the Seventh Pit',
-      slot: 'Armor',
-      icon: 'item_orn_crimson_shinobi_garb',
+      name: 'Crown of the Lord of Flies',
+      slot: 'Helmet',
+      icon: 'item_apep_crown_horizon_eater',
       stats: { atk: 42, mag: 44, def: 32, spd: 20, crit: 11, hpBonus: 230, wardBonus: 125, resBonus: 14 },
-      perk: 'Lord of Flies: Attacking inflicts extra Curse & Burning ticks while healing 10% of DoT damage dealt.',
-      lore: 'Iridescent black chitin wings pulsing with volcanic embers and swarming abyssal locusts.',
+      perk: 'Baal-Zebub Sovereign: Attacking inflicts extra Curse & Burning ticks while healing 10% of DoT damage dealt.',
+      lore: 'Ancient brimstone diadem of Ekron’s Prince of Demons, wreathed in ember-gold obsidian wings and swarming locusts.',
     },
     mythics: [
       {
@@ -189,12 +190,12 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_rainbow_snake',
     prefix: 'rainbow_snake',
     ultra: {
-      name: 'Prism-Scale Coil of the Songline',
+      name: 'Opal Songline Coil of Ungud',
       slot: 'Amulet',
       icon: 'item_adv_stepwell_astrolabe',
       stats: { atk: 40, mag: 46, def: 22, spd: 20, crit: 12, hpBonus: 195, wardBonus: 115, resBonus: 14 },
       perk: 'Prismatic Dreamtime: Grants +15% all-elemental damage & +12% all elemental resistances.',
-      lore: 'An iridescent opal serpent ring refracting every color of the Australian monolith sky.',
+      lore: 'Sacred iridescent opal serpent relic of the Rainbow Serpent Ungud, refracting monsoon rainbows across Uluru.',
     },
     mythics: [
       {
@@ -234,14 +235,14 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_orion',
     prefix: 'orion',
     ultra: {
-      name: 'Nebula Greatbow of the Constellation',
+      name: 'Star-Bow of Orion & Belt of Alnitak',
       slot: 'Weapon',
       icon: 'item_orn_astral_runebow',
       weaponHandedness: 'two_handed',
       weaponType: 'bow',
       stats: { atk: 48, mag: 40, def: 14, spd: 26, crit: 16, hpBonus: 160, wardBonus: 90, resBonus: 11 },
       perk: 'Starfall Barrage: Multi-hit & Bow skills gain +25% Crit Chance and fire a 65% Astral Supernova bolt.',
-      lore: 'A bow bent from solidified indigo starlight, stringing arrows forged in the belt of Orion.',
+      lore: 'The celestial hunting bow of Greek myth’s giant huntsman Orion, braced with the three blazing stars of Alnitak, Alnilam, and Mintaka.',
     },
     mythics: [
       {
@@ -281,12 +282,12 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_wendigo',
     prefix: 'wendigo',
     ultra: {
-      name: 'Antler-Crown of Endless Hunger',
+      name: 'Antler-Mask of the Boreal Wendigo',
       slot: 'Helmet',
       icon: 'item_crown_t9_chancton_antlers',
       stats: { atk: 46, mag: 24, def: 26, spd: 24, crit: 14, hpBonus: 205, wardBonus: 80, resBonus: 11 },
       perk: 'Apex Predator: Bleeding targets take +30% increased damage and heal you for 8% Max HP on kill or crit.',
-      lore: 'Frost-rimed stag skull antlers stained crimson under North America’s eternal blood moon.',
+      lore: 'Frost-rimed Algonquian stag-skull mask of the legendary northern spirit of insatiable winter hunger.',
     },
     mythics: [
       {
@@ -326,12 +327,12 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_nyx',
     prefix: 'nyx',
     ultra: {
-      name: 'Shroud of Primordial Night',
+      name: 'Veil of Primordial Night (Chiton of Nyx)',
       slot: 'Armor',
       icon: 'item_leg_duat_star_mantle',
       stats: { atk: 34, mag: 48, def: 28, spd: 22, crit: 13, hpBonus: 200, wardBonus: 135, resBonus: 14 },
       perk: 'Total Darkness: Curse & Shadow spells ignore 40% resistance and grant +20% Ward & Dodge.',
-      lore: 'Weightless mantle spun from the pitch-black abyss before dawn first touched the world.',
+      lore: 'The starless primordial chiton of Nyx, Greek Goddess of Night — a shadow-shroud so ancient even Zeus dared not cross it.',
     },
     mythics: [
       {
@@ -371,13 +372,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_war',
     prefix: 'war',
     ultra: {
-      name: 'Chaoseater, Greatsword of War',
+      name: 'Great Sword of the Red Rider',
       slot: 'Weapon',
       icon: 'item_orn_crimson_labrys',
       weaponHandedness: 'two_handed',
       stats: { atk: 54, mag: 42, def: 22, spd: 20, crit: 15, hpBonus: 230, wardBonus: 105, resBonus: 14 },
-      perk: 'First Horseman’s Wrath: Every turn increases your ATK/MAG by +6% (stacking up to +60%) and cleaves through 45% DEF.',
-      lore: 'Colossal rune-carved warblade of the First Horseman, awakened atop The Pale Bastion pinnacle.',
+      perk: 'Second Seal’s Mandate: Every turn increases your ATK/MAG by +6% (stacking up to +60%) and cleaves through 45% DEF.',
+      lore: 'The apocalyptic greatsword bestowed upon War, Rider of the Red Horse, forged to strip peace from the mortal realm.',
     },
     mythics: [
       {
@@ -461,13 +462,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_khonsu',
     prefix: 'khonsu',
     ultra: {
-      name: 'Crescent Glaive of the Overvoid',
+      name: 'Lunar Crook & Was-Scepter of Khonsu',
       slot: 'Weapon',
       icon: 'item_orn_brahmanda_scepter',
       weaponHandedness: 'two_handed',
       stats: { atk: 42, mag: 48, def: 18, spd: 24, crit: 14, hpBonus: 175, wardBonus: 120, resBonus: 13 },
       perk: 'Chrono-Eclipse: Astral & Storm skills deal +25% damage and restore 12% Hero Resource per turn.',
-      lore: 'A gleaming silver-crescent polearm forged in the Overvoid’s eternal lunar eclipse.',
+      lore: 'The silver crescent crook and Theban was-scepter of Khonsu, Egyptian Moon-God and measurer of cosmic time.',
     },
     mythics: [
       {
@@ -506,13 +507,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_ymir',
     prefix: 'ymir',
     ultra: {
-      name: 'Glacier-Heart Greatmaul of Niflheim',
+      name: 'Rime-Cleaver of Ginnungagap',
       slot: 'Weapon',
       icon: 'item_raid_royal_oak_club',
       weaponHandedness: 'two_handed',
       stats: { atk: 48, mag: 34, def: 28, spd: 14, crit: 12, hpBonus: 245, wardBonus: 110, resBonus: 13 },
       perk: 'Absolute Rime: Water & Physical strikes inflict deep frost (-15% enemy SPD) and deal +25% bonus damage to Slowed foes.',
-      lore: 'A colossal spire of eternal blue ice bound with dwarven iron bands from Greenland’s rime.',
+      lore: 'Primordial frost-giant greataxe crystallized from the eleven venomous Élivágar rivers that birthed Ymir.',
     },
     mythics: [
       {
@@ -551,13 +552,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_mars',
     prefix: 'mars',
     ultra: {
-      name: 'Hasta-Imperator of the Iron-Wood',
+      name: 'Ancile & Hasta Martis',
       slot: 'Weapon',
       icon: 'item_greece_keraunos_staff',
       weaponHandedness: 'two_handed',
       stats: { atk: 50, mag: 34, def: 24, spd: 20, crit: 14, hpBonus: 205, wardBonus: 95, resBonus: 12 },
       perk: 'Legion’s Vanguard: Physical strikes inflict Armor Break and unleash a 60% Iron Cohort follow-up hit.',
-      lore: 'The bronze-and-blood war-lance of Mars carried before the ghostly Iron-Wood legions.',
+      lore: 'The sacred bronze war-spear of Mars (Hasta Martis) paired with the sky-fallen figure-eight Ancile shield kept in Rome’s Regia.',
     },
     mythics: [
       {
@@ -596,13 +597,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_jupiter',
     prefix: 'jupiter',
     ultra: {
-      name: 'Keraunos Imperial Thunderbolt',
+      name: 'Fulmen — Thunderbolt of Jupiter',
       slot: 'Weapon',
       icon: 'item_greece_keraunos_staff',
       weaponHandedness: 'two_handed',
       stats: { atk: 44, mag: 50, def: 18, spd: 24, crit: 15, hpBonus: 185, wardBonus: 115, resBonus: 13 },
       perk: 'Sky-Father’s Decree: Storm & Astral hits arc to strike twice at +20% Crit Damage and pierce 30% Ward.',
-      lore: 'A blazing double-pronged imperial lightning rod crackling above the Marble Pantheon.',
+      lore: 'The winged bronze lightning bolt forged in Mount Etna’s furnaces for Jupiter Optimus Maximus, King of the Roman Pantheon.',
     },
     mythics: [
       {
@@ -641,13 +642,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_krampus',
     prefix: 'krampus',
     ultra: {
-      name: 'Rusted Chains of the Winter-Dark',
+      name: 'Birch-Chains & Bell of Krampusnacht',
       slot: 'Weapon',
       icon: 'item_orn_scorpion_stiletto',
       weaponHandedness: 'two_handed',
       stats: { atk: 46, mag: 44, def: 20, spd: 22, crit: 14, hpBonus: 195, wardBonus: 95, resBonus: 12 },
       perk: 'Solstice Scourge: Multi-hit & Curse attacks inflict Bleeding + Cursed and gain +25% damage vs afflicted foes.',
-      lore: 'Heavy black-iron chains tipped with ember-hot hooks from Eastern Europe’s Winter-Dark birch woods.',
+      lore: 'The legendary Alpine iron chains, Ruten birch switches, and rusted brass tolling bell wielded by Krampus on winter solstice eve.',
     },
     mythics: [
       {
@@ -686,12 +687,12 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_quetzalcoatl',
     prefix: 'quetzalcoatl',
     ultra: {
-      name: 'Solar-Wheel Plume of the Fifth Sun',
+      name: 'Ehecacozcatl — Wind-Jewel of Quetzalcoatl',
       slot: 'Amulet',
       icon: 'item_leg_jade_seal_haojing',
       stats: { atk: 44, mag: 46, def: 20, spd: 24, crit: 14, hpBonus: 190, wardBonus: 115, resBonus: 13 },
       perk: 'Feathered Serpent’s Breath: Wind & Fire hits weave together, gaining +25% Speed-scaled Damage and cleansing 1 debuff every 3 turns.',
-      lore: 'Carved jade-and-solar-gold medallion turning endlessly around Xibalba’s sky-throne.',
+      lore: 'The sacred cross-sectioned spiral conch pectoral worn by Quetzalcoatl as Ehecatl, Lord of the Four Winds and the Fifth Sun.',
     },
     mythics: [
       {
@@ -731,13 +732,13 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_shiva',
     prefix: 'shiva',
     ultra: {
-      name: 'Pinaka & Trishula of the Cosmic Tandava',
+      name: 'Trishula & Pinaka of Shiva',
       slot: 'Weapon',
       icon: 'item_orn_brahmanda_scepter',
       weaponHandedness: 'two_handed',
       stats: { atk: 46, mag: 50, def: 20, spd: 24, crit: 15, hpBonus: 190, wardBonus: 115, resBonus: 14 },
       perk: 'Third-Eye Dissolution: Fire & Astral skills ignore 40% enemy resistances and deal +28% Critical Damage.',
-      lore: 'The three-pronged Trishula of cosmic destruction and renewal blazing within Sanctum’s violet-saffron fire.',
+      lore: 'Shiva’s sacred three-pronged Trishula and celestial Pinaka bow, balancing creation, preservation, and cosmic dissolution.',
     },
     mythics: [
       {
@@ -776,14 +777,14 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     immortalId: 'immortal_sun_wukong',
     prefix: 'wukong',
     ultra: {
-      name: 'Ruyi Jingu Bang, Compliant Rod',
+      name: 'Ruyi Jingu Bang, Compliant Golden Rod',
       slot: 'Weapon',
       icon: 'item_greece_keraunos_staff',
       weaponHandedness: 'two_handed',
       weaponType: 'quarterstaff',
       stats: { atk: 52, mag: 38, def: 22, spd: 26, crit: 16, hpBonus: 195, wardBonus: 105, resBonus: 13 },
       perk: 'Heaven’s Equal: Physical & Monk skills ignore 50% enemy DEF, double Flow/Combo generation, and strike with +25% Crit Damage.',
-      lore: 'The size-shifting golden-banded iron pillar plucked from the Eastern Sea by the Great Sage.',
+      lore: 'The 13,500-jin golden-hooped iron pillar claimed from the Dragon King’s palace by Sun Wukong, the Great Sage.',
     },
     mythics: [
       {
@@ -816,6 +817,51 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       { name: 'Cloud-Palace Jade Seal', slot: 'Amulet', rarity: 'Legendary', icon: 'item_leg_jade_seal_haojing', stats: { atk: 16, mag: 16, def: 12, spd: 15, crit: 7, hpBonus: 58, wardBonus: 42 }, lore: 'Imperial court seal radiating auspicious green light.' },
       { name: 'Jade Sage Arm-Targe', slot: 'Off-Hand', rarity: 'Advanced', icon: 'item_leg_veda_yantra_wheel', stats: { atk: 10, mag: 10, def: 18, spd: 11, crit: 5, hpBonus: 54, wardBonus: 44 }, lore: 'Light jade disc strapped to the forearm for parrying staves.' },
       { name: 'Cloud-Gold Brigand Greaves', slot: 'Legs', rarity: 'Standard', icon: 'item_orn_legs', stats: { atk: 10, mag: 8, def: 15, spd: 12, crit: 4, hpBonus: 50, wardBonus: 24 }, lore: 'Flexible lacquered battle-greaves worn in celestial skirmishes.' },
+    ],
+  },
+  {
+    immortalId: 'immortal_thor',
+    prefix: 'thor',
+    ultra: {
+      name: 'Mjölnir, Hammer of Midgard',
+      slot: 'Weapon',
+      icon: 'item_raid_royal_oak_club',
+      weaponHandedness: 'one_handed',
+      stats: { atk: 56, mag: 48, def: 26, spd: 24, crit: 16, hpBonus: 240, wardBonus: 130, resBonus: 15 },
+      perk: 'Thunderer of Fire & Frost: Storm, Fire & Physical strikes pierce 45% DEF, chain lightning for +30% Crit Damage, and grant +15% Ward.',
+      lore: 'The short-handled dwarven storm-hammer forged by Brokkr and Sindri; awakened in Iceland’s Glacial Caldera where magma meets eternal ice.',
+    },
+    mythics: [
+      {
+        name: 'Megingjörð, Belt of Might',
+        slot: 'Armor',
+        icon: 'item_orn_warlord_mantle',
+        stats: { atk: 34, mag: 28, def: 40, spd: 18, crit: 11, hpBonus: 245, wardBonus: 130, resBonus: 13 },
+        perk: 'Doubled Strength: +24% Physical & Spell Power and +20% Boss Damage.',
+        lore: 'Runed iron-and-dragonhide war-girdle that doubles the mighty strength of the Thunder God.',
+      },
+      {
+        name: 'Járngreipr, Iron Storm-Gauntlets',
+        slot: 'Off-Hand',
+        icon: 'item_orn_caldera_tower',
+        stats: { atk: 30, mag: 26, def: 36, spd: 18, crit: 12, hpBonus: 180, wardBonus: 145, resBonus: 13 },
+        perk: 'Mjölnir Grip: +25% Ward Retention and reflects 18% incoming damage as Storm lightning.',
+        lore: 'Heavy dwarven iron gauntlets required to catch Mjölnir as it returns through volcanic gale.',
+      },
+      {
+        name: 'Helm of the Aurora Caldera',
+        slot: 'Helmet',
+        icon: 'item_crown_t10_pendragon_crown',
+        stats: { atk: 28, mag: 34, def: 28, spd: 20, crit: 13, hpBonus: 175, wardBonus: 120, resBonus: 13 },
+        perk: 'Fire & Ice Sovereign: +24% Storm, Fire & Water damage and immune to Freeze/Slow.',
+        lore: 'Winged basalt-and-glacier crown shimmering with emerald northern lights.',
+      },
+    ],
+    normalGear: [
+      { name: 'Basalt Caldera War-Hammer', slot: 'Weapon', rarity: 'Ornate', icon: 'item_raid_royal_oak_club', weaponHandedness: 'one_handed', stats: { atk: 33, mag: 20, def: 12, spd: 15, crit: 8, hpBonus: 78, wardBonus: 36 }, lore: 'Columnar basalt hammer pulsing with geothermal lightning.' },
+      { name: 'Aurora Runestone Buckler', slot: 'Off-Hand', rarity: 'Legendary', icon: 'item_rome_eagle_scutum', stats: { atk: 14, mag: 16, def: 28, spd: 10, crit: 6, hpBonus: 88, wardBonus: 72 }, lore: 'Glacial-iron round shield inlaid with glowing volcanic glass.' },
+      { name: 'Glacier-Crest Viking Greaves', slot: 'Legs', rarity: 'Advanced', icon: 'item_orn_legs', stats: { atk: 14, mag: 12, def: 20, spd: 12, crit: 5, hpBonus: 66, wardBonus: 34 }, lore: 'Fur-trimmed basalt mail forged for Iceland’s storm ridges.' },
+      { name: 'Volcanic Frost-Treads', slot: 'Feet', rarity: 'Standard', icon: 'item_raid_chalk_treads', stats: { atk: 10, mag: 10, def: 15, spd: 18, crit: 6, hpBonus: 52, wardBonus: 28 }, lore: 'Obsidian-cleated Nordic boots immune to lava crust and black ice.' },
     ],
   },
 ];
@@ -916,6 +962,27 @@ export function getImmortalLootBundle(immortalId: ImmortalId): {
 }
 
 /**
+ * Rolls a guaranteed item from a Realm God's Standard loot pool (normalGear)
+ * when the player bests them at 1% HP in a Standard Realm Battle.
+ * (Mythic & Ultra-Mythic artifacts are exclusively earned in the Tier 10 Damage-Push Trial.)
+ */
+export function rollImmortalStandardLootDrop(immortalId: ImmortalId): LootItemInstance | null {
+  const imm = IMMORTAL_ENCOUNTERS[immortalId];
+  const bundle = getImmortalLootBundle(immortalId);
+  if (!imm || !bundle.normalGear.length) return null;
+  const pick = bundle.normalGear[Math.floor(Math.random() * bundle.normalGear.length)];
+  const now = Date.now();
+  return {
+    instanceId: `imm-std-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    templateId: pick.templateId,
+    rarity: pick.rarity,
+    rarityRollPct: rollRarityRollPct(pick.rarity),
+    dropBiome: imm.biome,
+    acquiredAtTurnOrTime: now,
+  };
+}
+
+/**
  * Rolls Immortal Damage-Push rewards directly from the Immortal's signature
  * Ultra-Mythic (1), Mythics (3), and Normal Gear selection, scaling chances with damage dealt
  * and awarding a generous roll upon breaking the Immortal's Realm Seal!
@@ -989,7 +1056,7 @@ export function rollImmortalReckoningRewards(
       instanceId: `imm-gear-${now}-${i}-${Math.random().toString(36).slice(2, 7)}`,
       templateId: pick.templateId,
       rarity: rolledRarity,
-      rarityRollPct: rolledRarity === 'Ornate' ? 185 : rolledRarity === 'Legendary' ? 150 : 120,
+      rarityRollPct: rollRarityRollPct(rolledRarity),
       dropBiome: imm.biome,
       acquiredAtTurnOrTime: now + i,
     });

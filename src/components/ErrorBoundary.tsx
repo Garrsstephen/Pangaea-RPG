@@ -1,6 +1,11 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
-import { FirestoreErrorInfo } from '../firebase';
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: string;
+  path?: string | null;
+}
 
 interface ErrorBoundaryProps {
   children: ReactNode;

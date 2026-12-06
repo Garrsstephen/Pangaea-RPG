@@ -22,8 +22,17 @@
   }
 }
 
-.pixelated {
+.pixelated,
+canvas.pixelated,
+img.pixelated {
+  image-rendering: -moz-crisp-edges;
   image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+svg.pixelated,
+.pixelated svg {
+  shape-rendering: crispEdges;
   image-rendering: pixelated;
 }
 
@@ -4079,9 +4088,98 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 @media (prefers-reduced-motion: reduce) {
   .realm-vortex-spin,
   .realm-vortex-spin-reverse,
-  .realm-vortex-pulse {
-    animation: none;
+  .realm-vortex-pulse,
+  .throne-god-idle,
+  .throne-particle-rise,
+  .throne-particle-drift-down,
+  .throne-particle-shimmer {
+    animation: none !important;
   }
 }
+
+/* ==========================================================================
+   CRISP PIXEL-ART ENFORCEMENT & REALM THRONE ROOM ANIMATIONS
+   ========================================================================== */
+canvas.pixelated,
+img.pixelated,
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+@keyframes throneGodIdle {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.018);
+  }
+}
+
+@keyframes throneParticleRise {
+  0% {
+    transform: translateY(18px) scale(0.75);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateY(-44px) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes throneParticleDriftDown {
+  0% {
+    transform: translateY(-20px) translateX(-4px) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  75% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(42px) translateX(8px) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes throneParticleShimmer {
+  0%, 100% {
+    transform: scale(0.65);
+    opacity: 0.18;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.92;
+  }
+}
+
+.throne-god-idle {
+  will-change: transform;
+  animation: throneGodIdle 3.2s ease-in-out infinite;
+}
+
+.throne-particle-rise {
+  will-change: transform, opacity;
+  animation: throneParticleRise 4s ease-out infinite;
+}
+
+.throne-particle-drift-down {
+  will-change: transform, opacity;
+  animation: throneParticleDriftDown 4.6s ease-in-out infinite;
+}
+
+.throne-particle-shimmer {
+  will-change: transform, opacity;
+  animation: throneParticleShimmer 3.1s ease-in-out infinite;
+}
+
 
 

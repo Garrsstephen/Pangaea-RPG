@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { AuthUser } from '../authService';
 import {
   ArrowLeft,
   Cloud,
@@ -40,7 +40,7 @@ interface TitleScreenProps {
   onStartNewGame: (preferredSlot?: SaveSlotId) => void;
   onLoadSlot: (slot: SaveSlotId) => void;
   onDeleteSlot: (slot: SaveSlotId) => void;
-  cloudUser?: User | null;
+  cloudUser?: AuthUser | null;
   cloudAuthLoading?: boolean;
   cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   cloudError?: string | null;
@@ -425,32 +425,36 @@ export function TitleScreen({
                       </p>
                     </div>
                   </div>
-                  {cloudPrimarySummary ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        soundFx.playVictory();
-                        onLoadSlot(cloudPrimarySummary.slot);
-                      }}
-                      className="min-h-[34px] px-3 rounded-[4px] rpg-btn-bronze text-[11px] font-extrabold shrink-0 cursor-pointer"
-                    >
-                      Resume
-                    </button>
-                  ) : (
-                    onSignOutGoogle && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {cloudPrimarySummary && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          soundFx.playVictory();
+                          onLoadSlot(cloudPrimarySummary.slot);
+                        }}
+                        className="min-h-[34px] px-3 rounded-[4px] rpg-btn-bronze text-[11px] font-extrabold shrink-0 cursor-pointer"
+                      >
+                        Resume
+                      </button>
+                    )}
+                    {onSignOutGoogle && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          soundFx.playObelisk();
                           onSignOutGoogle();
                         }}
-                        className="min-h-[34px] px-2.5 rounded-[4px] rpg-btn-stone text-[11px] font-mono text-[#CBD5E1] hover:text-red-200 shrink-0 cursor-pointer"
+                        title="Sign Out"
+                        className="min-h-[34px] px-2.5 rounded-[4px] rpg-btn-stone text-[11px] font-mono text-[#CBD5E1] hover:text-red-200 flex items-center gap-1 shrink-0 cursor-pointer"
                       >
-                        Sign Out
+                        <LogOut className="w-3 h-3" />
+                        <span>Sign Out</span>
                       </button>
-                    )
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
 

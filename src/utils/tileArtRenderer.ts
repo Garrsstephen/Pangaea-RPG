@@ -277,10 +277,7 @@ export function drawCharacterFrame32(
   if (hdCanvas) {
     ctx.save();
     const prevSmoothing = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) {
-      ctx.imageSmoothingQuality = 'high';
-    }
+    ctx.imageSmoothingEnabled = false;
     if (hurtFlash) {
       ctx.filter = 'brightness(1.35) sepia(0.35)';
     }

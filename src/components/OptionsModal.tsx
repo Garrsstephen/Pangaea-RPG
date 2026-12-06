@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
+import type { AuthUser } from '../authService';
 import {
   Check,
+  Cloud,
+  CloudCheck,
+  Copy,
   Edit3,
   Gamepad2,
   Gauge,
   Grid,
+  KeyRound,
   Keyboard,
+  LogOut,
   Monitor,
   RotateCcw,
   Trash2,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
@@ -36,6 +43,11 @@ import {
 } from '../utils/performanceSettings';
 import { regionalMusic } from '../utils/regionalMusic';
 import { SoundCategory, soundFx } from '../utils/soundFx';
+import {
+  CHARACTER_NAME_MAX_LENGTH,
+  CHARACTER_NAME_MIN_LENGTH,
+  validateCharacterName,
+} from '../utils/nameFilter';
 
 type OptionsTab = 'graphics' | 'audio' | 'gameplay' | 'controls';
 
@@ -60,6 +72,14 @@ interface OptionsModalProps {
   onSettingsChanged?: () => void;
   devModeActive?: boolean;
   onOpenDevMode?: () => void;
+  cloudUser?: AuthUser | null;
+  cloudAuthLoading?: boolean;
+  cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  cloudError?: string | null;
+  onSignInWithGoogle?: () => void;
+  onSignOutGoogle?: () => void;
+  onExportSoulKey?: () => string;
+  onImportSoulKey?: (rawKey: string) => { ok: boolean; message: string };
 }
 
 export function OptionsModal({
@@ -83,6 +103,14 @@ export function OptionsModal({
   onSettingsChanged,
   devModeActive = false,
   onOpenDevMode,
+  cloudUser = null,
+  cloudAuthLoading = false,
+  cloudSyncStatus = 'idle',
+  cloudError = null,
+  onSignInWithGoogle,
+  onSignOutGoogle,
+  onExportSoulKey,
+  onImportSoulKey,
 }: OptionsModalProps) {
   const { rumbleEnabled, setRumbleEnabled } = useConnectedGamepad();
   const perfSettings = usePerformanceSettings();
@@ -92,6 +120,8 @@ export function OptionsModal({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [soulKeyInput, setSoulKeyInput] = useState('');
+  const [soulKeyStatus, setSoulKeyStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [bgmVolume, setBgmVolume] = useState<number>(() => regionalMusic.getMusicVolumePct());
   const [envVolume, setEnvVolume] = useState<number>(() => regionalMusic.getAmbientVolumePct());
   const [sfxVolume, setSfxVolume] = useState<number>(() => soundFx.getVolumePct());
@@ -133,14 +163,18 @@ export function OptionsModal({
 
   const currentScale = hero.hudScale ?? 1.0;
 
+  const nameCheck = validateCharacterName(nameInput);
+
   const handleRenameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = nameInput.trim();
-    if (cleaned.length >= 2) {
-      onRenameHero(cleaned.slice(0, 24));
-      setSavedNotice(true);
-      window.setTimeout(() => setSavedNotice(false), 1800);
+    if (!nameCheck.valid) {
+      soundFx.playLockedLatch();
+      return;
     }
+    onRenameHero(nameCheck.normalized);
+    setNameInput(nameCheck.normalized);
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
   };
 
   const handleBgmChange = (val: number) => {
@@ -237,6 +271,105 @@ export function OptionsModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Cloud Account & Google Sign-In Bar */}
+        {(onSignInWithGoogle || cloudUser) && (
+          <div className="px-4 py-2.5 bg-[#0E131E] border-b border-white/10 shrink-0 space-y-1.5">
+            {!cloudUser ? (
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Cloud className="w-4 h-4 text-[#D4A24C] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#F6E2B3] leading-tight">
+                      Cloud Save &amp; Sync
+                    </p>
+                    <p className="text-[11px] text-[#9AA4B2] leading-tight">
+                      Sign in to sync saves, inventory &amp; settings
+                    </p>
+                  </div>
+                </div>
+                {onSignInWithGoogle && (
+                  <button
+                    type="button"
+                    disabled={cloudAuthLoading}
+                    onClick={() => {
+                      soundFx.playObelisk();
+                      onSignInWithGoogle();
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg rpg-btn-stone border border-[#D4A24C]/55 hover:border-[#FDE68A] text-xs font-bold text-[#F3F4F6] flex items-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+                      />
+                    </svg>
+                    <span>{cloudAuthLoading ? 'Signing in...' : 'Sign in with Google'}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {cloudUser.photoURL ? (
+                    <img
+                      src={cloudUser.photoURL}
+                      alt={cloudUser.displayName || 'Signed in player'}
+                      className="w-8 h-8 rounded-md border border-[#D4A24C]/70 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-md rpg-panel-recessed flex items-center justify-center shrink-0">
+                      <CloudCheck className="w-4 h-4 text-emerald-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F6E2B3] truncate">
+                      {cloudUser.displayName || cloudUser.email || 'Adventurer'}
+                    </p>
+                    <p className="text-[10px] font-mono text-emerald-300 truncate">
+                      {cloudSyncStatus === 'syncing'
+                        ? 'Syncing to Cloud...'
+                        : cloudSyncStatus === 'error'
+                          ? 'Cloud Sync Retry Needed'
+                          : 'Cloud Save Connected'}
+                    </p>
+                  </div>
+                </div>
+                {onSignOutGoogle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playObelisk();
+                      onSignOutGoogle();
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#141925] hover:bg-red-950/60 border border-white/10 hover:border-red-500/40 text-[11px] font-semibold text-[#CBD5E1] hover:text-red-200 flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                )}
+              </div>
+            )}
+            {cloudError && (
+              <p className="text-[11px] font-mono text-red-300 bg-red-950/50 border border-red-500/40 rounded-md px-2.5 py-1">
+                {cloudError}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Clean 4-Tab Bar (>=44px touch targets) */}
         <div className="grid grid-cols-4 gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 bg-[#0C1018] border-b border-white/10 shrink-0">
@@ -685,28 +818,42 @@ export function OptionsModal({
                   </h3>
 
                   <form onSubmit={handleRenameSubmit} className="space-y-2">
-                    <label htmlFor="hero-rename-input" className="text-xs text-[#9AA4B2] block">
-                      Rename Hero (2–24 characters)
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="hero-rename-input" className="text-xs text-[#9AA4B2] block">
+                        Public Character Name ({CHARACTER_NAME_MIN_LENGTH}–{CHARACTER_NAME_MAX_LENGTH} chars · synced to Leaderboards)
+                      </label>
+                      <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                        {nameInput.trim().length}/{CHARACTER_NAME_MAX_LENGTH}
+                      </span>
+                    </div>
                     <div className="flex items-center gap-2">
                       <input
                         id="hero-rename-input"
                         type="text"
                         value={nameInput}
-                        maxLength={24}
+                        maxLength={CHARACTER_NAME_MAX_LENGTH}
                         onChange={(e) => setNameInput(e.target.value)}
-                        placeholder="Hero name..."
-                        className="flex-1 min-w-0 min-h-[44px] bg-[#10151F] border-2 border-[#2A3244] focus:border-[#D4A24C] rounded-lg px-3 py-2 text-sm font-medium text-[#F3F4F6] focus:outline-none"
+                        placeholder="Character name..."
+                        className={`flex-1 min-w-0 min-h-[44px] bg-[#10151F] border-2 rounded-lg px-3 py-2 text-sm font-medium text-[#F3F4F6] focus:outline-none ${
+                          nameCheck.valid
+                            ? 'border-[#2A3244] focus:border-[#D4A24C]'
+                            : 'border-rose-500/75 focus:border-rose-400'
+                        }`}
                       />
                       <button
                         type="submit"
-                        disabled={nameInput.trim().length < 2}
+                        disabled={!nameCheck.valid}
                         className="min-h-[44px] px-4 rounded-lg rpg-btn-bronze text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
                       >
                         {savedNotice ? <Check className="w-4 h-4" /> : <PixelFloppyIcon className="w-4 h-4" />}
                         <span>{savedNotice ? 'Applied' : 'Apply'}</span>
                       </button>
                     </div>
+                    {!nameCheck.valid && (
+                      <p className="text-[11px] font-mono text-rose-300 leading-snug">
+                        {nameCheck.error}
+                      </p>
+                    )}
                   </form>
                 </section>
               )}
@@ -831,6 +978,93 @@ export function OptionsModal({
                         Cancel
                       </button>
                     </div>
+                  )}
+                </section>
+              )}
+
+              {(onExportSoulKey || onImportSoulKey) && (
+                <section className="rpg-panel-recessed rounded-xl p-4 space-y-3 border-[#38BDF8]/25">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-mono font-bold text-[#F6E2B3] uppercase tracking-wider flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-[#38BDF8]" /> Soul-Key Offline Backup
+                    </h3>
+                    <span className="text-[10px] font-mono text-[#7DD3FC]">PANGAEA1</span>
+                  </div>
+                  <p className="text-[11px] text-[#9AA4B2] leading-snug">
+                    Export or import a portable <span className="font-mono text-[#CBD5E1]">PANGAEA1:</span>{' '}
+                    Soul-Key for offline cross-device transfer alongside Cloud Save.
+                  </p>
+                  {onExportSoulKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          const key = onExportSoulKey();
+                          setSoulKeyInput(key);
+                          if (navigator.clipboard?.writeText) {
+                            void navigator.clipboard.writeText(key);
+                            setSoulKeyStatus({
+                              ok: true,
+                              message: 'Soul-Key exported & copied to clipboard.',
+                            });
+                          } else {
+                            setSoulKeyStatus({
+                              ok: true,
+                              message: 'Soul-Key generated below. Copy it to save offline.',
+                            });
+                          }
+                          soundFx.playUiConfirm();
+                        } catch {
+                          setSoulKeyStatus({
+                            ok: false,
+                            message: 'Could not generate Soul-Key.',
+                          });
+                        }
+                      }}
+                      className="w-full min-h-[42px] px-3.5 rounded-lg rpg-btn-stone border border-[#38BDF8]/45 text-xs font-bold text-[#E0F2FE] flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <span>Export &amp; Copy Soul-Key</span>
+                    </button>
+                  )}
+                  {onImportSoulKey && (
+                    <div className="space-y-2">
+                      <textarea
+                        value={soulKeyInput}
+                        onChange={(e) => setSoulKeyInput(e.target.value)}
+                        rows={2}
+                        placeholder="Paste PANGAEA1:... Soul-Key here"
+                        className="w-full bg-[#10151F] border border-[#2A3244] focus:border-[#38BDF8] rounded-lg px-3 py-2 text-[11px] font-mono text-[#E6EEF8] focus:outline-none resize-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!soulKeyInput.trim()}
+                        onClick={() => {
+                          const res = onImportSoulKey(soulKeyInput);
+                          setSoulKeyStatus(res);
+                          if (res.ok) {
+                            soundFx.playVictory();
+                          } else {
+                            soundFx.playHit();
+                          }
+                        }}
+                        className="w-full min-h-[40px] px-3.5 rounded-lg rpg-btn-bronze text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Import Soul-Key</span>
+                      </button>
+                    </div>
+                  )}
+                  {soulKeyStatus && (
+                    <p
+                      className={`text-[11px] font-mono rounded-lg px-2.5 py-1.5 border ${
+                        soulKeyStatus.ok
+                          ? 'text-emerald-300 bg-emerald-950/40 border-emerald-500/40'
+                          : 'text-red-300 bg-red-950/40 border-red-500/40'
+                      }`}
+                    >
+                      {soulKeyStatus.message}
+                    </p>
                   )}
                 </section>
               )}

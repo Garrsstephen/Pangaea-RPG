@@ -33,7 +33,7 @@ export interface RarityScalingRange {
  * - Standard (Green / Uncommon): 65% - 90%
  * - Advanced (Blue / Rare): 100% - 125%
  * - Legendary (Purple / Epic): 140% - 170%
- * - Ornate (Red / Legendary-Ancient): 200%
+ * - Ornate (Red / Legendary-Ancient): 171% - 200% (starts 1% above highest Purple)
  * - Mythic (+300% over Red): 800% (4x Red; Ultra-Mythic scales 2x Mythic = 8x Red)
  */
 export const RARITY_STAT_SCALING_RANGES: Record<LootRarity, RarityScalingRange> = {
@@ -41,7 +41,7 @@ export const RARITY_STAT_SCALING_RANGES: Record<LootRarity, RarityScalingRange> 
   Standard: { minPct: 65, maxPct: 90, tierLabel: 'Uncommon (Green)', colorName: 'Green', salvageYieldCount: 2 },
   Advanced: { minPct: 100, maxPct: 125, tierLabel: 'Rare (Blue)', colorName: 'Blue', salvageYieldCount: 3 },
   Legendary: { minPct: 140, maxPct: 170, tierLabel: 'Epic (Purple)', colorName: 'Purple', salvageYieldCount: 5 },
-  Ornate: { minPct: 200, maxPct: 200, tierLabel: 'Legendary (Red)', colorName: 'Red', salvageYieldCount: 8 },
+  Ornate: { minPct: 171, maxPct: 200, tierLabel: 'Legendary (Red)', colorName: 'Red', salvageYieldCount: 8 },
   Mythic: { minPct: 800, maxPct: 800, tierLabel: 'Mythic', colorName: 'Mythic', salvageYieldCount: 15 },
 };
 

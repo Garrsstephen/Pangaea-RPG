@@ -171,6 +171,8 @@ interface PlayerScreenModalProps {
   outerRealmProgress?: OuterRealmProgressState;
   isDevRealmsUnlocked?: boolean;
   onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
+  onEnterIcelandRealm?: () => void;
+  onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
 }
 
@@ -306,6 +308,8 @@ export function PlayerScreenModal({
   outerRealmProgress,
   isDevRealmsUnlocked,
   onEnterOuterRealm,
+  onEnterIcelandRealm,
+  onOpenRealmShrines,
   onChallengeImmortal,
 }: PlayerScreenModalProps) {
   const [savedFlash, setSavedFlash] = useState(false);
@@ -707,12 +711,37 @@ export function PlayerScreenModal({
               greeceHeroPos={greeceHeroPos}
               discoveredTownIds={hero.discoveredTownIds}
               outerRealmProgress={outerRealmProgress}
+              defeatedStandardRealms={
+                hero.defeatedStandardRealms ?? outerRealmProgress?.defeatedStandardRealms ?? []
+              }
+              claimedRealmBlessings={
+                hero.claimedRealmBlessings ?? outerRealmProgress?.claimedRealmBlessings ?? []
+              }
+              icelandRealmRoomUnlocked={Boolean(
+                hero.icelandRealmRoomUnlocked || outerRealmProgress?.icelandRealmRoomUnlocked
+              )}
               isDevRealmsUnlocked={isDevRealmsUnlocked}
               onEnterOuterRealm={
                 onEnterOuterRealm
                   ? (realmId, source) => {
                       onClose();
                       onEnterOuterRealm(realmId, source);
+                    }
+                  : undefined
+              }
+              onEnterIcelandRealm={
+                onEnterIcelandRealm
+                  ? () => {
+                      onClose();
+                      onEnterIcelandRealm();
+                    }
+                  : undefined
+              }
+              onOpenRealmShrines={
+                onOpenRealmShrines
+                  ? () => {
+                      onClose();
+                      onOpenRealmShrines();
                     }
                   : undefined
               }

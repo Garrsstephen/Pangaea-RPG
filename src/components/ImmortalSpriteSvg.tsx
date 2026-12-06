@@ -49,10 +49,7 @@ export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
     }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) {
-      ctx.imageSmoothingQuality = 'high';
-    }
+    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, renderSize, renderSize);
 
     const spriteCanvas =
@@ -69,8 +66,8 @@ export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
       ref={canvasRef}
       width={size}
       height={size}
-      style={{ width: size, height: size }}
-      className={`select-none shrink-0 ${className}`.trim()}
+      style={{ width: size, height: size, imageRendering: 'pixelated' }}
+      className={`pixelated select-none shrink-0 ${className}`.trim()}
       role="img"
       aria-label={immortalId}
     />

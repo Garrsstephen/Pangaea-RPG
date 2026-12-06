@@ -16,10 +16,18 @@ import {
   disposeCanvas,
   enqueueImageLoad,
 } from './hdSpriteQueue';
+import {
+  cropAndFinalizePixelSprite,
+  enforceHardAlphaAndCrispOutline,
+  isEnclosedWhitePocket,
+  isSpriteBackdropNeutral,
+  stripWhiteHaloAndSnapAlpha,
+} from './spriteEdgeCleaner';
 
 interface SheetSpec {
   url: string;
   hasCaptions: boolean;
+  hasGridLines?: boolean;
   cols?: number;
   rows?: number;
   slots: readonly (string | null)[];
@@ -549,6 +557,24 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'immortal_khonsu',
     ],
   },
+  {
+    url: '/src/assets/images/immortals_gods_b_sheet_1796590747379.jpg',
+    hasCaptions: false,
+    hasGridLines: true,
+    cols: 3,
+    rows: 3,
+    slots: [
+      'immortal_ymir',
+      'immortal_mars',
+      'immortal_jupiter',
+      'immortal_krampus',
+      'immortal_quetzalcoatl',
+      'immortal_shiva',
+      'immortal_sun_wukong',
+      'immortal_thor',
+      null,
+    ],
+  },
 ];
 
 interface SheetSlotRef {
@@ -615,14 +641,7 @@ const DUELIST_HD_VARIANTS = new Map<string, HdVariantSeed>([
 ]);
 
 const SPECIAL_BOSS_HD_VARIANTS = new Map<string, HdVariantSeed>([
-  // Outer-Realm Immortals (Slots 10-16 rendered via HD Boss Variants; 1-9 via immortals_gods_a_sheet)
-  ['immortal_ymir', { id: 'immortal_ymir', baseSprite: 'mountain_snow_yeti', palette: { B: '#0284C7', C: '#38BDF8', W: '#E0F2FE' } }],
-  ['immortal_mars', { id: 'immortal_mars', baseSprite: 'mars_champion_boss', palette: { R: '#DC2626', G: '#F59E0B', B: '#991B1B' } }],
-  ['immortal_jupiter', { id: 'immortal_jupiter', baseSprite: 'greece_athenian_strategos', palette: { B: '#2563EB', W: '#F8FAFC', G: '#FACC15' } }],
-  ['immortal_krampus', { id: 'immortal_krampus', baseSprite: 'shuten_doji_boss', palette: { D: '#1F2937', R: '#E11D48', G: '#94A3B8' } }],
-  ['immortal_quetzalcoatl', { id: 'immortal_quetzalcoatl', baseSprite: 'amaru_cloud_serpent', palette: { E: '#10B981', G: '#F59E0B', C: '#34D399' } }],
-  ['immortal_shiva', { id: 'immortal_shiva', baseSprite: 'vedic_yaksha_monk', palette: { B: '#60A5FA', R: '#F97316', P: '#A855F7' } }],
-  ['immortal_sun_wukong', { id: 'immortal_sun_wukong', baseSprite: 'jiuding_general_boss', palette: { G: '#FBBF24', R: '#DC2626', E: '#34D399' } }],
+  // All 18 Realm Gods now have bespoke 64-bit pixel-art sprites (Sheet A, Sheet B, & boss_beelzebub)
   // 15 Megalithic Dungeon Archons
   ['stonehenge_trilithon_boss', { id: 'stonehenge_trilithon_boss', baseSprite: 'standing_stone_warden', palette: { G: '#4ADE80', C: '#2DD4BF', B: '#38BDF8' } }],
   ['avebury_solstice_boss', { id: 'avebury_solstice_boss', baseSprite: 'cernunnos_boss', palette: { G: '#5EEAD4', C: '#2DD4BF', H: '#FDE68A' } }],
@@ -693,20 +712,20 @@ const WARDEN_DRUID_MORPH_SLOT_INDEX: Record<string, number> = {
 };
 
 const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>([
-  // Warden Spirit (composite with Spectral Stag)
-  ['asc_warden_spirit', { id: 'asc_warden_spirit', baseSprite: 'warden_t10_gaia_avatar', palette: { G: '#10B981', C: '#22D3EE', L: '#A7F3D0' } }],
+  // Warden Spirit (distinct unused primal spirit silhouette + Spectral Stag aura)
+  ['asc_warden_spirit', { id: 'asc_warden_spirit', baseSprite: 'warden_t9_primordial_druid_orig', palette: { G: '#10B981', C: '#22D3EE', L: '#A7F3D0' } }],
   // Warrior
   ['asc_warrior_dreadnought', { id: 'asc_warrior_dreadnought', baseSprite: 'warrior_t8_paladin_asc_base', palette: { G: '#F59E0B', Y: '#FDE047', D: '#334155' } }],
   ['asc_warrior_berserker', { id: 'asc_warrior_berserker', baseSprite: 'warrior_t7_berserker', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
   // Mage / Omnimancer
   ['asc_mage_astral_omnimancer', { id: 'asc_mage_astral_omnimancer', baseSprite: 'mage_t10_pangaean_asc_base', palette: { V: '#A855F7', G: '#FBBF24', C: '#C084FC' } }],
-  ['asc_mage_shadow_weaver', { id: 'asc_mage_shadow_weaver', baseSprite: 'mage_t7_astral_weaver', palette: { I: '#6366F1', T: '#2DD4BF', C: '#A5B4FC' } }],
+  ['asc_mage_shadow_weaver', { id: 'asc_mage_shadow_weaver', baseSprite: 'mage_t8_calamity_orig', palette: { I: '#6366F1', T: '#2DD4BF', C: '#A5B4FC' } }],
   // Rogue
   ['asc_rogue_nightblade', { id: 'asc_rogue_nightblade', baseSprite: 'rogue_t6_shinobi', palette: { V: '#8B5CF6', L: '#84CC16', C: '#A78BFA' } }],
   ['asc_rogue_crimson_duelist', { id: 'asc_rogue_crimson_duelist', baseSprite: 'rogue_t7_corsair', palette: { R: '#E11D48', P: '#FB7185', G: '#FDE047' } }],
   // Shadowmancer
   ['asc_shadowmancer_necro_sovereign', { id: 'asc_shadowmancer_necro_sovereign', baseSprite: 'shadowmancer_t8_nether_sovereign', palette: { C: '#67E8F9', S: '#CBD5E1', D: '#1E293B' } }],
-  ['asc_shadowmancer_void_channeler', { id: 'asc_shadowmancer_void_channeler', baseSprite: 'shadowmancer_t10_astral_shadowlord', palette: { I: '#6366F1', C: '#818CF8', D: '#1E1B4B' } }],
+  ['asc_shadowmancer_void_channeler', { id: 'asc_shadowmancer_void_channeler', baseSprite: 'mage_t9_celestial_orig', palette: { I: '#7C3AED', C: '#E879F9', D: '#1E1B4B' } }],
   // Monk
   ['asc_monk_astral', { id: 'asc_monk_astral', baseSprite: 'monk_t9_astral_bodhisattva_asc_base', palette: { C: '#22D3EE', B: '#38BDF8', W: '#E0F2FE' } }],
   // Blood Mage
@@ -741,16 +760,11 @@ export function subscribeHdMobSpriteLoad(cb: () => void): () => void {
 const notifyLoadListeners = createCoalescedNotifier(loadListeners);
 
 function isLightNeutralBg(r: number, g: number, b: number): boolean {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const mean = (r + g + b) / 3;
-  return mean >= 228 && min >= 210 && max - min <= 28;
+  return isSpriteBackdropNeutral(r, g, b);
 }
 
 function isPureWhitePocket(r: number, g: number, b: number): boolean {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  return min >= 242 && max - min <= 15;
+  return isEnclosedWhitePocket(r, g, b);
 }
 
 /**
@@ -1138,42 +1152,8 @@ function processCellCutout(
     stripCaptionsInCell(isBg, data, cw, ch);
   }
 
-  // 4. Smooth anti-halo alpha feathering along exterior border (eliminates jagged cutout edges)
-  const borderAlpha = new Uint8Array(total);
-  borderAlpha.fill(255);
-  for (let i = 0; i < total; i++) {
-    if (isBg[i]) {
-      borderAlpha[i] = 0;
-      continue;
-    }
-    const x = i % cw;
-    const y = (i - x) / cw;
-    let bgNeighbors = 0;
-    if (x > 0 && isBg[i - 1]) bgNeighbors++;
-    if (x < cw - 1 && isBg[i + 1]) bgNeighbors++;
-    if (y > 0 && isBg[i - cw]) bgNeighbors++;
-    if (y < ch - 1 && isBg[i + cw]) bgNeighbors++;
-    if (bgNeighbors === 0) continue;
-
-    const p = i * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const mean = (r + g + b) / 3;
-    const sat = Math.max(r, g, b) - Math.min(r, g, b);
-
-    if (mean >= 220 && sat <= 24) {
-      // Softly feather washed-out white fringe & blend edge brightness down
-      borderAlpha[i] = Math.max(0, Math.min(140, Math.round((242 - mean) * 5)));
-      data[p] = Math.max(0, Math.round(r * 0.78));
-      data[p + 1] = Math.max(0, Math.round(g * 0.78));
-      data[p + 2] = Math.max(0, Math.round(b * 0.78));
-    } else if (bgNeighbors >= 2 && mean >= 190 && sat <= 28) {
-      borderAlpha[i] = 175;
-    } else {
-      borderAlpha[i] = bgNeighbors >= 2 ? 215 : 235;
-    }
-  }
+  // 4. Two-pass white-halo matte strip & strict 1-bit alpha snap (eliminates JPEG/WebP white edge halos)
+  stripWhiteHaloAndSnapAlpha(data, cw, ch, isBg);
 
   let minX = cw;
   let minY = ch;
@@ -1181,9 +1161,7 @@ function processCellCutout(
   let maxY = -1;
 
   for (let i = 0; i < total; i++) {
-    const a = borderAlpha[i];
-    data[i * 4 + 3] = a;
-    if (a > 24) {
+    if (data[i * 4 + 3] >= 200) {
       const x = i % cw;
       const y = (i - x) / cw;
       if (x < minX) minX = x;
@@ -1199,30 +1177,16 @@ function processCellCutout(
     return cellCanvas;
   }
 
-  // 5. Tightly crop & center into a smooth, crisp 256x256 offscreen canvas
-  const bw = maxX - minX + 1;
-  const bh = maxY - minY + 1;
-  const side = Math.max(bw, bh);
-  const pad = Math.round(side * 0.05);
-  const cropSide = side + pad * 2;
-  const outSize = 256;
-
-  const out = document.createElement('canvas');
-  out.width = outSize;
-  out.height = outSize;
-  const octx = out.getContext('2d');
-  if (!octx) return cellCanvas;
-
-  octx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in octx) {
-    octx.imageSmoothingQuality = 'high';
+  // 5. Nearest-neighbor crop & center into a razor-sharp 256x256 canvas with 1px dark ink outline
+  const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 256, 0.05, {
+    alphaThreshold: 200,
+    outlineHex: '#11131B',
+    reinforceDarkOutline: true,
+    pruneStrayDust: true,
+  });
+  if (out !== cellCanvas) {
+    disposeCanvas(cellCanvas);
   }
-  const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
-  const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
-  const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
-  const dh = Math.max(1, Math.round((bh / cropSide) * outSize));
-  octx.drawImage(cellCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
-  disposeCanvas(cellCanvas);
   return out;
 }
 
@@ -1230,7 +1194,8 @@ function sliceGridSheet(
   img: HTMLImageElement,
   hasCaptions: boolean,
   cols = 3,
-  rows = 3
+  rows = 3,
+  hasGridLines = false
 ): HTMLCanvasElement[] {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
@@ -1243,6 +1208,26 @@ function sliceGridSheet(
 
   wctx.drawImage(img, 0, 0, w, h);
   const sheetData = wctx.getImageData(0, 0, w, h).data;
+
+  // Uniform grid-line sheets (such as 3x3 bordered sprite sheets): inset every cell cleanly past the black borders
+  if (hasGridLines) {
+    const cellW = w / cols;
+    const cellH = h / rows;
+    const insetX = Math.max(8, Math.round(cellW * 0.025));
+    const insetY = Math.max(8, Math.round(cellH * 0.025));
+    const gridCells: HTMLCanvasElement[] = [];
+    for (let r = 0; r < rows; r++) {
+      const y0 = Math.min(h - 1, Math.round(r * cellH) + insetY);
+      const y1 = Math.max(y0 + 1, Math.round((r + 1) * cellH) - insetY);
+      for (let c = 0; c < cols; c++) {
+        const x0 = Math.min(w - 1, Math.round(c * cellW) + insetX);
+        const x1 = Math.max(x0 + 1, Math.round((c + 1) * cellW) - insetX);
+        gridCells.push(processCellCutout(sheetData, w, x0, y0, x1, y1, hasCaptions));
+      }
+    }
+    disposeCanvas(work);
+    return gridCells;
+  }
 
   // Row foreground pixel density
   const rowDensity = new Int32Array(h);
@@ -1567,7 +1552,7 @@ function getBaseCellCanvas(slotRef: SheetSlotRef): HTMLCanvasElement | null {
         try {
           const cols = sheet.cols ?? 3;
           const rows = sheet.rows ?? 3;
-          const sliced = sliceGridSheet(img, sheet.hasCaptions, cols, rows);
+          const sliced = sliceGridSheet(img, sheet.hasCaptions, cols, rows, Boolean(sheet.hasGridLines));
           if (sliced.length === cols * rows) {
             slicedSheetCache.set(sheet.url, sliced);
           }
@@ -1618,12 +1603,9 @@ function buildCompositeAscensionCanvas(
   const out = document.createElement('canvas');
   out.width = 256;
   out.height = 256;
-  const ctx = out.getContext('2d');
+  const ctx = out.getContext('2d', { willReadFrequently: true });
   if (!ctx) return primaryCanvas;
-  ctx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in ctx) {
-    ctx.imageSmoothingQuality = 'high';
-  }
+  ctx.imageSmoothingEnabled = false;
   const spectral = tintSpectralCompanion(companionCanvas, companionTint);
   // Draw luminous spectral companion behind-left, primary Ascendant hero cleanly centered-right with clean padding
   ctx.drawImage(spectral, 6, 36, 138, 138);
@@ -1631,7 +1613,12 @@ function buildCompositeAscensionCanvas(
   if (spectral !== companionCanvas) {
     disposeCanvas(spectral);
   }
-  return out;
+  return enforceHardAlphaAndCrispOutline(out, {
+    alphaThreshold: 200,
+    outlineHex: '#11131B',
+    reinforceDarkOutline: false,
+    pruneStrayDust: true,
+  });
 }
 
 export function getHdMobOrBossCanvas(rawKey: string): HTMLCanvasElement | null {

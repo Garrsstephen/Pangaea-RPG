@@ -16,7 +16,9 @@ import {
   isZoneAboveHeroTier,
 } from '../data/worldData';
 import { BIOME_SPELL_SHOPS } from '../data/shopSkillsData';
-import { OUTER_REALM_BY_ID, OuterRealmId } from '../data/realmImmortalData';
+import { IMMORTAL_ENCOUNTERS, OUTER_REALM_BY_ID, OuterRealmId } from '../data/realmImmortalData';
+import { getLocalRealmPersonalBest } from '../leaderboardService';
+import { formatNumber } from '../utils/formatNumber';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import { scaleRoamingEntity, WeatherDefinition } from '../data/combatData';
 import { computeHeroViewDistanceBreakdown } from '../data/lootData';
@@ -51,7 +53,9 @@ import { getHdMobOrBossCanvas } from '../utils/sprites/hdMobSprites';
 import {
   getRealmPortalCanvas,
   hasCustomRealmPortalSprite,
+  type CustomRealmPortalId,
 } from '../utils/sprites/realmPortalSprites';
+import { getWhisperingBarrowsNodeCanvas } from '../utils/sprites/whisperingBarrowsArt';
 import {
   getHdEnvCanvas,
   getHdTerrainPattern,
@@ -286,10 +290,7 @@ function drawHdEnvSprite(
   const spriteCanvas = getHdEnvCanvas(key);
   if (!spriteCanvas) return false;
   const prevSmoothing = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = dw < 120 || dh < 120;
-  if (ctx.imageSmoothingEnabled && 'imageSmoothingQuality' in ctx) {
-    ctx.imageSmoothingQuality = 'high';
-  }
+  ctx.imageSmoothingEnabled = false;
   const rx = Math.round(dx);
   const ry = Math.round(dy);
   const rw = Math.round(dw);
@@ -1790,8 +1791,26 @@ function renderArchitecturalStructure(
       break;
     }
     case 'stone_circle': {
-      drawStructureShadow(K(18), K(7.5), K(9));
-      const sz = Math.round(K(56));
+      drawStructureShadow(K(19), K(8), K(9));
+      const sz = Math.round(K(60));
+      const dungeonHere = findDungeonAt(cell.x, cell.y, cell.biome, cell.tile);
+      if (cell.biome === 'uk' && (!dungeonHere || dungeonHere.id === 'dungeon_stonehenge_sarsen')) {
+        const barrowFrame = prefersReducedMotion ? 0 : Math.floor(nowMs / 240) % 4;
+        const barrowCanvas = getWhisperingBarrowsNodeCanvas(barrowFrame);
+        if (barrowCanvas) {
+          const prevSmooth = ctx.imageSmoothingEnabled;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(
+            barrowCanvas,
+            Math.round(cx - sz * 0.5),
+            Math.round(cy - sz * 0.64),
+            sz,
+            sz
+          );
+          ctx.imageSmoothingEnabled = prevSmooth;
+          break;
+        }
+      }
       if (drawHdEnvSprite(ctx, 'struct_stone_circle', cx - sz * 0.5, cy - sz * 0.6, sz)) {
         const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.004) * 0.28;
         ctx.fillStyle = `rgba(74, 222, 128, ${(0.2 * pulse).toFixed(3)})`;
@@ -1986,16 +2005,30 @@ function renderArchitecturalStructure(
       ctx.fill();
       ctx.restore();
 
-      const isCustomRealmPortal = Boolean(outerRealm && hasCustomRealmPortalSprite(outerRealm.id));
+      const resolvedPortalRealmId: CustomRealmPortalId | null = outerRealm
+        ? outerRealm.id
+        : isHellPortal
+          ? 'hell'
+          : isPaleBastionPortal
+            ? 'pale_bastion'
+            : isAstralSpirePortal
+              ? 'astral_archive'
+              : pNode?.portalTargetMap !== 'world'
+                ? 'atlantis'
+                : null;
+      const isCustomRealmPortal = Boolean(
+        resolvedPortalRealmId && hasCustomRealmPortalSprite(resolvedPortalRealmId)
+      );
       const portalSz =
         isPaleBastionPortal || isAstralSpirePortal
-          ? Math.round(K(62))
+          ? Math.round(K(64))
           : isCustomRealmPortal
-            ? Math.round(K(58))
+            ? Math.round(K(62))
             : Math.round(K(56));
+      const portalAnimFrame = prefersReducedMotion ? 0 : Math.floor(nowMs / 220) % 4;
       const customPortalCanvas =
-        outerRealm && hasCustomRealmPortalSprite(outerRealm.id)
-          ? getRealmPortalCanvas(outerRealm.id, flamePhase)
+        resolvedPortalRealmId && hasCustomRealmPortalSprite(resolvedPortalRealmId)
+          ? getRealmPortalCanvas(resolvedPortalRealmId, portalAnimFrame)
           : null;
       const portalKey: HdEnvPropKey = isHellPortal
         ? 'struct_portal_hell'
@@ -2007,11 +2040,11 @@ function renderArchitecturalStructure(
 
       if (customPortalCanvas) {
         const prevSmooth = ctx.imageSmoothingEnabled;
-        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(
           customPortalCanvas,
           Math.round(cx - portalSz * 0.5),
-          Math.round(cy - portalSz * 0.66),
+          Math.round(cy - portalSz * 0.68),
           portalSz,
           portalSz
         );
@@ -4096,7 +4129,7 @@ export function OverworldCanvas({
             const oobWaterPat = getHdTerrainPattern('water', ctx);
             if (oobWaterPat) {
               ctx.save();
-              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingEnabled = false;
               if (
                 terrainMatrix &&
                 !syncedTerrainPatterns.has(oobWaterPat) &&
@@ -4261,10 +4294,7 @@ export function OverworldCanvas({
               : getHdTerrainPattern(effectiveTerrainTile, ctx);
           if (hdTerrainPat) {
             ctx.save();
-            ctx.imageSmoothingEnabled = true;
-            if ('imageSmoothingQuality' in ctx) {
-              ctx.imageSmoothingQuality = 'high';
-            }
+            ctx.imageSmoothingEnabled = false;
             ctx.globalAlpha =
               s.isPaleBastionRealm || s.isAstralSpireRealm
                 ? 1.0
@@ -5235,7 +5265,7 @@ export function OverworldCanvas({
               const mobCanvas = getHdMobOrBossCanvas(hdMobKey);
               if (mobCanvas) {
                 const prevSmooth = ctx.imageSmoothingEnabled;
-                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingEnabled = false;
                 ctx.drawImage(
                   mobCanvas,
                   Math.round(cxPos - mobSz * 0.5),
@@ -5826,7 +5856,7 @@ export function OverworldCanvas({
         });
       }
 
-      // Portal Rift Overhead Badges (single consolidated badge per portal so no double text layers occur)
+      // Portal Rift Overhead Nameplates (Realm Portal + Realm Leader Name & Title + Damage-Push PB)
       ctx.font = ELITE_BADGE_FONT;
       for (const st of visibleStructures) {
         if (st.cell.tile !== 'portal') continue;
@@ -5834,71 +5864,97 @@ export function OverworldCanvas({
         if (st.dist > maxViewRadius) continue;
         const pNode = s.activeNodes.find((n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y);
         if (s.isTownMap) continue;
-        if (pNode?.portalTheme === 'pale_bastion' || pNode?.portalTheme === 'astral_spire') continue;
         const outerRealm = pNode?.outerRealmId ? OUTER_REALM_BY_ID[pNode.outerRealmId as OuterRealmId] : undefined;
         const inProx = st.dist <= proximityRadius;
         const isHellPortal = pNode?.portalTheme === 'hell' || outerRealm?.id === 'hell';
-        const isLockedRealm = Boolean(outerRealm) && s.hero.tier < 10;
-        const portalBadgeLabel = isHellPortal
-          ? s.hero.tier >= 10
-            ? 'Hell Portal: Beelzebub (∞)'
-            : 'Hell Realm (Locked T10)'
+        const isPaleBastion = pNode?.portalTheme === 'pale_bastion' || outerRealm?.id === 'pale_bastion';
+        const isAstral = pNode?.portalTheme === 'astral_spire' || outerRealm?.id === 'astral_archive';
+        const isReturnPortal = pNode?.portalTargetMap === 'world';
+        const isLockedRealm = false;
+
+        const resolvedRealmId: CustomRealmPortalId | null = isReturnPortal
+          ? null
           : outerRealm
-            ? isLockedRealm
-              ? `${outerRealm.name} (Locked T10)`
-              : outerRealm.name
-            : pNode?.portalTargetMap === 'world'
-              ? 'Return to Earth'
-              : 'Portal: Atlantis';
+            ? outerRealm.id
+            : isHellPortal
+              ? 'hell'
+              : isPaleBastion
+                ? 'pale_bastion'
+                : isAstral
+                  ? 'astral_archive'
+                  : 'atlantis';
+        const realmLeader = resolvedRealmId
+          ? IMMORTAL_ENCOUNTERS[
+              resolvedRealmId === 'atlantis'
+                ? 'immortal_poseidon'
+                : OUTER_REALM_BY_ID[resolvedRealmId as OuterRealmId]?.immortalId ?? 'immortal_poseidon'
+            ]
+          : null;
+        const localPb = resolvedRealmId ? getLocalRealmPersonalBest(resolvedRealmId) : null;
+        const pbSuffix = localPb && localPb.maxDamage > 0 ? ` · PB ${formatNumber(localPb.maxDamage)}` : '';
+
+        const portalTitle = isReturnPortal
+          ? 'Return to Earth'
+          : outerRealm
+            ? outerRealm.name
+            : isHellPortal
+              ? 'Hell — Seventh Pit'
+              : isPaleBastion
+                ? 'The Pale Bastion'
+                : isAstral
+                  ? 'Astral Archive'
+                  : 'Atlantis Sanctum';
+
+        const portalBadgeLabel = isReturnPortal
+          ? 'Return to Earth'
+          : isLockedRealm
+            ? `${portalTitle} · ${realmLeader ? realmLeader.name : 'T10'} (T10)`
+            : inProx && realmLeader
+              ? `${portalTitle} · ${realmLeader.name}, ${realmLeader.title}${pbSuffix}`
+              : realmLeader
+                ? `${portalTitle} · ${realmLeader.name}`
+                : portalTitle;
+
+        const basePrimary = isHellPortal
+          ? inProx
+            ? '#FB923C'
+            : '#EF4444'
+          : isPaleBastion
+            ? '#D4A24C'
+            : isAstral
+              ? '#A855F7'
+              : outerRealm
+                ? outerRealm.primaryHex
+                : inProx
+                  ? '#2DD4BF'
+                  : '#64748B';
+        const baseSecondary = isHellPortal
+          ? '#FEF08A'
+          : isPaleBastion
+            ? '#F5F3DF'
+            : isAstral
+              ? '#E9D5FF'
+              : outerRealm
+                ? outerRealm.secondaryHex
+                : '#ECFEFF';
+
         drawFloatingPixelBadgeWithIcon(ctx, {
           cx: Math.round(st.center.x - camX),
-          boxY: Math.round(st.center.y - camY - 26),
-          boxH: 5.4,
+          boxY: Math.round(st.center.y - camY - 28),
+          boxH: 5.6,
           label: portalBadgeLabel,
           icon: isLockedRealm ? 'shield' : 'rift',
-          iconPrimaryHex: isHellPortal
-            ? inProx
-              ? '#FB923C'
-              : '#EF4444'
-            : outerRealm
-              ? outerRealm.primaryHex
-              : inProx
-                ? '#2DD4BF'
-                : '#64748B',
-          iconHighlightHex: isHellPortal
-            ? '#FEF08A'
-            : outerRealm
-              ? outerRealm.secondaryHex
-              : '#ECFEFF',
+          iconPrimaryHex: basePrimary,
+          iconHighlightHex: baseSecondary,
           bgColor: isHellPortal
             ? inProx
-              ? 'rgba(69, 10, 10, 0.94)'
-              : 'rgba(28, 6, 8, 0.86)'
+              ? 'rgba(69, 10, 10, 0.95)'
+              : 'rgba(28, 6, 8, 0.88)'
             : inProx
-              ? 'rgba(9, 14, 24, 0.94)'
-              : 'rgba(6, 8, 12, 0.74)',
-          borderColor: isHellPortal
-            ? inProx
-              ? 'rgba(251, 146, 60, 0.95)'
-              : 'rgba(220, 38, 38, 0.65)'
-            : outerRealm
-              ? inProx
-                ? outerRealm.primaryHex
-                : outerRealm.glowHex
-              : inProx
-                ? 'rgba(45, 212, 191, 0.95)'
-                : 'rgba(100, 116, 139, 0.4)',
-          textColor: isHellPortal
-            ? inProx
-              ? '#FEF08A'
-              : '#FCA5A5'
-            : outerRealm
-              ? isLockedRealm
-                ? '#FDE68A'
-                : outerRealm.secondaryHex
-              : inProx
-                ? '#5EEAD4'
-                : '#64748B',
+              ? 'rgba(9, 14, 24, 0.95)'
+              : 'rgba(6, 8, 12, 0.78)',
+          borderColor: inProx ? basePrimary : isHellPortal ? 'rgba(220, 38, 38, 0.65)' : 'rgba(148, 163, 184, 0.45)',
+          textColor: isLockedRealm ? '#FDE68A' : inProx ? baseSecondary : basePrimary,
         });
       }
 

@@ -3,6 +3,7 @@
 // cleanly layered behind and in front of cutout HD hero sprites with zero external dependencies.
 
 import type { AscensionSpriteKey } from '../../data/ascensionData';
+import { enforceHardAlphaAndCrispOutline } from './spriteEdgeCleaner';
 
 function drawGlowingCircle(
   ctx: CanvasRenderingContext2D,
@@ -469,16 +470,17 @@ export function enhanceAscensionCanvas(
   const out = document.createElement('canvas');
   out.width = size;
   out.height = size;
-  const ctx = out.getContext('2d');
+  const ctx = out.getContext('2d', { willReadFrequently: true });
   if (!ctx) return source;
 
-  ctx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in ctx) {
-    ctx.imageSmoothingQuality = 'high';
-  }
-
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(source, 0, 0, size, size);
   drawBackLayer(ctx, ascKey, size);
   drawFrontLayer(ctx, ascKey, size);
-  return out;
+  return enforceHardAlphaAndCrispOutline(out, {
+    alphaThreshold: 200,
+    outlineHex: '#11131B',
+    reinforceDarkOutline: false,
+    pruneStrayDust: true,
+  });
 }

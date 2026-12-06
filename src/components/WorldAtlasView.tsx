@@ -41,6 +41,46 @@ import {
 } from '../data/realmImmortalData';
 import { RoamingEntity } from '../types/game';
 import { ActiveWorldMapId } from '../utils/saveSystem';
+import { getRealmPortalCanvas, type CustomRealmPortalId } from '../utils/sprites/realmPortalSprites';
+import { getLocalRealmPersonalBest } from '../leaderboardService';
+import {
+  countDefeatedStandardRealms,
+  hasDefeatedAllStandardRealms,
+  STANDARD_THRONE_REALM_IDS,
+  ALL_THRONE_REALM_IDS,
+} from '../data/realmShrinesData';
+import { formatNumber } from '../utils/formatNumber';
+
+function RealmPortalThumbCanvas({
+  realmId,
+  size = 40,
+}: {
+  realmId: CustomRealmPortalId;
+  size?: number;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ctx = el.getContext('2d');
+    if (!ctx) return;
+    const src = getRealmPortalCanvas(realmId, 0);
+    if (!src) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, el.width, el.height);
+    ctx.drawImage(src, 0, 0, el.width, el.height);
+  }, [realmId]);
+  return (
+    <canvas
+      ref={ref}
+      width={128}
+      height={128}
+      style={{ width: size, height: size, imageRendering: 'pixelated' }}
+      className="pixelated block shrink-0"
+      aria-hidden="true"
+    />
+  );
+}
 
 interface WorldAtlasViewProps {
   heroTier: number;
@@ -61,8 +101,13 @@ interface WorldAtlasViewProps {
   discoveredTownIds?: string[];
   onTeleportToTown?: (townId: string) => void;
   outerRealmProgress?: OuterRealmProgressState;
+  defeatedStandardRealms?: string[];
+  claimedRealmBlessings?: string[];
+  icelandRealmRoomUnlocked?: boolean;
   isDevRealmsUnlocked?: boolean;
   onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
+  onEnterIcelandRealm?: () => void;
+  onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
 }
 
@@ -165,8 +210,13 @@ export function WorldAtlasView({
   discoveredTownIds = [],
   onTeleportToTown,
   outerRealmProgress,
+  defeatedStandardRealms = [],
+  claimedRealmBlessings = [],
+  icelandRealmRoomUnlocked = false,
   isDevRealmsUnlocked = false,
   onEnterOuterRealm,
+  onEnterIcelandRealm,
+  onOpenRealmShrines,
   onChallengeImmortal,
 }: WorldAtlasViewProps) {
   const [viewedMap, setViewedMap] = useState<ActiveWorldMapId>(activeMapId);
@@ -371,22 +421,21 @@ export function WorldAtlasView({
         if (matchedRealm) {
           const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(matchedRealm.id);
           const sealBroken = brokenSealsSet.has(matchedRealm.immortalId);
-          const pinnacleLocked = Boolean(matchedRealm.isPinnacle && !paleBastionSealsUnsealed);
-          const tierLocked = !isDevRealmsUnlocked && heroTier < 10;
+          const pinnacleLocked = false;
+          const tierLocked = false;
+          const standardBested = defeatedStandardRealms.includes(matchedRealm.id);
           list.push({
             id: `node:${node.id}`,
             kind: 'portal',
             x: node.x,
             y: node.y,
             biome: node.biome,
-            title: `${matchedRealm.name} Anchor`,
-            subtitle: tierLocked
-              ? 'Locked — Requires Tier 10 & First Entry to Attune'
-              : pinnacleLocked
-                ? `Sealed Endgame Pinnacle · Break 15 Outer Realm Seals (${brokenOuterSealsCount}/15)`
-                : isAttuned
-                  ? `Attuned Portal · Fast Travel Ready${sealBroken ? ' · Realm Seal Broken' : ''}`
-                  : 'Tier 10 Anchor Ready · Step through anchor first to Attune Fast Travel',
+            title: `${matchedRealm.name} Portal`,
+            subtitle: standardBested
+              ? `Realm Leader Bested · Throne Room Open${sealBroken ? ' · Seal Shattered' : ''}`
+              : isAttuned
+                ? `Throne Room Open · Standard Battle Ready (Damage-Push at Tier 10)`
+                : 'Realm Portal Open · Visit Anchor or Enter Throne Room',
             realmId: matchedRealm.id,
             isLocked: tierLocked || pinnacleLocked,
           });
@@ -740,8 +789,7 @@ export function WorldAtlasView({
         const by = tileToCanvasY(ry);
 
         const attuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
-        const unlocked = heroTier >= 10 || isDevRealmsUnlocked;
-        const alphaScale = attuned ? 0.85 : unlocked ? 0.52 : 0.28;
+        const alphaScale = attuned ? 0.85 : 0.56;
 
         const mx = (ax + bx) / 2;
         const my = (ay + by) / 2;
@@ -1573,20 +1621,54 @@ export function WorldAtlasView({
                 </button>
               )}
 
+              {onOpenRealmShrines && (
+                <button
+                  type="button"
+                  onClick={onOpenRealmShrines}
+                  className="px-2.5 py-1 rounded-lg border border-emerald-400/55 bg-emerald-950/55 hover:bg-emerald-900/65 text-emerald-100 text-[11px] font-semibold cursor-pointer transition-colors"
+                >
+                  Realm Shrines ({claimedRealmBlessings.length}/{ALL_THRONE_REALM_IDS.length})
+                </button>
+              )}
+
+              {onEnterIcelandRealm && (() => {
+                const standardCount = countDefeatedStandardRealms(defeatedStandardRealms);
+                const icelandReady =
+                  icelandRealmRoomUnlocked ||
+                  isDevRealmsUnlocked ||
+                  hasDefeatedAllStandardRealms(defeatedStandardRealms);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (icelandReady) onEnterIcelandRealm();
+                    }}
+                    disabled={!icelandReady}
+                    title={
+                      icelandReady
+                        ? 'Enter Iceland · Glacial Caldera Throne Room to challenge Thor for Mjölnir'
+                        : `Best all 17 Standard Realm Bosses (${standardCount}/${STANDARD_THRONE_REALM_IDS.length}) to unlock the Iceland Realm Room`
+                    }
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                      icelandReady
+                        ? 'border-sky-300/80 bg-gradient-to-r from-sky-900/85 via-indigo-900/85 to-amber-900/75 hover:brightness-115 text-sky-100 shadow-md cursor-pointer'
+                        : 'border-white/12 bg-[#111620] text-slate-400 opacity-75 cursor-not-allowed'
+                    }`}
+                  >
+                    {icelandReady
+                      ? '⚡ Iceland Realm Room (Thor)'
+                      : `🔒 Iceland Realm (${standardCount}/${STANDARD_THRONE_REALM_IDS.length})`}
+                  </button>
+                );
+              })()}
+
               {isViewingGreece && onChallengeImmortal && (
                 <button
                   type="button"
                   onClick={() => onChallengeImmortal('immortal_poseidon')}
-                  disabled={!isDevRealmsUnlocked && heroTier < 10}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
-                    isDevRealmsUnlocked || heroTier >= 10
-                      ? 'border-teal-400/65 bg-teal-950/60 hover:bg-teal-900/70 text-teal-100'
-                      : 'border-white/10 bg-[#111620] text-slate-400 opacity-65 cursor-not-allowed'
-                  }`}
+                  className="px-2.5 py-1 rounded-lg border border-teal-400/65 bg-teal-950/60 hover:bg-teal-900/70 text-teal-100 text-[11px] font-semibold cursor-pointer transition-colors"
                 >
-                  {isDevRealmsUnlocked || heroTier >= 10
-                    ? 'Challenge Poseidon (Immortal)'
-                    : 'Poseidon Trial (Tier 10)'}
+                  Atlantis Throne (Poseidon)
                 </button>
               )}
 
@@ -1671,7 +1753,7 @@ export function WorldAtlasView({
               const { tileToCanvasX, tileToCanvasY } = getViewportTransform();
               return (
                 <div className="pointer-events-none absolute inset-0">
-                  {OUTER_REALM_DEFS.map((realm, idx) => {
+                  {OUTER_REALM_DEFS.map((realm) => {
                     const { rx, ry } = getOuterRealmRingTileCoords(realm);
                     const cx = tileToCanvasX(rx);
                     const cy = tileToCanvasY(ry);
@@ -1679,17 +1761,18 @@ export function WorldAtlasView({
                     const topPct = (cy / CANVAS_H) * 100;
                     const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
                     const sealBroken = brokenSealsSet.has(realm.immortalId);
-                    const pinnacleLocked = Boolean(realm.isPinnacle && !paleBastionSealsUnsealed);
-                    const tierLocked = !isDevRealmsUnlocked && heroTier < 10;
-                    const isLocked = tierLocked || pinnacleLocked || !isAttuned;
+                    const standardBested = defeatedStandardRealms.includes(realm.id);
+                    const isLocked = false;
                     const isSelected = selectedOuterRealmId === realm.id;
-                    const tooltipText = tierLocked
-                      ? `${realm.name} — Locked — Requires Tier 10 & First Entry to Attune`
-                      : pinnacleLocked
-                        ? `${realm.name} — Sealed Pinnacle (Break 15 Outer Realm Seals: ${brokenOuterSealsCount}/15)`
-                        : !isAttuned
-                          ? `${realm.name} — Locked — Requires Tier 10 & First Entry to Attune (Click to locate ${realm.anchorLabel})`
-                          : `${realm.name} — Attuned Fast Travel Ready${sealBroken ? ' · Seal Broken' : ''}`;
+                    const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
+                    const localPb = getLocalRealmPersonalBest(realm.id);
+                    const bestPushDmg = Math.max(
+                      outerRealmProgress?.bestDamageByImmortal[realm.immortalId] ?? 0,
+                      localPb?.maxDamage ?? 0
+                    );
+                    const tooltipText = `${realm.name} · ${imm.name} (${imm.title})${
+                      standardBested ? ' · Standard Bested ✓' : ' · Standard Battle Open'
+                    }${bestPushDmg > 0 ? ` · Push PB: ${formatNumber(bestPushDmg)}` : ''}`;
 
                     return (
                       <button
@@ -1699,7 +1782,7 @@ export function WorldAtlasView({
                         onClick={() => {
                           setSelectedOuterRealmId(realm.id);
                           setSelectedPinId(null);
-                          if (!tierLocked && !pinnacleLocked && isAttuned && onEnterOuterRealm) {
+                          if (onEnterOuterRealm) {
                             onEnterOuterRealm(realm.id, 'overview');
                           }
                         }}
@@ -1710,44 +1793,28 @@ export function WorldAtlasView({
                         className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 group flex flex-col items-center cursor-pointer focus:outline-none"
                       >
                         <div
-                          className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-transform duration-200 group-hover:scale-110 ${
+                          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg bg-[#070B13]/92 border flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${
                             isSelected ? 'ring-2 ring-amber-300 scale-110' : ''
-                          } ${isLocked ? 'opacity-70 saturate-50' : 'opacity-100'}`}
+                          } ${isLocked ? 'opacity-75 saturate-50' : 'opacity-100'}`}
+                          style={{
+                            borderColor: isSelected ? '#FDE047' : `${realm.primaryHex}AA`,
+                            boxShadow: `0 0 14px ${realm.glowHex}88`,
+                          }}
                         >
-                          {/* GPU-composited animated outer vortex halo */}
-                          <div
-                            className="absolute inset-0 rounded-full realm-vortex-spin"
-                            style={{
-                              background: `conic-gradient(from ${(idx * 22.5).toFixed(1)}deg, ${realm.primaryHex}, transparent 35%, ${realm.secondaryHex}, transparent 75%, ${realm.glowHex})`,
-                              boxShadow: `0 0 12px ${realm.glowHex}99`,
-                            }}
-                          />
-                          {/* GPU-composited reverse inner spiral ring */}
-                          <div
-                            className="absolute inset-[4px] rounded-full realm-vortex-spin-reverse"
-                            style={{
-                              background: `conic-gradient(from 90deg, transparent, ${realm.secondaryHex}cc, transparent 55%, ${realm.primaryHex}dd)`,
-                            }}
-                          />
-                          {/* Dark celestial vortex core + pulse */}
-                          <div
-                            className="relative w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-[#05070D] border flex items-center justify-center realm-vortex-pulse"
-                            style={{ borderColor: realm.primaryHex }}
-                          >
-                            {isLocked ? (
+                          <RealmPortalThumbCanvas realmId={realm.id} size={44} />
+                          {isLocked && (
+                            <span className="absolute bottom-0.5 right-0.5 rounded bg-black/80 p-0.5 border border-white/15">
                               <PixelLockPadlockIcon className="w-2.5 h-2.5 text-slate-300" />
-                            ) : sealBroken ? (
-                              <span className="text-[9px] font-bold text-amber-300">★</span>
-                            ) : (
-                              <span
-                                className="w-2 h-2 rounded-full"
-                                style={{ backgroundColor: realm.primaryHex }}
-                              />
-                            )}
-                          </div>
+                            </span>
+                          )}
+                          {!isLocked && sealBroken && (
+                            <span className="absolute top-0.5 right-0.5 text-[9px] leading-none font-bold text-amber-300 drop-shadow">
+                              ★
+                            </span>
+                          )}
                         </div>
                         <span
-                          className={`mt-0.5 px-1.5 py-[1px] rounded bg-[#070910]/90 border text-[8.5px] sm:text-[9px] font-mono font-bold whitespace-nowrap leading-tight ${
+                          className={`mt-0.5 px-1.5 py-[1px] rounded bg-[#070910]/92 border text-[8px] sm:text-[8.5px] font-mono font-bold whitespace-nowrap leading-tight ${
                             sealBroken
                               ? 'border-amber-400/75 text-amber-200'
                               : isAttuned
@@ -1755,7 +1822,7 @@ export function WorldAtlasView({
                                 : 'border-white/10 text-slate-400'
                           }`}
                         >
-                          {realm.name}
+                          {realm.name} · {imm.name}
                         </span>
                       </button>
                     );
@@ -1770,35 +1837,52 @@ export function WorldAtlasView({
             {selectedOuterRealmId ? (() => {
               const realm = OUTER_REALM_MAP[selectedOuterRealmId];
               const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
-              const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
               const sealBroken = brokenSealsSet.has(realm.immortalId);
-              const pinnacleLocked = Boolean(realm.isPinnacle && !paleBastionSealsUnsealed);
-              const tierLocked = !isDevRealmsUnlocked && heroTier < 10;
+              const standardBested = defeatedStandardRealms.includes(realm.id);
+              const shrineClaimed = claimedRealmBlessings.includes(realm.id);
+              const localPb = getLocalRealmPersonalBest(realm.id);
+              const bestPushDmg = Math.max(
+                outerRealmProgress?.bestDamageByImmortal[realm.immortalId] ?? 0,
+                localPb?.maxDamage ?? 0
+              );
               return (
                 <>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold leading-snug break-words" style={{ color: realm.primaryHex }}>
-                      {realm.name} · {realm.subtitle}
-                    </p>
-                    <p className="text-xs text-[#C8D0DC] leading-snug break-words mt-0.5">
-                      Immortal Guardian: <strong className="text-amber-200">{imm.name}</strong> ({imm.title}) ·{' '}
-                      {tierLocked
-                        ? 'Locked — Requires Tier 10 & First Entry to Attune'
-                        : pinnacleLocked
-                          ? `Sealed Pinnacle — Break 15 Outer Seals (${brokenOuterSealsCount}/15)`
-                          : isAttuned
-                            ? `Attuned${sealBroken ? ' · Seal Shattered' : ' · Seal Intact'}`
-                            : `Unattuned — Travel to ${realm.anchorLabel} (${realm.anchorX}, ${realm.anchorY}) first`}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div
+                      className="rounded-lg bg-[#080B13] border p-1 shrink-0"
+                      style={{ borderColor: `${realm.primaryHex}88` }}
+                    >
+                      <RealmPortalThumbCanvas realmId={realm.id} size={46} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold leading-snug break-words" style={{ color: realm.primaryHex }}>
+                        {realm.name} · {realm.subtitle}
+                      </p>
+                      <p className="text-xs text-[#C8D0DC] leading-snug break-words mt-0.5">
+                        Realm Leader: <strong className="text-amber-200">{imm.name}</strong> ({imm.title})
+                        {bestPushDmg > 0 ? (
+                          <>
+                            {' · '}
+                            <span className="text-emerald-300 font-mono">
+                              Damage-Push PB: {formatNumber(bestPushDmg)}
+                            </span>
+                          </>
+                        ) : null}
+                        {' · '}
+                        {standardBested
+                          ? `Standard Bested ✓${shrineClaimed ? ' · +5% Shrine Active' : ' · Shrine Ready to Claim'}${sealBroken ? ' · Seal Shattered' : ''}`
+                          : `Throne Room Open · Standard Battle Ready`}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {!tierLocked && !pinnacleLocked && isAttuned && onEnterOuterRealm && (
+                    {onEnterOuterRealm && (
                       <button
                         type="button"
                         onClick={() => onEnterOuterRealm(realm.id, 'overview')}
-                        className="px-3 py-1.5 rounded-md bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/65 text-xs font-semibold text-purple-100 cursor-pointer"
+                        className="min-h-[44px] px-3.5 py-1.5 rounded-md bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/65 text-xs font-semibold text-purple-100 cursor-pointer"
                       >
-                        Enter Realm
+                        Enter Throne Room
                       </button>
                     )}
                     <button

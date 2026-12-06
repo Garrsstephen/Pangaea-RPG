@@ -9,6 +9,10 @@ import { buildClassCardData } from '../utils/encyclopaediaCardBuilders';
 import { EncyclopaediaCardModal } from './EncyclopaediaCardModal';
 import { PixelSprite } from './PixelSprite';
 import { PixelUserPortraitIcon } from './PixelUiIcons';
+import {
+  CHARACTER_NAME_MAX_LENGTH,
+  validateCharacterName,
+} from '../utils/nameFilter';
 
 interface CharacterSelectScreenProps {
   slots: SaveSlotSummary[];
@@ -32,9 +36,9 @@ const ARCHETYPE_ORDER: ArchetypeId[] = [
 const DEFAULT_CLASS_NAMES: Record<ArchetypeId, string> = {
   warrior: 'Aethric Warden',
   mage: 'Khemite Magus',
-  rogue: 'Ashur Shadowrunner',
-  warden: 'Sylvan Spiritkeeper',
-  blood_mage: 'Vladislav Hemomancer',
+  rogue: 'Ashur Nightrunner',
+  warden: 'Sylvan Keeper',
+  blood_mage: 'Vladislav Reaver',
   shadowmancer: 'Nyx Veilbinder',
   monk: 'Sifu Kai',
   sword_dancer: 'Amina Al-Shehai',
@@ -101,6 +105,8 @@ export function CharacterSelectScreen({
     setInspectedArchetype(null);
   };
 
+  const nameValidation = useMemo(() => validateCharacterName(heroName), [heroName]);
+
   const handleStartSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedArchetype === 'blood_mage' && !effectiveBloodMageUnlocked) {
@@ -111,13 +117,16 @@ export function CharacterSelectScreen({
       );
       return;
     }
+    if (!nameValidation.valid) {
+      soundFx.playLockedLatch();
+      return;
+    }
     if (isSlotOccupied && !confirmOverwrite) {
       setConfirmOverwrite(true);
       return;
     }
-    const finalName = heroName.trim() || DEFAULT_CLASS_NAMES[selectedArchetype];
     soundFx.playVictory();
-    onConfirmCharacter(selectedArchetype, finalName, targetSlot);
+    onConfirmCharacter(selectedArchetype, nameValidation.normalized, targetSlot);
   };
 
   const inspectedIdx = inspectedArchetype ? ARCHETYPE_ORDER.indexOf(inspectedArchetype) : -1;
@@ -245,22 +254,36 @@ export function CharacterSelectScreen({
           <div className="md:col-span-5 space-y-1.5">
             <label
               htmlFor="hero-name-input"
-              className="text-xs font-mono uppercase text-[#D4A24C] flex items-center gap-1.5"
+              className="text-xs font-mono uppercase text-[#D4A24C] flex items-center justify-between gap-1.5"
             >
-              <PixelUserPortraitIcon className="w-3.5 h-3.5" /> Hero Name
+              <span className="flex items-center gap-1.5">
+                <PixelUserPortraitIcon className="w-3.5 h-3.5" /> Hero Name (Public)
+              </span>
+              <span className="text-[10px] text-slate-400 tabular-nums">
+                {heroName.trim().length}/{CHARACTER_NAME_MAX_LENGTH}
+              </span>
             </label>
             <input
               id="hero-name-input"
               type="text"
               value={heroName}
-              maxLength={24}
+              maxLength={CHARACTER_NAME_MAX_LENGTH}
               onChange={(e) => {
                 setNameEditedManually(true);
                 setHeroName(e.target.value);
               }}
-              placeholder="Enter Hero Name..."
-              className="w-full min-h-[42px] bg-[#0B0F17] border border-white/15 focus:border-[#D4A24C] rounded-xl px-3.5 py-2 text-sm text-[#F3F4F6] font-mono focus:outline-none"
+              placeholder="Enter Hero Name (3–18 chars)..."
+              className={`w-full min-h-[44px] bg-[#0B0F17] border rounded-xl px-3.5 py-2 text-sm text-[#F3F4F6] font-mono focus:outline-none ${
+                nameValidation.valid
+                  ? 'border-white/15 focus:border-[#D4A24C]'
+                  : 'border-rose-500/75 focus:border-rose-400'
+              }`}
             />
+            {!nameValidation.valid && (
+              <p className="text-[11px] font-mono text-rose-300 leading-snug">
+                {nameValidation.error}
+              </p>
+            )}
           </div>
 
           <div className="md:col-span-4 space-y-1.5">
@@ -297,10 +320,13 @@ export function CharacterSelectScreen({
           <div className="md:col-span-3 space-y-1.5">
             <button
               type="submit"
+              disabled={!nameValidation.valid}
               className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg font-extrabold text-xs tracking-wide uppercase flex items-center justify-center gap-2 transition-transform active:scale-95 cursor-pointer whitespace-nowrap ${
-                confirmOverwrite
-                  ? 'bg-red-600 hover:bg-red-500 border-2 border-red-300 text-white'
-                  : 'rpg-btn-bronze'
+                !nameValidation.valid
+                  ? 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                  : confirmOverwrite
+                    ? 'bg-red-600 hover:bg-red-500 border-2 border-red-300 text-white'
+                    : 'rpg-btn-bronze'
               }`}
             >
               <Play className="w-4 h-4 fill-current" />

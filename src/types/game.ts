@@ -603,6 +603,9 @@ export interface HeroBuildState {
   deepestStygianRiftFloor?: number;
   dungeonCarryover?: CombatCarryoverSnapshot | null;
   bestBeelzebubDamage?: number;
+  defeatedStandardRealms?: string[];
+  claimedRealmBlessings?: string[];
+  icelandRealmRoomUnlocked?: boolean;
   grind: GrindStats;
 }
 

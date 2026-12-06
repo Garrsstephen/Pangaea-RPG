@@ -5166,10 +5166,7 @@ export function drawPixelSprite(
 
   if (hdCanvas) {
     const prevSmoothing = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) {
-      ctx.imageSmoothingQuality = 'high';
-    }
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(hdCanvas, bx, by, bSize, bSize);
     ctx.imageSmoothingEnabled = prevSmoothing;
     if (options?.showSparkles === true && bSize >= 34 && sprite) {

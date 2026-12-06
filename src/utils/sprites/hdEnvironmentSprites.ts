@@ -8,6 +8,10 @@ import {
   disposeCanvas,
   enqueueImageLoad,
 } from './hdSpriteQueue';
+import {
+  cropAndFinalizePixelSprite,
+  stripWhiteHaloAndSnapAlpha,
+} from './spriteEdgeCleaner';
 
 export type HdEnvPropKey =
   | 'struct_port_house'
@@ -451,29 +455,8 @@ function processEnvCellCutout(
     }
   }
 
-  // 3. Anti-halo fringe pass
-  const fringe = new Uint8Array(total);
-  for (let i = 0; i < total; i++) {
-    if (isBg[i]) continue;
-    const p = i * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const mean = (r + g + b) / 3;
-    const sat = Math.max(r, g, b) - Math.min(r, g, b);
-    if (mean < 205 || sat > 24) continue;
-
-    const x = i % cw;
-    const y = (i - x) / cw;
-    if (
-      (x > 0 && isBg[i - 1]) ||
-      (x < cw - 1 && isBg[i + 1]) ||
-      (y > 0 && isBg[i - cw]) ||
-      (y < ch - 1 && isBg[i + cw])
-    ) {
-      fringe[i] = 1;
-    }
-  }
+  // 3. Two-pass white-halo matte strip & strict 1-bit alpha snap
+  stripWhiteHaloAndSnapAlpha(data, cw, ch, isBg);
 
   let minX = cw;
   let minY = ch;
@@ -481,9 +464,7 @@ function processEnvCellCutout(
   let maxY = -1;
 
   for (let i = 0; i < total; i++) {
-    if (isBg[i] || fringe[i]) {
-      data[i * 4 + 3] = 0;
-    } else {
+    if (data[i * 4 + 3] >= 200) {
       const x = i % cw;
       const y = (i - x) / cw;
       if (x < minX) minX = x;
@@ -499,28 +480,16 @@ function processEnvCellCutout(
     return cellCanvas;
   }
 
-  // Tightly crop & center into a 256x256 square offscreen canvas anchored slightly toward bottom
-  const bw = maxX - minX + 1;
-  const bh = maxY - minY + 1;
-  const side = Math.max(bw, bh);
-  const pad = Math.round(side * 0.03);
-  const cropSide = side + pad * 2;
-  const outSize = 256;
-
-  const out = document.createElement('canvas');
-  out.width = outSize;
-  out.height = outSize;
-  const octx = out.getContext('2d');
-  if (!octx) return cellCanvas;
-
-  octx.imageSmoothingEnabled = true;
-  octx.imageSmoothingQuality = 'high';
-  const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
-  const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
-  const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
-  const dh = Math.max(1, Math.round((bh / cropSide) * outSize));
-  octx.drawImage(cellCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
-  disposeCanvas(cellCanvas);
+  // Nearest-neighbor crop & center into a razor-sharp 256x256 square canvas with 1px dark ink outline
+  const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 256, 0.03, {
+    alphaThreshold: 200,
+    outlineHex: '#11131B',
+    reinforceDarkOutline: true,
+    pruneStrayDust: true,
+  });
+  if (out !== cellCanvas) {
+    disposeCanvas(cellCanvas);
+  }
   return out;
 }
 
@@ -534,6 +503,7 @@ function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
   const wctx = work.getContext('2d', { willReadFrequently: true });
   if (!wctx) return [];
 
+  wctx.imageSmoothingEnabled = false;
   wctx.drawImage(img, 0, 0, w, h);
   const sheetData = wctx.getImageData(0, 0, w, h).data;
 
@@ -989,6 +959,7 @@ function ensureSinglePropLoaded(url: string): void {
         work.height = h;
         const wctx = work.getContext('2d', { willReadFrequently: true });
         if (wctx) {
+          wctx.imageSmoothingEnabled = false;
           wctx.drawImage(img, 0, 0, w, h);
           const srcData = wctx.getImageData(0, 0, w, h).data;
           const cut = processEnvCellCutout(srcData, w, 0, 0, w, h);
