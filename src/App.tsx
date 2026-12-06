@@ -34,6 +34,12 @@ import {
 import { AchievementsSubTab } from './components/BountyBoardView';
 import { BagConsumableType } from './components/ConsumablesBagView';
 import { PlayerMenuTab, PlayerScreenModal } from './components/PlayerScreenModal';
+import {
+  getPremiumStoreProductBySku,
+  sanitizePremiumStoreEntitlements,
+  type PremiumStoreProduct,
+} from './data/premiumStoreData';
+import type { PurchaseProductResult } from './utils/playBillingBridge';
 import { SpellShopView, VendorProvisionId } from './components/SpellShopView';
 import { GameHud } from './components/hud/GameHud';
 import { ActiveBattleSnapshot, LogArchiveOverlay } from './components/LogArchiveOverlay';
@@ -95,6 +101,7 @@ import {
   createStarterInventory,
   getDualWieldStatInfo,
   getHeroMaxResource,
+  getItemEquipBlockReason,
   getLootTemplate,
   hasNativeClassAffinity,
   isBowWeapon,
@@ -2261,9 +2268,13 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
             )
           : {},
       playtimeSeconds: typeof parsed.playtimeSeconds === 'number' ? parsed.playtimeSeconds : 0,
+      premiumStore: sanitizePremiumStoreEntitlements(parsed.premiumStore),
       duelistDecks:
         Array.isArray(parsed.duelistDecks) && parsed.duelistDecks.length > 0
-          ? parsed.duelistDecks.slice(0, 3)
+          ? parsed.duelistDecks.slice(
+              0,
+              3 + sanitizePremiumStoreEntitlements(parsed.premiumStore).bonusDeckSlots
+            )
           : createInitialDuelistDecks(),
       activeDuelistDeckId:
         typeof parsed.activeDuelistDeckId === 'string' ? parsed.activeDuelistDeckId : 'preset_1',
@@ -2610,15 +2621,23 @@ export default function App() {
   );
   const eventSpawnTickRef = useRef(0);
 
-  const strongholdBonuses = useMemo(
-    () =>
-      computeStrongholdBonuses(
-        forgeEndgame.stronghold,
-        hero.defeatedBossIds.length,
-        forgeEndgame.hadesDefeated
-      ),
-    [forgeEndgame.stronghold, hero.defeatedBossIds.length, forgeEndgame.hadesDefeated]
-  );
+  const strongholdBonuses = useMemo(() => {
+    const base = computeStrongholdBonuses(
+      forgeEndgame.stronghold,
+      hero.defeatedBossIds.length,
+      forgeEndgame.hadesDefeated
+    );
+    const storeVaultBonus = hero.premiumStore?.bonusInventorySlots ?? 0;
+    return {
+      ...base,
+      inventoryCapacity: Math.min(500, base.inventoryCapacity + storeVaultBonus),
+    };
+  }, [
+    forgeEndgame.stronghold,
+    hero.defeatedBossIds.length,
+    forgeEndgame.hadesDefeated,
+    hero.premiumStore?.bonusInventorySlots,
+  ]);
 
   useEffect(() => {
     if (screenState !== 'playing') return;
@@ -8048,32 +8067,36 @@ export default function App() {
       const target = snap.lootInventory.find((i) => i.instanceId === instanceId);
       const tpl = target ? resolveLootInstanceTemplate(target) : undefined;
       if (!tpl) return;
-      if (isBerserker && slot === 'Off-Hand' && isShieldEquipment(tpl)) {
-        setWorldMessage('Berserker Warriors cannot wield Shields — dual-wield Weapons in both hands instead!');
-        return;
-      }
-      if (isDreadnought && slot === 'Off-Hand' && !isShieldEquipment(tpl)) {
-        setWorldMessage('Dreadnought Warriors lock their Off-Hand strictly to Shields!');
-        return;
-      }
-      if (!canEquipTemplateInSlot(tpl, slot, ascId) || !isItemUsableByClass(tpl, snap.archetype, ascId)) {
-        return;
-      }
-      if (slot === 'Off-Hand' && snap.equippedSlots?.Weapon) {
-        const mainInst = snap.lootInventory.find((i) => i.instanceId === snap.equippedSlots?.Weapon);
-        const mainTpl = mainInst ? resolveLootInstanceTemplate(mainInst) : undefined;
-        if (!isBerserker && isTwoHandedWeapon(mainTpl)) {
+      const existingMainForCheck = snap.equippedSlots?.Weapon
+        ? snap.lootInventory.find((i) => i.instanceId === snap.equippedSlots?.Weapon)
+        : undefined;
+      const mainTplForCheck = existingMainForCheck
+        ? resolveLootInstanceTemplate(existingMainForCheck)
+        : undefined;
+      const blockReason = getItemEquipBlockReason(
+        tpl,
+        slot,
+        snap.archetype,
+        ascId,
+        mainTplForCheck
+      );
+      if (blockReason) {
+        if (isBerserker && slot === 'Off-Hand' && isShieldEquipment(tpl)) {
+          setWorldMessage('Berserker Warriors cannot wield Shields — dual-wield Weapons in both hands instead!');
+        } else if (isDreadnought && slot === 'Off-Hand' && !isShieldEquipment(tpl)) {
+          setWorldMessage('Dreadnought Warriors lock their Off-Hand strictly to Shields!');
+        } else if (slot === 'Off-Hand' && mainTplForCheck && (isCrossbowWeapon(mainTplForCheck) || (!isBerserker && isTwoHandedWeapon(mainTplForCheck)))) {
           setWorldMessage(
-            `Your equipped 2-Handed weapon (${mainTpl?.name ?? 'Two-Hander'}) locks the Off-Hand slot! Unequip it first to Dual-Wield.`
+            `Your equipped 2-Handed weapon (${mainTplForCheck.name}) locks the Off-Hand slot! Unequip it first to equip an Off-Hand.`
           );
-          return;
-        }
-        if (isBowWeapon(mainTpl) && !isQuiverOffHand(tpl)) {
+        } else if (slot === 'Off-Hand' && mainTplForCheck && isBowWeapon(mainTplForCheck) && !isQuiverOffHand(tpl)) {
           setWorldMessage(
-            `Your equipped 1-Handed Bow (${mainTpl?.name ?? 'Bow'}) can only pair with an Off-Hand Quiver — Shields and melee weapons cannot be wielded alongside a Bow.`
+            `Your equipped 1-Handed Bow (${mainTplForCheck.name}) can only pair with an Off-Hand Quiver — Shields and melee weapons cannot be wielded alongside a Bow.`
           );
-          return;
+        } else {
+          setWorldMessage(`Cannot equip ${tpl.name}: ${blockReason}.`);
         }
+        return;
       }
       const existingOffInst = snap.equippedSlots?.['Off-Hand']
         ? snap.lootInventory.find((i) => i.instanceId === snap.equippedSlots?.['Off-Hand'])
@@ -8155,8 +8178,8 @@ export default function App() {
         } else if (slot === 'Off-Hand' && nextSlots.Weapon === instanceId) {
           delete nextSlots.Weapon;
         }
-        // Two-handed weapons lock & return Off-Hand (unless Berserker); 1H Bows automatically return non-Quiver Off-Hands
-        if (slot === 'Weapon' && !prevIsBerserker && isTwoHandedWeapon(tpl)) {
+        // Two-handed weapons lock & return Off-Hand (unless Berserker, though 2H Crossbows always lock Off-Hand); 1H Bows return non-Quiver Off-Hands
+        if (slot === 'Weapon' && (isCrossbowWeapon(tpl) || (!prevIsBerserker && isTwoHandedWeapon(tpl)))) {
           delete nextSlots['Off-Hand'];
         } else if (slot === 'Weapon' && isBowWeapon(tpl) && nextSlots['Off-Hand']) {
           const curOffInst = prev.lootInventory.find((i) => i.instanceId === nextSlots['Off-Hand']);
@@ -9666,15 +9689,159 @@ export default function App() {
     }));
   };
 
+  const handleGrantStorePurchase = (
+    product: PremiumStoreProduct,
+    receipt: PurchaseProductResult
+  ) => {
+    const rewards = product.rewards;
+    setHero((prev) => {
+      const currentEnt = sanitizePremiumStoreEntitlements(prev.premiumStore);
+      const alreadyOwned =
+        product.purchaseType === 'one_time' &&
+        currentEnt.ownedNonConsumableSkus.includes(product.sku);
+      if (alreadyOwned) return prev;
+
+      const nextOwnedSkus =
+        product.purchaseType === 'one_time'
+          ? Array.from(new Set([...currentEnt.ownedNonConsumableSkus, product.sku]))
+          : currentEnt.ownedNonConsumableSkus;
+      const nextSkins = Array.from(
+        new Set([...currentEnt.unlockedStoreSkinIds, ...(rewards.skinIds ?? [])])
+      );
+      const nextBonusInv = Math.min(
+        120,
+        currentEnt.bonusInventorySlots + (rewards.bonusInventorySlots ?? 0)
+      );
+      const nextBonusDecks = Math.min(
+        4,
+        currentEnt.bonusDeckSlots + (rewards.bonusDeckSlots ?? 0)
+      );
+      const nextHistory = [
+        ...currentEnt.purchaseHistory,
+        {
+          sku: product.sku,
+          orderId: receipt.orderId ?? `GPA.${receipt.purchasedAt}`,
+          purchasedAt: receipt.purchasedAt,
+          priceDisplay: receipt.priceDisplay,
+          mode: receipt.mode,
+        },
+      ].slice(-40);
+
+      // Expand duelistDecks automatically when bonus deck slots are granted
+      const baseDecks =
+        prev.duelistDecks && prev.duelistDecks.length > 0
+          ? [...prev.duelistDecks]
+          : createInitialDuelistDecks(prev);
+      const targetDeckCount = 3 + nextBonusDecks;
+      while (baseDecks.length < targetDeckCount) {
+        const slotNum = baseDecks.length + 1;
+        baseDecks.push({
+          id: `preset_${slotNum}`,
+          name: `Royal Folio #${slotNum}`,
+          biomeAffinity: 'all',
+          cardIds: [...(baseDecks[0]?.cardIds ?? [])],
+          updatedAt: Date.now(),
+        });
+      }
+
+      return {
+        ...prev,
+        eventCurrency: (prev.eventCurrency ?? 0) + (rewards.aetherMarks ?? 0),
+        duelistDecks: baseDecks,
+        premiumStore: {
+          ownedNonConsumableSkus: nextOwnedSkus,
+          unlockedStoreSkinIds: nextSkins,
+          bonusInventorySlots: nextBonusInv,
+          bonusDeckSlots: nextBonusDecks,
+          supporterPerksActive:
+            currentEnt.supporterPerksActive || Boolean(rewards.supporterPerks),
+          purchaseHistory: nextHistory,
+          lastRestoreAt: currentEnt.lastRestoreAt,
+        },
+      };
+    });
+
+    if ((rewards.astralDust ?? 0) > 0 || (rewards.voidStarFragments ?? 0) > 0) {
+      setForgeEndgame((prevForge) => ({
+        ...prevForge,
+        salvageMaterials: {
+          ...prevForge.salvageMaterials,
+          astral_dust:
+            (prevForge.salvageMaterials.astral_dust ?? 0) + (rewards.astralDust ?? 0),
+          void_star_fragments:
+            (prevForge.salvageMaterials.void_star_fragments ?? 0) +
+            (rewards.voidStarFragments ?? 0),
+        },
+      }));
+    }
+
+    setWorldMessage(`Store Purchase Granted: ${product.title} synced to your chronicle.`);
+  };
+
+  const handleRestoreStorePurchases = (restoredSkus: string[], message: string) => {
+    setHero((prev) => {
+      const currentEnt = sanitizePremiumStoreEntitlements(prev.premiumStore);
+      const mergedSkus = Array.from(new Set([...currentEnt.ownedNonConsumableSkus, ...restoredSkus]));
+      const nextSkins = new Set(currentEnt.unlockedStoreSkinIds);
+      let bonusInv = 0;
+      let bonusDecks = 0;
+      let supporter = currentEnt.supporterPerksActive;
+
+      for (const sku of mergedSkus) {
+        const prod = getPremiumStoreProductBySku(sku);
+        if (!prod) continue;
+        for (const skin of prod.rewards.skinIds ?? []) nextSkins.add(skin);
+        if (prod.purchaseType === 'one_time') {
+          bonusInv += prod.rewards.bonusInventorySlots ?? 0;
+          bonusDecks += prod.rewards.bonusDeckSlots ?? 0;
+          if (prod.rewards.supporterPerks) supporter = true;
+        }
+      }
+
+      const finalBonusInv = Math.min(120, Math.max(currentEnt.bonusInventorySlots, bonusInv));
+      const finalBonusDecks = Math.min(4, Math.max(currentEnt.bonusDeckSlots, bonusDecks));
+      const baseDecks =
+        prev.duelistDecks && prev.duelistDecks.length > 0
+          ? [...prev.duelistDecks]
+          : createInitialDuelistDecks(prev);
+      while (baseDecks.length < 3 + finalBonusDecks) {
+        const slotNum = baseDecks.length + 1;
+        baseDecks.push({
+          id: `preset_${slotNum}`,
+          name: `Royal Folio #${slotNum}`,
+          biomeAffinity: 'all',
+          cardIds: [...(baseDecks[0]?.cardIds ?? [])],
+          updatedAt: Date.now(),
+        });
+      }
+
+      return {
+        ...prev,
+        duelistDecks: baseDecks,
+        premiumStore: {
+          ...currentEnt,
+          ownedNonConsumableSkus: mergedSkus,
+          unlockedStoreSkinIds: Array.from(nextSkins),
+          bonusInventorySlots: finalBonusInv,
+          bonusDeckSlots: finalBonusDecks,
+          supporterPerksActive: supporter,
+          lastRestoreAt: Date.now(),
+        },
+      };
+    });
+    setWorldMessage(message);
+  };
+
   const handleSaveDuelistDeckPreset = (preset: DuelistDeckPreset) => {
     setHero((prev) => {
+      const maxDecks = 3 + (prev.premiumStore?.bonusDeckSlots ?? 0);
       const existing =
         prev.duelistDecks && prev.duelistDecks.length > 0
           ? prev.duelistDecks
           : createInitialDuelistDecks(prev);
       const next = existing.some((p) => p.id === preset.id)
         ? existing.map((p) => (p.id === preset.id ? preset : p))
-        : [...existing, preset].slice(0, 3);
+        : [...existing, preset].slice(0, maxDecks);
       return {
         ...prev,
         duelistDecks: next,
@@ -13620,6 +13787,8 @@ export default function App() {
         onClaimBounty={handleClaimBounty}
         onRefreshBounties={handleRefreshBounties}
         onPurchaseWorldEventReward={handlePurchaseWorldEventReward}
+        onGrantStorePurchase={handleGrantStorePurchase}
+        onRestoreStorePurchases={handleRestoreStorePurchases}
         encyclopaediaFocus={encyclopaediaFocus}
         onOpenEncyclopaedia={handleOpenEncyclopaedia}
         onInspectSkillInEncyclopaedia={handleInspectSkillInEncyclopaedia}
@@ -13637,6 +13806,11 @@ export default function App() {
           setPlayerScreenOpen(false);
           soundFx.playObelisk();
           setActiveOuterRealmSanctuaryId('iceland');
+        }}
+        onOpenRealmThroneRoom={(rId) => {
+          setPlayerScreenOpen(false);
+          soundFx.playObelisk();
+          setActiveOuterRealmSanctuaryId(rId);
         }}
         onOpenRealmShrines={() => {
           setPlayerScreenOpen(false);

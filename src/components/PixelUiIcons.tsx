@@ -1249,14 +1249,51 @@ export function PixelFlaskCauldronIcon({ className = 'w-4 h-4' }: PixelIconProps
 
 export function PixelStoreStallIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="4" y="9" width="16" height="11.5" rx="1" fill="#1E293B" stroke={INK} strokeWidth="1.5" />
-      <path d="M2.5 9L4.5 4h15l2 5H2.5z" fill="#DC2626" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
-      <path d="M6.5 4h3.5l-.8 5H6zM13.5 4H17l.8 5h-3.5z" fill="#FEF3C7" />
-      <rect x="3.5" y="15" width="17" height="5.5" rx="0.8" fill="#92400E" stroke={INK} strokeWidth="1.2" />
-      <circle cx="8" cy="12.5" r="1.3" fill="#FBBF24" />
-      <circle cx="16" cy="12.5" r="1.3" fill="#38BDF8" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_store"
+      className={className}
+      fallback={
+        <svg
+          viewBox="0 0 24 24"
+          shapeRendering="crispEdges"
+          style={{ imageRendering: 'pixelated' }}
+          className={`${className} pixelated shrink-0`}
+          aria-hidden="true"
+        >
+          <rect x="3" y="8" width="18" height="12" rx="1.5" fill="#451A03" stroke="#090d16" strokeWidth="1.5" />
+          <path d="M4 8.5C4 5.5 7 4 12 4s8 1.5 8 4.5H4z" fill="#78350F" stroke="#090d16" strokeWidth="1.4" />
+          <rect x="3.5" y="9" width="17" height="2" fill="#D4A24C" />
+          <rect x="10" y="9" width="4" height="5" fill="#B91C1C" stroke="#090d16" strokeWidth="1" />
+          <rect x="11" y="10.5" width="2" height="2" fill="#FDE047" />
+        </svg>
+      }
+    />
+  );
+}
+
+export function PixelAstralWebIcon({ className = 'w-5 h-5' }: PixelIconProps) {
+  return (
+    <HdUiSymbolIcon
+      iconKey="icon_astral_web"
+      className={className}
+      fallback={
+        <svg
+          viewBox="0 0 24 24"
+          shapeRendering="crispEdges"
+          style={{ imageRendering: 'pixelated' }}
+          className={`${className} pixelated shrink-0`}
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="8.5" fill="none" stroke="#D4A24C" strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="5.5" fill="#312E81" stroke="#090d16" strokeWidth="1.2" />
+          <line x1="7" y1="8" x2="17" y2="16" stroke="#38BDF8" strokeWidth="1.1" />
+          <line x1="17" y1="8" x2="7" y2="16" stroke="#38BDF8" strokeWidth="1.1" />
+          <rect x="11" y="3" width="2" height="2" fill="#7DD3FC" />
+          <rect x="11" y="19" width="2" height="2" fill="#7DD3FC" />
+          <rect x="10.5" y="10.5" width="3" height="3" fill="#E0F2FE" />
+        </svg>
+      }
+    />
   );
 }
 

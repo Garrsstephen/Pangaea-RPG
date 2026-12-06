@@ -238,7 +238,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       name: 'Star-Bow of Orion & Belt of Alnitak',
       slot: 'Weapon',
       icon: 'item_orn_astral_runebow',
-      weaponHandedness: 'two_handed',
+      weaponHandedness: 'one_handed',
       weaponType: 'bow',
       stats: { atk: 48, mag: 40, def: 14, spd: 26, crit: 16, hpBonus: 160, wardBonus: 90, resBonus: 11 },
       perk: 'Starfall Barrage: Multi-hit & Bow skills gain +25% Crit Chance and fire a 65% Astral Supernova bolt.',

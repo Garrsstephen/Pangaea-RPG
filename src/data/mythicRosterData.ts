@@ -388,109 +388,129 @@ function buildTierRedBaselineStats(
   handedness: WeaponHandedness
 ): LootStatTemplate {
   const tierFactor = 0.72 + (tier - 7) * 0.14; // T7=0.72, T8=0.86, T9=1.00, T10=1.14
+  const isShieldOffHand =
+    slot === 'Off-Hand' && (cls === 'warrior' || cls === 'warden');
+  const isArmourSlot =
+    slot === 'Armor' ||
+    slot === 'Legs' ||
+    slot === 'Helmet' ||
+    slot === 'Feet' ||
+    isShieldOffHand;
+  const isBigArmour =
+    slot === 'Armor' || slot === 'Legs' || isShieldOffHand;
+
   const slotScale =
     slot === 'Weapon'
       ? handedness === 'two_handed'
         ? 1.28
         : 1.0
       : slot === 'Armor'
-        ? 0.92
+        ? 1.0
         : slot === 'Off-Hand'
-          ? 0.86
-          : slot === 'Helmet' || slot === 'Amulet'
-            ? 0.8
-            : 0.74;
+          ? 0.94
+          : slot === 'Legs'
+            ? 0.9
+            : slot === 'Amulet'
+              ? 0.82
+              : slot === 'Helmet'
+                ? 0.64
+                : 0.58;
 
   const sc = (val: number) => Math.max(4, Math.round(val * tierFactor * slotScale));
+  const resForSlot = (base: number) => {
+    const raw = Math.min(18, base + (tier - 7) * 2);
+    if (!isArmourSlot) return raw;
+    return isBigArmour ? raw : Math.max(6, Math.round(raw * 0.78));
+  };
 
   switch (cls) {
     case 'warrior':
       return {
-        atk: sc(slot === 'Weapon' ? 54 : 28),
-        mag: sc(10),
-        def: sc(slot === 'Armor' || slot === 'Off-Hand' ? 66 : 36),
-        spd: sc(16),
-        crit: sc(14),
-        hpBonus: sc(slot === 'Armor' ? 340 : 210),
-        wardBonus: sc(120),
-        resBonus: Math.min(18, 9 + (tier - 7) * 2),
+        atk: sc(slot === 'Weapon' ? 54 : isArmourSlot ? 24 : 30),
+        mag: sc(isArmourSlot ? 6 : 10),
+        def: sc(isBigArmour ? 68 : isArmourSlot ? 56 : 36),
+        spd: sc(slot === 'Feet' ? 24 : 16),
+        crit: sc(slot === 'Helmet' ? 18 : 14),
+        hpBonus: sc(isBigArmour ? 340 : isArmourSlot ? 240 : 210),
+        wardBonus: sc(isShieldOffHand ? 190 : isBigArmour ? 140 : 110),
+        resBonus: resForSlot(10),
       };
     case 'mage':
       return {
-        atk: sc(10),
-        mag: sc(slot === 'Weapon' ? 62 : 42),
-        def: sc(24),
-        spd: sc(20),
-        crit: sc(18),
-        hpBonus: sc(175),
-        wardBonus: sc(slot === 'Off-Hand' || slot === 'Armor' ? 210 : 140),
-        resBonus: Math.min(18, 10 + (tier - 7) * 2),
+        atk: sc(isArmourSlot ? 4 : 10),
+        mag: sc(slot === 'Weapon' ? 62 : isArmourSlot ? 26 : 44),
+        def: sc(isBigArmour ? 46 : isArmourSlot ? 38 : 24),
+        spd: sc(slot === 'Feet' ? 28 : 20),
+        crit: sc(slot === 'Helmet' ? 24 : 18),
+        hpBonus: sc(isBigArmour ? 235 : 175),
+        wardBonus: sc(slot === 'Off-Hand' || isBigArmour ? 225 : 150),
+        resBonus: resForSlot(11),
       };
     case 'rogue':
       return {
-        atk: sc(slot === 'Weapon' ? 56 : 34),
-        mag: sc(14),
-        def: sc(24),
-        spd: sc(36),
-        crit: sc(28),
-        hpBonus: sc(165),
-        wardBonus: sc(105),
-        resBonus: Math.min(16, 8 + (tier - 7) * 2),
+        atk: sc(slot === 'Weapon' ? 56 : isArmourSlot ? 24 : 36),
+        mag: sc(isArmourSlot ? 6 : 14),
+        def: sc(isBigArmour ? 46 : isArmourSlot ? 38 : 24),
+        spd: sc(slot === 'Feet' ? 46 : 36),
+        crit: sc(slot === 'Helmet' ? 34 : 28),
+        hpBonus: sc(isBigArmour ? 225 : 165),
+        wardBonus: sc(isBigArmour ? 135 : 105),
+        resBonus: resForSlot(9),
       };
     case 'warden':
       return {
-        atk: sc(30),
-        mag: sc(42),
-        def: sc(42),
-        spd: sc(18),
-        crit: sc(14),
-        hpBonus: sc(280),
-        wardBonus: sc(175),
-        resBonus: Math.min(18, 10 + (tier - 7) * 2),
+        atk: sc(slot === 'Weapon' ? 40 : isArmourSlot ? 18 : 28),
+        mag: sc(slot === 'Weapon' ? 48 : isArmourSlot ? 24 : 38),
+        def: sc(isBigArmour ? 60 : isArmourSlot ? 48 : 38),
+        spd: sc(slot === 'Feet' ? 25 : 18),
+        crit: sc(slot === 'Helmet' ? 18 : 14),
+        hpBonus: sc(isBigArmour ? 315 : 230),
+        wardBonus: sc(isShieldOffHand ? 230 : isBigArmour ? 195 : 150),
+        resBonus: resForSlot(11),
       };
     case 'shadowmancer':
       return {
-        atk: sc(36),
-        mag: sc(46),
-        def: sc(30),
-        spd: sc(28),
-        crit: sc(24),
-        hpBonus: sc(200),
-        wardBonus: sc(150),
-        resBonus: Math.min(18, 9 + (tier - 7) * 2),
+        atk: sc(slot === 'Weapon' ? 44 : isArmourSlot ? 18 : 32),
+        mag: sc(slot === 'Weapon' ? 54 : isArmourSlot ? 24 : 42),
+        def: sc(isBigArmour ? 48 : isArmourSlot ? 40 : 28),
+        spd: sc(slot === 'Feet' ? 38 : 28),
+        crit: sc(slot === 'Helmet' ? 30 : 24),
+        hpBonus: sc(isBigArmour ? 245 : 185),
+        wardBonus: sc(isBigArmour ? 175 : 135),
+        resBonus: resForSlot(10),
       };
     case 'monk':
       return {
-        atk: sc(48),
-        mag: sc(28),
-        def: sc(34),
-        spd: sc(34),
-        crit: sc(22),
-        hpBonus: sc(230),
-        wardBonus: sc(130),
-        resBonus: Math.min(18, 9 + (tier - 7) * 2),
+        atk: sc(slot === 'Weapon' ? 54 : isArmourSlot ? 22 : 40),
+        mag: sc(slot === 'Weapon' ? 34 : isArmourSlot ? 14 : 24),
+        def: sc(isBigArmour ? 54 : isArmourSlot ? 44 : 32),
+        spd: sc(slot === 'Feet' ? 44 : 34),
+        crit: sc(slot === 'Helmet' ? 28 : 22),
+        hpBonus: sc(isBigArmour ? 275 : 210),
+        wardBonus: sc(isBigArmour ? 155 : 120),
+        resBonus: resForSlot(10),
       };
     case 'sword_dancer':
       return {
-        atk: sc(44),
-        mag: sc(40),
-        def: sc(28),
-        spd: sc(34),
-        crit: sc(25),
-        hpBonus: sc(205),
-        wardBonus: sc(145),
-        resBonus: Math.min(18, 9 + (tier - 7) * 2),
+        atk: sc(slot === 'Weapon' ? 50 : isArmourSlot ? 20 : 38),
+        mag: sc(slot === 'Weapon' ? 46 : isArmourSlot ? 18 : 36),
+        def: sc(isBigArmour ? 48 : isArmourSlot ? 40 : 28),
+        spd: sc(slot === 'Feet' ? 44 : 34),
+        crit: sc(slot === 'Helmet' ? 31 : 25),
+        hpBonus: sc(isBigArmour ? 250 : 190),
+        wardBonus: sc(isBigArmour ? 165 : 130),
+        resBonus: resForSlot(10),
       };
     case 'blood_mage':
       return {
-        atk: sc(20),
-        mag: sc(56),
-        def: sc(36),
-        spd: sc(22),
-        crit: sc(20),
-        hpBonus: sc(360),
-        wardBonus: sc(195),
-        resBonus: Math.min(19, 10 + (tier - 7) * 2),
+        atk: sc(isArmourSlot ? 8 : 20),
+        mag: sc(slot === 'Weapon' ? 60 : isArmourSlot ? 26 : 48),
+        def: sc(isBigArmour ? 54 : isArmourSlot ? 44 : 34),
+        spd: sc(slot === 'Feet' ? 30 : 22),
+        crit: sc(slot === 'Helmet' ? 25 : 20),
+        hpBonus: sc(isBigArmour ? 385 : 290),
+        wardBonus: sc(isBigArmour ? 215 : 165),
+        resBonus: resForSlot(11),
       };
   }
 }
@@ -694,9 +714,9 @@ const ULTRA_MYTHIC_ASCENSION_SPECS: UltraMythicAscensionSpec[] = [
     icon: 'item_adv_stepwell_astrolabe',
     elementBonus: 'astral',
     lore: 'Tier 10+ Ultra-Mythic brass celestial sphere aligning elemental constellations at twice normal speed.',
-    synergyTitle: 'Dual-Orb Triad Acceleration',
+    synergyTitle: 'Triad Supernova Convergence',
     synergyDescription:
-      'Elemental Triad triggers after 2 distinct elements instead of 3 and boosts auto-triggered Echo Surge to 225% Astral power.',
+      '3-slot Elemental Triad boosts auto-triggered Echo Surge to 225% Astral power, refunds 15% Mana on detonation, and negates Arcane Overheat.',
     modOverrides: {
       mageKeepSynergyPrimer: true,
       mageManaSurgeScalingPct: 75,

@@ -249,7 +249,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
   // 4. Nearest-neighbor crop & center into a razor-sharp 256x256 canvas with 1px dark ink outline
   const out = cropAndFinalizePixelSprite(work, minX, minY, maxX, maxY, 256, 0.05, {
     alphaThreshold: 200,
-    outlineHex: '#11131B',
+    outlineHex: '#090d16',
     reinforceDarkOutline: true,
     pruneStrayDust: true,
   });

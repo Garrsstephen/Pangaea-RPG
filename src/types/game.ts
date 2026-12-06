@@ -114,7 +114,13 @@ export type HeroSpriteSkinId =
   | 'peddler_valkyrie_skald'
   | 'peddler_wallachian_voivode'
   | 'hades_pale_reaper'
-  | 'rift_stygian_harbinger';
+  | 'rift_stygian_harbinger'
+  | 'store_gilded_sovereign'
+  | 'store_astral_starknight'
+  | 'store_crimson_eclipse_warlord'
+  | 'store_celestial_archsage'
+  | 'store_obsidian_voidstrider'
+  | 'store_sunforged_valkyrie';
 
 export type CrownAccessoryId =
   | 'none'
@@ -606,7 +612,26 @@ export interface HeroBuildState {
   defeatedStandardRealms?: string[];
   claimedRealmBlessings?: string[];
   icelandRealmRoomUnlocked?: boolean;
+  premiumStore?: PremiumStoreEntitlements;
   grind: GrindStats;
+}
+
+export interface PremiumStorePurchaseRecord {
+  sku: string;
+  orderId: string;
+  purchasedAt: number;
+  priceDisplay: string;
+  mode: 'google_play' | 'digital_goods' | 'sandbox';
+}
+
+export interface PremiumStoreEntitlements {
+  ownedNonConsumableSkus: string[];
+  unlockedStoreSkinIds: HeroSpriteSkinId[];
+  bonusInventorySlots: number;
+  bonusDeckSlots: number;
+  supporterPerksActive: boolean;
+  purchaseHistory: PremiumStorePurchaseRecord[];
+  lastRestoreAt?: number;
 }
 
 export type ShrineBuffId = 'wayfarer' | 'ancients' | 'astral_aegis';

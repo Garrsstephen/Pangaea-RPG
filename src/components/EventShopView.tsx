@@ -5,6 +5,7 @@ import { ARCHETYPE_TREES } from '../data/classData';
 import {
   RARITY_ORDER,
   computeEquipmentSwapDiff,
+  getArmourPieceProfile,
   getEquippedSlotItems,
   getLootRarityDisplay,
   getLootTemplate,
@@ -219,18 +220,32 @@ export function EventShopView({
                 ? computeEquipmentSwapDiff(tpl, equippedInSlot, hero.tier, hero.level)
                 : null;
 
+            const armourProfile = tpl ? getArmourPieceProfile(tpl) : null;
             const comparisonLine = swapDiff
-              ? [
-                  { label: 'ATK', d: swapDiff.atk },
-                  { label: 'MAG', d: swapDiff.mag },
-                  { label: 'DEF', d: swapDiff.def },
-                  { label: 'SPD', d: swapDiff.spd },
-                  { label: 'CRIT', d: swapDiff.crit },
-                  { label: 'HP', d: swapDiff.hpBonus },
-                  { label: 'WARD', d: swapDiff.wardBonus },
-                ]
+              ? (armourProfile
+                  ? [
+                      { label: 'DEF', d: swapDiff.def },
+                      { label: 'HP', d: swapDiff.hpBonus },
+                      { label: 'WARD', d: swapDiff.wardBonus },
+                      { label: 'RES', d: swapDiff.resBonus, suf: '%' },
+                      { label: 'SPD', d: swapDiff.spd },
+                      { label: 'CRIT', d: swapDiff.crit, suf: '%' },
+                      { label: 'ATK', d: swapDiff.atk },
+                      { label: 'MAG', d: swapDiff.mag },
+                    ]
+                  : [
+                      { label: 'ATK', d: swapDiff.atk },
+                      { label: 'MAG', d: swapDiff.mag },
+                      { label: 'DEF', d: swapDiff.def },
+                      { label: 'SPD', d: swapDiff.spd },
+                      { label: 'CRIT', d: swapDiff.crit, suf: '%' },
+                      { label: 'HP', d: swapDiff.hpBonus },
+                      { label: 'WARD', d: swapDiff.wardBonus },
+                      { label: 'RES', d: swapDiff.resBonus, suf: '%' },
+                    ]
+                )
                   .filter((r) => r.d !== 0)
-                  .map((r) => `${r.label} ${r.d > 0 ? `+${r.d}` : r.d}`)
+                  .map((r) => `${r.label} ${r.d > 0 ? `+${r.d}` : r.d}${r.suf ?? ''}`)
                   .join(' · ') || 'Identical total stats'
               : undefined;
 

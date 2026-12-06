@@ -29,6 +29,8 @@ import {
 import {
   computeHeroTotalStats,
   formatClassRestriction,
+  getArmourPieceProfile,
+  getBalancedBaseLootStats,
   getLootRarityDisplay,
   getMobLootTemplates,
   isUltraMythicItem,
@@ -980,20 +982,36 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
   const minTier = weapon.minTier ?? 1;
   const classText = formatClassRestriction(weapon);
   const rStyle = getLootRarityDisplay(weapon);
+  const armourProfile = getArmourPieceProfile(weapon);
+  const stats = getBalancedBaseLootStats(weapon);
+  const slotDisplay = armourProfile
+    ? `${armourProfile.slotLabel} (${armourProfile.sizeLabel})`
+    : weapon.slot;
 
-  const statSummary = [
-    `ATK +${weapon.baseStats.atk}`,
-    `MAG +${weapon.baseStats.mag}`,
-    `DEF +${weapon.baseStats.def}`,
-    `SPD +${weapon.baseStats.spd}`,
-    `CRIT +${weapon.baseStats.crit}%`,
-  ];
-  if (weapon.baseStats.hpBonus) statSummary.push(`HP +${weapon.baseStats.hpBonus}`);
-  if (weapon.baseStats.wardBonus) statSummary.push(`WARD +${weapon.baseStats.wardBonus}`);
-  if (weapon.baseStats.resBonus) statSummary.push(`RES +${weapon.baseStats.resBonus}%`);
+  const statSummary = armourProfile
+    ? [
+        `DEF +${stats.def}`,
+        ...(stats.hpBonus ? [`HP +${stats.hpBonus}`] : []),
+        ...(stats.wardBonus ? [`WARD +${stats.wardBonus}`] : []),
+        ...(stats.resBonus ? [`RES +${stats.resBonus}%`] : []),
+        ...(stats.spd > 0 ? [`SPD +${stats.spd}`] : []),
+        ...(stats.crit > 0 ? [`CRIT +${stats.crit}%`] : []),
+        ...(stats.atk > 0 ? [`ATK +${stats.atk}`] : []),
+        ...(stats.mag > 0 ? [`MAG +${stats.mag}`] : []),
+      ]
+    : [
+        `ATK +${stats.atk}`,
+        `MAG +${stats.mag}`,
+        `DEF +${stats.def}`,
+        `SPD +${stats.spd}`,
+        `CRIT +${stats.crit}%`,
+        ...(stats.hpBonus ? [`HP +${stats.hpBonus}`] : []),
+        ...(stats.wardBonus ? [`WARD +${stats.wardBonus}`] : []),
+        ...(stats.resBonus ? [`RES +${stats.resBonus}%`] : []),
+      ];
 
   const frontBullets: CardBulletLine[] = [
-    { label: 'Equippable By', text: `${classText} · ${weapon.slot}` },
+    { label: 'Equippable By', text: `${classText} · ${slotDisplay}` },
     { label: 'Stat Bonuses', text: statSummary.join(' · ') },
   ];
   if (weapon.mythicAbility) {
@@ -1038,7 +1056,7 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
       heading: 'Provenance & Drop Source',
       items: [
         { title: 'Origin', detail: sourceDetail },
-        { title: 'Class Affinity', detail: `${classText} · ${weapon.slot}` },
+        { title: 'Class Affinity', detail: `${classText} · ${slotDisplay}` },
       ],
     },
   ];
@@ -1066,19 +1084,43 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
     });
   }
 
-  const frontStatCells: CardStatCell[] = [
-    { label: 'Attack', value: `+${weapon.baseStats.atk}`, sublabel: 'Weapon ATK', tone: 'crimson' },
-    { label: 'Magic', value: `+${weapon.baseStats.mag}`, sublabel: 'Arcane MAG', tone: 'violet' },
-    { label: 'Tier', value: `Tier ${toRomanNumeral(minTier)}`, sublabel: displayRarityLabel, tone: 'amber' },
-    { label: 'Defense', value: `+${weapon.baseStats.def}`, sublabel: 'Armor DEF', tone: 'sky' },
-    { label: 'HP / Ward', value: `+${(weapon.baseStats.hpBonus ?? 0) + (weapon.baseStats.wardBonus ?? 0)}`, sublabel: `HP ${weapon.baseStats.hpBonus ?? 0} · W ${weapon.baseStats.wardBonus ?? 0}`, tone: 'emerald' },
-    { label: 'Speed', value: `+${weapon.baseStats.spd}`, sublabel: `Crit +${weapon.baseStats.crit}%`, tone: 'obsidian' },
-  ];
+  const frontStatCells: CardStatCell[] = armourProfile
+    ? [
+        { label: 'Defense', value: `+${stats.def}`, sublabel: `${armourProfile.sizeLabel} DEF`, tone: 'sky' },
+        {
+          label: 'HP / Ward',
+          value: `+${(stats.hpBonus ?? 0) + (stats.wardBonus ?? 0)}`,
+          sublabel: `HP ${stats.hpBonus ?? 0} · W ${stats.wardBonus ?? 0}`,
+          tone: 'emerald',
+        },
+        { label: 'Tier', value: `Tier ${toRomanNumeral(minTier)}`, sublabel: displayRarityLabel, tone: 'amber' },
+        {
+          label: 'Resist / Util',
+          value: stats.resBonus ? `+${stats.resBonus}% RES` : `+${stats.spd} SPD`,
+          sublabel: `SPD +${stats.spd} · Crit +${stats.crit}%`,
+          tone: 'obsidian',
+        },
+        { label: 'Attack', value: `+${stats.atk}`, sublabel: 'Minor ATK', tone: 'crimson' },
+        { label: 'Magic', value: `+${stats.mag}`, sublabel: 'Minor MAG', tone: 'violet' },
+      ]
+    : [
+        { label: 'Attack', value: `+${stats.atk}`, sublabel: 'Weapon ATK', tone: 'crimson' },
+        { label: 'Magic', value: `+${stats.mag}`, sublabel: 'Arcane MAG', tone: 'violet' },
+        { label: 'Tier', value: `Tier ${toRomanNumeral(minTier)}`, sublabel: displayRarityLabel, tone: 'amber' },
+        { label: 'Defense', value: `+${stats.def}`, sublabel: 'Armor DEF', tone: 'sky' },
+        {
+          label: 'HP / Ward',
+          value: `+${(stats.hpBonus ?? 0) + (stats.wardBonus ?? 0)}`,
+          sublabel: `HP ${stats.hpBonus ?? 0} · W ${stats.wardBonus ?? 0}`,
+          tone: 'emerald',
+        },
+        { label: 'Speed', value: `+${stats.spd}`, sublabel: `Crit +${stats.crit}%`, tone: 'obsidian' },
+      ];
 
   return {
     id: `weapon-${weapon.templateId}`,
     title: weapon.name,
-    subtitle: `${displayRarityLabel} ${weapon.slot} · Tier ${toRomanNumeral(minTier)}`,
+    subtitle: `${displayRarityLabel} ${slotDisplay} · Tier ${toRomanNumeral(minTier)}`,
     romanTier: toRomanNumeral(minTier),
     gemTheme: rarityToGemTheme(weapon),
     statusText: `${displayRarityLabel} · ${classText}`,

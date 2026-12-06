@@ -639,6 +639,93 @@ export const ENDGAME_COSMETIC_SKINS: RegaliaSkinDefinition[] = [
   },
 ];
 
+export const STORE_EXCLUSIVE_SKINS: RegaliaSkinDefinition[] = [
+  {
+    skinId: 'store_gilded_sovereign',
+    tier: 10,
+    name: 'Gilded Sovereign',
+    subtitle: 'Imperial Black-and-Gold Fluted Plate, Laurel Crown & Crimson Mantle',
+    unlockRequirementLabel: 'Pangaea Store · Exclusive Cosmetic or Founder’s Pack',
+    checkUnlocked: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_gilded_sovereign') ||
+      (hero.unlockedMerchantSkins ?? []).includes('store_gilded_sovereign'),
+    progressText: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_gilded_sovereign')
+        ? 'Unlocked via Pangaea Store'
+        : 'Available in Pangaea Store (Exclusive Skins or Founder’s Pack)',
+  },
+  {
+    skinId: 'store_astral_starknight',
+    tier: 10,
+    name: 'Astral Star-Knight',
+    subtitle: 'Midnight-Indigo Celestial Plate, Cyan Constellation Runes & Starlight Blade',
+    unlockRequirementLabel: 'Pangaea Store · Exclusive Cosmetic or Wayfarer Bundle',
+    checkUnlocked: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_astral_starknight') ||
+      (hero.unlockedMerchantSkins ?? []).includes('store_astral_starknight'),
+    progressText: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_astral_starknight')
+        ? 'Unlocked via Pangaea Store'
+        : 'Available in Pangaea Store (Exclusive Skins or Wayfarer Bundle)',
+  },
+  {
+    skinId: 'store_crimson_eclipse_warlord',
+    tier: 10,
+    name: 'Crimson Eclipse Warlord',
+    subtitle: 'Obsidian Gothic Plate, Horned Eclipse Helm & Blood-Iron War-Axe',
+    unlockRequirementLabel: 'Pangaea Store · Exclusive Cosmetic or Twin Eclipse Bundle',
+    checkUnlocked: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_crimson_eclipse_warlord') ||
+      (hero.unlockedMerchantSkins ?? []).includes('store_crimson_eclipse_warlord'),
+    progressText: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_crimson_eclipse_warlord')
+        ? 'Unlocked via Pangaea Store'
+        : 'Available in Pangaea Store (Exclusive Skins or Twin Eclipse Bundle)',
+  },
+  {
+    skinId: 'store_celestial_archsage',
+    tier: 10,
+    name: 'Celestial Arch-Sage',
+    subtitle: 'Sapphire-and-Ivory Star Vestments, Golden Zodiac Halo & Astrolabe Staff',
+    unlockRequirementLabel: 'Pangaea Store · Exclusive Cosmetic Skin',
+    checkUnlocked: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_celestial_archsage') ||
+      (hero.unlockedMerchantSkins ?? []).includes('store_celestial_archsage'),
+    progressText: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_celestial_archsage')
+        ? 'Unlocked via Pangaea Store'
+        : 'Available in Pangaea Store (Exclusive Skins)',
+  },
+  {
+    skinId: 'store_obsidian_voidstrider',
+    tier: 10,
+    name: 'Obsidian Void-Strider',
+    subtitle: 'Hooded Abyssal Coat, Silver Pauldrons & Twin Amethyst Void-Daggers',
+    unlockRequirementLabel: 'Pangaea Store · Exclusive Cosmetic or Twin Eclipse Bundle',
+    checkUnlocked: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_obsidian_voidstrider') ||
+      (hero.unlockedMerchantSkins ?? []).includes('store_obsidian_voidstrider'),
+    progressText: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_obsidian_voidstrider')
+        ? 'Unlocked via Pangaea Store'
+        : 'Available in Pangaea Store (Exclusive Skins or Twin Eclipse Bundle)',
+  },
+  {
+    skinId: 'store_sunforged_valkyrie',
+    tier: 10,
+    name: 'Sun-Forged Valkyrie',
+    subtitle: 'Solar Bronze Plate, Feathered Winged Helm, Ivory Mantle & Sun-Spear',
+    unlockRequirementLabel: 'Pangaea Store · Exclusive Cosmetic Skin',
+    checkUnlocked: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_sunforged_valkyrie') ||
+      (hero.unlockedMerchantSkins ?? []).includes('store_sunforged_valkyrie'),
+    progressText: (hero) =>
+      (hero.premiumStore?.unlockedStoreSkinIds ?? []).includes('store_sunforged_valkyrie')
+        ? 'Unlocked via Pangaea Store'
+        : 'Available in Pangaea Store (Exclusive Skins)',
+  },
+];
+
 export function formatSkinDisplayName(skinId: HeroSpriteSkinId): string {
   if (skinId === 'class_default') return 'Auto-Match Active Tier';
   if (skinId === 'blood_mage_t10_count') return 'T10 Count';
@@ -652,6 +739,8 @@ export function formatSkinDisplayName(skinId: HeroSpriteSkinId): string {
   if (peddlerSkin) return peddlerSkin.name;
   const endgameSkin = ENDGAME_COSMETIC_SKINS.find((e) => e.skinId === skinId);
   if (endgameSkin) return endgameSkin.name;
+  const storeSkin = STORE_EXCLUSIVE_SKINS.find((s) => s.skinId === skinId);
+  if (storeSkin) return storeSkin.name;
   const ach = ACHIEVEMENTS_CATALOG.find((a) => a.spriteId === skinId);
   if (ach) return ach.spriteName;
   for (const arch of ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage'] as ArchetypeId[]) {

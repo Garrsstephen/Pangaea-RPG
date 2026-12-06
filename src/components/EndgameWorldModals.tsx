@@ -20,6 +20,7 @@ import {
 } from '../data/forgeEndgameData';
 import { ARCHETYPE_TREES, SKILL_CATALOG } from '../data/classData';
 import { ELEMENT_VISUALS } from '../utils/elementVisuals';
+import { BastionTrainingEncounterModal } from './BastionTrainingEncounterView';
 import {
   ASCENSION_RESPEC_COST,
   DRUID_FORM_DEFS,
@@ -1741,19 +1742,8 @@ export function AquariusSpireQuestModal({
 }
 
 // =============================================================================
-// 7. PALE BASTION — INTERACTIVE DPS TRAINING DUMMY
+// 7. PALE BASTION — CONFIGURABLE TRAINING ENCOUNTER (MONSTER / BOSS / RAID)
 // =============================================================================
-
-type DummyArmorPreset = 'unarmored' | 'raid_t10' | 'immortal_pillar';
-
-const DUMMY_ARMOR_PRESETS: Record<
-  DummyArmorPreset,
-  { label: string; def: number; resPct: number }
-> = {
-  unarmored: { label: 'Construct (0 DEF · 0% RES)', def: 0, resPct: 0 },
-  raid_t10: { label: 'Raid Vanguard (320 DEF · 30% RES)', def: 320, resPct: 30 },
-  immortal_pillar: { label: 'Immortal Pillar (520 DEF · 45% RES)', def: 520, resPct: 45 },
-};
 
 export function PaleBastionTrainingDummyModal({
   isOpen,
@@ -1766,241 +1756,13 @@ export function PaleBastionTrainingDummyModal({
   forgeEndgame?: LocalForgeEndgameSave;
   onClose: () => void;
 }) {
-  const [preset, setPreset] = useState<DummyArmorPreset>('raid_t10');
-  const [allowCrits, setAllowCrits] = useState(true);
-  const [weaknessActive, setWeaknessActive] = useState(false);
-  const [totalParseDmg, setTotalParseDmg] = useState(0);
-  const [turnsSimulated, setTurnsSimulated] = useState(0);
-  const [peakHit, setPeakHit] = useState(0);
-  const [lastHit, setLastHit] = useState<{ dmg: number; isCrit: boolean; skillName: string } | null>(null);
-
-  if (!isOpen) return null;
-
-  const stats = computeHeroTotalStats(hero, forgeEndgame);
-  const armor = DUMMY_ARMOR_PRESETS[preset];
-  const equippedSkillDefs = (hero.equippedActiveSkillIds ?? [])
-    .map((id) => SKILL_CATALOG.find((s) => s.id === id))
-    .filter((s): s is NonNullable<typeof s> => Boolean(s));
-
-  const simulateSkillStrike = (skillIndex: number, guaranteedDeterministic = false) => {
-    const skill = equippedSkillDefs[skillIndex % Math.max(1, equippedSkillDefs.length)];
-    const skillName = skill?.name ?? 'Basic Strike';
-    const powerRatio = skill?.powerMultiplier ?? 1.25;
-    const isMagic = skill ? skill.skillKind === 'spell' && skill.element !== 'physical' : stats.mag > stats.atk;
-    const baseOffense = isMagic ? stats.mag : stats.atk;
-    const rawPreMit = Math.max(20, baseOffense * powerRatio * (1 + stats.spd * 0.002));
-    const afterDef = Math.max(rawPreMit * 0.3, rawPreMit - armor.def * 0.42);
-    const afterRes = afterDef * (1 - armor.resPct / 100) * (weaknessActive ? 1.35 : 1);
-    const isCrit =
-      allowCrits &&
-      (guaranteedDeterministic
-        ? Math.random() * 100 < stats.crit
-        : Math.random() * 100 < stats.crit);
-    const dmg = Math.max(1, Math.round(afterRes * (isCrit ? 1.75 : 1)));
-    return { dmg, isCrit, skillName };
-  };
-
-  const runSingleHit = () => {
-    const hit = simulateSkillStrike(turnsSimulated, false);
-    if (hit.isCrit) {
-      soundFx.playTrueDamageFinisher();
-    } else {
-      soundFx.playHit();
-    }
-    setTotalParseDmg((d) => d + hit.dmg);
-    setTurnsSimulated((t) => t + 1);
-    setPeakHit((p) => Math.max(p, hit.dmg));
-    setLastHit(hit);
-  };
-
-  const runSixTurnParse = () => {
-    let sum = 0;
-    let maxH = 0;
-    let last = { dmg: 0, isCrit: false, skillName: 'Basic Strike' };
-    for (let i = 0; i < 6; i++) {
-      const h = simulateSkillStrike(turnsSimulated + i, true);
-      sum += h.dmg;
-      if (h.dmg > maxH) maxH = h.dmg;
-      last = h;
-    }
-    soundFx.playTrueDamageFinisher();
-    setTotalParseDmg((d) => d + sum);
-    setTurnsSimulated((t) => t + 6);
-    setPeakHit((p) => Math.max(p, maxH));
-    setLastHit(last);
-  };
-
-  const avgDps = turnsSimulated > 0 ? Math.round(totalParseDmg / turnsSimulated) : 0;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3">
-      <div className="w-full max-w-2xl rounded-2xl bg-[#10141E] border-2 border-[#D4A24C]/65 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-        <div className="px-4 py-3 bg-[#171C28] border-b border-white/10 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl border border-[#D4A24C]/55 bg-[#090D14] flex items-center justify-center shrink-0">
-              <PixelSprite sprite="standing_stone_warden" size={34} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-[#FBBF24]">
-                The Pale Bastion · Martial Proving Yard
-              </p>
-              <h2 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] truncate">
-                Bastion DPS Training Dummy
-              </h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close DPS Training Dummy"
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-4 overflow-y-auto text-xs">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums">
-            <div className="rounded-lg bg-[#161B26] border border-white/10 p-2.5 text-center">
-              <p className="text-[10px] text-slate-400">ATK / MAG</p>
-              <p className="text-sm font-bold text-amber-200">
-                {formatNumber(stats.atk)} / {formatNumber(stats.mag)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-[#161B26] border border-white/10 p-2.5 text-center">
-              <p className="text-[10px] text-slate-400">CRIT / SPD</p>
-              <p className="text-sm font-bold text-sky-200">
-                {stats.crit}% · {stats.spd}
-              </p>
-            </div>
-            <div className="rounded-lg bg-[#161B26] border border-white/10 p-2.5 text-center">
-              <p className="text-[10px] text-slate-400">PARSE AVG / TURN</p>
-              <p className="text-sm font-bold text-emerald-300">{formatNumber(avgDps)}</p>
-            </div>
-            <div className="rounded-lg bg-[#161B26] border border-white/10 p-2.5 text-center">
-              <p className="text-[10px] text-slate-400">PEAK HIT</p>
-              <p className="text-sm font-bold text-rose-300">{formatNumber(peakHit)}</p>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#141925] border border-white/10 p-3 space-y-2.5">
-            <p className="text-[10px] font-mono uppercase tracking-wider text-[#9AA4B2]">
-              Dummy Target Armor &amp; Modifiers
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {(Object.keys(DUMMY_ARMOR_PRESETS) as DummyArmorPreset[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setPreset(key)}
-                  className={`px-2.5 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
-                    preset === key
-                      ? 'bg-[#D4A24C]/20 border-[#D4A24C] text-[#FDE68A]'
-                      : 'bg-[#0C1018] border-white/10 text-slate-300 hover:border-white/25'
-                  }`}
-                >
-                  {DUMMY_ARMOR_PRESETS[key].label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setAllowCrits((c) => !c)}
-                className={`px-2.5 py-1 rounded border text-[11px] font-mono cursor-pointer ${
-                  allowCrits
-                    ? 'bg-emerald-950/50 border-emerald-400/60 text-emerald-200'
-                    : 'bg-[#0C1018] border-white/10 text-slate-400'
-                }`}
-              >
-                Crits: {allowCrits ? 'ON' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setWeaknessActive((w) => !w)}
-                className={`px-2.5 py-1 rounded border text-[11px] font-mono cursor-pointer ${
-                  weaknessActive
-                    ? 'bg-purple-950/50 border-purple-400/60 text-purple-200'
-                    : 'bg-[#0C1018] border-white/10 text-slate-400'
-                }`}
-              >
-                Elemental Weakness (+35%): {weaknessActive ? 'ON' : 'OFF'}
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#0B0E16] border border-[#D4A24C]/35 p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-mono text-slate-400">
-                Total Parse Damage ({turnsSimulated} turn{turnsSimulated === 1 ? '' : 's'})
-              </p>
-              <p className="text-xl font-mono font-extrabold text-[#FDE68A] tabular-nums">
-                {formatNumber(totalParseDmg)}
-              </p>
-              {lastHit && (
-                <p className="text-[11px] text-slate-300 mt-0.5">
-                  Last Strike: <strong className="text-white">{lastHit.skillName}</strong> dealt{' '}
-                  <strong className={lastHit.isCrit ? 'text-amber-300' : 'text-sky-200'}>
-                    {formatNumber(lastHit.dmg)}
-                  </strong>
-                  {lastHit.isCrit ? ' (CRIT!)' : ''}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={runSingleHit}
-                className="px-3 py-2 rounded-lg bg-[#222B3D] hover:bg-[#2C374F] border border-[#D4A24C]/55 text-[#F6E2B3] font-semibold cursor-pointer"
-              >
-                Strike Dummy (1T)
-              </button>
-              <button
-                type="button"
-                onClick={runSixTurnParse}
-                className="px-3 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold cursor-pointer"
-              >
-                6-Turn Burst Parse
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTotalParseDmg(0);
-                  setTurnsSimulated(0);
-                  setPeakHit(0);
-                  setLastHit(null);
-                }}
-                className="px-2.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 font-semibold cursor-pointer"
-              >
-                Reset
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <p className="text-[10px] font-mono uppercase tracking-wider text-[#9AA4B2]">
-              Active Skill Rotation Estimate ({ARCHETYPE_TREES[hero.archetype].title})
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {equippedSkillDefs.slice(0, 4).map((sk, idx) => {
-                const est = simulateSkillStrike(idx, false);
-                return (
-                  <div
-                    key={sk.id}
-                    className="rounded-lg bg-[#161B26] border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <span className="font-semibold text-slate-100 truncate">{sk.name}</span>
-                    <span className="font-mono text-[11px] text-amber-200 tabular-nums shrink-0">
-                      ~{formatNumber(est.dmg)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <BastionTrainingEncounterModal
+      isOpen={isOpen}
+      hero={hero}
+      forgeEndgame={forgeEndgame}
+      onClose={onClose}
+    />
   );
 }
 

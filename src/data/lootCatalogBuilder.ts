@@ -773,216 +773,238 @@ function makeSlotStats(
     };
   }
 
+  // Small Piece: Helmet (compact DEF/HP/Ward, light crit/utility, small ATK/MAG)
   if (slot === 'Helmet') {
     if (cls === 'warrior') {
       return {
-        atk: 1 + Math.floor(r * 0.8),
+        atk: 1 + Math.floor(r * 0.6),
         mag: 0,
-        def: 3 + r * 3 + jitter,
+        def: 3 + r * 2 + jitter,
         spd: Math.max(0, Math.floor(r * 0.5)),
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 8 + r * 9 + (seedIdx % 4),
+        crit: 1 + Math.floor(r * 0.9),
+        hpBonus: 7 + r * 7 + (seedIdx % 3),
+        wardBonus: 3 + r * 3,
       };
     }
     if (cls === 'mage') {
       return {
         atk: 0,
-        mag: 3 + r * 3 + jitter,
-        def: 2 + r * 2,
-        spd: 1 + r,
-        crit: 1 + r,
-        hpBonus: 6 + r * 6,
-      };
-    }
-    if (cls === 'blood_mage') {
-      return {
-        atk: 0,
-        mag: 3 + r * 3 + jitter,
+        mag: 2 + Math.floor(r * 1.4) + (seedIdx % 2),
         def: 3 + r * 2,
         spd: 1 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 14 + r * 12,
-        wardBonus: 9 + r * 9,
-      };
-    }
-    if (cls === 'warden') {
-      return {
-        atk: 1 + r,
-        mag: 2 + r * 2 + (seedIdx % 2),
-        def: 3 + r * 2 + jitter,
-        spd: 1 + Math.floor(r * 0.8),
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 8 + r * 8,
-      };
-    }
-    if (cls === 'shadowmancer') {
-      return {
-        atk: 2 + r,
-        mag: 2 + r * 2 + jitter,
-        def: 2 + r * 2,
-        spd: 2 + r,
-        crit: 2 + r,
-        hpBonus: 6 + r * 6,
-      };
-    }
-    return {
-      atk: 2 + r,
-      mag: 0,
-      def: 2 + r * 2 + jitter,
-      spd: 2 + r,
-      crit: 2 + r,
-      hpBonus: 6 + r * 6,
-    };
-  }
-
-  if (slot === 'Armor') {
-    if (cls === 'warrior') {
-      return {
-        atk: 1 + r,
-        mag: 0,
-        def: 6 + r * 4 + jitter,
-        spd: Math.max(1, r - 1),
-        crit: Math.max(0, r - 1),
-        hpBonus: 12 + r * 13 + (seedIdx % 5),
-      };
-    }
-    if (cls === 'mage') {
-      return {
-        atk: 0,
-        mag: 3 + r * 4 + jitter,
-        def: 4 + r * 3,
-        spd: 1 + r,
         crit: 1 + r,
-        hpBonus: 9 + r * 9 + (seedIdx % 4),
+        hpBonus: 6 + r * 6,
+        wardBonus: 6 + r * 6,
       };
     }
     if (cls === 'blood_mage') {
       return {
         atk: 0,
-        mag: 3 + r * 3 + jitter,
-        def: 5 + r * 3,
+        mag: 2 + Math.floor(r * 1.4) + (seedIdx % 2),
+        def: 3 + r * 2,
         spd: 1 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 18 + r * 16 + (seedIdx % 5),
-        wardBonus: 14 + r * 14,
-      };
-    }
-    if (cls === 'warden') {
-      return {
-        atk: 1 + r,
-        mag: 2 + r * 2,
-        def: 5 + r * 3 + jitter,
-        spd: 1 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 12 + r * 11 + (seedIdx % 4),
-      };
-    }
-    if (cls === 'shadowmancer') {
-      return {
-        atk: 2 + r,
-        mag: 3 + r * 3 + jitter,
-        def: 4 + r * 3,
-        spd: 2 + r,
-        crit: 2 + r,
-        hpBonus: 10 + r * 10 + (seedIdx % 4),
-      };
-    }
-    return {
-      atk: 2 + r * 2,
-      mag: 1 + (seedIdx % 2),
-      def: 5 + r * 3 + jitter,
-      spd: 2 + r * 2,
-      crit: 2 + Math.floor(r * 1.4),
-      hpBonus: 10 + r * 9 + (seedIdx % 4),
-    };
-  }
-
-  if (slot === 'Legs') {
-    if (cls === 'warrior') {
-      return {
-        atk: 1 + Math.floor(r * 0.8),
-        mag: 0,
-        def: 4 + r * 3 + jitter,
-        spd: 1 + Math.floor(r * 0.8),
-        crit: Math.max(0, r - 1),
-        hpBonus: 8 + r * 9 + (seedIdx % 3),
-      };
-    }
-    if (cls === 'mage') {
-      return {
-        atk: 0,
-        mag: 2 + r * 2 + (seedIdx % 2),
-        def: 2 + r * 2 + jitter,
-        spd: 1 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 6 + r * 7,
-      };
-    }
-    if (cls === 'blood_mage') {
-      return {
-        atk: 0,
-        mag: 2 + r * 2 + (seedIdx % 2),
-        def: 3 + r * 3 + jitter,
-        spd: 1 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 12 + r * 11,
+        crit: 1 + Math.floor(r * 0.9),
+        hpBonus: 11 + r * 10,
         wardBonus: 8 + r * 8,
       };
     }
     if (cls === 'warden') {
       return {
-        atk: 1 + r,
-        mag: 1 + r * 2,
+        atk: 1 + Math.floor(r * 0.6),
+        mag: 1 + Math.floor(r * 1.1) + (seedIdx % 2),
         def: 3 + r * 2 + jitter,
-        spd: 1 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 8 + r * 8,
+        spd: 1 + Math.floor(r * 0.8),
+        crit: 1 + Math.floor(r * 0.9),
+        hpBonus: 8 + r * 7,
+        wardBonus: 5 + r * 5,
       };
     }
     if (cls === 'shadowmancer') {
       return {
-        atk: 1 + r,
-        mag: 2 + r * 2 + jitter,
-        def: 2 + r * 2,
+        atk: 1 + Math.floor(r * 0.8),
+        mag: 1 + Math.floor(r * 1.1) + (seedIdx % 2),
+        def: 3 + r * 2,
         spd: 2 + r,
         crit: 2 + r,
-        hpBonus: 7 + r * 7,
+        hpBonus: 6 + r * 6,
+        wardBonus: 5 + r * 5,
       };
     }
     return {
-      atk: 1 + r,
+      atk: 1 + Math.floor(r * 0.8),
       mag: 0,
       def: 3 + r * 2 + jitter,
       spd: 2 + r,
-      crit: 1 + r,
-      hpBonus: 6 + r * 7,
+      crit: 2 + r,
+      hpBonus: 6 + r * 6,
+      wardBonus: 4 + r * 3,
     };
   }
 
-  if (slot === 'Feet') {
+  // Big Piece: Chest (Armor) — primary DEF/HP/Ward anchor with modest ATK/MAG
+  if (slot === 'Armor') {
     if (cls === 'warrior') {
       return {
-        atk: 1 + Math.floor(r * 0.8),
+        atk: 1 + Math.floor(r * 1.1),
         mag: 0,
-        def: 2 + r * 2 + jitter,
-        spd: 2 + r,
-        crit: 1 + Math.floor(r * 0.8),
-        hpBonus: 4 + r * 5,
+        def: 7 + r * 4 + jitter,
+        spd: Math.max(1, r - 1),
+        crit: Math.max(0, r - 1),
+        hpBonus: 16 + r * 15 + (seedIdx % 5),
+        wardBonus: 7 + r * 7,
       };
     }
     if (cls === 'mage') {
       return {
         atk: 0,
-        mag: 2 + r * 2,
-        def: 1 + r + jitter,
-        spd: 2 + r + (seedIdx % 2),
+        mag: 2 + Math.floor(r * 1.8) + (seedIdx % 2),
+        def: 5 + r * 3 + jitter,
+        spd: 1 + r,
         crit: 1 + r,
+        hpBonus: 12 + r * 11 + (seedIdx % 4),
+        wardBonus: 12 + r * 12,
       };
     }
     if (cls === 'blood_mage') {
       return {
         atk: 0,
-        mag: 2 + r * 2,
+        mag: 2 + Math.floor(r * 1.8) + (seedIdx % 2),
+        def: 6 + r * 3 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 20 + r * 18 + (seedIdx % 5),
+        wardBonus: 15 + r * 15,
+      };
+    }
+    if (cls === 'warden') {
+      return {
+        atk: 1 + Math.floor(r * 0.9),
+        mag: 2 + Math.floor(r * 1.3),
+        def: 6 + r * 4 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 15 + r * 14 + (seedIdx % 4),
+        wardBonus: 11 + r * 10,
+      };
+    }
+    if (cls === 'shadowmancer') {
+      return {
+        atk: 1 + Math.floor(r * 1.1),
+        mag: 2 + Math.floor(r * 1.5) + (seedIdx % 2),
+        def: 5 + r * 3 + jitter,
+        spd: 2 + r,
+        crit: 2 + r,
+        hpBonus: 13 + r * 12 + (seedIdx % 4),
+        wardBonus: 10 + r * 10,
+      };
+    }
+    return {
+      atk: 2 + Math.floor(r * 1.2),
+      mag: 1 + (seedIdx % 2),
+      def: 6 + r * 3 + jitter,
+      spd: 2 + Math.floor(r * 1.6),
+      crit: 2 + Math.floor(r * 1.3),
+      hpBonus: 13 + r * 12 + (seedIdx % 4),
+      wardBonus: 8 + r * 7,
+    };
+  }
+
+  // Big Piece: Legs — secondary heavy defensive anchor clearly above Helmet & Feet
+  if (slot === 'Legs') {
+    if (cls === 'warrior') {
+      return {
+        atk: 1 + Math.floor(r * 0.9),
+        mag: 0,
+        def: 6 + r * 4 + jitter,
+        spd: 1 + Math.floor(r * 0.9),
+        crit: Math.max(0, r - 1),
+        hpBonus: 14 + r * 13 + (seedIdx % 4),
+        wardBonus: 6 + r * 6,
+      };
+    }
+    if (cls === 'mage') {
+      return {
+        atk: 0,
+        mag: 2 + Math.floor(r * 1.5) + (seedIdx % 2),
+        def: 4 + r * 3 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.9),
+        hpBonus: 10 + r * 10,
+        wardBonus: 10 + r * 10,
+      };
+    }
+    if (cls === 'blood_mage') {
+      return {
+        atk: 0,
+        mag: 2 + Math.floor(r * 1.5) + (seedIdx % 2),
+        def: 5 + r * 3 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 17 + r * 15,
+        wardBonus: 12 + r * 12,
+      };
+    }
+    if (cls === 'warden') {
+      return {
+        atk: 1 + Math.floor(r * 0.8),
+        mag: 1 + Math.floor(r * 1.2),
+        def: 5 + r * 3 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 13 + r * 12,
+        wardBonus: 9 + r * 9,
+      };
+    }
+    if (cls === 'shadowmancer') {
+      return {
+        atk: 1 + Math.floor(r * 0.9),
+        mag: 2 + Math.floor(r * 1.3) + (seedIdx % 2),
+        def: 4 + r * 3 + jitter,
+        spd: 2 + r,
+        crit: 2 + r,
+        hpBonus: 11 + r * 10,
+        wardBonus: 9 + r * 8,
+      };
+    }
+    return {
+      atk: 1 + Math.floor(r * 1.0),
+      mag: 0,
+      def: 5 + r * 3 + jitter,
+      spd: 2 + r,
+      crit: 1 + r,
+      hpBonus: 11 + r * 10,
+      wardBonus: 7 + r * 6,
+    };
+  }
+
+  // Small Piece: Feet (compact DEF/HP/Ward, mobility/speed utility focus, small ATK/MAG)
+  if (slot === 'Feet') {
+    if (cls === 'warrior') {
+      return {
+        atk: 1 + Math.floor(r * 0.5),
+        mag: 0,
+        def: 2 + r * 2 + jitter,
+        spd: 2 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 5 + r * 6,
+        wardBonus: 3 + r * 2,
+      };
+    }
+    if (cls === 'mage') {
+      return {
+        atk: 0,
+        mag: 1 + Math.floor(r * 1.2),
+        def: 2 + r + jitter,
+        spd: 2 + r + (seedIdx % 2),
+        crit: 1 + r,
+        hpBonus: 4 + r * 5,
+        wardBonus: 5 + r * 5,
+      };
+    }
+    if (cls === 'blood_mage') {
+      return {
+        atk: 0,
+        mag: 1 + Math.floor(r * 1.2),
         def: 2 + r * 2 + jitter,
         spd: 2 + r,
         crit: 1 + r,
@@ -992,29 +1014,34 @@ function makeSlotStats(
     }
     if (cls === 'warden') {
       return {
-        atk: 1 + Math.floor(r * 0.8),
-        mag: 1 + r,
-        def: 2 + r + jitter,
+        atk: 1 + Math.floor(r * 0.5),
+        mag: 1 + Math.floor(r * 0.8),
+        def: 2 + r * 2 + jitter,
         spd: 2 + r + (seedIdx % 2),
         crit: 1 + r,
-        hpBonus: 4 + r * 4,
+        hpBonus: 5 + r * 6,
+        wardBonus: 4 + r * 4,
       };
     }
     if (cls === 'shadowmancer') {
       return {
-        atk: 1 + r,
-        mag: 1 + r,
-        def: 1 + r,
+        atk: 1 + Math.floor(r * 0.6),
+        mag: 1 + Math.floor(r * 0.8),
+        def: 2 + r + jitter,
         spd: 3 + r + (seedIdx % 2),
         crit: 2 + r + (seedIdx % 2),
+        hpBonus: 5 + r * 5,
+        wardBonus: 4 + r * 4,
       };
     }
     return {
-      atk: 1 + r,
+      atk: 1 + Math.floor(r * 0.6),
       mag: 0,
-      def: 1 + r,
+      def: 2 + r + jitter,
       spd: 3 + r * 2 + (seedIdx % 2),
       crit: 2 + r + (seedIdx % 2),
+      hpBonus: 5 + r * 5,
+      wardBonus: 3 + r * 3,
     };
   }
 

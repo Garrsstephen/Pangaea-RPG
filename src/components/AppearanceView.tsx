@@ -9,6 +9,7 @@ import {
   GREECE_COSMETIC_SKINS,
   PEDDLER_COSMETIC_SKINS,
   ENDGAME_COSMETIC_SKINS,
+  STORE_EXCLUSIVE_SKINS,
   formatSkinDisplayName,
   getLineageSkinEntries,
   REGALIA_SKINS_T6_TO_T10,
@@ -35,7 +36,7 @@ interface AppearanceViewProps {
 }
 
 type WardrobeSubTab = 'class_regalia' | 'special_skins' | 'vfx_auras';
-type SpecialSkinCategory = 'all' | 'mythic_regalia' | 'duelist' | 'greece' | 'peddler' | 'achievements';
+type SpecialSkinCategory = 'all' | 'store_exclusives' | 'mythic_regalia' | 'duelist' | 'greece' | 'peddler' | 'achievements';
 
 interface WardrobeCardModalState {
   card: EncyclopaediaCardData;
@@ -84,6 +85,7 @@ const DIRECTIONS: { id: Direction4; label: string }[] = [
 
 const SPECIAL_CATEGORY_TABS: { id: SpecialSkinCategory; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'store_exclusives', label: 'Store Exclusives' },
   { id: 'mythic_regalia', label: 'Mythic Regalia' },
   { id: 'duelist', label: 'Duelist' },
   { id: 'greece', label: 'Greece' },
@@ -155,6 +157,23 @@ export function AppearanceView({
 
   const allSpecialSkins = useMemo<NormalizedSpecialSkin[]>(() => {
     const list: NormalizedSpecialSkin[] = [];
+
+    for (const s of STORE_EXCLUSIVE_SKINS) {
+      list.push({
+        skinId: s.skinId,
+        name: s.name,
+        subtitle: s.subtitle,
+        tier: s.tier,
+        category: 'store_exclusives',
+        categoryLabel: 'Pangaea Store',
+        gemTheme: 'rosegold',
+        accentHex: '#F59E0B',
+        unlocked: s.checkUnlocked(hero),
+        equipped: hero.equippedSpriteSkin === s.skinId,
+        requirementLabel: s.unlockRequirementLabel,
+        progressText: s.progressText(hero),
+      });
+    }
 
     for (const r of REGALIA_SKINS_T6_TO_T10) {
       list.push({
@@ -274,6 +293,8 @@ export function AppearanceView({
                 ref={animCanvasRef}
                 width={100}
                 height={100}
+                className="pixelated"
+                style={{ imageRendering: 'pixelated' }}
                 aria-label="Animated hero preview"
               />
               <span className="absolute bottom-1 right-1.5 text-[9px] font-mono uppercase text-[#B5AAA4]">

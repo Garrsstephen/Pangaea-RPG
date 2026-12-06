@@ -29,10 +29,14 @@ import { getEffectiveAscensionId } from '../data/ascensionData';
 import { SpriteManager } from '../utils/SpriteManager';
 import { ActiveWorldMapId } from '../utils/saveSystem';
 import type { ImmortalId, OuterRealmId, OuterRealmProgressState } from '../data/realmImmortalData';
+import type { ThroneRealmId } from '../data/realmThemes';
+import type { PremiumStoreProduct } from '../data/premiumStoreData';
+import type { PurchaseProductResult } from '../utils/playBillingBridge';
 import { SpriteKey } from '../utils/pixelSprites';
 import { PixelSprite } from './PixelSprite';
 import {
   PixelAetherMarkIcon,
+  PixelAstralWebIcon,
   PixelAtlasMapIcon,
   PixelBackpackIcon,
   PixelDeckCardsIcon,
@@ -45,6 +49,7 @@ import {
   PixelRuneCrestIcon,
   PixelSkillsStaffScrollIcon,
   PixelSoulFlameIcon,
+  PixelStoreStallIcon,
   PixelStygianRiftIcon,
   PixelTrophyIcon,
   PixelWardrobeArmorIcon,
@@ -62,11 +67,11 @@ import {
   EncyclopaediaReturnContext,
   EncyclopaediaView,
 } from './EncyclopaediaView';
-import { EventShopView } from './EventShopView';
 import { HeroStatusView } from './HeroStatusView';
 import { LootVaultView } from './LootVaultView';
 import { PetsTabView } from './PetsTabView';
 import { PlayerRadialMenu } from './PlayerRadialMenu';
+import { PremiumStoreView } from './PremiumStoreView';
 import { SkillLoadoutView } from './SkillLoadoutView';
 import { WorldAtlasView } from './WorldAtlasView';
 
@@ -155,6 +160,8 @@ interface PlayerScreenModalProps {
   onClaimBounty: (bountyId: string) => void;
   onRefreshBounties: () => void;
   onPurchaseWorldEventReward?: (offerId: string) => void;
+  onGrantStorePurchase?: (product: PremiumStoreProduct, receipt: PurchaseProductResult) => void;
+  onRestoreStorePurchases?: (restoredSkus: string[], message: string) => void;
   encyclopaediaFocus?: EncyclopaediaFocusTarget | null;
   onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
   onInspectSkillInEncyclopaedia?: (skillId: string, returnTo: EncyclopaediaReturnContext) => void;
@@ -172,6 +179,7 @@ interface PlayerScreenModalProps {
   isDevRealmsUnlocked?: boolean;
   onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
   onEnterIcelandRealm?: () => void;
+  onOpenRealmThroneRoom?: (realmId: ThroneRealmId) => void;
   onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
 }
@@ -186,7 +194,7 @@ const TAB_TITLES: Record<Exclude<PlayerMenuTab, 'menu'>, string> = {
   pets: 'Companions & Pets',
   deck_builder: 'Deck Builder & Duelists',
   bounties: 'Achievements & Bounties',
-  event_shop: 'Aether Reliquary · Event Shop',
+  event_shop: 'Pangaea Store · Treasury & Reliquary',
   atlas: 'World Atlas',
   art: 'Art & Sprite Guide',
   combat: 'Combat Spec',
@@ -211,7 +219,7 @@ function renderTabHeaderBadge(tab: Exclude<PlayerMenuTab, 'menu'>, hero: HeroBui
     case 'bounties':
       return <PixelTrophyIcon className="w-6 h-6" />;
     case 'event_shop':
-      return <PixelAetherMarkIcon className="w-6 h-6" />;
+      return <PixelStoreStallIcon className="w-6 h-6" />;
     case 'atlas':
       return <PixelAtlasMapIcon className="w-6 h-6" />;
     case 'loadout':
@@ -219,7 +227,7 @@ function renderTabHeaderBadge(tab: Exclude<PlayerMenuTab, 'menu'>, hero: HeroBui
     case 'encyclopaedia':
       return <PixelEncyclopaediaIcon className="w-6 h-6" />;
     case 'astral_web':
-      return <PixelStygianRiftIcon className="w-6 h-6" />;
+      return <PixelAstralWebIcon className="w-6 h-6" />;
     default:
       return (
         <PixelSprite
@@ -292,6 +300,8 @@ export function PlayerScreenModal({
   onClaimBounty,
   onRefreshBounties,
   onPurchaseWorldEventReward,
+  onGrantStorePurchase,
+  onRestoreStorePurchases,
   encyclopaediaFocus,
   onOpenEncyclopaedia,
   onInspectSkillInEncyclopaedia,
@@ -309,6 +319,7 @@ export function PlayerScreenModal({
   isDevRealmsUnlocked,
   onEnterOuterRealm,
   onEnterIcelandRealm,
+  onOpenRealmThroneRoom,
   onOpenRealmShrines,
   onChallengeImmortal,
 }: PlayerScreenModalProps) {
@@ -678,15 +689,20 @@ export function PlayerScreenModal({
           )}
 
           {activeTab === 'event_shop' && (
-            <EventShopView
+            <PremiumStoreView
               hero={hero}
+              forgeEndgame={forgeEndgame}
               onPurchaseWorldEventReward={onPurchaseWorldEventReward}
+              onGrantStorePurchase={onGrantStorePurchase}
+              onRestoreStorePurchases={onRestoreStorePurchases}
+              onEquipSpriteSkin={onEquipSpriteSkin}
+              onOpenWardrobe={() => setActiveTab('appearance')}
               onOpenEncyclopaedia={
                 onOpenEncyclopaedia
                   ? (focus) =>
                       onOpenEncyclopaedia({
                         ...focus,
-                        returnTo: { label: 'Event Shop', playerTab: 'event_shop' },
+                        returnTo: { label: 'Store', playerTab: 'event_shop' },
                       })
                   : undefined
               }
@@ -788,6 +804,24 @@ export function PlayerScreenModal({
               focusTarget={encyclopaediaFocus}
               onReturnFromFocus={onReturnFromEncyclopaedia}
               onClearReturnFocus={onClearEncyclopaediaFocus}
+              defeatedStandardRealms={
+                hero.defeatedStandardRealms ?? outerRealmProgress?.defeatedStandardRealms ?? []
+              }
+              claimedRealmBlessings={
+                hero.claimedRealmBlessings ?? outerRealmProgress?.claimedRealmBlessings ?? []
+              }
+              icelandRealmRoomUnlocked={Boolean(
+                hero.icelandRealmRoomUnlocked || outerRealmProgress?.icelandRealmRoomUnlocked
+              )}
+              isDevRealmsUnlocked={isDevRealmsUnlocked}
+              onQuickLaunchRealmPortal={
+                onOpenRealmThroneRoom
+                  ? (realmId) => {
+                      onClose();
+                      onOpenRealmThroneRoom(realmId);
+                    }
+                  : undefined
+              }
             />
           )}
 

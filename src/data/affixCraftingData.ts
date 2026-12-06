@@ -287,14 +287,112 @@ export function getAffixTierForItemTier(itemTier: number, rng: () => number): nu
   return Math.min(5, Math.max(1, minAffixTier + Math.floor(bias * span)));
 }
 
+type ArmourAffixSize = 'big' | 'small';
+
+const AFFIX_SHIELD_ICONS = new Set([
+  'item_basic_reed_buckler',
+  'item_std_hoplon_rim',
+  'item_adv_bullhorn_shield',
+  'item_leg_phalanx_mirror',
+  'item_orn_caldera_tower',
+  'item_raid_iron_grate_bulwark',
+  'item_rome_eagle_scutum',
+]);
+
+function detectArmourAffixSize(
+  template: Partial<Pick<LootItemTemplate, 'templateId' | 'slot' | 'name' | 'weaponType' | 'icon'>>
+): ArmourAffixSize | null {
+  if (!template.slot) return null;
+  if (template.slot === 'Armor' || template.slot === 'Legs') return 'big';
+  if (template.slot === 'Helmet' || template.slot === 'Feet') return 'small';
+  if (template.slot === 'Off-Hand') {
+    if (template.weaponType === 'quiver') return null;
+    const lower = (template.name ?? '').toLowerCase();
+    if (/\b(knife|blade|katar|core|orb|focus|codex|grimoire|chalice|censer|beads|astrolabe|compass|key|idol)\b/.test(lower)) {
+      return null;
+    }
+    if (
+      (template.icon && AFFIX_SHIELD_ICONS.has(template.icon)) ||
+      template.templateId === 'apep_mirror_ra_barge' ||
+      lower === 'solar mirror' ||
+      /\b(shield|buckler|hoplon|targe|tower|aegis|bulwark|scutum|bastion)\b/.test(lower)
+    ) {
+      return 'big';
+    }
+  }
+  return null;
+}
+
+function getArmourAffixScaleMultiplier(
+  statKey: ItemAffixStatKey,
+  armourSize: ArmourAffixSize | null
+): number {
+  if (!armourSize) return 1;
+  switch (statKey) {
+    case 'maxHp':
+    case 'maxWard':
+      return armourSize === 'big' ? 1.15 : 0.78;
+    case 'statusResistPct':
+    case 'dodgeParryPct':
+    case 'onHitRecovery':
+      return armourSize === 'big' ? 1.1 : 0.92;
+    case 'flatWeaponDmg':
+    case 'flatSpellDmg':
+      return armourSize === 'big' ? 0.35 : 0.22;
+    case 'elementalPct':
+    case 'bleedDotPct':
+      return armourSize === 'big' ? 0.65 : 0.45;
+    default:
+      return armourSize === 'big' ? 1.0 : 0.9;
+  }
+}
+
+function pickWeightedAffixDef(
+  avail: AffixDefinition[],
+  rng: () => number,
+  armourSize: ArmourAffixSize | null
+): AffixDefinition | null {
+  if (avail.length === 0) return null;
+  if (!armourSize) {
+    return avail[Math.floor(rng() * avail.length)];
+  }
+  const weights = avail.map((def) => {
+    if (def.statKey === 'maxHp' || def.statKey === 'maxWard') {
+      return armourSize === 'big' ? 3.2 : 2.4;
+    }
+    if (
+      def.statKey === 'statusResistPct' ||
+      def.statKey === 'dodgeParryPct' ||
+      def.statKey === 'onHitRecovery'
+    ) {
+      return 2.0;
+    }
+    if (def.statKey === 'flatWeaponDmg' || def.statKey === 'flatSpellDmg') {
+      return 0.65;
+    }
+    return 1.0;
+  });
+  const total = weights.reduce((acc, w) => acc + w, 0);
+  let cursor = rng() * total;
+  for (let i = 0; i < avail.length; i++) {
+    cursor -= weights[i];
+    if (cursor <= 0) return avail[i];
+  }
+  return avail[avail.length - 1];
+}
+
 export function buildSingleAffixRoll(
   def: AffixDefinition,
   affixTier: number,
   rng: () => number,
-  idSuffix: string
+  idSuffix: string,
+  armourSize: ArmourAffixSize | null = null
 ): ItemAffixRoll {
   const tIdx = Math.max(0, Math.min(4, affixTier - 1));
-  const [minRoll, maxRoll] = def.tierRanges[tIdx];
+  const [rawMin, rawMax] = def.tierRanges[tIdx];
+  const mult = getArmourAffixScaleMultiplier(def.statKey, armourSize);
+  const minRoll = Math.max(1, Math.round(rawMin * mult));
+  const maxRoll = Math.max(minRoll, Math.round(rawMax * mult));
   const value = minRoll + Math.floor(rng() * (maxRoll - minRoll + 1));
   return {
     id: `${def.statKey}_${affixTier}_${idSuffix}`,
@@ -311,7 +409,8 @@ export function buildSingleAffixRoll(
 }
 
 export function rollProceduralAffixesForItem(
-  template: Pick<LootItemTemplate, 'templateId' | 'rarity' | 'minTier' | 'isUltraMythic'>,
+  template: Pick<LootItemTemplate, 'templateId' | 'rarity' | 'minTier' | 'isUltraMythic'> &
+    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponType' | 'icon'>>,
   effectiveRarity: LootRarity,
   heroOrDropTier: number,
   seedStr?: string
@@ -323,14 +422,15 @@ export function rollProceduralAffixesForItem(
   const limits = AFFIX_SLOT_LIMITS[effectiveRarity] ?? AFFIX_SLOT_LIMITS.Standard;
   const rng = seedStr ? makeSeededRng(seedStr) : Math.random;
   const effTier = Math.max(heroOrDropTier || 1, template.minTier ?? 1);
+  const armourSize = detectArmourAffixSize(template);
 
   const usedStats = new Set<ItemAffixStatKey>();
   const result: ItemAffixRoll[] = [];
 
   const pickUnique = (pool: AffixDefinition[]): AffixDefinition | null => {
     const avail = pool.filter((d) => !usedStats.has(d.statKey));
-    if (avail.length === 0) return null;
-    const picked = avail[Math.floor(rng() * avail.length)];
+    const picked = pickWeightedAffixDef(avail, rng, armourSize);
+    if (!picked) return null;
     usedStats.add(picked.statKey);
     return picked;
   };
@@ -339,14 +439,14 @@ export function rollProceduralAffixesForItem(
     const def = pickUnique(PREFIX_DEFS);
     if (!def) break;
     const aTier = getAffixTierForItemTier(effTier, rng);
-    result.push(buildSingleAffixRoll(def, aTier, rng, `p${p}_${Math.floor(rng() * 9999)}`));
+    result.push(buildSingleAffixRoll(def, aTier, rng, `p${p}_${Math.floor(rng() * 9999)}`, armourSize));
   }
 
   for (let s = 0; s < limits.maxSuffixes; s++) {
     const def = pickUnique(SUFFIX_DEFS);
     if (!def) break;
     const aTier = getAffixTierForItemTier(effTier, rng);
-    result.push(buildSingleAffixRoll(def, aTier, rng, `s${s}_${Math.floor(rng() * 9999)}`));
+    result.push(buildSingleAffixRoll(def, aTier, rng, `s${s}_${Math.floor(rng() * 9999)}`, armourSize));
   }
 
   return result;
@@ -354,7 +454,8 @@ export function rollProceduralAffixesForItem(
 
 export function resolveItemAffixes(
   instance: LootItemInstance,
-  template: Pick<LootItemTemplate, 'templateId' | 'rarity' | 'minTier' | 'isUltraMythic'>,
+  template: Pick<LootItemTemplate, 'templateId' | 'rarity' | 'minTier' | 'isUltraMythic'> &
+    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponType' | 'icon'>>,
   fallbackTier = 1
 ): ItemAffixRoll[] {
   if (template.isUltraMythic) return [];
@@ -476,6 +577,7 @@ export function executeCraftingBenchAction(
   const limits = AFFIX_SLOT_LIMITS[effRarity] ?? AFFIX_SLOT_LIMITS.Standard;
   const current = resolveItemAffixes(instance, template, heroTier).map((a) => ({ ...a }));
   const effTier = Math.max(heroTier, template.minTier ?? 1);
+  const armourSize = detectArmourAffixSize(template);
   const rng = Math.random;
 
   if (action === 'augment_affix') {
@@ -494,12 +596,12 @@ export function executeCraftingBenchAction(
     const pool = canAddPrefix && (!canAddSuffix || Math.random() < 0.5)
       ? PREFIX_DEFS.filter((d) => !used.has(d.statKey))
       : SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
-    if (pool.length === 0) {
+    const picked = pickWeightedAffixDef(pool, rng, armourSize);
+    if (!picked) {
       return { ok: false, affixes: current, reason: 'No open affix families remain.' };
     }
-    const picked = pool[Math.floor(rng() * pool.length)];
     const aTier = getAffixTierForItemTier(effTier, rng);
-    const rolled = buildSingleAffixRoll(picked, aTier, rng, `aug_${Date.now().toString(36)}`);
+    const rolled = buildSingleAffixRoll(picked, aTier, rng, `aug_${Date.now().toString(36)}`, armourSize);
     return { ok: true, affixes: [...current, rolled] };
   }
 
@@ -528,12 +630,12 @@ export function executeCraftingBenchAction(
     const newSuffixes: ItemAffixRoll[] = [...lockedSuffixes];
     while (newSuffixes.length < targetSuffixCount) {
       const avail = SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
-      if (avail.length === 0) break;
-      const picked = avail[Math.floor(rng() * avail.length)];
+      const picked = pickWeightedAffixDef(avail, rng, armourSize);
+      if (!picked) break;
       used.add(picked.statKey);
       const aTier = getAffixTierForItemTier(effTier, rng);
       newSuffixes.push(
-        buildSingleAffixRoll(picked, aTier, rng, `rs_${newSuffixes.length}_${Date.now().toString(36)}`)
+        buildSingleAffixRoll(picked, aTier, rng, `rs_${newSuffixes.length}_${Date.now().toString(36)}`, armourSize)
       );
     }
     return { ok: true, affixes: [...prefixes, ...newSuffixes] };
@@ -549,22 +651,22 @@ export function executeCraftingBenchAction(
 
   while (nextPrefixes.length < limits.maxPrefixes) {
     const avail = PREFIX_DEFS.filter((d) => !used.has(d.statKey));
-    if (avail.length === 0) break;
-    const picked = avail[Math.floor(rng() * avail.length)];
+    const picked = pickWeightedAffixDef(avail, rng, armourSize);
+    if (!picked) break;
     used.add(picked.statKey);
     const aTier = getAffixTierForItemTier(effTier, rng);
     nextPrefixes.push(
-      buildSingleAffixRoll(picked, aTier, rng, `rp_${nextPrefixes.length}_${Date.now().toString(36)}`)
+      buildSingleAffixRoll(picked, aTier, rng, `rp_${nextPrefixes.length}_${Date.now().toString(36)}`, armourSize)
     );
   }
   while (nextSuffixes.length < limits.maxSuffixes) {
     const avail = SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
-    if (avail.length === 0) break;
-    const picked = avail[Math.floor(rng() * avail.length)];
+    const picked = pickWeightedAffixDef(avail, rng, armourSize);
+    if (!picked) break;
     used.add(picked.statKey);
     const aTier = getAffixTierForItemTier(effTier, rng);
     nextSuffixes.push(
-      buildSingleAffixRoll(picked, aTier, rng, `rf_${nextSuffixes.length}_${Date.now().toString(36)}`)
+      buildSingleAffixRoll(picked, aTier, rng, `rf_${nextSuffixes.length}_${Date.now().toString(36)}`, armourSize)
     );
   }
 

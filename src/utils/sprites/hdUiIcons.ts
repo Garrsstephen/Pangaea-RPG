@@ -32,10 +32,13 @@ export type HdUiIconKey =
   | 'icon_aether_mark'
   | 'icon_chronicle_save'
   | 'icon_status_crown'
-  | 'icon_astral_star';
+  | 'icon_astral_star'
+  | 'icon_store'
+  | 'icon_astral_web';
 
 interface UiIconSheetSpec {
   url: string;
+  layout?: '3x3' | 'single';
   slots: readonly HdUiIconKey[];
 }
 
@@ -67,6 +70,16 @@ const UI_ICON_SHEETS: readonly UiIconSheetSpec[] = [
       'icon_status_crown',
       'icon_astral_star',
     ],
+  },
+  {
+    url: '/src/assets/images/ui_icon_store_chest_1796598502919.jpg',
+    layout: 'single',
+    slots: ['icon_store'],
+  },
+  {
+    url: '/src/assets/images/ui_icon_astral_web_1796598505476.jpg',
+    layout: 'single',
+    slots: ['icon_astral_web'],
   },
 ];
 
@@ -312,9 +325,9 @@ function processUiCellCutout(
     return '';
   }
 
-  const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 192, 0.06, {
+  const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 192, 0.05, {
     alphaThreshold: 200,
-    outlineHex: '#11131B',
+    outlineHex: '#090d16',
     reinforceDarkOutline: true,
     pruneStrayDust: true,
   });
@@ -387,8 +400,27 @@ function sliceUiIconSheet3x3(img: HTMLImageElement): string[] {
   return cells;
 }
 
-function ensureSheetLoaded(url: string): void {
+function sliceSingleUiIcon(img: HTMLImageElement): string[] {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  if (!wctx) return [];
+
+  wctx.imageSmoothingEnabled = false;
+  wctx.drawImage(img, 0, 0, w, h);
+  const sheetData = wctx.getImageData(0, 0, w, h).data;
+  const dataUrl = processUiCellCutout(sheetData, w, 0, 0, w, h);
+  disposeCanvas(work);
+  return dataUrl ? [dataUrl] : [];
+}
+
+function ensureSheetLoaded(sheet: UiIconSheetSpec): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  const { url, layout = '3x3', slots } = sheet;
   if (slicedSheetDataUrlCache.has(url) || loadingUrls.has(url)) return;
 
   loadingUrls.add(url);
@@ -397,8 +429,8 @@ function ensureSheetLoaded(url: string): void {
     (img) => {
       loadingUrls.delete(url);
       try {
-        const sliced = sliceUiIconSheet3x3(img);
-        if (sliced.length === 9) {
+        const sliced = layout === 'single' ? sliceSingleUiIcon(img) : sliceUiIconSheet3x3(img);
+        if (sliced.length === slots.length) {
           slicedSheetDataUrlCache.set(url, sliced);
           notifyLoadListeners();
         }
@@ -414,7 +446,7 @@ function ensureSheetLoaded(url: string): void {
 
 export function preloadHdUiIconSheets(): void {
   for (const sheet of UI_ICON_SHEETS) {
-    ensureSheetLoaded(sheet.url);
+    ensureSheetLoaded(sheet);
   }
 }
 
@@ -423,7 +455,7 @@ export function getHdUiIconUrl(key: HdUiIconKey): string | null {
   if (!ref) return null;
   const cells = slicedSheetDataUrlCache.get(ref.sheet.url);
   if (!cells) {
-    ensureSheetLoaded(ref.sheet.url);
+    ensureSheetLoaded(ref.sheet);
     return null;
   }
   return cells[ref.slotIdx] || null;

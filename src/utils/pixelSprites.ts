@@ -246,6 +246,12 @@ export type BaseSpriteKey =
   | 'peddler_wallachian_voivode'
   | 'hades_pale_reaper'
   | 'rift_stygian_harbinger'
+  | 'store_gilded_sovereign'
+  | 'store_astral_starknight'
+  | 'store_crimson_eclipse_warlord'
+  | 'store_celestial_archsage'
+  | 'store_obsidian_voidstrider'
+  | 'store_sunforged_valkyrie'
   // Hades Final Story Boss & Post-Hades Stygian Soul-Rift Bosses/Adds (Player Sprite Theme)
   | 'hades_underworld_boss'
   | 'charon_ferryman_boss'
@@ -651,6 +657,12 @@ const EASTERN_EUROPE_AND_REVENANT_FALLBACKS_24: Record<
   | 'greece_nemean_champion'
   | 'hades_pale_reaper'
   | 'rift_stygian_harbinger'
+  | 'store_gilded_sovereign'
+  | 'store_astral_starknight'
+  | 'store_crimson_eclipse_warlord'
+  | 'store_celestial_archsage'
+  | 'store_obsidian_voidstrider'
+  | 'store_sunforged_valkyrie'
   | 'hades_underworld_boss'
   | 'charon_ferryman_boss'
   | 'cerberus_hound_boss'
@@ -893,6 +905,42 @@ const EASTERN_EUROPE_AND_REVENANT_FALLBACKS_24: Record<
     ...TIER6_TO_10_SPRITES_24.shadowmancer_t10_astral_shadowlord,
     palette: {
       O: '#06040A', A: '#181424', B: '#581C87', C: '#A855F7', H: '#F0ABFC', S: '#CBD5E1', G: '#E879F9', K: '#FFFFFF',
+    },
+  },
+  store_gilded_sovereign: {
+    ...TIER6_TO_10_SPRITES_24.warrior_t10_deicide,
+    palette: {
+      O: '#090D16', A: '#18181B', B: '#991B1B', C: '#D4A24C', H: '#FDE68A', S: '#E2E8F0', G: '#F59E0B', K: '#FFFFFF',
+    },
+  },
+  store_astral_starknight: {
+    ...TIER6_TO_10_SPRITES_24.warrior_t8_paladin,
+    palette: {
+      O: '#090D16', A: '#172554', B: '#1E3A8A', C: '#38BDF8', H: '#BAE6FD', S: '#E2E8F0', G: '#67E8F9', K: '#FFFFFF',
+    },
+  },
+  store_crimson_eclipse_warlord: {
+    ...TIER6_TO_10_SPRITES_24.warrior_t7_berserker,
+    palette: {
+      O: '#090D16', A: '#18181B', B: '#7F1D1D', C: '#DC2626', H: '#FCA5A5', S: '#CBD5E1', G: '#EF4444', K: '#FFFFFF',
+    },
+  },
+  store_celestial_archsage: {
+    ...TIER6_TO_10_SPRITES_24.mage_t9_celestial,
+    palette: {
+      O: '#090D16', A: '#1E3A8A', B: '#2563EB', C: '#38BDF8', H: '#FEF3C7', S: '#F8FAFC', G: '#FBBF24', K: '#FFFFFF',
+    },
+  },
+  store_obsidian_voidstrider: {
+    ...TIER6_TO_10_SPRITES_24.rogue_t10_eclipse,
+    palette: {
+      O: '#090D16', A: '#1E1B4B', B: '#4C1D95', C: '#A855F7', H: '#E9D5FF', S: '#CBD5E1', G: '#C084FC', K: '#FFFFFF',
+    },
+  },
+  store_sunforged_valkyrie: {
+    ...TIER6_TO_10_SPRITES_24.warrior_t9_conqueror,
+    palette: {
+      O: '#090D16', A: '#78350F', B: '#D97706', C: '#FBBF24', H: '#FEF3C7', S: '#FFFBEB', G: '#F59E0B', K: '#FFFFFF',
     },
   },
   hades_underworld_boss: {

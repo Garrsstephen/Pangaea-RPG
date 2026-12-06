@@ -9,6 +9,7 @@ import { preloadHdUiIconSheets } from '../utils/sprites/hdUiIcons';
 import { PixelSprite } from './PixelSprite';
 import {
   PixelAetherMarkIcon,
+  PixelAstralWebIcon,
   PixelAtlasMapIcon,
   PixelBackpackIcon,
   PixelBossSkullIcon,
@@ -23,6 +24,7 @@ import {
   PixelRuneCrestIcon,
   PixelSkillsStaffScrollIcon,
   PixelSoulFlameIcon,
+  PixelStoreStallIcon,
   PixelStygianRiftIcon,
   PixelTrophyIcon,
   PixelWardrobeArmorIcon,
@@ -49,37 +51,36 @@ type OrbitalIconKind =
   | 'pets'
   | 'deck_builder'
   | 'wardrobe'
-  | 'settings'
-  | 'atlas'
+  | 'astral_web'
+  | 'store'
   | 'lineages'
-  | 'achievements'
-  | 'encyclopaedia';
+  | 'encyclopedia';
 
 interface OrbitalNodeDef {
   id: string;
   label: string;
-  tab?: PlayerMenuTab;
-  isSettings?: boolean;
+  tab: PlayerMenuTab;
   iconKind: OrbitalIconKind;
   angleDeg: number;
 }
 
+// 10 evenly spaced radial nodes (36° apart, starting from top -90° clockwise)
 const ORBITAL_NODES: OrbitalNodeDef[] = [
   { id: 'equipment', tab: 'equipment', label: 'Equipment', iconKind: 'equipment', angleDeg: -90 },
-  { id: 'inventory', tab: 'item_bag', label: 'Inventory', iconKind: 'inventory', angleDeg: -53 },
-  { id: 'skills', tab: 'skills', label: 'Skills', iconKind: 'skills', angleDeg: -22 },
-  { id: 'pets', tab: 'pets', label: 'Pets', iconKind: 'pets', angleDeg: 11 },
-  { id: 'deck_builder', tab: 'deck_builder', label: 'Deck Builder', iconKind: 'deck_builder', angleDeg: 42 },
-  { id: 'wardrobe', tab: 'appearance', label: 'Wardrobe', iconKind: 'wardrobe', angleDeg: 74 },
-  { id: 'settings', label: 'Settings', isSettings: true, iconKind: 'settings', angleDeg: 106 },
-  { id: 'atlas', tab: 'atlas', label: 'World Atlas', iconKind: 'atlas', angleDeg: 138 },
-  { id: 'class', tab: 'loadout', label: 'Classes', iconKind: 'lineages', angleDeg: 169 },
-  { id: 'bounties', tab: 'bounties', label: 'Achievements', iconKind: 'achievements', angleDeg: 202 },
-  { id: 'encyclopaedia', tab: 'encyclopaedia', label: 'Encyclopaedia', iconKind: 'encyclopaedia', angleDeg: 233 },
+  { id: 'inventory', tab: 'item_bag', label: 'Inventory', iconKind: 'inventory', angleDeg: -54 },
+  { id: 'skills', tab: 'skills', label: 'Skills', iconKind: 'skills', angleDeg: -18 },
+  { id: 'pets', tab: 'pets', label: 'Pets', iconKind: 'pets', angleDeg: 18 },
+  { id: 'deck_builder', tab: 'deck_builder', label: 'Deck Builder', iconKind: 'deck_builder', angleDeg: 54 },
+  { id: 'wardrobe', tab: 'appearance', label: 'Wardrobe', iconKind: 'wardrobe', angleDeg: 90 },
+  { id: 'astral_web', tab: 'astral_web', label: 'Astral Web', iconKind: 'astral_web', angleDeg: 126 },
+  { id: 'store', tab: 'event_shop', label: 'Store', iconKind: 'store', angleDeg: 162 },
+  { id: 'class', tab: 'loadout', label: 'Classes', iconKind: 'lineages', angleDeg: 198 },
+  { id: 'encyclopedia', tab: 'encyclopaedia', label: 'Encyclopedia', iconKind: 'encyclopedia', angleDeg: 234 },
 ];
 
 function renderOrbitalMenuIcon(kind: OrbitalIconKind) {
-  const iconCls = 'w-8 h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]';
+  const iconCls =
+    'w-8 h-8 sm:w-11 sm:h-11 object-contain pixelated drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]';
   switch (kind) {
     case 'equipment':
       return <PixelEquipmentIcon className={iconCls} />;
@@ -93,15 +94,13 @@ function renderOrbitalMenuIcon(kind: OrbitalIconKind) {
       return <PixelDeckCardsIcon className={iconCls} />;
     case 'wardrobe':
       return <PixelWardrobeArmorIcon className={iconCls} />;
-    case 'settings':
-      return <PixelCogIcon className={iconCls} />;
-    case 'atlas':
-      return <PixelAtlasMapIcon className={iconCls} />;
+    case 'astral_web':
+      return <PixelAstralWebIcon className={iconCls} />;
+    case 'store':
+      return <PixelStoreStallIcon className={iconCls} />;
     case 'lineages':
       return <PixelLineageCrestIcon className={iconCls} />;
-    case 'achievements':
-      return <PixelTrophyIcon className={iconCls} />;
-    case 'encyclopaedia':
+    case 'encyclopedia':
       return <PixelEncyclopaediaIcon className={iconCls} />;
   }
 }
@@ -154,34 +153,36 @@ export function PlayerRadialMenu({
   const activeHeroSprite = SpriteManager.resolveActiveSprite(hero) as SpriteKey;
   const soulsTotal = hero.souls ?? 150;
   const isTier10Endgame = hero.tier >= 10;
+  const unlockedAstralNodeCount = (hero.astralConstellation?.unlockedNodeIds ?? ['core_origin']).length;
+  const reapedSoulsCount = forgeEndgame?.reapedSouls ?? 0;
   const hasLiveRift = Boolean(
     isTier10Endgame && activeStygianRift && !activeStygianRift.completed
   );
 
   // Orbital geometry computed independently per axis so portraits maximize vertical orbit
-  // while leaving generous outer edge clearance for wider chips (Encyclopaedia / Achievements / Deck Builder)
+  // while leaving generous outer edge clearance for all 10 evenly-spaced horizontal labels
   const isNarrowWidth = viewport.w < 640;
   const isShortHeight = viewport.h < 620;
   const isCompactRadius = isNarrowWidth || isShortHeight;
 
-  const horizontalMargin = isNarrowWidth ? 104 : 144;
+  const horizontalMargin = isNarrowWidth ? 102 : 148;
   const orbitRadiusX = isNarrowWidth
     ? Math.max(114, Math.min(168, Math.floor((viewport.w - horizontalMargin) / 2)))
-    : Math.max(150, Math.min(208, Math.floor((viewport.w - horizontalMargin) / 2)));
+    : Math.max(152, Math.min(212, Math.floor((viewport.w - horizontalMargin) / 2)));
 
-  const reservedTopH = viewport.w < 520 ? (isTier10Endgame ? 108 : 88) : 72;
-  const reservedBottomH = isTier10Endgame ? (viewport.w < 520 ? 84 : 60) : 16;
-  const stageVerticalOverhang = isNarrowWidth ? 114 : 136;
+  const reservedTopH = viewport.w < 640 ? 118 : 78;
+  const reservedBottomH = 16;
+  const stageVerticalOverhang = isNarrowWidth ? 116 : 140;
   const maxOrbitYFromViewport = Math.floor(
     (viewport.h - reservedTopH - reservedBottomH - stageVerticalOverhang) / 2
   );
   const orbitRadiusY = isNarrowWidth
     ? Math.max(122, Math.min(188, maxOrbitYFromViewport))
-    : Math.max(138, Math.min(208, maxOrbitYFromViewport));
+    : Math.max(142, Math.min(212, maxOrbitYFromViewport));
 
   const stageWidth = Math.min(
     viewport.w - 8,
-    orbitRadiusX * 2 + (isNarrowWidth ? 96 : 132)
+    orbitRadiusX * 2 + (isNarrowWidth ? 96 : 136)
   );
   const stageHeight = orbitRadiusY * 2 + stageVerticalOverhang;
 
@@ -200,14 +201,14 @@ export function PlayerRadialMenu({
       aria-modal="true"
       aria-label="Orbital Player Hub"
     >
-      {/* Top Bar: Framed Currencies Panel (Left) + Save & Exit "X" (Right) */}
-      <div className="w-full max-w-6xl mx-auto z-50 flex flex-wrap items-center justify-between gap-2.5 shrink-0 pointer-events-auto">
+      {/* Top Bar: Framed Currencies & Death's Ledger (Left) + World Atlas, Achievements, Settings, Save & Exit (Right) */}
+      <div className="w-full max-w-7xl mx-auto z-50 flex flex-wrap items-center justify-between gap-2.5 shrink-0 pointer-events-auto">
         <div
           aria-label="Player Currencies"
           className="rpg-frame-stone rounded-xl px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0 text-xs font-mono tabular-nums shadow-lg"
         >
           <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold">
-            <PixelGoldCoinIcon className="w-4 h-4 shrink-0" />
+            <PixelGoldCoinIcon className="w-4 h-4 shrink-0 pixelated" />
             <span>{hero.gold.toLocaleString()}</span>
             <span className="text-[10px] uppercase tracking-wider text-[#D4A24C]/90 font-semibold">
               Gold
@@ -215,7 +216,7 @@ export function PlayerRadialMenu({
           </span>
           <span className="text-white/20" aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1.5 text-[#E9D5FF] font-bold">
-            <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
+            <PixelSoulFlameIcon className="w-4 h-4 shrink-0 pixelated" />
             <span>{soulsTotal.toLocaleString()}</span>
             <span className="text-[10px] uppercase tracking-wider text-[#C084FC]/90 font-semibold">
               Souls
@@ -225,10 +226,10 @@ export function PlayerRadialMenu({
           <button
             type="button"
             onClick={() => onSelectTab('event_shop')}
-            title="Open Aether Reliquary Event Currency Shop"
+            title="Open Aether Reliquary Store"
             className="inline-flex items-center gap-1.5 text-rose-200 hover:text-white font-bold cursor-pointer hover:underline"
           >
-            <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />
+            <PixelAetherMarkIcon className="w-4 h-4 shrink-0 pixelated" />
             <span>{(hero.eventCurrency ?? 0).toLocaleString()}</span>
             <span className="text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold">
               {WORLD_EVENT_CURRENCY_NAME}
@@ -241,7 +242,7 @@ export function PlayerRadialMenu({
             title="View Boss & Raid Runes in Inventory"
             className="inline-flex items-center gap-1.5 text-amber-200 hover:text-white font-bold cursor-pointer hover:underline"
           >
-            <PixelRuneCrestIcon className="w-4 h-4 shrink-0" />
+            <PixelRuneCrestIcon className="w-4 h-4 shrink-0 pixelated" />
             <span>{hero.bossRunes ?? 0}</span>
             <span className="text-[10px] uppercase tracking-wider text-amber-300/85 font-semibold">
               Boss
@@ -264,8 +265,8 @@ export function PlayerRadialMenu({
                 title="Open Death's Soul-Reaping Ledger"
                 className="inline-flex items-center gap-1.5 text-slate-200 hover:text-white font-bold cursor-pointer hover:underline"
               >
-                <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
-                <span>{(forgeEndgame?.reapedSouls ?? 0).toLocaleString()}</span>
+                <PixelSoulFlameIcon className="w-4 h-4 shrink-0 pixelated" />
+                <span>{reapedSoulsCount.toLocaleString()}</span>
                 <span className="text-[10px] uppercase tracking-wider text-slate-300/90 font-semibold">
                   Reaped
                 </span>
@@ -277,50 +278,129 @@ export function PlayerRadialMenu({
                 title="Open Astral Constellation Web"
                 className="inline-flex items-center gap-1.5 text-fuchsia-200 hover:text-white font-bold cursor-pointer hover:underline"
               >
-                <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
+                <PixelStygianRiftIcon className="w-4 h-4 shrink-0 pixelated" />
                 <span>{(forgeEndgame?.stygianShards ?? 0).toLocaleString()}</span>
                 <span className="text-[10px] uppercase tracking-wider text-fuchsia-300/90 font-semibold">
                   Shards
                 </span>
               </button>
+              {onOpenDeathsLedger && (
+                <>
+                  <span className="text-white/20" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenDeathsLedger();
+                    }}
+                    title="Open Death's Ledger"
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border border-amber-400/45 bg-[#1B1418]/90 hover:border-amber-300 text-[#F6E2B3] hover:text-white font-bold cursor-pointer transition-colors"
+                  >
+                    <PixelBossSkullIcon className="w-4 h-4 shrink-0 pixelated" />
+                    <span className="text-[10px] uppercase tracking-wider">Death&apos;s Ledger</span>
+                    <span className="text-[10px] text-amber-300 font-extrabold">
+                      ({reapedSoulsCount.toLocaleString()})
+                    </span>
+                  </button>
+                </>
+              )}
+              {hasLiveRift && onOpenStygianRift && (
+                <>
+                  <span className="text-white/20" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenStygianRift();
+                    }}
+                    title="Enter Active Stygian Soul-Rift"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-fuchsia-400/75 bg-fuchsia-950/75 text-fuchsia-200 hover:text-white font-bold cursor-pointer animate-pulse motion-reduce:animate-none"
+                  >
+                    <PixelStygianRiftIcon className="w-4 h-4 shrink-0 pixelated" />
+                    <span className="text-[10px] uppercase tracking-wider">Rift Active</span>
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto">
+        {/* Top-Right Utility Cluster: World Atlas, Achievements, Settings, Save & Close */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 ml-auto">
+          <button
+            type="button"
+            onClick={() => onSelectTab('atlas')}
+            aria-label="Open World Atlas"
+            title="World Atlas"
+            className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-lg rpg-btn-stone text-[#F6E2B3] hover:text-[#FEF08A] flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <PixelAtlasMapIcon className="w-4 h-4 shrink-0 pixelated" />
+            <span className="hidden md:inline">World Atlas</span>
+            <span className="md:hidden text-[11px]">Atlas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('bounties')}
+            aria-label="Open Achievements"
+            title="Achievements & Bounties"
+            className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-lg rpg-btn-stone text-[#F6E2B3] hover:text-[#FEF08A] flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <PixelTrophyIcon className="w-4 h-4 shrink-0 pixelated" />
+            <span className="hidden md:inline">Achievements</span>
+            <span className="md:hidden text-[11px]">Feats</span>
+          </button>
+
+          {onOpenOptions && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenOptions();
+              }}
+              aria-label="Open Settings"
+              title="Settings & Audio"
+              className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-lg rpg-btn-stone text-[#F6E2B3] hover:text-[#FEF08A] flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <PixelCogIcon className="w-4 h-4 shrink-0 pixelated" />
+              <span className="hidden sm:inline">Settings</span>
+            </button>
+          )}
+
           {onManualSave && (
             <button
               type="button"
               onClick={handleSaveClick}
               aria-label="Save Game Now"
               title="Manual Save (Floppy Disk)"
-              className={`min-h-[44px] px-3 py-2 rounded-lg flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 savedFlash
                   ? 'bg-emerald-500/25 border-2 border-emerald-400 text-emerald-200'
-                  : 'rpg-btn-stone text-[#F6E2B3]'
+                  : 'rpg-btn-stone text-[#F6E2B3] hover:text-[#FEF08A]'
               }`}
             >
               {savedFlash ? (
-                <Check className="w-4 h-4 text-emerald-400" />
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
               ) : (
-                <PixelFloppyIcon className="w-4 h-4" />
+                <PixelFloppyIcon className="w-4 h-4 shrink-0 pixelated" />
               )}
               <span>{savedFlash ? 'Saved' : 'Save'}</span>
             </button>
           )}
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Exit Player Menu"
             title="Close Menu"
-            className="w-11 h-11 rounded-full rpg-close-circle flex items-center justify-center transition-colors cursor-pointer"
+            className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-full rpg-close-circle flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
       </div>
 
-      {/* Circular Orbital Hub Stage */}
+      {/* Circular Orbital Hub Stage (10 evenly-spaced nodes around central STATUS medallion) */}
       <div className="flex-1 flex items-center justify-center py-2 sm:py-3">
         <div
           className="relative flex items-center justify-center pointer-events-auto select-none shrink-0 overflow-visible"
@@ -329,150 +409,135 @@ export function PlayerRadialMenu({
             height: stageHeight,
           }}
         >
-        {/* Subtle Decorative Chiseled Orbit Ring */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute rounded-full border border-[#D4A24C]/25 shadow-[inset_0_0_40px_rgba(212,162,76,0.06),0_0_48px_rgba(0,0,0,0.45)]"
-          style={{
-            width: orbitRadiusX * 2,
-            height: orbitRadiusY * 2,
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute rounded-full border border-dashed border-[#94A3B8]/18"
-          style={{
-            width: orbitRadiusX * 2 - 22,
-            height: orbitRadiusY * 2 - 22,
-          }}
-        />
-
-        {/* CENTRAL 3x SCALED STATUS HUB */}
-        <div className="relative z-20 flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => onSelectTab('status')}
-            aria-label="Open Hero Status"
+          {/* Subtle Decorative Chiseled Orbit Ring */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute rounded-full border border-[#D4A24C]/25 shadow-[inset_0_0_40px_rgba(212,162,76,0.06),0_0_48px_rgba(0,0,0,0.45)]"
             style={{
-              width: centerHubDiameter,
-              height: centerHubDiameter,
-              background:
-                'radial-gradient(circle at 36% 24%, #4B3D30 0%, #241D18 64%, #110E0C 100%)',
+              width: orbitRadiusX * 2,
+              height: orbitRadiusY * 2,
             }}
-            className="group rounded-full border-[3px] border-[#D4A24C] hover:border-[#FEF08A] ring-2 ring-[#090708] shadow-[0_0_42px_rgba(212,162,76,0.28),0_18px_38px_rgba(0,0,0,0.92),inset_0_2px_4px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none"
-          >
-            <PixelSprite
-              sprite={activeHeroSprite}
-              size={centerSpriteSize}
-              crownAccessory={hero.equippedCrownAccessory}
-              showAura={false}
-            />
-          </button>
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute rounded-full border border-dashed border-[#94A3B8]/18"
+            style={{
+              width: orbitRadiusX * 2 - 22,
+              height: orbitRadiusY * 2 - 22,
+            }}
+          />
 
-          <button
-            type="button"
-            onClick={() => onSelectTab('status')}
-            className="mt-1.5 flex flex-col items-center cursor-pointer focus:outline-none group"
-          >
-            <span className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] tracking-wide group-hover:text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.98)] whitespace-nowrap">
-              Status
-            </span>
-            <span className="rpg-chip-bronze px-2 py-[1px] mt-0.5 text-[10.5px] font-mono tabular-nums text-[#F6E2B3] whitespace-nowrap">
-              Lv.{hero.level} · Tier {hero.tier}
-            </span>
-          </button>
-        </div>
-
-        {/* ORBITAL SUB-MENU NODES CENTERED EXACTLY ON THE ORBIT RING */}
-        {ORBITAL_NODES.map((node) => {
-          const rad = (node.angleDeg * Math.PI) / 180;
-          const x = Math.round(Math.cos(rad) * orbitRadiusX);
-          const y = Math.round(Math.sin(rad) * orbitRadiusY);
-          const placeLabelAbove = node.angleDeg < -45 || node.angleDeg > 225;
-
-          return (
+          {/* CENTRAL 3x SCALED STATUS HUB */}
+          <div className="relative z-20 flex flex-col items-center">
             <button
-              key={node.id}
               type="button"
-              onClick={() => {
-                if (node.isSettings) {
-                  onClose();
-                  onOpenOptions?.();
-                  return;
-                }
-                if (node.tab) {
-                  onSelectTab(node.tab);
-                }
-              }}
+              onClick={() => onSelectTab('status')}
+              aria-label="Open Hero Status"
               style={{
-                left: `calc(50% + ${x}px)`,
-                top: `calc(50% + ${y}px)`,
-                transform: 'translate(-50%, -50%)',
+                width: centerHubDiameter,
+                height: centerHubDiameter,
+                background:
+                  'radial-gradient(circle at 36% 24%, #4B3D30 0%, #241D18 64%, #110E0C 100%)',
+                imageRendering: 'pixelated',
               }}
-              className="group absolute z-10 w-[50px] h-[50px] sm:w-[70px] sm:h-[70px] flex items-center justify-center cursor-pointer focus:outline-none"
+              className="group rounded-full border-[3px] border-[#D4A24C] hover:border-[#FEF08A] ring-2 ring-[#090708] shadow-[0_0_42px_rgba(212,162,76,0.28),0_18px_38px_rgba(0,0,0,0.92),inset_0_2px_4px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none pixelated"
             >
-              <div
-                style={{
-                  background:
-                    'radial-gradient(circle at 34% 26%, #4A4039 0%, #26201C 68%, #151210 100%)',
-                }}
-                className="w-full h-full p-1.5 sm:p-2 rounded-full border-2 border-[#C4B5A3]/90 ring-2 ring-[#090708] shadow-[0_10px_24px_rgba(0,0,0,0.88),inset_0_1px_2px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 group-hover:scale-110 group-hover:border-[#F6E2B3] group-active:scale-95"
-              >
-                {renderOrbitalMenuIcon(node.iconKind)}
+              <div style={{ imageRendering: 'pixelated' }} className="pixelated">
+                <PixelSprite
+                  sprite={activeHeroSprite}
+                  size={centerSpriteSize}
+                  crownAccessory={hero.equippedCrownAccessory}
+                  showAura={false}
+                />
               </div>
+            </button>
 
-              <span
-                className={`absolute left-1/2 -translate-x-1/2 ${
-                  placeLabelAbove ? 'bottom-full mb-1.5 sm:mb-2' : 'top-full mt-1.5 sm:mt-2'
-                } rpg-chip-stone px-1.5 sm:px-2 py-[2px] text-[10px] sm:text-xs font-semibold text-[#F5F5F4] tracking-tight whitespace-nowrap group-hover:text-[#F6E2B3] transition-colors shadow-[0_4px_12px_rgba(0,0,0,0.85)]`}
-              >
-                {node.label}
+            <button
+              type="button"
+              onClick={() => onSelectTab('status')}
+              className="mt-1.5 flex flex-col items-center cursor-pointer focus:outline-none group"
+            >
+              <span className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] tracking-wide group-hover:text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.98)] whitespace-nowrap uppercase">
+                Status
+              </span>
+              <span className="rpg-chip-bronze px-2 py-[1px] mt-0.5 text-[10.5px] font-mono tabular-nums text-[#F6E2B3] whitespace-nowrap">
+                Lv.{hero.level} · Tier {hero.tier}
               </span>
             </button>
-          );
-        })}
+          </div>
+
+          {/* 10 ORBITAL SUB-MENU NODES CENTERED EXACTLY ON THE ORBIT RING */}
+          {ORBITAL_NODES.map((node) => {
+            const rad = (node.angleDeg * Math.PI) / 180;
+            const x = Math.round(Math.cos(rad) * orbitRadiusX);
+            const y = Math.round(Math.sin(rad) * orbitRadiusY);
+            // Symmetrical label placement: top half (-90°, -54°, -18°, 198°, 234°) above, bottom half below -> zero overlap
+            const placeLabelAbove = node.angleDeg < 0 || node.angleDeg > 180;
+            const isAstralWebNode = node.id === 'astral_web';
+            const isStoreNode = node.id === 'store';
+
+            return (
+              <button
+                key={node.id}
+                type="button"
+                onClick={() => onSelectTab(node.tab)}
+                title={
+                  isAstralWebNode
+                    ? `Astral Web (${unlockedAstralNodeCount} Unlocked Nodes)`
+                    : isStoreNode
+                      ? `Store (${(hero.eventCurrency ?? 0).toLocaleString()} ${WORLD_EVENT_CURRENCY_NAME})`
+                      : node.label
+                }
+                style={{
+                  left: `calc(50% + ${x}px)`,
+                  top: `calc(50% + ${y}px)`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="group absolute z-10 w-[50px] h-[50px] sm:w-[70px] sm:h-[70px] flex items-center justify-center cursor-pointer focus:outline-none"
+              >
+                <div
+                  style={{
+                    background: isAstralWebNode
+                      ? 'radial-gradient(circle at 34% 26%, #3D235C 0%, #1F1230 68%, #10091A 100%)'
+                      : isStoreNode
+                        ? 'radial-gradient(circle at 34% 26%, #523426 0%, #2A1914 68%, #150C0A 100%)'
+                        : 'radial-gradient(circle at 34% 26%, #4A4039 0%, #26201C 68%, #151210 100%)',
+                    imageRendering: 'pixelated',
+                  }}
+                  className={`relative w-full h-full p-1.5 sm:p-2 rounded-full border-2 ring-2 ring-[#090708] shadow-[0_10px_24px_rgba(0,0,0,0.88),inset_0_1px_2px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 group-hover:scale-110 group-active:scale-95 pixelated ${
+                    isAstralWebNode
+                      ? 'border-fuchsia-300/90 group-hover:border-fuchsia-200'
+                      : isStoreNode
+                        ? 'border-amber-300/90 group-hover:border-amber-200'
+                        : 'border-[#C4B5A3]/90 group-hover:border-[#F6E2B3]'
+                  }`}
+                >
+                  {renderOrbitalMenuIcon(node.iconKind)}
+                  {isAstralWebNode && (
+                    <span
+                      aria-label={`${unlockedAstralNodeCount} Astral Web nodes unlocked`}
+                      className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#24103B] border border-fuchsia-300 text-fuchsia-100 text-[9px] font-mono font-extrabold tabular-nums flex items-center justify-center shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
+                    >
+                      {unlockedAstralNodeCount}
+                    </span>
+                  )}
+                </div>
+
+                <span
+                  className={`absolute left-1/2 -translate-x-1/2 ${
+                    placeLabelAbove ? 'bottom-full mb-1.5 sm:mb-2' : 'top-full mt-1.5 sm:mt-2'
+                  } rpg-chip-stone px-1.5 sm:px-2 py-[2px] text-[10px] sm:text-xs font-semibold text-[#F5F5F4] tracking-tight whitespace-nowrap group-hover:text-[#F6E2B3] transition-colors shadow-[0_4px_12px_rgba(0,0,0,0.85)]`}
+                >
+                  {node.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Bottom Tier 10+ Endgame Shortcuts (Only shown when Hero reaches Tier 10) */}
-      {isTier10Endgame && (
-          <div className="w-full max-w-4xl mx-auto flex flex-wrap items-center justify-center gap-2 shrink-0 pointer-events-auto pb-1">
-            <button
-              type="button"
-              onClick={() => onSelectTab('astral_web')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] rpg-btn-stone outline-fuchsia-400/75 hover:outline-fuchsia-300 text-xs font-mono font-bold text-fuchsia-200 cursor-pointer"
-            >
-              <PixelStygianRiftIcon className="w-4 h-4" />
-              <span>Astral Web ({(hero.astralConstellation?.unlockedNodeIds ?? ['core_origin']).length} Nodes)</span>
-            </button>
-            {onOpenDeathsLedger && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenDeathsLedger();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] rpg-btn-stone outline-slate-400/65 hover:outline-amber-300/75 text-xs font-mono font-bold text-slate-200 cursor-pointer"
-              >
-                <PixelBossSkullIcon className="w-4 h-4" />
-                <span>Death&apos;s Ledger ({forgeEndgame?.reapedSouls ?? 0})</span>
-              </button>
-            )}
-            {hasLiveRift && onOpenStygianRift && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenStygianRift();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] rpg-btn-stone outline-fuchsia-400/80 text-xs font-mono font-bold text-fuchsia-200 cursor-pointer animate-pulse motion-reduce:animate-none"
-              >
-                <PixelStygianRiftIcon className="w-4 h-4" />
-                <span>Stygian Soul-Rift</span>
-              </button>
-            )}
-          </div>
-        )}
+      {/* Clean bottom spacer beneath the ring */}
+      <div className="h-1 shrink-0" aria-hidden="true" />
     </div>
   );
 }

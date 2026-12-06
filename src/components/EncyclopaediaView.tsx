@@ -6,6 +6,8 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import type { ThroneRealmId } from '../data/realmThemes';
+import { RoadmapRealmPortalsSection } from './RoadmapRealmPortalsSection';
 import {
   ENEMY_BESTIARY,
   EnemyTemplate,
@@ -234,6 +236,11 @@ interface EncyclopaediaViewProps {
   focusTarget?: EncyclopaediaFocusTarget | null;
   onReturnFromFocus?: (returnTo: EncyclopaediaReturnContext) => void;
   onClearReturnFocus?: () => void;
+  defeatedStandardRealms?: string[];
+  claimedRealmBlessings?: string[];
+  icelandRealmRoomUnlocked?: boolean;
+  isDevRealmsUnlocked?: boolean;
+  onQuickLaunchRealmPortal?: (realmId: ThroneRealmId) => void;
 }
 
 type SkillSourceFilter = 'all' | 'class' | 'specialisation' | 'shop' | 'echo';
@@ -438,7 +445,7 @@ const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
     importantNow: [
       'Monks unlock 3 Mastery Branches and Sword-Dancers unlock 3 Shehai Focus paths at Tier 5+ inside the Classes menu.',
       'Tier 5 Universal Sub-Classes add stronger passives and high-multiplier skills that cover your main class weaknesses.',
-      'Challenge Pantheon Raids with Raid Runes to earn Aether Marks (spent at the Event Shop) and rare Support Runes.',
+      'Challenge Pantheon Raids with Raid Runes to earn Aether Marks (spent at the Store Reliquary) and enter overland Realm Portals early for Standard Realm Battles and permanent +5% Shrine Blessings.',
     ],
     nextTierPrep: [
       'Save 45,000 Souls for Tier 6 at Level 125 (recently reduced from 65,000!).',
@@ -526,8 +533,8 @@ const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
       'Upgrade facilities inside the Pale Bastion (Soul-Crucible potions, Hall of Reaped Trophies, Crafting Bench) and hunt Ultra-Mythic relics in Stygian Soul-Rifts after defeating Hades.',
     ],
     nextTierPrep: [
+      'Enter any Realm Throne Room to challenge Tier 10 infinite-HP Damage-Push Trials for Mythological Artifact drops, and best all 17 Standard Realm Gods to unlock Iceland (Thor).',
       'Climb higher floors of the endless Astral Spire, maximize all 3 Support Sockets on your 9 skills, and optimize Mythic item affixes.',
-      'Visit the Pale Bastion anytime if you wish to test new builds at the Crafting Bench or challenge harder Raid intensities.',
     ],
   },
 ];
@@ -537,6 +544,11 @@ export function EncyclopaediaView({
   forgeEndgame,
   focusTarget,
   onReturnFromFocus,
+  defeatedStandardRealms,
+  claimedRealmBlessings,
+  icelandRealmRoomUnlocked,
+  isDevRealmsUnlocked,
+  onQuickLaunchRealmPortal,
 }: EncyclopaediaViewProps) {
   const [activeTab, setActiveTab] = useState<EncyclopaediaTab>(focusTarget?.tab ?? 'guide');
   const [selectedGuideTier, setSelectedGuideTier] = useState<number>(() =>
@@ -2262,6 +2274,24 @@ export function EncyclopaediaView({
                       </ul>
                     </div>
                   </div>
+
+                  {/* Realm Portals & Quick-Launch Pantheon */}
+                  <RoadmapRealmPortalsSection
+                    hero={hero}
+                    selectedGuideTier={currentTierInfo.tier}
+                    defeatedStandardRealms={
+                      defeatedStandardRealms ?? hero.defeatedStandardRealms ?? []
+                    }
+                    claimedRealmBlessings={
+                      claimedRealmBlessings ?? hero.claimedRealmBlessings ?? []
+                    }
+                    icelandRealmRoomUnlocked={Boolean(
+                      icelandRealmRoomUnlocked || hero.icelandRealmRoomUnlocked
+                    )}
+                    isDevRealmsUnlocked={isDevRealmsUnlocked}
+                    onQuickLaunchRealmPortal={onQuickLaunchRealmPortal}
+                    onSelectTier10={() => setSelectedGuideTier(10)}
+                  />
 
                   {/* Clean Reference Table for All Tier Unlock Costs */}
                   <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-2">

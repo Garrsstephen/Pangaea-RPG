@@ -17,9 +17,11 @@ import {
   canPairOffHandWithWeapon,
   computeSlotAwareEquipmentDiff,
   formatClassRestriction,
+  getArmourPieceProfile,
   getBalancedRaidMythicPool,
   getDualWieldStatInfo,
   getEquippedSlotItems,
+  getItemEquipBlockReason,
   getLootRarityDisplay,
   getWeaponHandedness,
   isBowWeapon,
@@ -595,6 +597,9 @@ export function LootVaultView({
                     )
                   : null;
                 const setCount = equippedSetDef ? setCountById.get(equippedSetDef.id) ?? 0 : 0;
+                const equippedArmourProfile = equipped
+                  ? getArmourPieceProfile(equipped.template)
+                  : null;
 
                 return (
                   <div
@@ -611,11 +616,13 @@ export function LootVaultView({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono">
-                      <span className="uppercase tracking-wider text-[#9AA4B2] font-semibold">
+                      <span className="uppercase tracking-wider text-[#9AA4B2] font-semibold truncate">
                         {slot}
                         {equipped && equipped.template.slot === 'Weapon'
                           ? ` · ${getWeaponHandedness(equipped.template) === 'two_handed' ? '2H' : '1H'}`
-                          : ''}
+                          : equippedArmourProfile
+                            ? ` · ${equippedArmourProfile.sizeLabel}`
+                            : ''}
                       </span>
                       {equipped && rarityStyle && scaled && (
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -667,8 +674,21 @@ export function LootVaultView({
                               {equipped.template.name}
                             </p>
                             <p className="text-[10px] font-mono tabular-nums text-[#CBD5E1] mt-0.5 truncate">
-                              +{scaled.atk}A +{scaled.mag}M +{scaled.def}D +{scaled.spd}S
-                              {scaled.resourceBonus > 0 ? ` +${scaled.resourceBonus}CAP` : ''}
+                              {equippedArmourProfile ? (
+                                <>
+                                  +{scaled.def}D
+                                  {scaled.hpBonus > 0 ? ` +${scaled.hpBonus}HP` : ''}
+                                  {scaled.wardBonus > 0 ? ` +${scaled.wardBonus}W` : ''}
+                                  {scaled.resBonus > 0 ? ` +${scaled.resBonus}%R` : ''}
+                                  {scaled.atk > 0 ? ` +${scaled.atk}A` : ''}
+                                  {scaled.mag > 0 ? ` +${scaled.mag}M` : ''}
+                                </>
+                              ) : (
+                                <>
+                                  +{scaled.atk}A +{scaled.mag}M +{scaled.def}D +{scaled.spd}S
+                                  {scaled.resourceBonus > 0 ? ` +${scaled.resourceBonus}CAP` : ''}
+                                </>
+                              )}
                             </p>
                             {equippedSetDef && (
                               <p
@@ -782,13 +802,30 @@ export function LootVaultView({
                       selectedEquippedSlot,
                       inst.instanceId
                     );
-                    const deltas = [
-                      { k: 'ATK', v: swapDiff.atk },
-                      { k: 'MAG', v: swapDiff.mag },
-                      { k: 'DEF', v: swapDiff.def },
-                      { k: 'SPD', v: swapDiff.spd },
-                      { k: 'CRIT', v: swapDiff.crit, s: '%' },
-                    ].filter((d) => d.v !== 0);
+                    const candArmourProfile = getArmourPieceProfile(tpl);
+                    const deltas = (
+                      candArmourProfile
+                        ? [
+                            { k: 'DEF', v: swapDiff.def },
+                            { k: 'HP', v: swapDiff.hpBonus },
+                            { k: 'WARD', v: swapDiff.wardBonus },
+                            { k: 'RES', v: swapDiff.resBonus, s: '%' },
+                            { k: 'SPD', v: swapDiff.spd },
+                            { k: 'CRIT', v: swapDiff.crit, s: '%' },
+                            { k: 'ATK', v: swapDiff.atk },
+                            { k: 'MAG', v: swapDiff.mag },
+                          ]
+                        : [
+                            { k: 'ATK', v: swapDiff.atk },
+                            { k: 'MAG', v: swapDiff.mag },
+                            { k: 'DEF', v: swapDiff.def },
+                            { k: 'HP', v: swapDiff.hpBonus },
+                            { k: 'WARD', v: swapDiff.wardBonus },
+                            { k: 'RES', v: swapDiff.resBonus, s: '%' },
+                            { k: 'SPD', v: swapDiff.spd },
+                            { k: 'CRIT', v: swapDiff.crit, s: '%' },
+                          ]
+                    ).filter((d) => d.v !== 0);
 
                     return (
                       <div
@@ -1021,19 +1058,41 @@ export function LootVaultView({
                     ? computeSlotAwareEquipmentDiff(hero, tpl, previewTargetSlot, inst.instanceId)
                     : null;
 
+                  const armourProfile = getArmourPieceProfile(tpl);
                   const keyDeltas = swapDiff
-                    ? [
-                        { k: 'ATK', v: swapDiff.atk },
-                        { k: 'MAG', v: swapDiff.mag },
-                        { k: 'DEF', v: swapDiff.def },
-                        { k: 'SPD', v: swapDiff.spd },
-                        { k: 'CRIT', v: swapDiff.crit, suf: '%' },
-                        { k: 'CAP', v: swapDiff.resourceBonus },
-                      ].filter((d) => d.v !== 0)
+                    ? (armourProfile
+                        ? [
+                            { k: 'DEF', v: swapDiff.def },
+                            { k: 'HP', v: swapDiff.hpBonus },
+                            { k: 'WARD', v: swapDiff.wardBonus },
+                            { k: 'RES', v: swapDiff.resBonus, suf: '%' },
+                            { k: 'SPD', v: swapDiff.spd },
+                            { k: 'CRIT', v: swapDiff.crit, suf: '%' },
+                            { k: 'ATK', v: swapDiff.atk },
+                            { k: 'MAG', v: swapDiff.mag },
+                            { k: 'CAP', v: swapDiff.resourceBonus },
+                          ]
+                        : [
+                            { k: 'ATK', v: swapDiff.atk },
+                            { k: 'MAG', v: swapDiff.mag },
+                            { k: 'DEF', v: swapDiff.def },
+                            { k: 'HP', v: swapDiff.hpBonus },
+                            { k: 'WARD', v: swapDiff.wardBonus },
+                            { k: 'RES', v: swapDiff.resBonus, suf: '%' },
+                            { k: 'SPD', v: swapDiff.spd },
+                            { k: 'CRIT', v: swapDiff.crit, suf: '%' },
+                            { k: 'CAP', v: swapDiff.resourceBonus },
+                          ]
+                      ).filter((d) => d.v !== 0)
                     : [];
 
-                  const quickPrimaryStat =
-                    scaled.atk >= scaled.mag && scaled.atk > 0
+                  const quickPrimaryStat = armourProfile
+                    ? scaled.def > 0
+                      ? `DEF +${scaled.def}`
+                      : scaled.hpBonus > 0
+                        ? `HP +${scaled.hpBonus}`
+                        : null
+                    : scaled.atk >= scaled.mag && scaled.atk > 0
                       ? `ATK +${scaled.atk}`
                       : scaled.mag > 0
                         ? `MAG +${scaled.mag}`
@@ -1046,7 +1105,11 @@ export function LootVaultView({
 
                   const descriptorParts = [
                     `${style.label} (${scaled.rollPct}%)`,
-                    isWeapon ? `${isTwoHander ? '2H' : '1H'} Weapon` : tpl.slot,
+                    isWeapon
+                      ? `${isTwoHander ? '2H' : '1H'} Weapon`
+                      : armourProfile
+                        ? `${armourProfile.slotLabel} · ${armourProfile.sizeLabel}`
+                        : tpl.slot,
                     quickPrimaryStat,
                     topDelta ? `${topDelta.v > 0 ? '▲' : '▼'} ${topDelta.k} ${topDelta.v > 0 ? `+${topDelta.v}` : topDelta.v}${topDelta.suf ?? ''}` : null,
                   ].filter(Boolean);
@@ -1590,6 +1653,7 @@ export function LootVaultView({
         const isWeapon = tpl.slot === 'Weapon';
         const isTwoHander = isTwoHandedWeapon(tpl);
         const isOneHandWeapon = isWeapon && !isTwoHander && !isBowWeapon(tpl);
+        const modalArmourProfile = getArmourPieceProfile(tpl);
         const canEquipClass = isItemUsableByClass(tpl, hero.archetype, effectiveAscId);
         const classLabel = formatClassRestriction(tpl);
         const socketedRune =
@@ -1623,7 +1687,13 @@ export function LootVaultView({
                   </div>
                   <div className="min-w-0">
                     <p className={`text-xs font-mono ${style.textClass}`}>
-                      {style.label} ({scaled.rollPct}%) · {isWeapon ? `${isTwoHander ? '2H' : '1H'} Weapon` : tpl.slot} · {classLabel}
+                      {style.label} ({scaled.rollPct}%) ·{' '}
+                      {isWeapon
+                        ? `${isTwoHander ? '2H' : '1H'} Weapon`
+                        : modalArmourProfile
+                          ? `${modalArmourProfile.slotLabel} · ${modalArmourProfile.sizeLabel}`
+                          : tpl.slot}{' '}
+                      · {classLabel}
                     </p>
                     <h3 className={`text-lg font-bold leading-snug ${style.textClass}`}>{tpl.name}</h3>
                     <p className="text-xs text-[#9AA4B2] mt-0.5">{tpl.lore}</p>
@@ -1661,29 +1731,64 @@ export function LootVaultView({
               <div className="rounded-xl bg-[#0B0E14] border border-white/10 p-3 space-y-1.5">
                 <p className="text-[10px] font-mono uppercase tracking-wider text-[#9AA4B2]">
                   Scaled Attributes (Lv.{hero.level} · Tier {hero.tier})
+                  {modalArmourProfile ? ` · ${modalArmourProfile.sizeLabel} Armour` : ''}
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono tabular-nums text-[#E6E8EE]">
-                  {scaled.atk > 0 && <span>ATK +{scaled.atk}</span>}
-                  {scaled.mag > 0 && <span>MAG +{scaled.mag}</span>}
-                  {scaled.def > 0 && <span>DEF +{scaled.def}</span>}
-                  {scaled.spd > 0 && <span>SPD +{scaled.spd}</span>}
-                  {scaled.crit > 0 && <span>CRIT +{scaled.crit}%</span>}
-                  {scaled.hpBonus > 0 && <span className="text-[#8CE0B4]">HP +{scaled.hpBonus}</span>}
-                  {scaled.resourceBonus > 0 && <span className="text-teal-300">CAP +{scaled.resourceBonus}</span>}
-                  {scaled.wardBonus > 0 && <span className="text-[#7DD3FC]">WARD +{scaled.wardBonus}</span>}
-                  {scaled.resBonus > 0 && <span className="text-[#C084FC]">RES +{scaled.resBonus}%</span>}
-                  {scaled.viewDistanceBonusPct > 0 && <span className="text-amber-300">VIEW +{scaled.viewDistanceBonusPct}%</span>}
+                  {modalArmourProfile ? (
+                    <>
+                      {scaled.def > 0 && <span className="text-[#7DD3FC] font-semibold">DEF +{scaled.def}</span>}
+                      {scaled.hpBonus > 0 && <span className="text-[#8CE0B4]">HP +{scaled.hpBonus}</span>}
+                      {scaled.wardBonus > 0 && <span className="text-[#7DD3FC]">WARD +{scaled.wardBonus}</span>}
+                      {scaled.resBonus > 0 && <span className="text-[#C084FC]">RES +{scaled.resBonus}%</span>}
+                      {scaled.spd > 0 && <span>SPD +{scaled.spd}</span>}
+                      {scaled.crit > 0 && <span>CRIT +{scaled.crit}%</span>}
+                      {scaled.atk > 0 && <span className="text-[#CBD5E1]">ATK +{scaled.atk}</span>}
+                      {scaled.mag > 0 && <span className="text-[#CBD5E1]">MAG +{scaled.mag}</span>}
+                      {scaled.resourceBonus > 0 && <span className="text-teal-300">CAP +{scaled.resourceBonus}</span>}
+                      {scaled.viewDistanceBonusPct > 0 && <span className="text-amber-300">VIEW +{scaled.viewDistanceBonusPct}%</span>}
+                    </>
+                  ) : (
+                    <>
+                      {scaled.atk > 0 && <span>ATK +{scaled.atk}</span>}
+                      {scaled.mag > 0 && <span>MAG +{scaled.mag}</span>}
+                      {scaled.def > 0 && <span>DEF +{scaled.def}</span>}
+                      {scaled.spd > 0 && <span>SPD +{scaled.spd}</span>}
+                      {scaled.crit > 0 && <span>CRIT +{scaled.crit}%</span>}
+                      {scaled.hpBonus > 0 && <span className="text-[#8CE0B4]">HP +{scaled.hpBonus}</span>}
+                      {scaled.resourceBonus > 0 && <span className="text-teal-300">CAP +{scaled.resourceBonus}</span>}
+                      {scaled.wardBonus > 0 && <span className="text-[#7DD3FC]">WARD +{scaled.wardBonus}</span>}
+                      {scaled.resBonus > 0 && <span className="text-[#C084FC]">RES +{scaled.resBonus}%</span>}
+                      {scaled.viewDistanceBonusPct > 0 && <span className="text-amber-300">VIEW +{scaled.viewDistanceBonusPct}%</span>}
+                    </>
+                  )}
                 </div>
                 {!equippedSlot && (() => {
                   const modalDiff = computeSlotAwareEquipmentDiff(hero, tpl, tpl.slot, inst.instanceId);
-                  const deltas = [
-                    { k: 'ATK', v: modalDiff.atk },
-                    { k: 'MAG', v: modalDiff.mag },
-                    { k: 'DEF', v: modalDiff.def },
-                    { k: 'SPD', v: modalDiff.spd },
-                    { k: 'CRIT', v: modalDiff.crit, suf: '%' },
-                    { k: 'CAP', v: modalDiff.resourceBonus },
-                  ].filter((d) => d.v !== 0);
+                  const deltas = (
+                    modalArmourProfile
+                      ? [
+                          { k: 'DEF', v: modalDiff.def },
+                          { k: 'HP', v: modalDiff.hpBonus },
+                          { k: 'WARD', v: modalDiff.wardBonus },
+                          { k: 'RES', v: modalDiff.resBonus, suf: '%' },
+                          { k: 'SPD', v: modalDiff.spd },
+                          { k: 'CRIT', v: modalDiff.crit, suf: '%' },
+                          { k: 'ATK', v: modalDiff.atk },
+                          { k: 'MAG', v: modalDiff.mag },
+                          { k: 'CAP', v: modalDiff.resourceBonus },
+                        ]
+                      : [
+                          { k: 'ATK', v: modalDiff.atk },
+                          { k: 'MAG', v: modalDiff.mag },
+                          { k: 'DEF', v: modalDiff.def },
+                          { k: 'HP', v: modalDiff.hpBonus },
+                          { k: 'WARD', v: modalDiff.wardBonus },
+                          { k: 'RES', v: modalDiff.resBonus, suf: '%' },
+                          { k: 'SPD', v: modalDiff.spd },
+                          { k: 'CRIT', v: modalDiff.crit, suf: '%' },
+                          { k: 'CAP', v: modalDiff.resourceBonus },
+                        ]
+                  ).filter((d) => d.v !== 0);
                   if (deltas.length === 0) return null;
                   return (
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono tabular-nums pt-1.5 border-t border-white/10">
@@ -1862,39 +1967,56 @@ export function LootVaultView({
                     >
                       Salvage (+{salvageYield.goldValue}G)
                     </button>
-                    {canEquipClass &&
-                      !(isBerserkerAsc && isShieldEquipment(tpl)) &&
-                      !(isDreadnoughtAsc && tpl.slot === 'Off-Hand' && !isShieldEquipment(tpl)) &&
-                      !(tpl.slot === 'Off-Hand' && dualWieldInfo.isOffHandLockedByTwoHander) &&
-                      !(isBowEquipped && tpl.slot === 'Off-Hand' && !isQuiverOffHand(tpl)) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onAssignEquipmentSlot(tpl.slot, inst.instanceId);
-                            setInspectedTarget(null);
-                          }}
-                          className="min-h-[40px] px-4 py-2 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#0D1017] text-xs font-bold cursor-pointer"
-                        >
-                          {isOneHandWeapon || (isWeapon && canEquipTemplateInSlot(tpl, 'Off-Hand', effectiveAscId))
-                            ? 'Equip Main'
-                            : `Equip to ${tpl.slot}`}
-                        </button>
-                      )}
-                    {canEquipClass &&
-                      isWeapon &&
-                      !isDreadnoughtAsc &&
-                      canPairOffHandWithWeapon(equippedMap.Weapon?.template, tpl, effectiveAscId) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onAssignEquipmentSlot('Off-Hand', inst.instanceId);
-                            setInspectedTarget(null);
-                          }}
-                          className="min-h-[40px] px-4 py-2 rounded-lg bg-[#1D273B] hover:bg-[#273552] border border-sky-400/45 text-sky-200 text-xs font-bold cursor-pointer"
-                        >
-                          Equip Off-Hand
-                        </button>
-                      )}
+                    {(() => {
+                      const primaryBlockReason = getItemEquipBlockReason(
+                        tpl,
+                        tpl.slot,
+                        hero.archetype,
+                        effectiveAscId,
+                        equippedMap.Weapon?.template
+                      );
+                      const canEquipOffHandNow =
+                        canEquipClass &&
+                        isWeapon &&
+                        !isDreadnoughtAsc &&
+                        canPairOffHandWithWeapon(equippedMap.Weapon?.template, tpl, effectiveAscId);
+
+                      return (
+                        <>
+                          {!primaryBlockReason ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAssignEquipmentSlot(tpl.slot, inst.instanceId);
+                                setInspectedTarget(null);
+                              }}
+                              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#0D1017] text-xs font-bold cursor-pointer"
+                            >
+                              {isOneHandWeapon || (isWeapon && canEquipTemplateInSlot(tpl, 'Off-Hand', effectiveAscId))
+                                ? 'Equip Main'
+                                : `Equip to ${tpl.slot}`}
+                            </button>
+                          ) : (
+                            <span className="min-h-[40px] px-3 py-2 rounded-lg bg-[#1A202D] border border-rose-400/35 text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5">
+                              <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0" />
+                              {primaryBlockReason}
+                            </span>
+                          )}
+                          {canEquipOffHandNow && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAssignEquipmentSlot('Off-Hand', inst.instanceId);
+                                setInspectedTarget(null);
+                              }}
+                              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#1D273B] hover:bg-[#273552] border border-sky-400/45 text-sky-200 text-xs font-bold cursor-pointer"
+                            >
+                              Equip Off-Hand
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </>
                 )}
               </div>

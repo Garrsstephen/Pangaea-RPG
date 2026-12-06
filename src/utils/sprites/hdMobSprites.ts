@@ -18,7 +18,6 @@ import {
 } from './hdSpriteQueue';
 import {
   cropAndFinalizePixelSprite,
-  enforceHardAlphaAndCrispOutline,
   isEnclosedWhitePocket,
   isSpriteBackdropNeutral,
   stripWhiteHaloAndSnapAlpha,
@@ -541,6 +540,48 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
+    url: '/src/assets/images/asc_tier10_pack_a_1796596232619.jpg',
+    hasCaptions: false,
+    cols: 3,
+    rows: 2,
+    slots: [
+      'asc_warrior_dreadnought',
+      'asc_warrior_berserker',
+      'asc_warden_spirit',
+      'asc_mage_astral_omnimancer',
+      'asc_mage_shadow_weaver',
+      'asc_rogue_nightblade',
+    ],
+  },
+  {
+    url: '/src/assets/images/asc_tier10_pack_b_1796596233201.jpg',
+    hasCaptions: true,
+    cols: 3,
+    rows: 2,
+    slots: [
+      'asc_rogue_crimson_duelist',
+      'asc_shadowmancer_necro_sovereign',
+      'asc_shadowmancer_void_channeler',
+      'asc_monk_astral',
+      'asc_blood_mage_crimson_lord',
+      'asc_blood_mage_reaver',
+    ],
+  },
+  {
+    url: '/src/assets/images/store_exclusive_skins_sheet_1796598504952.jpg',
+    hasCaptions: false,
+    cols: 3,
+    rows: 2,
+    slots: [
+      'store_gilded_sovereign',
+      'store_astral_starknight',
+      'store_crimson_eclipse_warlord',
+      'store_celestial_archsage',
+      'store_obsidian_voidstrider',
+      'store_sunforged_valkyrie',
+    ],
+  },
+  {
     url: '/src/assets/images/immortals_gods_a_sheet_1796430648601.jpg',
     hasCaptions: false,
     cols: 3,
@@ -711,27 +752,9 @@ const WARDEN_DRUID_MORPH_SLOT_INDEX: Record<string, number> = {
   asc_warden_druid_storm_eagle: 3,
 };
 
-const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>([
-  // Warden Spirit (distinct unused primal spirit silhouette + Spectral Stag aura)
-  ['asc_warden_spirit', { id: 'asc_warden_spirit', baseSprite: 'warden_t9_primordial_druid_orig', palette: { G: '#10B981', C: '#22D3EE', L: '#A7F3D0' } }],
-  // Warrior
-  ['asc_warrior_dreadnought', { id: 'asc_warrior_dreadnought', baseSprite: 'warrior_t8_paladin_asc_base', palette: { G: '#F59E0B', Y: '#FDE047', D: '#334155' } }],
-  ['asc_warrior_berserker', { id: 'asc_warrior_berserker', baseSprite: 'warrior_t7_berserker', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
-  // Mage / Omnimancer
-  ['asc_mage_astral_omnimancer', { id: 'asc_mage_astral_omnimancer', baseSprite: 'mage_t10_pangaean_asc_base', palette: { V: '#A855F7', G: '#FBBF24', C: '#C084FC' } }],
-  ['asc_mage_shadow_weaver', { id: 'asc_mage_shadow_weaver', baseSprite: 'mage_t8_calamity_orig', palette: { I: '#6366F1', T: '#2DD4BF', C: '#A5B4FC' } }],
-  // Rogue
-  ['asc_rogue_nightblade', { id: 'asc_rogue_nightblade', baseSprite: 'rogue_t6_shinobi', palette: { V: '#8B5CF6', L: '#84CC16', C: '#A78BFA' } }],
-  ['asc_rogue_crimson_duelist', { id: 'asc_rogue_crimson_duelist', baseSprite: 'rogue_t7_corsair', palette: { R: '#E11D48', P: '#FB7185', G: '#FDE047' } }],
-  // Shadowmancer
-  ['asc_shadowmancer_necro_sovereign', { id: 'asc_shadowmancer_necro_sovereign', baseSprite: 'shadowmancer_t8_nether_sovereign', palette: { C: '#67E8F9', S: '#CBD5E1', D: '#1E293B' } }],
-  ['asc_shadowmancer_void_channeler', { id: 'asc_shadowmancer_void_channeler', baseSprite: 'mage_t9_celestial_orig', palette: { I: '#7C3AED', C: '#E879F9', D: '#1E1B4B' } }],
-  // Monk
-  ['asc_monk_astral', { id: 'asc_monk_astral', baseSprite: 'monk_t9_astral_bodhisattva_asc_base', palette: { C: '#22D3EE', B: '#38BDF8', W: '#E0F2FE' } }],
-  // Blood Mage
-  ['asc_blood_mage_crimson_lord', { id: 'asc_blood_mage_crimson_lord', baseSprite: 'blood_mage_t10_nosferatu_archon_asc_base', palette: { R: '#DC2626', G: '#FBBF24', P: '#F43F5E' } }],
-  ['asc_blood_mage_reaver', { id: 'asc_blood_mage_reaver', baseSprite: 'blood_mage_t9_revenant_lord', palette: { R: '#EF4444', O: '#F97316', Y: '#FDE047' } }],
-]);
+// All 16 Tier 10 Class Ascensions now use bespoke 64-bit pixel-art sprites directly
+// (asc_tier10_pack_a, asc_tier10_pack_b, warden_druid_morphs_sheet, and dedicated hdHeroSprites entries).
+const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>();
 
 const slicedSheetCache = new Map<string, HTMLCanvasElement[]>();
 const variantCanvasCache = new Map<string, HTMLCanvasElement>();
@@ -1180,7 +1203,7 @@ function processCellCutout(
   // 5. Nearest-neighbor crop & center into a razor-sharp 256x256 canvas with 1px dark ink outline
   const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 256, 0.05, {
     alphaThreshold: 200,
-    outlineHex: '#11131B',
+    outlineHex: '#090d16',
     reinforceDarkOutline: true,
     pruneStrayDust: true,
   });
@@ -1574,53 +1597,6 @@ function getBaseCellCanvas(slotRef: SheetSlotRef): HTMLCanvasElement | null {
 
 const shadowmancerGreyCache = new Map<string, HTMLCanvasElement>();
 
-function tintSpectralCompanion(src: HTMLCanvasElement, tintRgb: [number, number, number]): HTMLCanvasElement {
-  const out = document.createElement('canvas');
-  out.width = src.width;
-  out.height = src.height;
-  const ctx = out.getContext('2d');
-  if (!ctx) return src;
-  ctx.drawImage(src, 0, 0);
-  const img = ctx.getImageData(0, 0, out.width, out.height);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] < 24) continue;
-    const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
-    d[i] = Math.min(255, Math.round(tintRgb[0] * (0.45 + lum * 0.72)));
-    d[i + 1] = Math.min(255, Math.round(tintRgb[1] * (0.45 + lum * 0.72)));
-    d[i + 2] = Math.min(255, Math.round(tintRgb[2] * (0.45 + lum * 0.72)));
-    d[i + 3] = Math.round(d[i + 3] * 0.84);
-  }
-  ctx.putImageData(img, 0, 0);
-  return out;
-}
-
-function buildCompositeAscensionCanvas(
-  primaryCanvas: HTMLCanvasElement,
-  companionCanvas: HTMLCanvasElement,
-  companionTint: [number, number, number]
-): HTMLCanvasElement {
-  const out = document.createElement('canvas');
-  out.width = 256;
-  out.height = 256;
-  const ctx = out.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return primaryCanvas;
-  ctx.imageSmoothingEnabled = false;
-  const spectral = tintSpectralCompanion(companionCanvas, companionTint);
-  // Draw luminous spectral companion behind-left, primary Ascendant hero cleanly centered-right with clean padding
-  ctx.drawImage(spectral, 6, 36, 138, 138);
-  ctx.drawImage(primaryCanvas, 56, 20, 192, 192);
-  if (spectral !== companionCanvas) {
-    disposeCanvas(spectral);
-  }
-  return enforceHardAlphaAndCrispOutline(out, {
-    alphaThreshold: 200,
-    outlineHex: '#11131B',
-    reinforceDarkOutline: false,
-    pruneStrayDust: true,
-  });
-}
-
 export function getHdMobOrBossCanvas(rawKey: string): HTMLCanvasElement | null {
   const key = rawKey === 'warrior' ? 'warrior_t1_conscript' : rawKey;
   if (key in WARDEN_DRUID_MORPH_SLOT_INDEX) {
@@ -1644,39 +1620,6 @@ export function getHdMobOrBossCanvas(rawKey: string): HTMLCanvasElement | null {
 
   const cachedVariant = variantCanvasCache.get(key);
   if (cachedVariant) return cachedVariant;
-
-  if (key === 'asc_warden_spirit') {
-    const heroSlot = BASE_KEY_TO_SLOT.get('warden_t10_gaia_avatar');
-    const stagSlot = BASE_KEY_TO_SLOT.get('summon_world_tree_stag');
-    if (!heroSlot || !stagSlot) return null;
-    const heroCanvas = getBaseCellCanvas(heroSlot);
-    const stagCanvas = getBaseCellCanvas(stagSlot);
-    if (!heroCanvas || !stagCanvas) return null;
-    const ascDef = ASCENSION_HD_VARIANTS.get(key)!;
-    const recoloredHero = buildVariantCanvas(heroCanvas, ascDef);
-    const composite = buildCompositeAscensionCanvas(recoloredHero, stagCanvas, [52, 235, 200]);
-    const enhanced = enhanceAscensionCanvas(composite, key);
-    if (recoloredHero !== heroCanvas) disposeCanvas(recoloredHero);
-    if (composite !== enhanced) disposeCanvas(composite);
-    variantCanvasCache.set(key, enhanced);
-    return enhanced;
-  }
-
-  if (key === 'asc_shadowmancer_necro_sovereign') {
-    const heroSlot = BASE_KEY_TO_SLOT.get('shadowmancer_t8_nether_sovereign');
-    const ghostSlot = BASE_KEY_TO_SLOT.get('ghost_spectral_knight');
-    if (!heroSlot || !ghostSlot) return null;
-    const heroCanvas = getBaseCellCanvas(heroSlot);
-    const ghostCanvas = getBaseCellCanvas(ghostSlot);
-    if (!heroCanvas || !ghostCanvas) return null;
-    const greyHero = recolorShadowmancerHighlightsToGrey(heroCanvas);
-    const composite = buildCompositeAscensionCanvas(greyHero, ghostCanvas, [148, 226, 235]);
-    const enhanced = enhanceAscensionCanvas(composite, key);
-    if (greyHero !== heroCanvas) disposeCanvas(greyHero);
-    if (composite !== enhanced) disposeCanvas(composite);
-    variantCanvasCache.set(key, enhanced);
-    return enhanced;
-  }
 
   const expanded: HdVariantSeed | undefined =
     EXPANDED_MOB_BY_ID.get(key) ??

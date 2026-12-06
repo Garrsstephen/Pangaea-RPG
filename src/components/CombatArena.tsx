@@ -213,6 +213,7 @@ import {
   scaleRaidBossForTier,
 } from '../data/raidData';
 import {
+  BossUltimateMaxHpPct,
   DamagePushUltimateState,
   IMMORTAL_ENCOUNTERS,
   ImmortalEncounterDef,
@@ -222,9 +223,11 @@ import {
   computeDamagePushEscalation,
   createInitialDamagePushUltimateState,
   formatCompactDamagePushValue,
+  getBossUltimateSeverityMeta,
   getImmortalRotationSkill,
   isImmortalEnemyId,
   resolveImmortalSealPhase,
+  rollBossUltimateMaxHpPct,
   rollDamagePushUltimateMaxHpPct,
   rollNextDamagePushUltimateThresholds,
 } from '../data/realmImmortalData';
@@ -2688,28 +2691,20 @@ export function CombatArena({
     }
   };
 
-  // Mechanic-Driven Raid & Realm Immortal Boss State:
-  // 1) 1-turn Heavy Telegraph warning, 2) Stun DR -> Unstoppable (3T), 3) Immortal 5-turn Enrage & 70%/35% Seal Phases
-  const [bossTelegraphState, setBossTelegraphState] = useState<{
+  // Mechanic-Driven Dungeon Boss, Raid & Realm Immortal Boss State:
+  // 1) 1-turn Stepped Max HP Ultimate Telegraph warning (50%..1000% rolled on charge), 2) Stun DR -> Unstoppable (3T), 3) Immortal Enrage & 70%/35% Seal Phases
+  type BossTelegraphPayload = {
     skillName: string;
     element: ElementType;
     warningText: string;
     turnIssued: number;
-  } | null>(null);
-  const bossTelegraphRef = useRef<{
-    skillName: string;
-    element: ElementType;
-    warningText: string;
-    turnIssued: number;
-  } | null>(null);
-  const syncBossTelegraph = (
-    next: {
-      skillName: string;
-      element: ElementType;
-      warningText: string;
-      turnIssued: number;
-    } | null
-  ) => {
+    ultimateMaxHpPct: BossUltimateMaxHpPct;
+    isDamagePushUltimate?: boolean;
+    triggerDesc?: string;
+  };
+  const [bossTelegraphState, setBossTelegraphState] = useState<BossTelegraphPayload | null>(null);
+  const bossTelegraphRef = useRef<BossTelegraphPayload | null>(null);
+  const syncBossTelegraph = (next: BossTelegraphPayload | null) => {
     bossTelegraphRef.current = next;
     setBossTelegraphState(next);
   };
@@ -3146,9 +3141,11 @@ export function CombatArena({
   const [eightLimbHyperPrimed, setEightLimbHyperPrimed] = useState(false);
   const eightLimbHyperPrimedRef = useRef(false);
 
-  // Ascension Combat State (Astral Omnimancer Triad, Nightblade Decoys, Reaver Gauge, Status Immunity)
+  // Ascension Combat State (Astral Omnimancer 3-Slot Triad, Nightblade Decoys, Reaver Gauge, Status Immunity)
   const [astralTriadElements, setAstralTriadElements] = useState<ElementType[]>([]);
   const astralTriadElementsRef = useRef<ElementType[]>([]);
+  const [astralTriadChargedDisplay, setAstralTriadChargedDisplay] = useState<ElementType[] | null>(null);
+  const astralTriadFlashTimerRef = useRef<number | null>(null);
   const [shadowDecoys, setShadowDecoys] = useState<number>(0);
   const shadowDecoysRef = useRef<number>(0);
   const [reaveCharge, setReaveCharge] = useState<number>(0);
@@ -4201,6 +4198,39 @@ export function CombatArena({
   } | null>(null);
   const lastHandledGuestActionIdRef = useRef<string | null>(null);
   const lastAppliedSyncKeyRef = useRef<string | null>(null);
+
+  const issueBossUltimateTelegraph = (args: {
+    skillName: string;
+    element: ElementType;
+    turnIssued: number;
+    isDamagePushUltimate?: boolean;
+    triggerDesc?: string;
+    customPrefix?: string;
+  }): BossUltimateMaxHpPct => {
+    const rolledPct = args.isDamagePushUltimate
+      ? rollDamagePushUltimateMaxHpPct()
+      : rollBossUltimateMaxHpPct();
+    const sev = getBossUltimateSeverityMeta(rolledPct);
+    const prefix = args.customPrefix ? `${args.customPrefix} · ` : '';
+    const warningText = `⚠️ ${prefix}CHARGING ULTIMATE — ${rolledPct}% MAX HP (${args.skillName}): ${sev.severityLabel} strike next turn — Interrupt/Stagger, raise Guard + Ward Spell, or Debuff Boss!`;
+    syncBossTelegraph({
+      skillName: args.skillName,
+      element: args.element,
+      warningText,
+      turnIssued: args.turnIssued,
+      ultimateMaxHpPct: rolledPct,
+      isDamagePushUltimate: args.isDamagePushUltimate,
+      triggerDesc: args.triggerDesc,
+    });
+    combatAudio.playUltimateCharge(rolledPct);
+    spawnPopup('enemy', `⚠ CHARGING ULTIMATE — ${rolledPct}% MAX HP!`, sev.accentHex);
+    appendLog({
+      kind: 'enemy',
+      action: `Ultimate Charging · ${rolledPct}% Max HP (${sev.severityLabel})`,
+      detail: warningText,
+    });
+    return rolledPct;
+  };
 
   const buildHostHeroSnapshot = (overrides?: Partial<CoopCombatUnitSnapshot>): CoopCombatUnitSnapshot => {
     const hp = Math.max(0, overrides?.hp ?? heroHpRef.current);
@@ -5359,13 +5389,14 @@ export function CombatArena({
       }
     }
     if (bossTelegraphState) {
+      const ultSev = getBossUltimateSeverityMeta(bossTelegraphState.ultimateMaxHpPct);
       buffs.push({
         id: 'enemy_telegraph_charge',
         polarity: 'buff',
         isPermanent: false,
-        symbolText: 'CHG',
-        badgeText: `CHARGING · ${bossTelegraphState.skillName}`,
-        tooltip: `${bossTelegraphState.warningText} (Guard, raise Ward ≥15% Max HP, or Stagger/Stun to counter!)`,
+        symbolText: `ULT ${bossTelegraphState.ultimateMaxHpPct}%`,
+        badgeText: `⚠ CHARGING ULTIMATE — ${bossTelegraphState.ultimateMaxHpPct}% MAX HP`,
+        tooltip: `${bossTelegraphState.warningText} [${ultSev.severityLabel} Tier · Active Guard, Ward Spells, active Ward Barrier, Boss Debuffs, or Stagger/Stun counter this Ultimate.]`,
       });
     }
     if (activeBossEnrageStacks > 0) {
@@ -5670,11 +5701,11 @@ export function CombatArena({
               const heavyPreview = getImmortalRotationSkill(immortalDef, 3, {
                 isDamagePush: isInfiniteHpBoss,
               });
-              syncBossTelegraph({
+              issueBossUltimateTelegraph({
                 skillName: heavyPreview.skill.name,
                 element: heavyPreview.skill.element,
-                warningText: `PHASE III CHARGE: ${immortalDef.name} is channeling ${heavyPreview.skill.name}!`,
                 turnIssued: turnNumberRef.current,
+                customPrefix: 'PHASE III OVERDRIVE',
               });
             }
             appendLog({
@@ -5704,6 +5735,7 @@ export function CombatArena({
             syncEnemySummons([]);
           }
           setEnemyHp(yieldFloor);
+          combatAudio.playStandardRealmYield();
           spawnPopup('enemy', 'BESTED! (1% HP)', '#FDE047', { kind: 'info' });
           scheduleVictoryAfterAnimation(
             `${immortalDef.name} yields at 1% HP — acknowledging your mastery of ${immortalDef.realmName}!`,
@@ -5862,13 +5894,11 @@ export function CombatArena({
       combatAudio.playBossPhaseTelegraph(false);
       const isPhase3Shift = phaseTriggered.thresholdPct <= 35;
       if (isPhase3Shift && !bossTelegraphRef.current && raidDef.skills[2]) {
-        syncBossTelegraph({
+        issueBossUltimateTelegraph({
           skillName: raidDef.skills[2].name,
           element: raidDef.skills[2].element,
-          warningText:
-            raidDef.skills[2].telegraphWarning ??
-            `PHASE III CHARGE: ${enemyTemplate.name} is channeling ${raidDef.skills[2].name}!`,
           turnIssued: turnNumberRef.current,
+          customPrefix: 'PHASE III OVERDRIVE',
         });
       }
       spawnPopup(
@@ -6304,34 +6334,37 @@ export function CombatArena({
         detail: `${hero.name}'s ${STATUS_EFFECT_CATALOG[id].label} shatters ${enemyTemplate.name}'s ${brokenLabel}!`,
       });
     }
-    // Advance Raid/Immortal Stun DR and interrupt any active Telegraphed Heavy Charge!
-    if (id === 'stunned' && isBossWithRaidMechanics) {
+    // Interrupt any active Ultimate Charge on Dungeon Bosses, Raid Bosses, or Realm Gods!
+    if (id === 'stunned' && (isBossWithRaidMechanics || enemyTemplate.isBoss)) {
       if (bossTelegraphRef.current) {
         const interruptedName = bossTelegraphRef.current.skillName;
+        const interruptedPct = bossTelegraphRef.current.ultimateMaxHpPct;
         syncBossTelegraph(null);
-        spawnPopup('enemy', 'TELEGRAPH INTERRUPTED!', '#38BDF8', { kind: 'synergy' });
+        spawnPopup('enemy', `ULTIMATE INTERRUPTED (${interruptedPct}%)!`, '#38BDF8', { kind: 'synergy' });
         appendLog({
           kind: 'synergy',
-          action: 'Heavy Telegraph Interrupted',
-          detail: `${hero.name} staggers ${enemyTemplate.name}, interrupting its charged ${interruptedName}!`,
+          action: `Ultimate Interrupted (${interruptedPct}% Max HP Cancelled)`,
+          detail: `${hero.name} staggers ${enemyTemplate.name}, interrupting its charged ${interruptedName} (${interruptedPct}% Max HP Ultimate cancelled)!`,
         });
       }
-      const nextDR = bossStunDRStacksRef.current + 1;
-      if (nextDR >= 2) {
-        syncBossStunDRStacks(2);
-        syncBossUnstoppableTurns(RAID_STUN_UNSTOPPABLE_TURNS);
-        spawnPopup('enemy', `STUNNED 1T -> UNSTOPPABLE (${RAID_STUN_UNSTOPPABLE_TURNS}T)`, '#F59E0B', {
-          kind: 'status',
-        });
-        appendLog({
-          kind: 'status',
-          action: 'Boss Stun Diminishing Returns',
-          detail: `${enemyTemplate.name} is staggered for 1T and then becomes UNSTOPPABLE for ${RAID_STUN_UNSTOPPABLE_TURNS} turns (immune to Stuns & Turn-Skips).`,
-        });
-      } else {
-        syncBossStunDRStacks(nextDR);
+      if (isBossWithRaidMechanics) {
+        const nextDR = bossStunDRStacksRef.current + 1;
+        if (nextDR >= 2) {
+          syncBossStunDRStacks(2);
+          syncBossUnstoppableTurns(RAID_STUN_UNSTOPPABLE_TURNS);
+          spawnPopup('enemy', `STUNNED 1T -> UNSTOPPABLE (${RAID_STUN_UNSTOPPABLE_TURNS}T)`, '#F59E0B', {
+            kind: 'status',
+          });
+          appendLog({
+            kind: 'status',
+            action: 'Boss Stun Diminishing Returns',
+            detail: `${enemyTemplate.name} is staggered for 1T and then becomes UNSTOPPABLE for ${RAID_STUN_UNSTOPPABLE_TURNS} turns (immune to Stuns & Turn-Skips).`,
+          });
+        } else {
+          syncBossStunDRStacks(nextDR);
+        }
+        return upsertActiveStatus(list, id, hero.level, 1);
       }
-      return upsertActiveStatus(list, id, hero.level, 1);
     }
     const durBonus =
       id !== 'stunned'
@@ -8562,9 +8595,9 @@ export function CombatArena({
           }
         }
 
-        // Deterministic 3-Skill Boss Rotation Telegraph Cycle (1-turn charge warning before Slot 2 Heavy)
-        // + Dynamic Imminent Ultimate warning in uncapped Damage-Push Trials
-        if (isBossWithRaidMechanics && !defeatResolvedRef.current && !victoryResolvedRef.current) {
+        // Stepped Random % Max HP Ultimate Charge Cycle (50%..1000% Max HP):
+        // Rolls and locks a stepped threshold 1 turn before unleashing across Dungeon Bosses, Raid Bosses, Realm Gods, and Damage-Push Trials.
+        if ((isBossWithRaidMechanics || enemyTemplate.isBoss) && !defeatResolvedRef.current && !victoryResolvedRef.current) {
           const nextTurnNum = turnNumber + 1;
           const curUlt = damagePushUltRef.current;
           const damagePushUltImminent =
@@ -8572,43 +8605,29 @@ export function CombatArena({
             (curUlt.turnsSinceLastUlt + 1 >= curUlt.nextTurnThreshold ||
               curUlt.damageSinceLastUlt >= curUlt.nextDamageThreshold * 0.85);
           if (damagePushUltImminent) {
-            const ultSkill = immortalDef?.skills[2] ?? raidDef?.skills[2];
-            const ultName = ultSkill?.name ?? `${enemyTemplate.name}'s Realm Ultimate`;
-            const ultEl = ultSkill?.element ?? enemyTemplate.signatureSkill.element;
-            const warning = `⚠ REALM ULTIMATE IMMINENT (${ultName}): 50%–100% Max HP strike approaching — raise Ward, Guard, or Heal!`;
-            syncBossTelegraph({
-              skillName: `${ultName} (50–100% MAX HP ULT)`,
-              element: ultEl,
-              warningText: warning,
-              turnIssued: turnNumber,
-            });
-            combatAudio.playBossPhaseTelegraph(true);
-            spawnPopup('enemy', `⚠ ULTIMATE IMMINENT!`, '#EF4444');
-            appendLog({
-              kind: 'enemy',
-              action: `Realm Ultimate Warning · ${ultName}`,
-              detail: warning,
-            });
+            if (!bossTelegraphRef.current?.isDamagePushUltimate) {
+              const ultSkill = immortalDef?.skills[2] ?? raidDef?.skills[2];
+              const ultName = ultSkill?.name ?? `${enemyTemplate.name}'s Realm Ultimate`;
+              const ultEl = ultSkill?.element ?? enemyTemplate.signatureSkill.element;
+              issueBossUltimateTelegraph({
+                skillName: ultName,
+                element: ultEl,
+                turnIssued: turnNumber,
+                isDamagePushUltimate: true,
+              });
+            }
           } else if (immortalDef) {
             const nextRot = getImmortalRotationSkill(immortalDef, nextTurnNum, {
               isDamagePush: isInfiniteHpBoss,
             });
-            if (nextRot.isTelegraphedHeavy) {
-              const warning =
-                nextRot.skill.telegraphWarning ??
-                `⚠ CHARGING ${nextRot.skill.name} — Guard, raise Ward (≥15% Max HP), or Stagger/Stun next turn!`;
-              syncBossTelegraph({
-                skillName: nextRot.skill.name,
-                element: nextRot.skill.element,
-                warningText: warning,
-                turnIssued: turnNumber,
-              });
-              spawnPopup('enemy', `⚠ CHARGING: ${nextRot.skill.name.toUpperCase()}!`, '#F59E0B');
-              appendLog({
-                kind: 'enemy',
-                action: `Telegraph Warning · ${nextRot.skill.name}`,
-                detail: warning,
-              });
+            if (nextRot.isTelegraphedHeavy && !nextRot.skill.isEnrageWipe) {
+              if (!bossTelegraphRef.current || bossTelegraphRef.current.turnIssued < turnNumber) {
+                issueBossUltimateTelegraph({
+                  skillName: nextRot.skill.name,
+                  element: nextRot.skill.element,
+                  turnIssued: turnNumber,
+                });
+              }
             } else if (bossTelegraphRef.current && bossTelegraphRef.current.turnIssued < turnNumber) {
               syncBossTelegraph(null);
             }
@@ -8616,21 +8635,27 @@ export function CombatArena({
             const nextSlotIdx = (nextTurnNum - 1) % raidDef.skills.length;
             const nextSkill = raidDef.skills[nextSlotIdx];
             if (nextSkill?.isTelegraphedHeavy || nextSlotIdx === 2) {
-              const warning =
-                nextSkill.telegraphWarning ??
-                `⚠ CHARGING ${nextSkill.name} — Guard, raise Ward (≥15% Max HP), or Stagger/Stun next turn!`;
-              syncBossTelegraph({
-                skillName: nextSkill.name,
-                element: nextSkill.element,
-                warningText: warning,
-                turnIssued: turnNumber,
-              });
-              spawnPopup('enemy', `⚠ CHARGING: ${nextSkill.name.toUpperCase()}!`, '#F59E0B');
-              appendLog({
-                kind: 'enemy',
-                action: `Telegraph Warning · ${nextSkill.name}`,
-                detail: warning,
-              });
+              if (!bossTelegraphRef.current || bossTelegraphRef.current.turnIssued < turnNumber) {
+                issueBossUltimateTelegraph({
+                  skillName: nextSkill.name,
+                  element: nextSkill.element,
+                  turnIssued: turnNumber,
+                });
+              }
+            } else if (bossTelegraphRef.current && bossTelegraphRef.current.turnIssued < turnNumber) {
+              syncBossTelegraph(null);
+            }
+          } else if (enemyTemplate.isBoss) {
+            // Standard Dungeon Bosses charge a Stepped % Max HP Ultimate every 3rd turn (Turn 2 -> unleashes Turn 3, Turn 5 -> Turn 6, etc.)
+            if (nextTurnNum % 3 === 0) {
+              const bossSig = bestiaryEntry?.signatureSkill ?? enemyTemplate.signatureSkill;
+              if (!bossTelegraphRef.current || bossTelegraphRef.current.turnIssued < turnNumber) {
+                issueBossUltimateTelegraph({
+                  skillName: bossSig.name,
+                  element: bossSig.element,
+                  turnIssued: turnNumber,
+                });
+              }
             } else if (bossTelegraphRef.current && bossTelegraphRef.current.turnIssued < turnNumber) {
               syncBossTelegraph(null);
             }
@@ -9517,25 +9542,32 @@ export function CombatArena({
       const immortalSkillSpec: ImmortalSkillSpec | null = immortalRotInfo?.skill ?? null;
       const isImmortalEnrageWipeTurn = Boolean(!isInfiniteHpBoss && immortalSkillSpec?.isEnrageWipe);
 
+      // Capture any locked 1-turn Stepped Ultimate Telegraph issued on an earlier turn
+      const lockedTelegraph =
+        bossTelegraphRef.current && bossTelegraphRef.current.turnIssued < turnNumber
+          ? bossTelegraphRef.current
+          : null;
+
       // Uncapped Damage-Push Trial Dynamic Ultimate Trigger:
       // Fires once every 3–14 boss turns OR once 100k–30M damage is inflicted since the last ultimate,
-      // unleashing a 50%–100% Max HP Realm Ultimate!
+      // rolling a stepped Max HP threshold (50%..1000%) with a guaranteed 1-turn charge warning!
       let isDamagePushUltimateTurn = false;
-      let damagePushUltHpPct = 0;
+      let damagePushUltHpPct: BossUltimateMaxHpPct | 0 = 0;
       let damagePushUltTriggerDesc = '';
       if (isInfiniteHpBoss) {
         const curUlt = damagePushUltRef.current;
         const nextTurnsSince = curUlt.turnsSinceLastUlt + 1;
         const triggeredByDamage = curUlt.damageSinceLastUlt >= curUlt.nextDamageThreshold;
         const triggeredByTurns = nextTurnsSince >= curUlt.nextTurnThreshold;
-        if (triggeredByDamage || triggeredByTurns) {
+        if (lockedTelegraph?.isDamagePushUltimate) {
           isDamagePushUltimateTurn = true;
-          damagePushUltHpPct = rollDamagePushUltimateMaxHpPct();
+          damagePushUltHpPct = lockedTelegraph.ultimateMaxHpPct;
           const reason: 'damage' | 'turns' = triggeredByDamage ? 'damage' : 'turns';
           damagePushUltTriggerDesc =
-            reason === 'damage'
+            lockedTelegraph.triggerDesc ??
+            (reason === 'damage'
               ? `${formatCompactDamagePushValue(curUlt.damageSinceLastUlt)} / ${formatCompactDamagePushValue(curUlt.nextDamageThreshold)} DMG threshold`
-              : `${nextTurnsSince}/${curUlt.nextTurnThreshold} boss turns`;
+              : `${nextTurnsSince}/${curUlt.nextTurnThreshold} boss turns`);
           const nextThresholds = rollNextDamagePushUltimateThresholds();
           syncDamagePushUlt({
             turnsSinceLastUlt: 0,
@@ -9546,6 +9578,25 @@ export function CombatArena({
             lastTriggerReason: reason,
             lastHpPctRolled: damagePushUltHpPct,
           });
+        } else if (triggeredByDamage || triggeredByTurns) {
+          // Sudden burst crossed the threshold before an end-of-turn charge — lock in a 1-turn charge warning now so the player can react!
+          const reason: 'damage' | 'turns' = triggeredByDamage ? 'damage' : 'turns';
+          const burstDesc =
+            reason === 'damage'
+              ? `${formatCompactDamagePushValue(curUlt.damageSinceLastUlt)} / ${formatCompactDamagePushValue(curUlt.nextDamageThreshold)} DMG threshold`
+              : `${nextTurnsSince}/${curUlt.nextTurnThreshold} boss turns`;
+          const ultSkill = immortalDef?.skills[2] ?? raidDef?.skills[2];
+          issueBossUltimateTelegraph({
+            skillName: ultSkill?.name ?? `${enemyTemplate.name}'s Realm Ultimate`,
+            element: ultSkill?.element ?? enemyTemplate.signatureSkill.element,
+            turnIssued: turnNumber,
+            isDamagePushUltimate: true,
+            triggerDesc: burstDesc,
+          });
+          syncDamagePushUlt({
+            ...curUlt,
+            turnsSinceLastUlt: nextTurnsSince,
+          });
         } else {
           syncDamagePushUlt({
             ...curUlt,
@@ -9554,8 +9605,19 @@ export function CombatArena({
         }
       }
 
+      // Standard Dungeon Boss, Raid Boss, and Realm God Stepped % Max HP Ultimate (unleashed when lockedTelegraph wasn't interrupted!)
+      const isSteppedBossUltimateTurn = Boolean(
+        !isDamagePushUltimateTurn && !isImmortalEnrageWipeTurn && lockedTelegraph
+      );
+      const isBossUltimateStrikeTurn = isDamagePushUltimateTurn || isSteppedBossUltimateTurn;
+      const activeUltMaxHpPct: BossUltimateMaxHpPct | 0 = isDamagePushUltimateTurn
+        ? damagePushUltHpPct
+        : isSteppedBossUltimateTurn && lockedTelegraph
+          ? lockedTelegraph.ultimateMaxHpPct
+          : 0;
+
       const isSpecial =
-        isDamagePushUltimateTurn ||
+        isBossUltimateStrikeTurn ||
         Boolean(immortalSkillSpec) ||
         isRaidEncounter ||
         isHippocampus ||
@@ -9578,24 +9640,23 @@ export function CombatArena({
         : null;
       let raidRotationSkill: RaidSkillSpec | null = null;
       if (isRaidEncounter && !immortalDef && raidDef && raidDef.skills.length > 0 && !isCaerBannog) {
-        // Deterministic 3-skill boss rotation (Slot 0 -> Slot 1 + Charge -> Slot 2 Telegraphed Heavy)
+        // Deterministic 3-skill boss rotation (Slot 0 -> Slot 1 + Charge -> Slot 2 Stepped Ultimate)
         raidRotationSkill = raidDef.skills[(turnNumber - 1) % raidDef.skills.length];
       }
       const isTelegraphedHeavyTurn = Boolean(
-        !isDamagePushUltimateTurn &&
+        !isBossUltimateStrikeTurn &&
           ((immortalRotInfo?.isTelegraphedHeavy && !isImmortalEnrageWipeTurn) ||
-            raidRotationSkill?.isTelegraphedHeavy ||
-            (bossTelegraphRef.current && bossTelegraphRef.current.turnIssued < turnNumber))
+            raidRotationSkill?.isTelegraphedHeavy)
       );
-      if ((isTelegraphedHeavyTurn || isDamagePushUltimateTurn) && bossTelegraphRef.current) {
+      if ((isTelegraphedHeavyTurn || isBossUltimateStrikeTurn) && lockedTelegraph) {
         syncBossTelegraph(null);
       }
       const damagePushUltSkillBase = isDamagePushUltimateTurn
         ? (immortalDef?.skills[2] ?? raidDef?.skills[2] ?? bestiaryEntry?.signatureSkill ?? enemyTemplate.signatureSkill)
         : null;
-      const activeSigSkill = isDamagePushUltimateTurn && damagePushUltSkillBase
+      const baseResolvedSigSkill = isDamagePushUltimateTurn && damagePushUltSkillBase
         ? {
-            name: `${damagePushUltSkillBase.name} [REALM ULTIMATE · ${damagePushUltHpPct}% MAX HP]`,
+            name: `${damagePushUltSkillBase.name} [ULTIMATE · ${activeUltMaxHpPct}% MAX HP]`,
             element: damagePushUltSkillBase.element,
             multiplier: 1.0,
             appliesStatus: damagePushUltSkillBase.appliesStatus,
@@ -9619,9 +9680,17 @@ export function CombatArena({
                 : raidRotationSkill
                   ? raidRotationSkill
                   : (bestiaryEntry?.signatureSkill ?? enemyTemplate.signatureSkill);
+      const activeSigSkill =
+        isSteppedBossUltimateTurn && activeUltMaxHpPct > 0
+          ? {
+              ...baseResolvedSigSkill,
+              name: `${lockedTelegraph?.skillName ?? baseResolvedSigSkill.name} [ULTIMATE · ${activeUltMaxHpPct}% MAX HP]`,
+              element: lockedTelegraph?.element ?? baseResolvedSigSkill.element,
+            }
+          : baseResolvedSigSkill;
 
       // Immortal 3-skill escalating mechanics (self ATK ramp, Ward shred, dispel)
-      if (immortalSkillSpec && !isDamagePushUltimateTurn) {
+      if (immortalSkillSpec && !isBossUltimateStrikeTurn) {
         if (immortalSkillSpec.selfAtkScalePct && immortalSkillSpec.selfAtkScalePct > 0) {
           const prevRamp = currentEnemyStatMods.find((m) => m.id === 'immortal_ramp_atk')?.pct ?? 0;
           currentEnemyStatMods = upsertStatModifier(currentEnemyStatMods, {
@@ -9645,10 +9714,10 @@ export function CombatArena({
           spawnPopup('enemy', `TURN ${immortalDef?.enrageTurn} ENRAGE · ${immortalSkillSpec.name.toUpperCase()}!`, '#EF4444');
         }
       }
-      if (isDamagePushUltimateTurn) {
+      if (isBossUltimateStrikeTurn && activeUltMaxHpPct > 0) {
+        const ultSev = getBossUltimateSeverityMeta(activeUltMaxHpPct);
         soundFx.playBloodlustEnrage();
-        combatAudio.playBossPhaseTelegraph(true);
-        spawnPopup('enemy', `REALM ULTIMATE · ${damagePushUltHpPct}% MAX HP!`, '#EF4444');
+        spawnPopup('enemy', `ULTIMATE · ${activeUltMaxHpPct}% MAX HP!`, ultSev.accentHex);
       }
 
       // Raid Boss Tactical Self-Shield & Mend when casting Bastion skill
@@ -9915,7 +9984,7 @@ export function CombatArena({
 
       // Weather & Blind accuracy check for enemy attack (Ultimates / Enrage Wipe always strike true)
       const enemyIsBlinded = tickedEnemyStatuses.some((s) => s.id === 'blind');
-      if (!isImmortalEnrageWipeTurn && !isDamagePushUltimateTurn && (!rollWeatherAccuracyHit(activeWeather, false) || (enemyIsBlinded && Math.random() < 0.28))) {
+      if (!isImmortalEnrageWipeTurn && !isBossUltimateStrikeTurn && (!rollWeatherAccuracyHit(activeWeather, false) || (enemyIsBlinded && Math.random() < 0.28))) {
         spawnPopup(
           'hero',
           enemyIsBlinded ? 'BLIND · MISS!' : `MISS (${activeWeather.shortTag})`,
@@ -10004,7 +10073,7 @@ export function CombatArena({
               specDodgeBonus +
               explorationForgeDodgeBonus
           );
-      if (!isImmortalEnrageWipeTurn && !isDamagePushUltimateTurn && !isTelegraphedHeavyTurn && Math.random() < dodgeChance) {
+      if (!isImmortalEnrageWipeTurn && !isBossUltimateStrikeTurn && !isTelegraphedHeavyTurn && Math.random() < dodgeChance) {
         triggerHeroAnim('dodge', '#2DD4BF', 440);
         spawnPopup('hero', 'DODGE', '#2FB573');
         appendLog({
@@ -10382,11 +10451,13 @@ export function CombatArena({
       if (effectiveGuardForHit > 0) {
         rawDmg *= 1 - wardReductionFraction;
       }
+      let bladeShieldConsumedThisTurn = false;
       if (hero.archetype === 'sword_dancer') {
         if (sdDamageMitigationPctRef.current > 0) {
           rawDmg *= 1 - Math.min(65, sdDamageMitigationPctRef.current) / 100;
         }
         if (bladeShieldActiveRef.current) {
+          bladeShieldConsumedThisTurn = true;
           rawDmg *= 0.5;
           bladeShieldActiveRef.current = false;
           setBladeShieldActive(false);
@@ -10399,7 +10470,7 @@ export function CombatArena({
       const heroHasActiveTelegraphCounter =
         effectiveGuardForHit > 0 ||
         activeWardSpellAbsorbPct > 0 ||
-        bladeShieldActiveRef.current;
+        bladeShieldConsumedThisTurn;
       if (isTelegraphedHeavyTurn && !isImmortalEnrageWipeTurn) {
         if (heroHasActiveTelegraphCounter) {
           rawDmg *= 0.5;
@@ -10541,7 +10612,7 @@ export function CombatArena({
       if (
         ascensionId === 'rogue_crimson_duelist' &&
         !isTelegraphedHeavyTurn &&
-        !isDamagePushUltimateTurn &&
+        !isBossUltimateStrikeTurn &&
         !isImmortalEnrageWipeTurn &&
         rawFinalDmg > 0 &&
         Math.random() < 0.18
@@ -10570,6 +10641,7 @@ export function CombatArena({
         setEnemyHp(nextEnemyHp);
         setDamageDealt((d) => d + parryCounter);
         soundFx.playRiposte();
+        combatAudio.playParryBlock('parry', 1.0);
         triggerHeroAnim('physical-attack', '#F43F5E', 400);
         triggerEnemyAnim('physical-hit', '#F43F5E', 400);
         spawnCombatFx('enemy', 'physical', '#F43F5E', 'physical', {
@@ -10633,7 +10705,7 @@ export function CombatArena({
       if (
         ascensionId === 'sword_dancer_master_ansei' &&
         !isTelegraphedHeavyTurn &&
-        !isDamagePushUltimateTurn &&
+        !isBossUltimateStrikeTurn &&
         !isImmortalEnrageWipeTurn &&
         spiritBladesRef.current > 0 &&
         rawFinalDmg > 0 &&
@@ -10707,7 +10779,7 @@ export function CombatArena({
       // Warden Lineage: 25% chance for an active summon to intercept normal incoming damage (Tank-Busters pierce passive blocks)
       if (
         !isImmortalEnrageWipeTurn &&
-        !isDamagePushUltimateTurn &&
+        !isBossUltimateStrikeTurn &&
         !isTelegraphedHeavyTurn &&
         runningSummons.length > 0 &&
         lineageProf.summonBlockChance > 0 &&
@@ -10770,7 +10842,7 @@ export function CombatArena({
             hero.archetype
           ).blockChancePct
         );
-        if (!isImmortalEnrageWipeTurn && !isDamagePushUltimateTurn && petBlockPct > 0 && Math.random() * 100 < petBlockPct) {
+        if (!isImmortalEnrageWipeTurn && !isBossUltimateStrikeTurn && petBlockPct > 0 && Math.random() * 100 < petBlockPct) {
           const petElColor = ELEMENT_VISUALS[equippedPet.element].accentHex;
           soundFx.playObelisk();
           if (petBlockTimerRef.current) window.clearTimeout(petBlockTimerRef.current);
@@ -11080,31 +11152,126 @@ export function CombatArena({
           isImmortalEnrageWipeTurn ? 'LETHAL ENRAGE WIPE!' : '100% ENRAGE · ONE-SHOT!',
           '#EF4444'
         );
-      } else if (isDamagePushUltimateTurn) {
-        // Dynamic Damage-Push Ultimate: hits directly for 50%–100% of player's Max HP
-        // (Guard trims 15%; Ward absorbs up to 30% while >=70% slams straight into HP; Last Stand can save!)
+      } else if (isBossUltimateStrikeTurn && activeUltMaxHpPct > 0) {
+        // Unified Stepped % Max HP Boss / Raid / Realm God Ultimate (50%..1000% Max HP)
+        // Rewards active Guard, Ward Spells, defensive stances, Boss Debuffs (Curse / ATK-MAG down / Slow), and full active Ward Barrier.
+        // Leaving a high roll (500%–1000% Max HP) unmitigated punches straight through with lethal force!
+        const ultSev = getBossUltimateSeverityMeta(activeUltMaxHpPct);
         const rawUltMaxHpDmg = Math.max(
           1,
-          Math.round(effectiveHeroMaxHp * (damagePushUltHpPct / 100))
+          Math.round(effectiveHeroMaxHp * (activeUltMaxHpPct / 100))
         );
-        const guardedUltDmg =
-          effectiveGuardForHit > 0 ? Math.max(1, Math.round(rawUltMaxHpDmg * 0.85)) : rawUltMaxHpDmg;
-        const maxWardAbsorbOnUlt =
-          runningWardForTurn > 0
-            ? Math.min(runningWardForTurn, Math.round(guardedUltDmg * 0.3))
-            : 0;
-        wardAbsorbed = maxWardAbsorbOnUlt;
-        if (wardAbsorbed > 0) {
-          runningWardForTurn = Math.max(0, runningWardForTurn - wardAbsorbed);
-          heroWardRef.current = runningWardForTurn;
-          setHeroWard(runningWardForTurn);
+        let ultMult = 1.0;
+        const ultCounters: string[] = [];
+
+        // 1) Boss Debuffs blunt Ultimate force
+        let bossDebuffBluntFrac = 0;
+        if (runningEnemyStatuses.some((s) => s.id === 'cursed')) {
+          bossDebuffBluntFrac += 0.22;
+          ultCounters.push('Boss Cursed -22%');
         }
-        finalDmg = Math.max(1, guardedUltDmg - wardAbsorbed);
-        bypassWardHpDmg = finalDmg;
+        const enemyAtkMagDownPct = currentEnemyStatMods
+          .filter((m) => (m.stat === 'atk' || m.stat === 'mag') && m.direction === 'down')
+          .reduce((acc, m) => Math.max(acc, m.pct), 0);
+        if (enemyAtkMagDownPct > 0) {
+          const statBlunt = Math.min(0.24, (enemyAtkMagDownPct / 100) * 0.6);
+          bossDebuffBluntFrac += statBlunt;
+          ultCounters.push(`Boss Weakened -${Math.round(statBlunt * 100)}%`);
+        }
+        if (runningEnemyStatuses.some((s) => s.id === 'slowed')) {
+          bossDebuffBluntFrac += 0.08;
+          ultCounters.push('Boss Slowed -8%');
+        }
+        if (bossDebuffBluntFrac > 0) {
+          ultMult *= 1 - Math.min(0.45, bossDebuffBluntFrac);
+        }
+
+        // 2) Active Guard, Ward Spells, Blade Shield & Defensive Stances
+        if (effectiveGuardForHit > 0) {
+          const guardUltMit = Math.min(0.62, 0.48 * lineageProf.wardPotencyMultiplier);
+          ultMult *= 1 - guardUltMit;
+          ultCounters.push(`Guard -${Math.round(guardUltMit * 100)}%`);
+        }
+        if (effectiveEnemyWardSpellAbsorbPct > 0) {
+          const wardSpellUltMit = Math.min(82, effectiveEnemyWardSpellAbsorbPct) / 100;
+          ultMult *= 1 - wardSpellUltMit;
+          ultCounters.push(`Ward Spell -${Math.round(wardSpellUltMit * 100)}%`);
+        }
+        if (bladeShieldConsumedThisTurn) {
+          ultMult *= 0.55;
+          ultCounters.push('Blade Shield -45%');
+        }
+        const sdActiveMitPct =
+          hero.archetype === 'sword_dancer' && sdDamageMitigationPctRef.current > 0
+            ? Math.min(45, sdDamageMitigationPctRef.current)
+            : 0;
+        if (sdActiveMitPct > 0) {
+          ultMult *= 1 - sdActiveMitPct / 100;
+          ultCounters.push(`Parry Stance -${Math.round(sdActiveMitPct)}%`);
+        }
+
+        // 3) Passive DR applies at 50% efficiency against Boss Ultimates (cannot passively face-tank high rolls)
+        const ultPassiveDr = Math.min(0.325, appliedPassiveDr * 0.5);
+        if (ultPassiveDr > 0) {
+          ultMult *= 1 - ultPassiveDr;
+        }
+
+        const hasActiveUltMitigation = ultCounters.length > 0;
+        const mitigatedUltDmg = Math.max(1, Math.round(rawUltMaxHpDmg * ultMult));
+
+        if (runningWardForTurn > 0) {
+          if (hasActiveUltMitigation) {
+            // Active counterplay stabilizes Ward Barrier to absorb up to 100% of remaining Ultimate impact!
+            wardAbsorbed = Math.min(runningWardForTurn, mitigatedUltDmg);
+            runningWardForTurn = Math.max(0, runningWardForTurn - wardAbsorbed);
+            heroWardRef.current = runningWardForTurn;
+            setHeroWard(runningWardForTurn);
+            finalDmg = Math.max(0, mitigatedUltDmg - wardAbsorbed);
+            bypassWardHpDmg = 0;
+          } else {
+            // Unmitigated Ultimate shreds Ward at 2.25× while slamming >=70% directly into HP!
+            const maxWardBlock = Math.min(
+              Math.floor(runningWardForTurn / 2.25),
+              Math.round(mitigatedUltDmg * 0.3)
+            );
+            wardAbsorbed = Math.max(0, maxWardBlock);
+            const shreddedWard = Math.min(runningWardForTurn, Math.ceil(wardAbsorbed * 2.25));
+            runningWardForTurn = Math.max(0, runningWardForTurn - shreddedWard);
+            heroWardRef.current = runningWardForTurn;
+            setHeroWard(runningWardForTurn);
+            finalDmg = Math.max(1, mitigatedUltDmg - wardAbsorbed);
+            bypassWardHpDmg = finalDmg;
+          }
+        } else {
+          finalDmg = mitigatedUltDmg;
+          bypassWardHpDmg = hasActiveUltMitigation ? 0 : finalDmg;
+        }
+
         updatedHeroHp = Math.max(0, runningHeroHpForTurn - finalDmg);
-        interceptNote += ` · REALM ULTIMATE (${damagePushUltHpPct}% MAX HP via ${damagePushUltTriggerDesc})`;
-        triggerCritScreenShake(finalDmg, true, '#EF4444', true);
-        spawnPopup('hero', `ULTIMATE ${damagePushUltHpPct}% MAX HP · -${finalDmg}!`, '#EF4444');
+        const totalReducedPct = Math.max(
+          0,
+          Math.min(99, Math.round((1 - mitigatedUltDmg / Math.max(1, rawUltMaxHpDmg)) * 100))
+        );
+        const triggerSuffix =
+          isDamagePushUltimateTurn && damagePushUltTriggerDesc
+            ? ` via ${damagePushUltTriggerDesc}`
+            : '';
+        interceptNote += hasActiveUltMitigation
+          ? ` · ULTIMATE ${activeUltMaxHpPct}% MAX HP (${ultSev.severityLabel}${triggerSuffix}) · Mitigated -${totalReducedPct}% [${ultCounters.join(', ')}]`
+          : ` · UNMITIGATED ULTIMATE ${activeUltMaxHpPct}% MAX HP (${ultSev.severityLabel}${triggerSuffix})!`;
+        triggerCritScreenShake(
+          Math.max(finalDmg, Math.round(effectiveHeroMaxHp * (activeUltMaxHpPct / 100) * 0.35)),
+          true,
+          ultSev.accentHex,
+          activeUltMaxHpPct >= 300 || !hasActiveUltMitigation
+        );
+        spawnPopup(
+          'hero',
+          hasActiveUltMitigation
+            ? `ULT ${activeUltMaxHpPct}% BLUNTED · -${finalDmg}`
+            : `ULTIMATE ${activeUltMaxHpPct}% MAX HP · -${finalDmg}!`,
+          hasActiveUltMitigation ? '#38BDF8' : ultSev.accentHex
+        );
       } else {
         const infernalPierceHpDmg =
           isInfiniteHpBoss && infernalEnrageStacks >= 4 && finalDmg > 0
@@ -11141,6 +11308,9 @@ export function CombatArena({
           runningWardForTurn = Math.max(0, runningWardForTurn - rawWardLoss);
           heroWardRef.current = runningWardForTurn;
           setHeroWard(runningWardForTurn);
+          if (wardAbsorbed > 0) {
+            combatAudio.playParryBlock('ward', 0.88);
+          }
           if (activeWardShredMult > 1 && rawWardLoss > 0) {
             interceptNote += ` · ${activeWardShredMult.toFixed(2)}× WARD SHRED (-${rawWardLoss.toLocaleString()}W)`;
           }
@@ -11186,15 +11356,26 @@ export function CombatArena({
         enemySkillVfx.variant === 'sky_bombard'
           ? 210
           : 110;
+      const ultImpactWasMitigated =
+        isBossUltimateStrikeTurn &&
+        (effectiveGuardForHit > 0 ||
+          effectiveEnemyWardSpellAbsorbPct > 0 ||
+          bladeShieldConsumedThisTurn ||
+          (hero.archetype === 'sword_dancer' && sdDamageMitigationPctRef.current > 0) ||
+          runningEnemyStatuses.some((s) => s.id === 'cursed' || s.id === 'slowed'));
       scheduleTurnStep(() => {
         soundFx.playHit();
-        combatAudio.playSkillCue({
-          element: incomingEl,
-          skillName: activeSigSkill.name,
-          isCrit: isEnemyBossCrit || isDamagePushUltimateTurn,
-          isBoss: Boolean(enemyTemplate.isBoss || isRaidEncounter || immortalDef),
-          statusApplied: isSpecial ? activeSigSkill.appliesStatus : undefined,
-        });
+        if (isBossUltimateStrikeTurn && activeUltMaxHpPct > 0) {
+          combatAudio.playUltimateImpact(activeUltMaxHpPct, incomingEl, ultImpactWasMitigated);
+        } else {
+          combatAudio.playSkillCue({
+            element: incomingEl,
+            skillName: activeSigSkill.name,
+            isCrit: isEnemyBossCrit,
+            isBoss: Boolean(enemyTemplate.isBoss || isRaidEncounter || immortalDef),
+            statusApplied: isSpecial ? activeSigSkill.appliesStatus : undefined,
+          });
+        }
         triggerHeroAnim(
           isMagicEnemyAttack ? 'magic-hit' : 'physical-hit',
           isMagicEnemyAttack ? enemyFxColor : undefined,
@@ -11240,9 +11421,9 @@ export function CombatArena({
         action: isSpecial ? activeSigSkill.name : `${enemyTemplate.name} Strike`,
         damage: finalDmg,
         damageType: incomingEl,
-        isCrit: isEnemyBossCrit || isDamagePushUltimateTurn,
+        isCrit: isEnemyBossCrit || isBossUltimateStrikeTurn,
         isIntercept: Boolean(interceptNote),
-        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} dmg${crimsonConvertedAttackBleed > 0 ? ` (${crimsonLordWardMitigationPct}% Blood-Ward MIT → ${crimsonConvertedAttackBleed.toLocaleString()} Bleed)` : ''}${effectiveEnemyWardSpellAbsorbPct > 0 ? ` (${effectiveEnemyWardSpellAbsorbPct}% Ward Spell absorb)` : ''}${wardAbsorbed > 0 ? ` (${wardAbsorbed} blocked by Ward)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isDamagePushUltimateTurn ? 'Ultimate' : isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
+        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} dmg${crimsonConvertedAttackBleed > 0 ? ` (${crimsonLordWardMitigationPct}% Blood-Ward MIT → ${crimsonConvertedAttackBleed.toLocaleString()} Bleed)` : ''}${effectiveEnemyWardSpellAbsorbPct > 0 ? ` (${effectiveEnemyWardSpellAbsorbPct}% Ward Spell absorb)` : ''}${wardAbsorbed > 0 ? ` (${wardAbsorbed} blocked by Ward)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isBossUltimateStrikeTurn ? 'Ultimate' : isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
       });
 
       // Boss Armor Fracture Stacking on Landed Boss Strikes (-12% DEF & -5% Passive DR cap per stack, max 5)
@@ -12191,29 +12372,64 @@ export function CombatArena({
     if (ascensionId !== 'mage_astral_omnimancer' || currentEnemyHp <= 0) {
       return { nextEnemyHp: currentEnemyHp, triadTriggered: false, triadDmg: 0 };
     }
-    const incoming = elements.filter((el) => el !== 'physical');
-    if (incoming.length === 0) {
+    const TRIAD_MAX_SLOTS = 3;
+    const normalizedIncoming: ElementType[] = [];
+    for (const rawEl of elements) {
+      if (!rawEl) continue;
+      const key = String(rawEl).trim().toLowerCase() as ElementType;
+      if (key === 'physical' || !(key in ELEMENT_VISUALS)) continue;
+      if (!normalizedIncoming.includes(key)) {
+        normalizedIncoming.push(key);
+      }
+    }
+    if (normalizedIncoming.length === 0) {
       return { nextEnemyHp: currentEnemyHp, triadTriggered: false, triadDmg: 0 };
     }
-    let runningTriad = [...astralTriadElementsRef.current];
+
+    if (astralTriadFlashTimerRef.current !== null) {
+      window.clearTimeout(astralTriadFlashTimerRef.current);
+      astralTriadFlashTimerRef.current = null;
+    }
+    setAstralTriadChargedDisplay(null);
+
+    let runningTriad = [...astralTriadElementsRef.current].slice(0, TRIAD_MAX_SLOTS);
     let runningHp = currentEnemyHp;
     let triadTriggered = false;
     let totalTriadDmg = 0;
 
-    for (const el of incoming) {
-      if (!runningTriad.includes(el)) {
-        runningTriad = [...runningTriad, el];
-      }
-      const triadThreshold = hasUltraMageAstralOmni ? 2 : 3;
-      if (runningTriad.length >= triadThreshold && runningHp > 0) {
+    // Prioritize filling distinct elements first on multi-element skills, while still allowing
+    // repeated elemental casts to fill open slots so the 3-slot Triad never stalls.
+    const orderedIncoming = [
+      ...normalizedIncoming.filter((el) => !runningTriad.includes(el)),
+      ...normalizedIncoming.filter((el) => runningTriad.includes(el)),
+    ];
+
+    for (const el of orderedIncoming) {
+      if (runningTriad.length >= TRIAD_MAX_SLOTS) break;
+      runningTriad = [...runningTriad, el];
+
+      if (runningTriad.length >= TRIAD_MAX_SLOTS && runningHp > 0) {
+        const completedTriad = [...runningTriad];
+        const uniqueElementsCount = new Set(completedTriad).size;
+        const isHarmonicDistinctTriad = uniqueElementsCount >= TRIAD_MAX_SLOTS;
         triadTriggered = true;
         runningTriad = [];
+
+        // Show all 3 charged slots lit up in the HUD during the Echo Surge detonation before resetting to 0/3
+        setAstralTriadChargedDisplay(completedTriad);
+        const flashHoldMs = Math.max(650, fxDelayMs + 420);
+        astralTriadFlashTimerRef.current = window.setTimeout(() => {
+          setAstralTriadChargedDisplay(null);
+          astralTriadFlashTimerRef.current = null;
+        }, flashHoldMs);
+
         const triadEchoRatio = hasUltraMageAstralOmni ? 2.25 : 1.5;
         const triadMasteryMult =
           1 +
           ((ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) +
             (ascensionMasteryBonuses.mechanicPctByOrder[3] ?? 0)) /
             100;
+        const harmonicMult = isHarmonicDistinctTriad ? 1.15 : 1.0;
         const triadFloor = effectiveHeroStats.mag * (hasUltraMageAstralOmni ? 5.4 : 3.6);
         const baseTriadPower =
           (echoSurgeSpec
@@ -12223,7 +12439,9 @@ export function CombatArena({
                   Math.max(2.2, echoSurgeSpec.powerMultiplier) *
                   triadEchoRatio
               )
-            : triadFloor) * triadMasteryMult;
+            : triadFloor) *
+          triadMasteryMult *
+          harmonicMult;
         const isTriadCrit =
           Math.random() * 100 <
           effectiveHeroStats.crit +
@@ -12241,7 +12459,13 @@ export function CombatArena({
             baseTriadPower * (isTriadCrit ? 1.5 : 1) * triadDebuffMult * triadBossMult * levelGapMods.heroOutgoingMult
           )
         );
-        if (wardSpellTurnsRef.current <= 0) {
+        if (hasUltraMageAstralOmni) {
+          const manaRefund = Math.max(6, Math.round(maxHeroResource * 0.15));
+          const nextRes = Math.min(maxHeroResource, heroResourceRef.current + manaRefund);
+          heroResourceRef.current = nextRes;
+          setHeroResource(nextRes);
+          spawnPopup('hero', `ASTROLABE +${manaRefund} MP`, '#C084FC');
+        } else if (wardSpellTurnsRef.current <= 0) {
           syncHeroExposedTurns(Math.max(heroExposedTurnsRef.current, 1));
           spawnPopup('hero', 'ARCANE OVERHEAT · EXPOSED 1T!', '#FB923C');
         }
@@ -12263,7 +12487,7 @@ export function CombatArena({
             '#7DD3FC',
             'astral',
             {
-              text: `ELEMENTAL TRIAD ${triadPctText} -${triadDmg}${isTriadCrit ? ' CRIT!' : ''}`,
+              text: `ELEMENTAL TRIAD 3/3 ${triadPctText} -${triadDmg}${isTriadCrit ? ' CRIT!' : ''}`,
               color: '#FDE047',
               popupKind: 'synergy',
             },
@@ -12290,19 +12514,29 @@ export function CombatArena({
         } else {
           triggerTriadFx();
         }
+        const triadLabelList = completedTriad
+          .map((tEl) => ELEMENT_VISUALS[tEl].shortLabel.toUpperCase())
+          .join(' + ');
         appendLog({
           kind: 'synergy',
-          action: 'Astral Omnimancer · Elemental Triad',
+          action: 'Astral Omnimancer · Elemental Triad (3/3)',
           damage: triadDmg,
           damageType: 'astral',
           isCrit: isTriadCrit,
-          detail: `${triadThreshold} distinct elements converge! Astral Omnimancer auto-triggers a ${triadPctText} Echo Surge for ${triadDmg} astral damage!`,
+          detail: `3/3 Elemental Triad (${triadLabelList}${isHarmonicDistinctTriad ? ' · +15% Harmonic Convergence' : ''}) detonates a ${triadPctText} Astral Echo Surge for ${triadDmg} astral damage!`,
         });
+        // Consume the full 3/3 Triad once per cast without spilling leftover elements into a phantom 1/3 slot
+        break;
       }
     }
 
     astralTriadElementsRef.current = runningTriad;
     setAstralTriadElements(runningTriad);
+    if (triadTriggered) {
+      combatAudio.playTriadCharge(3);
+    } else if (runningTriad.length === 1 || runningTriad.length === 2) {
+      combatAudio.playTriadCharge(runningTriad.length as 1 | 2);
+    }
     return { nextEnemyHp: runningHp, triadTriggered, triadDmg: totalTriadDmg };
   };
 
@@ -13297,6 +13531,12 @@ export function CombatArena({
     combatAudio.playSkillCue({
       element: basicElement,
       skillName: 'Basic Strike',
+      weaponStyle:
+        hasCrossbowEquipped || hasBowEquipped
+          ? 'ranged'
+          : basicAttackVfx.variant === 'heavy_cleave'
+            ? 'heavy'
+            : 'slash',
       isCrit,
     });
     const basicHitCount = quiverVolleyDmg > 0 ? Math.max(2, basicAttackVfx.hitCount) : basicAttackVfx.hitCount;
@@ -18545,7 +18785,43 @@ export function CombatArena({
               ) : null}
             </button>
 
-            {/* Boss Tactical Strip: Telegraphed Heavy Warning, 3-Step Rotation, 70%/35% Phase, 5T Enrage + Debuff RES, & Stun DR */}
+            {/* Universal Stepped % Max HP Ultimate Charge Telegraph Banner (Dungeon Bosses, Raid Bosses & Realm Gods) */}
+            {bossTelegraphState && (() => {
+              const ultSev = getBossUltimateSeverityMeta(bossTelegraphState.ultimateMaxHpPct);
+              const isExtremeUlt = bossTelegraphState.ultimateMaxHpPct >= 500;
+              return (
+                <div className="pt-0.5">
+                  <div
+                    title={`${bossTelegraphState.warningText} Active Guard, Ward Spells, active Ward Barrier, Boss Debuffs (Curse / Weakened), or Stagger/Stun Interrupt counter this roll!`}
+                    className={`flex flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 rounded-[4px] border text-[10px] font-mono font-bold animate-pulse ${
+                      isExtremeUlt
+                        ? 'border-rose-400/95 bg-gradient-to-r from-[#3B0718]/95 via-[#580A21]/95 to-[#2D0514]/95 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.48)]'
+                        : bossTelegraphState.ultimateMaxHpPct >= 300
+                          ? 'border-red-400/90 bg-gradient-to-r from-red-950/95 via-orange-950/90 to-red-950/95 text-red-100 shadow-[0_0_14px_rgba(239,68,68,0.4)]'
+                          : 'border-amber-400/85 bg-gradient-to-r from-red-950/90 via-amber-950/90 to-red-950/90 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
+                    }`}
+                  >
+                    <span className="truncate flex items-center gap-1.5">
+                      <span>⚠️ CHARGING ULTIMATE —</span>
+                      <span
+                        className="px-1.5 py-0.5 rounded-[3px] text-[10px] font-black tracking-wide bg-black/55 border border-white/20"
+                        style={{ color: ultSev.accentHex }}
+                      >
+                        {bossTelegraphState.ultimateMaxHpPct}% MAX HP
+                      </span>
+                      <span className="text-[9px] uppercase tracking-wider opacity-90 hidden sm:inline">
+                        ({bossTelegraphState.skillName} · {ultSev.severityLabel})
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[9px] text-sky-200 uppercase tracking-wider">
+                      Guard + Ward + Debuff · Stun Interrupts!
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Boss Tactical Strip: 3-Step Rotation, 70%/35% Phase, 5T Enrage + Debuff RES, & Stun DR */}
             {isBossWithRaidMechanics && (() => {
               const rotSlot = ((Math.max(1, turnNumber) - 1) % 3) as 0 | 1 | 2;
               const nextRotSkillName = immortalDef
@@ -18577,19 +18853,6 @@ export function CombatArena({
                     : 'STAGGER READY';
               return (
                 <div className="space-y-1 pt-0.5">
-                  {bossTelegraphState && (
-                    <div
-                      title={`${bossTelegraphState.warningText} 2.25× Ward Shred + Armor Fracture on unguarded hits! Raise Active Guard, cast a Ward Spell, or Stagger/Stun to interrupt!`}
-                      className="flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] border border-amber-400/80 bg-gradient-to-r from-red-950/90 via-amber-950/90 to-red-950/90 text-amber-100 text-[10px] font-mono font-bold shadow-[0_0_12px_rgba(245,158,11,0.35)] animate-pulse"
-                    >
-                      <span className="truncate">
-                        ⚠ TANK-BUSTER: <span className="text-amber-300">{bossTelegraphState.skillName}</span>
-                      </span>
-                      <span className="shrink-0 text-[9px] text-sky-200 uppercase tracking-wider">
-                        2.25× Ward Shred · Active Guard / Ward Spell / Stun!
-                      </span>
-                    </div>
-                  )}
                   <div className="flex flex-wrap items-center gap-1 text-[9px] font-mono font-bold">
                     <span
                       title={`Deterministic 3-Skill Rotation · Current Step ${rotSlot + 1}/3: ${nextRotSkillName}. Step 2 warns before Step 3 Telegraphed Tank-Buster.`}
@@ -21141,35 +21404,73 @@ export function CombatArena({
               </div>
             )}
 
-            {ascensionId === 'mage_astral_omnimancer' && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-purple-400/45 bg-[#120B1C]/85 backdrop-blur-md shadow-lg">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-wider text-purple-300">
-                    Elemental Triad {astralTriadElements.length}/{hasUltraMageAstralOmni ? 2 : 3}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {(hasUltraMageAstralOmni ? [0, 1] : [0, 1, 2]).map((idx) => {
-                      const el = astralTriadElements[idx];
-                      const elColor = el ? ELEMENT_VISUALS[el].accentHex : undefined;
-                      return (
-                        <span
-                          key={idx}
-                          style={elColor ? { backgroundColor: elColor, borderColor: '#F3E8FF' } : undefined}
-                          className={`px-1.5 h-4 min-w-[26px] rounded-[3px] border text-[9px] font-mono font-bold uppercase flex items-center justify-center ${
-                            el ? 'text-slate-950' : 'bg-[#0B1019] border-purple-400/30 text-purple-300/40'
-                          }`}
-                        >
-                          {el ? ELEMENT_VISUALS[el].shortLabel : '·'}
-                        </span>
-                      );
-                    })}
+            {ascensionId === 'mage_astral_omnimancer' && (() => {
+              const displayedTriad = astralTriadChargedDisplay ?? astralTriadElements;
+              const triadCount = Math.min(3, displayedTriad.length);
+              const isTriadCharged = triadCount >= 3;
+              return (
+                <div
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border backdrop-blur-md transition-all duration-200 ${
+                    isTriadCharged
+                      ? 'border-amber-300/95 bg-gradient-to-r from-[#26113D]/95 via-[#3B175E]/95 to-[#26113D]/95 shadow-[0_0_18px_rgba(250,204,21,0.45)]'
+                      : 'border-purple-400/50 bg-[#120B1C]/90 shadow-lg'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span
+                      className={`text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-wider shrink-0 ${
+                        isTriadCharged ? 'text-amber-200' : 'text-purple-300'
+                      }`}
+                    >
+                      Elemental Triad {triadCount}/3
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5 flex-1 max-w-[230px]">
+                      {[0, 1, 2].map((idx) => {
+                        const el = displayedTriad[idx];
+                        const elVis = el ? ELEMENT_VISUALS[el] : undefined;
+                        return (
+                          <span
+                            key={idx}
+                            title={
+                              elVis
+                                ? `Slot ${idx + 1}: ${elVis.label}`
+                                : `Slot ${idx + 1}: Empty — cast any elemental skill to charge`
+                            }
+                            style={
+                              elVis
+                                ? {
+                                    backgroundColor: elVis.accentHex,
+                                    borderColor: isTriadCharged ? '#FEF08A' : '#F3E8FF',
+                                    boxShadow: isTriadCharged
+                                      ? `0 0 10px ${elVis.accentHex}`
+                                      : `0 0 6px ${elVis.accentHex}66`,
+                                  }
+                                : undefined
+                            }
+                            className={`h-5 px-1.5 rounded-[3px] border text-[9px] font-mono font-black uppercase tracking-wide flex items-center justify-center truncate transition-all duration-200 ${
+                              elVis
+                                ? 'text-slate-950'
+                                : 'bg-[#090D16]/95 border-purple-400/35 text-purple-300/35'
+                            }`}
+                          >
+                            {elVis ? elVis.shortLabel : '—'}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
+                  <span
+                    className={`text-[10px] font-mono font-extrabold shrink-0 uppercase tracking-wide ${
+                      isTriadCharged ? 'text-amber-300 animate-pulse' : 'text-fuchsia-200'
+                    }`}
+                  >
+                    {isTriadCharged
+                      ? `TRIAD SURGE ${hasUltraMageAstralOmni ? '225%' : '150%'}!`
+                      : `TRIAD ${hasUltraMageAstralOmni ? '225%' : '150%'}`}
+                  </span>
                 </div>
-                <span className="text-[10px] font-mono text-fuchsia-200 font-bold shrink-0">
-                  TRIAD {hasUltraMageAstralOmni ? '225%' : '150%'}
-                </span>
-              </div>
-            )}
+              );
+            })()}
 
             {ascensionId === 'rogue_nightblade' && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-violet-400/45 bg-[#110D1D]/85 backdrop-blur-md shadow-lg">

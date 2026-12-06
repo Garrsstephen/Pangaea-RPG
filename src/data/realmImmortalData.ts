@@ -164,8 +164,61 @@ export const DAMAGE_PUSH_ULT_MIN_TURNS = 3;
 export const DAMAGE_PUSH_ULT_MAX_TURNS = 14;
 export const DAMAGE_PUSH_ULT_MIN_DAMAGE = 100_000;
 export const DAMAGE_PUSH_ULT_MAX_DAMAGE = 30_000_000;
-export const DAMAGE_PUSH_ULT_MIN_HP_PCT = 50;
-export const DAMAGE_PUSH_ULT_MAX_HP_PCT = 100;
+
+/**
+ * Discrete stepped % of player Max HP thresholds rolled randomly whenever any
+ * Dungeon Boss, Raid Boss, or Realm God begins charging an Ultimate.
+ */
+export const BOSS_ULTIMATE_MAX_HP_THRESHOLDS = [
+  50, 100, 200, 300, 400, 500, 600, 750, 1000,
+] as const;
+
+export type BossUltimateMaxHpPct = (typeof BOSS_ULTIMATE_MAX_HP_THRESHOLDS)[number];
+
+export const DAMAGE_PUSH_ULT_MIN_HP_PCT: BossUltimateMaxHpPct = BOSS_ULTIMATE_MAX_HP_THRESHOLDS[0];
+export const DAMAGE_PUSH_ULT_MAX_HP_PCT: BossUltimateMaxHpPct =
+  BOSS_ULTIMATE_MAX_HP_THRESHOLDS[BOSS_ULTIMATE_MAX_HP_THRESHOLDS.length - 1];
+
+export interface BossUltimateSeverityMeta {
+  pct: BossUltimateMaxHpPct;
+  tierIndex: number;
+  /** Normalized 0.0 (50%) -> 1.0 (1000%) intensity scalar for audio & VFX */
+  intensity01: number;
+  severityLabel: 'SURGE' | 'LETHAL' | 'DEVASTATING' | 'CATACLYSMIC' | 'APOCALYPTIC';
+  accentHex: string;
+}
+
+export function rollBossUltimateMaxHpPct(): BossUltimateMaxHpPct {
+  const idx = Math.floor(Math.random() * BOSS_ULTIMATE_MAX_HP_THRESHOLDS.length);
+  return BOSS_ULTIMATE_MAX_HP_THRESHOLDS[idx];
+}
+
+export function getBossUltimateSeverityMeta(hpPct: number): BossUltimateSeverityMeta {
+  let closestIdx = 0;
+  let closestDiff = Math.abs(hpPct - BOSS_ULTIMATE_MAX_HP_THRESHOLDS[0]);
+  for (let i = 1; i < BOSS_ULTIMATE_MAX_HP_THRESHOLDS.length; i++) {
+    const diff = Math.abs(hpPct - BOSS_ULTIMATE_MAX_HP_THRESHOLDS[i]);
+    if (diff < closestDiff) {
+      closestDiff = diff;
+      closestIdx = i;
+    }
+  }
+  const pct = BOSS_ULTIMATE_MAX_HP_THRESHOLDS[closestIdx];
+  const intensity01 = closestIdx / (BOSS_ULTIMATE_MAX_HP_THRESHOLDS.length - 1);
+  if (pct >= 750) {
+    return { pct, tierIndex: closestIdx, intensity01, severityLabel: 'APOCALYPTIC', accentHex: '#DC2626' };
+  }
+  if (pct >= 500) {
+    return { pct, tierIndex: closestIdx, intensity01, severityLabel: 'CATACLYSMIC', accentHex: '#EF4444' };
+  }
+  if (pct >= 300) {
+    return { pct, tierIndex: closestIdx, intensity01, severityLabel: 'DEVASTATING', accentHex: '#F97316' };
+  }
+  if (pct >= 100) {
+    return { pct, tierIndex: closestIdx, intensity01, severityLabel: 'LETHAL', accentHex: '#F59E0B' };
+  }
+  return { pct, tierIndex: closestIdx, intensity01, severityLabel: 'SURGE', accentHex: '#FBBF24' };
+}
 
 export interface DamagePushEscalationState {
   turnMultiplier: number;
@@ -182,7 +235,7 @@ export interface DamagePushUltimateState {
   nextDamageThreshold: number;
   ultimatesTriggered: number;
   lastTriggerReason: 'turns' | 'damage' | null;
-  lastHpPctRolled: number | null;
+  lastHpPctRolled: BossUltimateMaxHpPct | null;
 }
 
 /**
@@ -261,15 +314,10 @@ export function createInitialDamagePushUltimateState(): DamagePushUltimateState 
 }
 
 /**
- * Rolls a Damage-Push Boss Ultimate strike potency between 50% and 100% of player Max HP.
+ * Rolls a stepped Boss Ultimate strike potency from [50, 100, 200, 300, 400, 500, 600, 750, 1000]% Max HP.
  */
-export function rollDamagePushUltimateMaxHpPct(): number {
-  return (
-    DAMAGE_PUSH_ULT_MIN_HP_PCT +
-    Math.floor(
-      Math.random() * (DAMAGE_PUSH_ULT_MAX_HP_PCT - DAMAGE_PUSH_ULT_MIN_HP_PCT + 1)
-    )
-  );
+export function rollDamagePushUltimateMaxHpPct(): BossUltimateMaxHpPct {
+  return rollBossUltimateMaxHpPct();
 }
 
 export function formatCompactDamagePushValue(val: number): string {

@@ -196,7 +196,7 @@ export function enforceHardAlphaAndCrispOutline(
   if (!ctx) return canvas;
 
   const alphaThreshold = options?.alphaThreshold ?? 200;
-  const [inkR, inkG, inkB] = parseHexRgb(options?.outlineHex ?? '#11131B');
+  const [inkR, inkG, inkB] = parseHexRgb(options?.outlineHex ?? '#090d16');
   const reinforceDarkOutline = options?.reinforceDarkOutline ?? true;
   const pruneStrayDust = options?.pruneStrayDust ?? true;
 

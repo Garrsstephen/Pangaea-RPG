@@ -3355,16 +3355,27 @@ export function getMobBossMythics(enemyId: string): LootItemTemplate[] {
   );
 }
 
+function normalizeEquipArchetype(archetype: string | undefined): ArchetypeId {
+  if (archetype === 'omnimancer') return 'mage';
+  if (archetype === 'revenant') return 'blood_mage';
+  return (archetype as ArchetypeId) ?? 'warrior';
+}
+
 export function isItemUsableByClass(
   template: Pick<LootItemTemplate, 'slot' | 'rarity' | 'allowedClasses'>,
   archetype: ArchetypeId,
   ascensionId?: ClassAscensionId | null
 ): boolean {
-  const allowsClass = (allowed: ArchetypeId[]) =>
-    allowed.includes(archetype) ||
-    (archetype === 'sword_dancer' &&
-      ascensionId === 'sword_dancer_astral' &&
-      allowed.includes('mage'));
+  const normalizedArch = normalizeEquipArchetype(archetype);
+  const allowsClass = (allowed: ArchetypeId[]) => {
+    const normalizedAllowed = allowed.map((cls) => normalizeEquipArchetype(cls));
+    return (
+      normalizedAllowed.includes(normalizedArch) ||
+      (normalizedArch === 'sword_dancer' &&
+        ascensionId === 'sword_dancer_astral' &&
+        normalizedAllowed.includes('mage'))
+    );
+  };
 
   if (template.rarity === 'Mythic') {
     if (
@@ -3372,7 +3383,7 @@ export function isItemUsableByClass(
       template.allowedClasses.length === 0 ||
       template.allowedClasses.length >= 8
     ) {
-      return false;
+      return true;
     }
     return allowsClass(template.allowedClasses);
   }
@@ -3445,6 +3456,215 @@ export function resolveItemRollPct(
   return getDeterministicRarityRollPct(id, rarity, explicitRollMap);
 }
 
+export type ArmourPieceSize = 'big' | 'small';
+export type ArmourPieceKind = 'chest' | 'legs' | 'shield' | 'helmet' | 'feet';
+
+export interface ArmourPieceWeightProfile {
+  kind: ArmourPieceKind;
+  size: ArmourPieceSize;
+  /** Human-readable size badge shown in item tooltips & cards */
+  sizeLabel: 'Big Piece' | 'Small Piece';
+  slotLabel: 'Chest' | 'Legs' | 'Shield' | 'Helmet' | 'Feet';
+  /** Multiplier applied to primary Defense (DEF) */
+  defMult: number;
+  /** Multiplier applied to Max HP secondary stat */
+  hpMult: number;
+  /** Multiplier applied to Ward secondary stat */
+  wardMult: number;
+  /** Multiplier applied to Elemental Resistance secondary stat */
+  resMult: number;
+  /** Multiplier applied to Speed / Crit utility stats */
+  utilityMult: number;
+  /** Multiplier applied to ATK / MAG so armour only grants small offensive increments */
+  offenseMult: number;
+  /** Hard cap for ATK or MAG as a fraction of the piece's balanced DEF */
+  offenseCapVsDef: number;
+  /** Fallback Max HP per point of balanced DEF when an armour template lacks explicit hpBonus */
+  implicitHpPerDef: number;
+  /** Fallback Ward per point of balanced DEF when an armour template lacks explicit wardBonus */
+  implicitWardPerDef: number;
+  /** Implicit Resistance tier scaling factor for Tier 3+ armour pieces */
+  implicitResTierMult: number;
+}
+
+/**
+ * Canonical Big Piece vs. Small Piece stat-weight ratios for all armour slots.
+ * - Big Pieces: Chest (Armor), Shield (shield Off-Hand), Legs
+ * - Small Pieces: Helmet, Feet
+ * Non-armour slots (Weapon, non-shield Off-Hand such as Quivers/Tomes/Orbs, Amulet) are unaffected.
+ */
+export const ARMOUR_PIECE_WEIGHTS: Record<ArmourPieceKind, ArmourPieceWeightProfile> = {
+  chest: {
+    kind: 'chest',
+    size: 'big',
+    sizeLabel: 'Big Piece',
+    slotLabel: 'Chest',
+    defMult: 1.32,
+    hpMult: 1.28,
+    wardMult: 1.24,
+    resMult: 1.22,
+    utilityMult: 1.0,
+    offenseMult: 0.36,
+    offenseCapVsDef: 0.28,
+    implicitHpPerDef: 2.6,
+    implicitWardPerDef: 0.48,
+    implicitResTierMult: 1.05,
+  },
+  shield: {
+    kind: 'shield',
+    size: 'big',
+    sizeLabel: 'Big Piece',
+    slotLabel: 'Shield',
+    defMult: 1.36,
+    hpMult: 1.2,
+    wardMult: 1.35,
+    resMult: 1.26,
+    utilityMult: 0.96,
+    offenseMult: 0.32,
+    offenseCapVsDef: 0.24,
+    implicitHpPerDef: 2.2,
+    implicitWardPerDef: 0.85,
+    implicitResTierMult: 1.1,
+  },
+  legs: {
+    kind: 'legs',
+    size: 'big',
+    sizeLabel: 'Big Piece',
+    slotLabel: 'Legs',
+    defMult: 1.24,
+    hpMult: 1.2,
+    wardMult: 1.14,
+    resMult: 1.14,
+    utilityMult: 1.02,
+    offenseMult: 0.34,
+    offenseCapVsDef: 0.26,
+    implicitHpPerDef: 2.3,
+    implicitWardPerDef: 0.4,
+    implicitResTierMult: 0.92,
+  },
+  helmet: {
+    kind: 'helmet',
+    size: 'small',
+    sizeLabel: 'Small Piece',
+    slotLabel: 'Helmet',
+    defMult: 0.86,
+    hpMult: 0.8,
+    wardMult: 0.82,
+    resMult: 0.88,
+    utilityMult: 1.05,
+    offenseMult: 0.24,
+    offenseCapVsDef: 0.22,
+    implicitHpPerDef: 1.5,
+    implicitWardPerDef: 0.32,
+    implicitResTierMult: 0.75,
+  },
+  feet: {
+    kind: 'feet',
+    size: 'small',
+    sizeLabel: 'Small Piece',
+    slotLabel: 'Feet',
+    defMult: 0.8,
+    hpMult: 0.74,
+    wardMult: 0.76,
+    resMult: 0.8,
+    utilityMult: 1.12,
+    offenseMult: 0.22,
+    offenseCapVsDef: 0.2,
+    implicitHpPerDef: 1.3,
+    implicitWardPerDef: 0.26,
+    implicitResTierMult: 0.65,
+  },
+};
+
+export function getArmourPieceProfile(
+  template:
+    | (Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name' | 'icon'> & { templateId?: string })
+    | undefined
+): ArmourPieceWeightProfile | null {
+  if (!template) return null;
+  if (template.slot === 'Armor') return ARMOUR_PIECE_WEIGHTS.chest;
+  if (template.slot === 'Legs') return ARMOUR_PIECE_WEIGHTS.legs;
+  if (template.slot === 'Helmet') return ARMOUR_PIECE_WEIGHTS.helmet;
+  if (template.slot === 'Feet') return ARMOUR_PIECE_WEIGHTS.feet;
+  if (template.slot === 'Off-Hand' && isShieldEquipment(template)) {
+    return ARMOUR_PIECE_WEIGHTS.shield;
+  }
+  return null;
+}
+
+/**
+ * Normalizes raw template baseStats for armour pieces so DEF and defensive/utility secondaries
+ * (Max HP, Ward, Elemental Resistance, Speed/Crit) lead while ATK and MAG stay modest,
+ * strictly respecting Big Piece (Chest, Legs, Shield) vs. Small Piece (Helmet, Feet) budgets.
+ * Non-armour items (Weapon, non-shield Off-Hand, Amulet) return their raw baseStats unchanged.
+ */
+export function getBalancedBaseLootStats(template: LootItemTemplate): LootStatTemplate {
+  const profile = getArmourPieceProfile(template);
+  const raw = template.baseStats;
+  if (!profile) {
+    return raw;
+  }
+
+  // Convert legacy offense-heavy armour templates (e.g. caster robes / artifact crowns) into primary DEF
+  const convertedDefBase = Math.max(
+    raw.def,
+    Math.round((raw.atk + raw.mag) * 0.42)
+  );
+  const balancedDef = Math.max(1, Math.round(convertedDefBase * profile.defMult));
+  const offenseCap = Math.max(1, Math.round(balancedDef * profile.offenseCapVsDef));
+
+  const balancedAtk =
+    raw.atk > 0
+      ? Math.max(1, Math.min(offenseCap, Math.round(raw.atk * profile.offenseMult)))
+      : 0;
+  const balancedMag =
+    raw.mag > 0
+      ? Math.max(1, Math.min(offenseCap, Math.round(raw.mag * profile.offenseMult)))
+      : 0;
+
+  const balancedSpd =
+    raw.spd > 0 ? Math.max(1, Math.round(raw.spd * profile.utilityMult)) : 0;
+  const balancedCrit =
+    raw.crit > 0 ? Math.max(1, Math.round(raw.crit * profile.utilityMult)) : 0;
+
+  const rawHp = raw.hpBonus ?? 0;
+  const implicitHpFloor = Math.round(balancedDef * profile.implicitHpPerDef);
+  const balancedHp =
+    rawHp > 0
+      ? Math.max(Math.round(rawHp * profile.hpMult), Math.round(implicitHpFloor * 0.7))
+      : implicitHpFloor;
+
+  const rawWard = raw.wardBonus ?? 0;
+  const implicitWardFloor = Math.round(balancedDef * profile.implicitWardPerDef);
+  const balancedWard =
+    rawWard > 0
+      ? Math.max(Math.round(rawWard * profile.wardMult), Math.round(implicitWardFloor * 0.75))
+      : implicitWardFloor;
+
+  const tier = template.minTier ?? 1;
+  const rawRes = raw.resBonus ?? 0;
+  const implicitRes =
+    tier >= 3
+      ? Math.min(16, Math.max(1, Math.round((tier - 1) * 0.9 * profile.implicitResTierMult)))
+      : 0;
+  const balancedRes =
+    rawRes > 0
+      ? Math.min(20, Math.max(1, Math.round(rawRes * profile.resMult)))
+      : implicitRes;
+
+  return {
+    ...raw,
+    atk: balancedAtk,
+    mag: balancedMag,
+    def: balancedDef,
+    spd: balancedSpd,
+    crit: balancedCrit,
+    hpBonus: balancedHp,
+    wardBonus: balancedWard,
+    resBonus: balancedRes,
+  };
+}
+
 /**
  * Equipment drop rarities are permanent (no rarity upgrades).
  * Standard rarities scale via their rarity roll; Mythic items scale to +300% over Red (4x Red)
@@ -3459,16 +3679,18 @@ function computeRawScaledAtRollPct(
   const rarityMult = rollPct / 100;
   const progressionScale = 1 + (heroTier - 1) * 0.16 + Math.max(0, heroLevel - 1) * 0.015;
   const totalMult = rarityMult * progressionScale;
+  const base = getBalancedBaseLootStats(template);
+  const armourProfile = getArmourPieceProfile(template);
 
   const implicitWardBase =
-    template.baseStats.wardBonus ??
+    base.wardBonus ??
     (template.slot === 'Off-Hand'
-      ? Math.round(template.baseStats.def * 0.85)
+      ? Math.round(base.def * 0.85)
       : template.slot === 'Armor' || template.slot === 'Amulet'
-      ? Math.round((template.baseStats.def + template.baseStats.mag) * 0.35)
+      ? Math.round((base.def + base.mag) * 0.35)
       : 0);
   const implicitResBase =
-    template.baseStats.resBonus ??
+    base.resBonus ??
     ((template.minTier ?? 1) >= 5 &&
     (template.slot === 'Armor' ||
       template.slot === 'Off-Hand' ||
@@ -3480,49 +3702,51 @@ function computeRawScaledAtRollPct(
     template.slot === 'Amulet'
       ? 1.15
       : template.slot === 'Off-Hand'
-        ? 1.05
+        ? armourProfile
+          ? 0.95
+          : 1.05
         : template.slot === 'Weapon'
           ? 0.95
           : template.slot === 'Armor'
-            ? 0.9
-            : template.slot === 'Helmet'
-              ? 0.8
-              : template.slot === 'Legs'
-                ? 0.6
-                : 0.55;
+            ? 0.95
+            : template.slot === 'Legs'
+              ? 0.85
+              : template.slot === 'Helmet'
+                ? 0.68
+                : 0.6;
   const implicitResourceBase =
-    template.baseStats.resourceBonus ??
+    base.resourceBonus ??
     (isQuiverOffHand(template)
       ? Math.round(
           8 +
-            template.baseStats.atk * 0.65 +
-            template.baseStats.spd * 0.65 +
-            template.baseStats.crit * 0.35 +
-            (template.baseStats.mag ?? 0) * 0.4
+            base.atk * 0.65 +
+            base.spd * 0.65 +
+            base.crit * 0.35 +
+            (base.mag ?? 0) * 0.4
         )
       : Math.max(
           2,
           Math.round(
-            (template.baseStats.mag * 0.68 +
-              template.baseStats.atk * 0.28 +
-              template.baseStats.def * 0.32 +
-              template.baseStats.spd * 0.32 +
-              (template.baseStats.hpBonus ?? 0) * 0.08) *
+            (base.mag * 0.68 +
+              base.atk * 0.28 +
+              base.def * 0.36 +
+              base.spd * 0.32 +
+              (base.hpBonus ?? 0) * 0.08) *
               slotResourceWeight
           )
         ));
 
   return {
-    atk: Math.round(template.baseStats.atk * totalMult),
-    mag: Math.round(template.baseStats.mag * totalMult),
-    def: Math.round(template.baseStats.def * totalMult),
-    spd: Math.round(template.baseStats.spd * (0.85 + progressionScale * 0.25) * (0.55 + rarityMult * 0.35)),
-    crit: Math.round(template.baseStats.crit * (0.5 + rarityMult * 0.38)),
-    hpBonus: Math.round((template.baseStats.hpBonus ?? 0) * totalMult),
+    atk: Math.round(base.atk * totalMult),
+    mag: Math.round(base.mag * totalMult),
+    def: Math.round(base.def * totalMult),
+    spd: Math.round(base.spd * (0.85 + progressionScale * 0.25) * (0.55 + rarityMult * 0.35)),
+    crit: Math.round(base.crit * (0.5 + rarityMult * 0.38)),
+    hpBonus: Math.round((base.hpBonus ?? 0) * totalMult),
     wardBonus: Math.round(implicitWardBase * (0.8 + progressionScale * 0.22) * (0.55 + rarityMult * 0.35)),
     resBonus: Math.min(40, Math.round(implicitResBase * (0.55 + rarityMult * 0.3))),
     resourceBonus: Math.round(implicitResourceBase * (0.72 + progressionScale * 0.28) * (0.58 + rarityMult * 0.38)),
-    viewDistanceBonusPct: template.baseStats.viewDistanceBonusPct ?? 0,
+    viewDistanceBonusPct: base.viewDistanceBonusPct ?? 0,
   };
 }
 
@@ -3715,7 +3939,7 @@ export function isShieldEquipment(
   if (!template || template.slot !== 'Off-Hand') return false;
   if (template.weaponType === 'quiver') return false;
   const lower = template.name.toLowerCase();
-  if (/\b(knife|blade|katar|core|orb|focus|codex|grimoire|chalice|censer|beads|astrolabe|compass|key|idol)\b/.test(lower)) {
+  if (/\b(knife|blade|katar|core|orb|focus|codex|grimoire|chalice|censer|beads|astrolabe|compass|key|idol|gauntlet|gauntlets|handwrap|handwraps)\b/.test(lower)) {
     return false;
   }
   if (template.icon && SHIELD_SPRITE_ICONS.has(template.icon)) {
@@ -3778,7 +4002,7 @@ export function canEquipTemplateInSlot(
   if (slot === 'Off-Hand') {
     if (ascensionId === 'warrior_berserker') {
       if (isShieldEquipment(template)) return false;
-      if (template.slot === 'Weapon' && !isBowWeapon(template)) return true;
+      if (template.slot === 'Weapon' && !isBowWeapon(template) && !isCrossbowWeapon(template)) return true;
       return template.slot === 'Off-Hand' && !isShieldEquipment(template);
     }
     if (ascensionId === 'warrior_dreadnought') {
@@ -3786,7 +4010,7 @@ export function canEquipTemplateInSlot(
     }
     return (
       template.slot === 'Off-Hand' ||
-      (template.slot === 'Weapon' && !isTwoHandedWeapon(template) && !isBowWeapon(template))
+      (template.slot === 'Weapon' && !isTwoHandedWeapon(template) && !isBowWeapon(template) && !isCrossbowWeapon(template))
     );
   }
   return template.slot === slot;
@@ -3804,6 +4028,9 @@ export function canPairOffHandWithWeapon(
   if (!offHandCandidate || !canEquipTemplateInSlot(offHandCandidate, 'Off-Hand', ascensionId)) {
     return false;
   }
+  if (isCrossbowWeapon(mainHandTemplate)) {
+    return false;
+  }
   if (ascensionId === 'warrior_berserker') {
     if (isShieldEquipment(offHandCandidate)) return false;
     if (isBowWeapon(mainHandTemplate)) return isQuiverOffHand(offHandCandidate);
@@ -3819,6 +4046,48 @@ export function canPairOffHandWithWeapon(
     return isQuiverOffHand(offHandCandidate);
   }
   return true;
+}
+
+export function getItemEquipBlockReason(
+  template: LootItemTemplate | undefined,
+  targetSlot: EquipmentSlot,
+  archetype: ArchetypeId,
+  ascensionId?: ClassAscensionId | null,
+  equippedMainHand?: LootItemTemplate
+): string | null {
+  if (!template) return 'Invalid item';
+  if (!isItemUsableByClass(template, archetype, ascensionId)) {
+    return `Requires ${formatClassRestriction(template)}`;
+  }
+  if (targetSlot === 'Off-Hand') {
+    if (ascensionId === 'warrior_berserker' && isShieldEquipment(template)) {
+      return 'Shields Forbidden (Berserker)';
+    }
+    if (ascensionId === 'warrior_dreadnought' && !isShieldEquipment(template)) {
+      return 'Shield Only (Dreadnought)';
+    }
+    if (!canEquipTemplateInSlot(template, 'Off-Hand', ascensionId)) {
+      if (isCrossbowWeapon(template)) return '2H Crossbows occupy Main-Hand only';
+      if (isBowWeapon(template)) return 'Bows occupy Main-Hand only';
+      if (isTwoHandedWeapon(template)) return '2H Weapons require Berserker to Off-Hand';
+      return `Cannot equip in ${targetSlot}`;
+    }
+    if (equippedMainHand && !canPairOffHandWithWeapon(equippedMainHand, template, ascensionId)) {
+      if (isCrossbowWeapon(equippedMainHand)) {
+        return `Off-Hand locked by 2H Crossbow (${equippedMainHand.name})`;
+      }
+      if (isTwoHandedWeapon(equippedMainHand) && ascensionId !== 'warrior_berserker') {
+        return `Off-Hand locked by 2H Weapon (${equippedMainHand.name})`;
+      }
+      if (isBowWeapon(equippedMainHand) && !isQuiverOffHand(template)) {
+        return 'Quiver Only alongside a Bow';
+      }
+      return 'Cannot pair with equipped Main-Hand';
+    }
+  } else if (!canEquipTemplateInSlot(template, targetSlot, ascensionId)) {
+    return `Fits ${template.slot} slot only`;
+  }
+  return null;
 }
 
 export function getEquippedSlotItems(
@@ -3914,7 +4183,8 @@ export function getDualWieldStatInfo(
   const equipped = getEquippedSlotItems(hero as HeroBuildState);
   const mainHandTemplate = equipped.Weapon?.template;
   const offHandTemplate = equipped['Off-Hand']?.template;
-  const isOffHandLockedByTwoHander = isTwoHandedWeapon(mainHandTemplate) && !isBerserker;
+  const isOffHandLockedByTwoHander =
+    isCrossbowWeapon(mainHandTemplate) || (isTwoHandedWeapon(mainHandTemplate) && !isBerserker);
   const isBowMainHand = isBowWeapon(mainHandTemplate);
   const hasQuiverOffHand = isQuiverOffHand(offHandTemplate);
   const isBowPairedWithQuiver = isBowMainHand && hasQuiverOffHand;
@@ -3923,9 +4193,11 @@ export function getDualWieldStatInfo(
   const isDualWielding =
     !isOffHandLockedByTwoHander &&
     !isBowMainHand &&
+    !isCrossbowWeapon(mainHandTemplate) &&
     mainHandTemplate?.slot === 'Weapon' &&
     offHandTemplate?.slot === 'Weapon' &&
-    !isBowWeapon(offHandTemplate);
+    !isBowWeapon(offHandTemplate) &&
+    !isCrossbowWeapon(offHandTemplate);
   const isBerserkerTwoHandDualWield =
     isBerserker &&
     isDualWielding &&
