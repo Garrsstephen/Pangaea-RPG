@@ -23,6 +23,19 @@ const VOLATILE_WIRE_TYPES = new Set<PeerWireMessage['type']>([
   'pong',
 ]);
 
+// PeerJS 1.5.4 JSON serializer enforces a hard 16,300-byte chunkedMTU and drops/errors anything larger.
+// Split any outbound JSON payload above 8,000 bytes into 4,000-char chunks so MessageToBig can NEVER occur.
+const WEBRTC_MAX_SINGLE_BYTES = 8000;
+const WEBRTC_CHUNK_CHARS = 4000;
+
+interface WireChunkEnvelope {
+  __mp_chunk: true;
+  id: number;
+  idx: number;
+  total: number;
+  data: string;
+}
+
 export type MultiplayerTransport = 'peerjs' | 'relay';
 
 export function generateShortRoomId(): string {
@@ -79,6 +92,13 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   const hostDisconnectGraceTimerRef = useRef<number | null>(null);
   const lastPeerDataAtRef = useRef<number>(0);
   const guestFailoverInProgressRef = useRef<boolean>(false);
+
+  // Wire chunking state for WebRTC PeerJS JSON channel
+  const nextChunkIdRef = useRef<number>(1);
+  const chunkBuffersRef = useRef<
+    Map<number, { total: number; parts: Array<string | undefined>; received: number; createdAt: number }>
+  >(new Map());
+  const textEncoderRef = useRef<TextEncoder | null>(null);
 
   // Fallback HTTPS relay state (auto-activated if strict NAT blocks or drops PeerJS WebRTC)
   const relayTokenRef = useRef<string | null>(null);
@@ -151,6 +171,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   const cleanupPeerResources = useCallback(() => {
     intentionalCloseRef.current = true;
     guestFailoverInProgressRef.current = false;
+    chunkBuffersRef.current.clear();
     clearTimers();
     stopKeepalive();
     clearHostGraceTimer();
@@ -235,11 +256,103 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         }
       }
       try {
-        conn.send(msg);
+        const serialized = JSON.stringify(msg);
+        if (!textEncoderRef.current && typeof TextEncoder !== 'undefined') {
+          textEncoderRef.current = new TextEncoder();
+        }
+        const byteLen = textEncoderRef.current
+          ? textEncoderRef.current.encode(serialized).byteLength
+          : serialized.length * 2;
+
+        if (byteLen <= WEBRTC_MAX_SINGLE_BYTES) {
+          conn.send(msg);
+          return true;
+        }
+
+        // Automatically chunk large payloads well under PeerJS's 16,300-byte JSON MTU
+        const id = nextChunkIdRef.current++;
+        const total = Math.ceil(serialized.length / WEBRTC_CHUNK_CHARS);
+        for (let idx = 0; idx < total; idx++) {
+          const slice = serialized.slice(
+            idx * WEBRTC_CHUNK_CHARS,
+            (idx + 1) * WEBRTC_CHUNK_CHARS
+          );
+          const env: WireChunkEnvelope = {
+            __mp_chunk: true,
+            id,
+            idx,
+            total,
+            data: slice,
+          };
+          conn.send(env);
+        }
         return true;
       } catch {
         return false;
       }
+    },
+    []
+  );
+
+  const decodeIncomingWirePayload = useCallback(
+    (raw: unknown): PeerWireMessage | null => {
+      let parsed: unknown = raw;
+      if (typeof raw === 'string') {
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return null;
+        }
+      }
+      if (!parsed || typeof parsed !== 'object') return null;
+
+      const maybeChunk = parsed as Partial<WireChunkEnvelope>;
+      if (
+        maybeChunk.__mp_chunk === true &&
+        typeof maybeChunk.id === 'number' &&
+        typeof maybeChunk.idx === 'number' &&
+        typeof maybeChunk.total === 'number' &&
+        typeof maybeChunk.data === 'string' &&
+        maybeChunk.total > 0 &&
+        maybeChunk.total <= 128 &&
+        maybeChunk.idx >= 0 &&
+        maybeChunk.idx < maybeChunk.total
+      ) {
+        const now = Date.now();
+        // Prune stale incomplete chunk assemblies (>15s old)
+        if (chunkBuffersRef.current.size > 12) {
+          for (const [k, entry] of chunkBuffersRef.current.entries()) {
+            if (now - entry.createdAt > 15000) chunkBuffersRef.current.delete(k);
+          }
+        }
+        let entry = chunkBuffersRef.current.get(maybeChunk.id);
+        if (!entry || entry.total !== maybeChunk.total) {
+          entry = {
+            total: maybeChunk.total,
+            parts: new Array<string | undefined>(maybeChunk.total),
+            received: 0,
+            createdAt: now,
+          };
+          chunkBuffersRef.current.set(maybeChunk.id, entry);
+        }
+        if (entry.parts[maybeChunk.idx] === undefined) {
+          entry.parts[maybeChunk.idx] = maybeChunk.data;
+          entry.received += 1;
+        }
+        if (entry.received < entry.total) {
+          return null;
+        }
+        chunkBuffersRef.current.delete(maybeChunk.id);
+        try {
+          const reassembled = JSON.parse(entry.parts.join('')) as PeerWireMessage;
+          return reassembled && typeof reassembled.type === 'string' ? reassembled : null;
+        } catch {
+          return null;
+        }
+      }
+
+      const msg = parsed as PeerWireMessage;
+      return typeof msg.type === 'string' ? msg : null;
     },
     []
   );
@@ -269,7 +382,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       return;
     }
 
-    // While Host has an active direct PeerJS connection, keep relay registration warm slowly (4s)
+    // While Host has an active direct PeerJS connection, keep relay registration warm slowly (3.5s)
     const usingDirectWebRtc =
       transportRef.current === 'peerjs' && Boolean(connRef.current?.open);
     if (usingDirectWebRtc) {
@@ -313,7 +426,6 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           const raw = env.msg as { type?: unknown } | null;
           if (!raw || typeof raw !== 'object') continue;
           if (raw.type === '__relay_peer_joined' && role === 'host') {
-            // Guest connected or seamlessly failed over to HTTPS relay
             clearHostGraceTimer();
             stopKeepalive();
             relayActiveConnRef.current = true;
@@ -328,6 +440,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
                 // ignore
               }
             }
+            statusRef.current = 'connected';
             setStatus('connected');
             setStatusDetail('Connected (HTTPS Relay)');
             setErrorMsg(null);
@@ -337,6 +450,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             if (transportRef.current === 'relay' && relayActiveConnRef.current) {
               relayActiveConnRef.current = false;
               setConnectedPeerId(null);
+              statusRef.current = 'disconnected';
               setStatus('disconnected');
               setStatusDetail('Disconnected');
               setErrorMsg('Player 2 disconnected from the session.');
@@ -349,6 +463,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
               relayActiveConnRef.current = true;
               transportRef.current = 'relay';
               setTransport('relay');
+              statusRef.current = 'connected';
               setStatus('connected');
               setStatusDetail('Connected (HTTPS Relay)');
             }
@@ -360,12 +475,15 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           relayActiveConnRef.current = false;
           setConnectedPeerId(null);
           if (role === 'host') {
+            statusRef.current = 'disconnected';
             setStatus('disconnected');
             setStatusDetail('Disconnected');
             setErrorMsg('Player 2 disconnected from the session.');
             onPeerDisconnectedRef.current?.('Player 2 disconnected.', 'host');
           } else {
+            modeRef.current = 'solo';
             setMode('solo');
+            statusRef.current = 'disconnected';
             setStatus('disconnected');
             setStatusDetail('Disconnected');
             setErrorMsg('Host disconnected. Switched to Solo Play.');
@@ -379,6 +497,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           const prevRole = modeRef.current;
           relayActiveConnRef.current = false;
           setMode(prevRole === 'host' ? 'host' : 'solo');
+          statusRef.current = 'disconnected';
           setStatus('disconnected');
           setStatusDetail('Disconnected');
           setErrorMsg('Host closed the room.');
@@ -391,14 +510,14 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           const hasQueued = relayOutboxRef.current.length > 0;
           const isHostInGrace = hostDisconnectGraceTimerRef.current !== null;
           const nextDelay = isHostInGrace
-            ? 220
+            ? 200
             : transportRef.current === 'relay' && relayActiveConnRef.current
               ? hasQueued
-                ? 30
-                : 120
+                ? 25
+                : 110
               : usingDirectWebRtc
                 ? 3500
-                : 1100;
+                : 1000;
           scheduleRelayTick(nextDelay);
         }
       });
@@ -461,6 +580,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
         if (!res.ok || !data?.ok || !data.token) {
           if (!opts?.wasConnected) {
+            statusRef.current = 'error';
             setStatus('error');
             setStatusDetail('Connection Failed');
             setErrorMsg(
@@ -500,16 +620,19 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         relayRoleRef.current = 'guest';
         relayTokenRef.current = data.token;
         relaySinceSeqRef.current = 0;
+        roomIdRef.current = targetId;
         setRoomId(targetId);
+        statusRef.current = 'connected';
         setStatus('connected');
         setStatusDetail('Connected (HTTPS Relay)');
         setErrorMsg(null);
         setConnectedPeerId(`${targetId}:relay-p1`);
         onConnectedRef.current?.('guest');
-        scheduleRelayTick(60);
+        scheduleRelayTick(50);
         return true;
       } catch {
         if (!intentionalCloseRef.current && !opts?.wasConnected) {
+          statusRef.current = 'error';
           setStatus('error');
           setStatusDetail('Connection Failed');
           setErrorMsg(failureReason);
@@ -535,6 +658,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         }
       }
       connRef.current = conn;
+      chunkBuffersRef.current.clear();
       let didOpen = false;
 
       const handleOpen = () => {
@@ -545,6 +669,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         relayActiveConnRef.current = false;
         transportRef.current = 'peerjs';
         setTransport('peerjs');
+        statusRef.current = 'connected';
         setStatus('connected');
         setStatusDetail('Connected (P2P WebRTC)');
         setErrorMsg(null);
@@ -561,8 +686,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
       conn.on('data', (raw: unknown) => {
         lastPeerDataAtRef.current = Date.now();
-        if (!raw || typeof raw !== 'object') return;
-        const msg = raw as PeerWireMessage;
+        const msg = decodeIncomingWirePayload(raw);
+        if (!msg) return;
         if (msg.type === 'ping') {
           safeSendOverConn(conn, { type: 'pong', ts: msg.ts });
           return;
@@ -570,9 +695,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         if (msg.type === 'pong') {
           return;
         }
-        if (typeof msg.type === 'string') {
-          onMessageRef.current?.(msg);
-        }
+        onMessageRef.current?.(msg);
       });
 
       conn.on('close', () => {
@@ -586,7 +709,6 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
         const prevRole = modeRef.current;
         if (prevRole === 'guest') {
-          // Seamlessly fail over to same-origin HTTPS relay if PeerJS WebRTC drops!
           const targetRoom = roomIdRef.current;
           if (targetRoom) {
             void tryGuestRelayFallback(
@@ -596,7 +718,9 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             ).then((recovered) => {
               if (recovered || intentionalCloseRef.current) return;
               setConnectedPeerId(null);
+              modeRef.current = 'solo';
               setMode('solo');
+              statusRef.current = 'disconnected';
               setStatus('disconnected');
               setStatusDetail('Disconnected');
               setErrorMsg('Host disconnected. Switched to Solo Play.');
@@ -605,13 +729,14 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             return;
           }
           setConnectedPeerId(null);
+          modeRef.current = 'solo';
           setMode('solo');
+          statusRef.current = 'disconnected';
           setStatus('disconnected');
           setStatusDetail('Disconnected');
           setErrorMsg('Host disconnected. Switched to Solo Play.');
           onPeerDisconnectedRef.current?.('Host disconnected.', prevRole);
         } else if (prevRole === 'host') {
-          // Give Guest a 4.5s grace window to seamlessly fail over onto our HTTPS relay room
           if (relayTokenRef.current && relayRoomRef.current && didOpen) {
             setStatusDetail('Stabilizing connection (relay)...');
             clearHostGraceTimer();
@@ -626,6 +751,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
                 return;
               }
               setConnectedPeerId(null);
+              statusRef.current = 'disconnected';
               setStatus('disconnected');
               setStatusDetail('Disconnected');
               setErrorMsg('Player 2 disconnected from the session.');
@@ -634,6 +760,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             return;
           }
           setConnectedPeerId(null);
+          statusRef.current = 'disconnected';
           setStatus('disconnected');
           setStatusDetail('Disconnected');
           setErrorMsg('Player 2 disconnected from the session.');
@@ -643,6 +770,11 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
       conn.on('error', (err: any) => {
         if (intentionalCloseRef.current || transportRef.current === 'relay') return;
+        // Ignore non-fatal DataConnection errors if the channel is still open and healthy
+        const dcOpen = !conn.dataChannel || conn.dataChannel.readyState === 'open';
+        if (didOpen && conn.open && dcOpen) {
+          return;
+        }
         const text = err?.message ? String(err.message) : 'Peer connection error.';
         if (activeRole === 'guest' && roomIdRef.current) {
           void tryGuestRelayFallback(
@@ -654,6 +786,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         }
         if (!didOpen) {
           setErrorMsg(text);
+          statusRef.current = 'error';
           setStatus('error');
           setStatusDetail('Connection Error');
         }
@@ -662,6 +795,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     [
       clearHostGraceTimer,
       clearTimers,
+      decodeIncomingWirePayload,
       safeSendOverConn,
       scheduleRelayTick,
       startWebRtcKeepalive,
@@ -680,8 +814,10 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     const hasPeerJs = typeof window.Peer === 'function';
     if (!hasPeerJs) {
       const fallbackId = generateShortRoomId();
+      modeRef.current = 'host';
       setMode('host');
       setRoomId('');
+      statusRef.current = 'connecting';
       setStatus('connecting');
       setStatusDetail('Opening co-op relay room...');
       void registerHostOnRelay(fallbackId).then((ok) => {
@@ -689,10 +825,13 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         if (ok) {
           transportRef.current = 'relay';
           setTransport('relay');
+          roomIdRef.current = fallbackId;
           setRoomId(fallbackId);
+          statusRef.current = 'waiting';
           setStatus('waiting');
           setStatusDetail('Waiting for Player 2 (Relay)...');
         } else {
+          statusRef.current = 'error';
           setStatus('error');
           setStatusDetail('Connection Error');
           setErrorMsg('PeerJS library failed to load and relay server was unreachable.');
@@ -703,8 +842,10 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
     const tryCreateHostPeer = (attempt: number) => {
       const candidateId = generateShortRoomId();
+      modeRef.current = 'host';
       setMode('host');
       setRoomId('');
+      statusRef.current = 'connecting';
       setStatus('connecting');
       setStatusDetail('Contacting PeerJS broker...');
 
@@ -724,10 +865,13 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             if (ok) {
               transportRef.current = 'relay';
               setTransport('relay');
+              roomIdRef.current = candidateId;
               setRoomId(candidateId);
+              statusRef.current = 'waiting';
               setStatus('waiting');
               setStatusDetail('Waiting for Player 2 (Relay)...');
             } else {
+              statusRef.current = 'error';
               setStatus('error');
               setStatusDetail('Connection Error');
               setErrorMsg('Could not reach signaling server to allocate a Room ID.');
@@ -739,7 +883,9 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       peer.on('open', (id: string) => {
         if (peerRef.current !== peer) return;
         clearTimers();
+        roomIdRef.current = id;
         setRoomId(id);
+        statusRef.current = 'waiting';
         setStatus('waiting');
         setStatusDetail('Waiting for Player 2...');
         setErrorMsg(null);
@@ -774,18 +920,20 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           tryCreateHostPeer(attempt + 1);
           return;
         }
-        // If already connected over relay or WebRTC, don't clobber active connection on broker blip
         if (statusRef.current === 'connected') return;
         void registerHostOnRelay(candidateId).then((ok) => {
           if (intentionalCloseRef.current) return;
           if (ok) {
             transportRef.current = 'relay';
             setTransport('relay');
+            roomIdRef.current = candidateId;
             setRoomId(candidateId);
+            statusRef.current = 'waiting';
             setStatus('waiting');
             setStatusDetail('Waiting for Player 2 (Relay)...');
             return;
           }
+          statusRef.current = 'error';
           setStatus('error');
           setStatusDetail('Connection Error');
           setErrorMsg(
@@ -804,6 +952,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     (rawRoomId: string) => {
       const targetId = normalizeRoomIdInput(rawRoomId);
       if (!targetId) {
+        statusRef.current = 'error';
         setStatus('error');
         setStatusDetail('Invalid Room ID');
         setErrorMsg('Enter the Host Room ID (e.g. game-7K4M or 7K4M).');
@@ -812,8 +961,11 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
       cleanupPeerResources();
       intentionalCloseRef.current = false;
+      modeRef.current = 'guest';
       setMode('guest');
+      roomIdRef.current = targetId;
       setRoomId(targetId);
+      statusRef.current = 'connecting';
       setStatus('connecting');
       setStatusDetail('Contacting PeerJS broker...');
       setErrorMsg(null);
@@ -868,8 +1020,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
                 `WebRTC NAT traversal to ${targetId} failed.`
               );
             }
-          } else if (iceState === 'failed' || iceState === 'disconnected') {
-            // Active WebRTC tunnel lost NAT path -> fail over seamlessly to HTTPS relay
+          } else if (iceState === 'failed') {
             void tryGuestRelayFallback(
               targetId,
               'WebRTC path interrupted.',
@@ -920,11 +1071,14 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
   const playSolo = useCallback(() => {
     cleanupPeerResources();
+    modeRef.current = 'solo';
     setMode('solo');
+    statusRef.current = 'idle';
     setStatus('idle');
     setStatusDetail('');
     setTransport('peerjs');
     transportRef.current = 'peerjs';
+    roomIdRef.current = '';
     setRoomId('');
     setErrorMsg(null);
     setCopied(false);
@@ -948,14 +1102,13 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           } else {
             relayOutboxRef.current.push(msg);
           }
-          // Flush movement updates promptly over HTTPS relay so partner sees smooth motion on input
           if (msg.type === 'player_pos' && !relayInFlightRef.current) {
-            scheduleRelayTick(25);
+            scheduleRelayTick(20);
           }
         } else {
           relayOutboxRef.current.push(msg);
           if (!relayInFlightRef.current) {
-            scheduleRelayTick(15);
+            scheduleRelayTick(10);
           }
         }
         return true;
@@ -994,10 +1147,12 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     relayActiveConnRef.current = false;
     if (modeRef.current === 'host') {
       if (peerRef.current && !peerRef.current.destroyed) {
+        statusRef.current = 'waiting';
         setStatus('waiting');
         setStatusDetail('Waiting for Player 2...');
         setErrorMsg(null);
       } else if (relayTokenRef.current && relayRoomRef.current) {
+        statusRef.current = 'waiting';
         setStatus('waiting');
         setStatusDetail('Waiting for Player 2 (Relay)...');
         setErrorMsg(null);

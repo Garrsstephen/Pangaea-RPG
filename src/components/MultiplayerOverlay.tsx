@@ -343,7 +343,7 @@ export function CombatInviteBanner({
   return (
     <div
       role="alert"
-      className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] w-[min(94vw,470px)] rpg-frame-bronze border-2 border-[#D4A24C] rounded-xl px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.88)] animate-overlay-pop"
+      className="fixed top-16 left-1/2 -translate-x-1/2 z-[90] w-[min(94vw,470px)] rpg-frame-bronze border-2 border-[#D4A24C] rounded-xl px-4 py-3 shadow-[0_14px_40px_rgba(0,0,0,0.88)] animate-overlay-pop"
     >
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-lg bg-amber-950/75 border border-[#D4A24C]/80 flex items-center justify-center shrink-0">

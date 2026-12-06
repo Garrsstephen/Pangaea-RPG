@@ -4088,7 +4088,7 @@ export function CombatArena({
       isBusy: overrides?.isBusy ?? false,
       p1: overrides?.p1 ?? buildHostHeroSnapshot(),
       p2: overrides?.p2 ?? coopPartnerUnitRef.current,
-      combatLog: (overrides?.combatLog ?? combatLogRef.current).slice(0, 45),
+      combatLog: (overrides?.combatLog ?? combatLogRef.current).slice(0, 20),
       popups: overrides?.popups ?? [],
       fx: overrides?.fx ?? [],
       damageDealt: overrides?.damageDealt ?? damageDealtRef.current,

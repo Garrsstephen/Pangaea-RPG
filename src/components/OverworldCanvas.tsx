@@ -6346,6 +6346,33 @@ export function OverworldCanvas({
           ctx.fillText(label, bx + 18, by + bh / 2 + 0.5);
           ctx.restore();
         }
+      } else if (rp && !sameRemoteScope) {
+        // Partner is connected but currently in a different town or map realm
+        const scopeLabel = rp.townId
+          ? 'a Sanctuary / Town'
+          : rp.mapId === 'ancient_greece'
+            ? 'Ancient Greece'
+            : 'Pangaea Overworld';
+        const label = `${rp.role.toUpperCase()} · ${rp.name} is in ${scopeLabel} — open 2P Co-Op to Warp`;
+        ctx.save();
+        ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+        const tw = ctx.measureText(label).width;
+        const bw = Math.ceil(tw) + 20;
+        const bh = 22;
+        const bx = Math.max(12, Math.round((s.viewport.width - bw) / 2));
+        const by = 54;
+        ctx.fillStyle = 'rgba(7, 14, 28, 0.9)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#BAE6FD';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
+        ctx.restore();
       }
     };
 

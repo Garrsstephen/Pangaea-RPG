@@ -3134,20 +3134,77 @@ export default function App() {
   const mpSendRef = useRef<(msg: PeerWireMessage) => boolean>(() => false);
   const mpResumeWaitingRef = useRef<() => void>(() => {});
 
+  // Strict minimal whitelist (~1.2–2.2 KB) so hello / combat_invite / combat_coop_start NEVER bloat WebRTC
   const buildCompactHeroSnapshot = useCallback((h: HeroBuildState): HeroBuildState => {
     const equippedIds = new Set(
       Object.values(h.equippedSlots ?? {}).filter(
         (v): v is string => typeof v === 'string' && v.length > 0
       )
     );
+    const activeSkillSet = new Set(h.equippedActiveSkillIds ?? []);
+    const activeSupportSockets: HeroBuildState['skillSupportSockets'] = {};
+    if (h.skillSupportSockets) {
+      for (const [k, v] of Object.entries(h.skillSupportSockets)) {
+        if (activeSkillSet.has(k)) {
+          activeSupportSockets[k] = v;
+        }
+      }
+    }
+    const activeAscension = h.classAscensions?.[h.archetype];
+    const activeMastery = h.classMasteryNodes?.[h.archetype];
     return {
-      ...h,
+      name: h.name,
+      archetype: h.archetype,
+      equippedSpriteSkin: h.equippedSpriteSkin,
+      equippedCrownAccessory: h.equippedCrownAccessory,
+      tier: h.tier,
+      level: h.level,
+      xp: 0,
+      gold: 0,
+      souls: 0,
+      unlockedSubClasses: [],
+      hp: h.hp,
+      maxHp: h.maxHp,
+      resource: h.resource,
+      potions: h.potions,
+      manaPotions: h.manaPotions,
+      cleansingPotions: h.cleansingPotions,
+      equippedSlots: h.equippedSlots ?? {},
       lootInventory: (h.lootInventory ?? []).filter((item) =>
         equippedIds.has(item.instanceId)
       ),
-      petTameLogs: [],
-      openedChestIds: [],
-      zoneQuests: undefined,
+      unlockedSpecialisationIds: h.unlockedSpecialisationIds,
+      equippedSpecialisationId: h.equippedSpecialisationId ?? null,
+      ascensionId: h.ascensionId ?? null,
+      classAscensions:
+        activeAscension !== undefined ? { [h.archetype]: activeAscension } : undefined,
+      classMasteryNodes:
+        activeMastery !== undefined ? { [h.archetype]: activeMastery } : undefined,
+      druidForm: h.druidForm ?? null,
+      monkMasteryBranch: h.monkMasteryBranch ?? null,
+      swordDancerMasteryBranch: h.swordDancerMasteryBranch ?? null,
+      inheritedSkillIds: h.inheritedSkillIds ?? [],
+      equippedActiveSkillIds: h.equippedActiveSkillIds ?? [],
+      defeatedBossIds: [],
+      activatedObeliskIds: [],
+      unlockedShrineIds: [],
+      unlockedAchievementIds: [],
+      equippedPetId: h.equippedPetId ?? null,
+      activeShrineBuffs: h.activeShrineBuffs,
+      skillSupportSockets: activeSupportSockets,
+      astralConstellation: h.astralConstellation,
+      grind: {
+        totalSteps: 0,
+        enemiesSlain: 0,
+        synergiesDetonated: 0,
+        ancestralEchoesTriggered: 0,
+        damageDealtTotal: 0,
+        shrinesVisited: 0,
+        apepSlainCount: 0,
+        talosSlainCount: 0,
+        goldEarnedTotal: 0,
+        mapExploredPct: 0,
+      },
     };
   }, []);
 
@@ -3237,7 +3294,7 @@ export default function App() {
 
   const sendLocalPosNow = useCallback(
     (override?: { fx: number; fy: number; dir: Direction4; x?: number; y?: number }) => {
-      if (!mpIsConnectedRef.current || screenStateRef.current !== 'playing') return;
+      if (screenStateRef.current !== 'playing') return;
       const base = buildLocalPresence();
       const presence: RemotePlayerPresence = override
         ? {
@@ -3249,12 +3306,14 @@ export default function App() {
             y: override.y ?? Math.floor(override.fy),
           }
         : base;
-      lastPosSentAtRef.current = Date.now();
-      mpSendRef.current({
+      const sent = mpSendRef.current({
         type: 'player_pos',
         seq: ++localPosSeqRef.current,
         presence,
       });
+      if (sent) {
+        lastPosSentAtRef.current = Date.now();
+      }
     },
     [buildLocalPresence]
   );
@@ -3264,22 +3323,22 @@ export default function App() {
     const guestPres = remotePresenceRef.current;
     const inBattleSet = new Set(inBattleEntityIdsRef.current);
     const allEntities = entitiesRef.current;
-    // Filter to nearby entities around Host or Guest + bosses/raids/active battles so payloads stay compact (<10KB)
-    const compactEntities: RoamingEntity[] = [];
+    // Cap to 28 nearest / active-battle entities (~4 KB) so snapshots stay instant and ultra-light
+    const scored: Array<{ ent: RoamingEntity; score: number }> = [];
     for (const ent of allEntities) {
       const distHost = Math.hypot(ent.x - hostPresence.x, ent.y - hostPresence.y);
       const distGuest =
         guestPres && guestPres.mapId === hostPresence.mapId
           ? Math.hypot(ent.x - guestPres.x, ent.y - guestPres.y)
           : Infinity;
-      const isNearEither = distHost <= 34 || distGuest <= 34;
-      const isImportant =
-        ent.isBoss || ent.isRaid || ent.isWorldEvent || inBattleSet.has(ent.id);
-      if (isNearEither || isImportant) {
-        compactEntities.push(ent);
-        if (compactEntities.length >= 56) break;
+      const minDist = Math.min(distHost, distGuest);
+      const isInBattle = inBattleSet.has(ent.id);
+      if (minDist <= 28 || isInBattle) {
+        scored.push({ ent, score: isInBattle ? -1000 : minDist });
       }
     }
+    scored.sort((a, b) => a.score - b.score);
+    const compactEntities = scored.slice(0, 28).map((item) => item.ent);
     return {
       type: 'world_snap',
       seq: ++worldSnapSeqRef.current,
@@ -3288,7 +3347,7 @@ export default function App() {
       weatherId: activeWeatherRef.current.id,
       entities: compactEntities,
       entitiesPartial: compactEntities.length < allEntities.length,
-      openedChestIds: (heroRef.current.openedChestIds ?? []).slice(-80),
+      openedChestIds: (heroRef.current.openedChestIds ?? []).slice(-40),
       inBattleEntityIds: inBattleEntityIdsRef.current,
     };
   }, [buildLocalPresence]);
@@ -3691,22 +3750,30 @@ export default function App() {
     onMessage: handlePeerMessage,
     onConnected: (role) => {
       setDisconnectNotice(null);
+      mpModeRef.current = role;
+      mpIsConnectedRef.current = true;
       lastRemotePosSeqRef.current = 0;
       lastGuestAppliedSeqRef.current = 0;
-      const localPresence = buildLocalPresence();
-      mpSendRef.current({
-        type: 'hello',
-        role: role === 'host' ? 'p1' : 'p2',
-        presence: {
-          ...localPresence,
-          role: role === 'host' ? 'p1' : 'p2',
-        },
-        heroSnapshot: buildCompactHeroSnapshot(heroRef.current),
-        inGame: screenStateRef.current === 'playing',
-      });
-      if (role === 'host' && screenStateRef.current === 'playing') {
-        mpSendRef.current(buildHostWorldSnapMessage());
-      }
+      const sendHandshake = () => {
+        const localPresence = buildLocalPresence();
+        const roleTag = role === 'host' ? 'p1' : 'p2';
+        mpSendRef.current({
+          type: 'hello',
+          role: roleTag,
+          presence: { ...localPresence, role: roleTag },
+          heroSnapshot: buildCompactHeroSnapshot(heroRef.current),
+          inGame: screenStateRef.current === 'playing',
+        });
+        if (screenStateRef.current === 'playing') {
+          sendLocalPosNow();
+          if (role === 'host') {
+            mpSendRef.current(buildHostWorldSnapMessage());
+          }
+        }
+      };
+      sendHandshake();
+      // Follow-up sync 450ms later guarantees both clients receive presence even during fast state transitions
+      window.setTimeout(sendHandshake, 450);
     },
     onPeerDisconnected: (_reason, prevMode) => {
       setPendingCombatInvite(null);
@@ -10363,7 +10430,7 @@ export default function App() {
           locked: true,
           byRole: isHostStarter ? 'p1' : 'p2',
         });
-        mpSendRef.current({
+        const inviteSent = mpSendRef.current({
           type: 'combat_invite',
           invite: {
             battleId,
@@ -10373,13 +10440,18 @@ export default function App() {
           },
           starterHero: buildCompactHeroSnapshot(heroRef.current),
         });
+        if (inviteSent) {
+          setWorldMessage(
+            `Co-op battle invite sent to ${remotePresenceRef.current?.name ?? (isHostStarter ? 'Player 2' : 'Host')}!`
+          );
+        }
       } else {
         setCoopSession(null);
       }
 
       setActiveCombatEntity(combatEntityWithTerrain);
     },
-    [activeMapGrid, appendLiveFeed, persistGameState, setWorldMessage]
+    [activeMapGrid, appendLiveFeed, buildCompactHeroSnapshot, persistGameState, setWorldMessage]
   );
 
   const handleUpdateRecentCasts = useCallback((skillIds: string[]) => {
