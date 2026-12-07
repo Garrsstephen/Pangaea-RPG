@@ -70,12 +70,21 @@ export type HdEnvPropKey =
   | 'bldg_citadel_gate'
   | 'portal_pale_bastion_gate'
   | 'bastion_throne_keep'
+  | 'bastion_hall_portal'
   | 'bastion_gothic_wing'
+  | 'bastion_wing_conquest'
+  | 'bastion_wing_war'
+  | 'bastion_wing_famine'
+  | 'bastion_wing_death'
   | 'bastion_wall_h'
   | 'bastion_wall_v'
   | 'bastion_corner_tower'
+  | 'bastion_archway'
+  | 'bastion_crystal_spire'
   | 'bastion_pale_altar_bldg'
+  | 'bastion_stronghold_hall'
   | 'bastion_crafting_forge_bldg'
+  | 'bastion_training_altar'
   | 'bastion_death_throne'
   | 'portal_astral_spire_gate'
   | 'astral_archive_citadel'
@@ -100,11 +109,16 @@ export type HdTerrainSwatchKey =
   | 'terrain_arcane_slate'
   | 'terrain_savathun_flagstone'
   | 'terrain_savathun_water'
+  | 'terrain_bastion_obsidian_court'
+  | 'terrain_bastion_storm_sky'
+  | 'terrain_throne_ivory_court'
+  | 'terrain_throne_mist'
   | 'terrain_astral_flagstone'
   | 'terrain_astral_void';
 
 interface EnvPropSheetSpec {
   url: string;
+  grid?: 2 | 3;
   slots: readonly HdEnvPropKey[];
 }
 
@@ -193,6 +207,36 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
       'bldg_citadel_gate',
     ],
   },
+  {
+    url: '/src/assets/images/throne_wall_arch_hedge_quad_1796601956492.jpg',
+    grid: 2,
+    slots: [
+      'bastion_corner_tower',
+      'bastion_wall_h',
+      'bastion_wall_v',
+      'bastion_archway',
+    ],
+  },
+  {
+    url: '/src/assets/images/throne_gate_altars_quad_1796601958898.jpg',
+    grid: 2,
+    slots: [
+      'bastion_hall_portal',
+      'bastion_training_altar',
+      'bastion_pale_altar_bldg',
+      'bastion_stronghold_hall',
+    ],
+  },
+  {
+    url: '/src/assets/images/throne_horsemen_wings_quad_1796601959222.jpg',
+    grid: 2,
+    slots: [
+      'bastion_wing_conquest',
+      'bastion_wing_war',
+      'bastion_wing_famine',
+      'bastion_wing_death',
+    ],
+  },
 ];
 
 const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
@@ -210,20 +254,21 @@ const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
   'terrain_arcane_slate',
   'terrain_savathun_flagstone',
   'terrain_savathun_water',
+  'terrain_bastion_obsidian_court',
+  'terrain_bastion_storm_sky',
+  'terrain_throne_ivory_court',
+  'terrain_throne_mist',
   'terrain_astral_flagstone',
   'terrain_astral_void',
 ];
 
 const SINGLE_ENV_PROP_URLS: Partial<Record<HdEnvPropKey, string>> = {
   portal_pale_bastion_gate: '/src/assets/images/portal_iceland_bastion_1796419628085.webp',
-  bastion_throne_keep: '/src/assets/images/pale_bastion_throne_keep_1796419629426.webp',
+  bastion_throne_keep: '/src/assets/images/bastion_hall_portal_hd_1796600750052.jpg',
   bastion_gothic_wing: '/src/assets/images/pale_bastion_gothic_wing_1796419629880.webp',
-  struct_pale_bastion: '/src/assets/images/pale_bastion_throne_keep_1796419629426.webp',
-  bastion_wall_h: '/src/assets/images/bastion_wall_h_1796421501839.webp',
-  bastion_wall_v: '/src/assets/images/bastion_wall_v_1796421503037.webp',
-  bastion_corner_tower: '/src/assets/images/bastion_corner_tower_1796421504246.webp',
-  bastion_pale_altar_bldg: '/src/assets/images/bastion_pale_altar_bldg_1796421503796.webp',
-  bastion_crafting_forge_bldg: '/src/assets/images/bastion_crafting_forge_bldg_1796421504894.webp',
+  struct_pale_bastion: '/src/assets/images/bastion_hall_portal_hd_1796600750052.jpg',
+  bastion_crystal_spire: '/src/assets/images/bastion_corner_tower_1796421504246.webp',
+  bastion_crafting_forge_bldg: '/src/assets/images/throne_runic_forge_hd_1796601959497.jpg',
   bastion_death_throne: '/src/assets/images/bastion_death_throne_1796421505368.webp',
   portal_astral_spire_gate: '/src/assets/images/astral_portal_japan_1796421865677.webp',
   astral_archive_citadel: '/src/assets/images/astral_archive_citadel_1796421865837.webp',
@@ -480,10 +525,10 @@ function processEnvCellCutout(
     return cellCanvas;
   }
 
-  // Nearest-neighbor crop & center into a razor-sharp 256x256 square canvas with 1px dark ink outline
+  // Nearest-neighbor crop & center into a razor-sharp 256x256 square canvas with 1px dark ink outline (#090d16)
   const out = cropAndFinalizePixelSprite(cellCanvas, minX, minY, maxX, maxY, 256, 0.03, {
     alphaThreshold: 200,
-    outlineHex: '#11131B',
+    outlineHex: '#090d16',
     reinforceDarkOutline: true,
     pruneStrayDust: true,
   });
@@ -491,6 +536,65 @@ function processEnvCellCutout(
     disposeCanvas(cellCanvas);
   }
   return out;
+}
+
+function slicePropSheet2x2(img: HTMLImageElement): HTMLCanvasElement[] {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  if (!wctx) return [];
+
+  wctx.imageSmoothingEnabled = false;
+  wctx.drawImage(img, 0, 0, w, h);
+  const sheetData = wctx.getImageData(0, 0, w, h).data;
+
+  const rowDensity = new Int32Array(h);
+  for (let y = 0; y < h; y++) {
+    let cnt = 0;
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const p = (rowOff + x) * 4;
+      if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+        cnt++;
+      }
+    }
+    rowDensity[y] = cnt;
+  }
+
+  const splitY = findValleySplit(rowDensity, Math.floor(h * 0.42), Math.floor(h * 0.58), Math.round(h * 0.5));
+  const rowBounds = [0, splitY, h];
+
+  const cells: HTMLCanvasElement[] = [];
+
+  for (let r = 0; r < 2; r++) {
+    const ry0 = rowBounds[r];
+    const ry1 = rowBounds[r + 1];
+    const colDensity = new Int32Array(w);
+    for (let x = 0; x < w; x++) {
+      let cnt = 0;
+      for (let y = ry0; y < ry1; y++) {
+        const p = (y * w + x) * 4;
+        if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+          cnt++;
+        }
+      }
+      colDensity[x] = cnt;
+    }
+
+    const splitX = findValleySplit(colDensity, Math.floor(w * 0.42), Math.floor(w * 0.58), Math.round(w * 0.5));
+    const colBounds = [0, splitX, w];
+
+    for (let c = 0; c < 2; c++) {
+      cells.push(processEnvCellCutout(sheetData, w, colBounds[c], ry0, colBounds[c + 1], ry1));
+    }
+  }
+
+  disposeCanvas(work);
+  return cells;
 }
 
 function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
@@ -872,6 +976,65 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
           b = lerpNum(38, 60, depth) + lucent * 58 + grain * 4;
           break;
         }
+        case 'terrain_bastion_obsidian_court': {
+          // Gothic-ascendant carved obsidian flagstones with deep #090d16 mortar & subtle emerald/violet runic veins
+          const cell = periodicStoneWorley(u + warpX * 0.08, v + warpY * 0.08, 7, 7, 0.2, 1451);
+          const slabMask = smoothStep(0.024, 0.09, cell.edgeDist);
+          const runeVein = smoothStep(0.72, 0.94, mid) * (1 - slabMask * 0.88);
+          const violetShift = smoothStep(0.45, 0.75, periodicFbm(wu + 0.31, wv + 0.17, 6, 2, 1487));
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 7 + (mid - 0.5) * 7;
+          const mortarR = 11 + runeVein * lerpNum(12, 86, violetShift);
+          const mortarG = 16 + runeVein * lerpNum(116, 44, violetShift);
+          const mortarB = 26 + runeVein * lerpNum(84, 148, violetShift);
+          const slabR = 32 + shade;
+          const slabG = 38 + shade;
+          const slabB = 52 + shade * 1.1;
+          r = lerpNum(mortarR, slabR, slabMask) + grain * 3.5;
+          g = lerpNum(mortarG, slabG, slabMask) + grain * 3.5;
+          b = lerpNum(mortarB, slabB, slabMask) + grain * 4;
+          break;
+        }
+        case 'terrain_bastion_storm_sky': {
+          // Dark brooding stormy gothic sky abyss beneath Pale Bastion crystalline spires
+          const cloudA = periodicFbm(u + 0.09 * Math.sin(v * TAU), v + 0.05 * Math.cos(u * TAU), 4, 4, 1543);
+          const cloudB = periodicFbm(wu * 1.15 + 0.2, wv * 1.15, 7, 3, 1597);
+          const lightningWisp = Math.pow(1 - Math.abs(cloudB * 2 - 1), 3.6);
+          const emeraldMist = smoothStep(0.62, 0.92, periodicFbm(u + 0.4, v + 0.15, 5, 2, 1619));
+          const stormMix = smoothStep(0.22, 0.82, broad * 0.55 + cloudA * 0.45);
+          r = lerpNum(9, 26, stormMix) + lightningWisp * 34 + grain * 2;
+          g = lerpNum(13, 30, stormMix) + lightningWisp * 26 + emeraldMist * 22 + grain * 2;
+          b = lerpNum(22, 54, stormMix) + lightningWisp * 62 + emeraldMist * 14 + grain * 3;
+          break;
+        }
+        case 'terrain_throne_ivory_court': {
+          // Destiny 2 Throne World pale ivory & alabaster gothic flagstones with greenish-slate mortar and gold/emerald inlays
+          const cell = periodicStoneWorley(u + warpX * 0.06, v + warpY * 0.06, 6, 6, 0.14, 1663);
+          const slabMask = smoothStep(0.022, 0.082, cell.edgeDist);
+          const inlayBand = smoothStep(0.68, 0.92, mid) * (1 - slabMask * 0.9);
+          const isEmeraldInlay = smoothStep(0.45, 0.72, periodicFbm(wu + 0.24, wv + 0.39, 5, 2, 1693));
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 7 + (mid - 0.5) * 6;
+          const mortarR = 78 + inlayBand * lerpNum(132, -26, isEmeraldInlay);
+          const mortarG = 96 + inlayBand * lerpNum(74, 96, isEmeraldInlay);
+          const mortarB = 92 + inlayBand * lerpNum(-18, 42, isEmeraldInlay);
+          const slabR = 198 + shade;
+          const slabG = 197 + shade;
+          const slabB = 176 + shade * 0.85;
+          r = lerpNum(mortarR, slabR, slabMask) + grain * 3.5;
+          g = lerpNum(mortarG, slabG, slabMask) + grain * 3.5;
+          b = lerpNum(mortarB, slabB, slabMask) + grain * 3.5;
+          break;
+        }
+        case 'terrain_throne_mist': {
+          // Deep shadow surround threaded with swirling pale-emerald Throne World mist
+          const swirlA = periodicFbm(u + 0.11 * Math.sin(v * TAU), v + 0.07 * Math.cos(u * TAU), 4, 4, 1733);
+          const swirlB = periodicFbm(wu * 1.2 + 0.18, wv * 1.1, 6, 3, 1787);
+          const mistRibbon = Math.pow(1 - Math.abs(swirlB * 2 - 1), 2.5);
+          const depth = smoothStep(0.24, 0.84, broad * 0.52 + swirlA * 0.48);
+          r = lerpNum(6, 18, depth) + mistRibbon * 22 + grain * 2;
+          g = lerpNum(11, 34, depth) + mistRibbon * 68 + grain * 2.5;
+          b = lerpNum(14, 34, depth) + mistRibbon * 54 + grain * 2.5;
+          break;
+        }
         case 'terrain_astral_flagstone': {
           // ESO Craglorn Aetherian Archive Nedic carved twilight-stone & glowing violet constellation veins
           const cell = periodicStoneWorley(u + warpX * 0.14, v + warpY * 0.14, 7, 7, 0.28, 1607);
@@ -908,7 +1071,8 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
   return canvas;
 }
 
-function ensurePropSheetLoaded(url: string): void {
+function ensurePropSheetLoaded(sheet: EnvPropSheetSpec): void {
+  const { url, grid = 3 } = sheet;
   if (typeof document === 'undefined' || typeof Image === 'undefined') return;
   if (slicedPropSheetCache.has(url) || loadingUrls.has(url)) return;
 
@@ -917,8 +1081,9 @@ function ensurePropSheetLoaded(url: string): void {
     url,
     (img) => {
       try {
-        const sliced = slicePropSheet3x3(img);
-        if (sliced.length === 9) {
+        const sliced = grid === 2 ? slicePropSheet2x2(img) : slicePropSheet3x3(img);
+        const expected = grid * grid;
+        if (sliced.length === expected) {
           slicedPropSheetCache.set(url, sliced);
         }
       } catch {
@@ -998,7 +1163,7 @@ export function getHdEnvCanvas(key: HdEnvPropKey): HTMLCanvasElement | null {
     return cells[ref.slotIdx];
   }
 
-  ensurePropSheetLoaded(ref.sheet.url);
+  ensurePropSheetLoaded(ref.sheet);
   return null;
 }
 

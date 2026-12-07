@@ -20,7 +20,11 @@ import {
 } from '../data/forgeEndgameData';
 import { ARCHETYPE_TREES, SKILL_CATALOG } from '../data/classData';
 import { ELEMENT_VISUALS } from '../utils/elementVisuals';
-import { BastionTrainingEncounterModal } from './BastionTrainingEncounterView';
+import {
+  BastionTrainingEncounterModal,
+  type BastionTrainingConfig,
+} from './BastionTrainingEncounterView';
+import type { TrainingEncounterType } from '../utils/sprites/trainingTargetSprites';
 import {
   ASCENSION_RESPEC_COST,
   DRUID_FORM_DEFS,
@@ -1749,11 +1753,17 @@ export function PaleBastionTrainingDummyModal({
   isOpen,
   hero,
   forgeEndgame,
+  initialConfig,
+  onPreviewTargetChange,
+  onSummonEncounter,
   onClose,
 }: {
   isOpen: boolean;
   hero: HeroBuildState;
   forgeEndgame?: LocalForgeEndgameSave;
+  initialConfig?: BastionTrainingConfig;
+  onPreviewTargetChange?: (targetType: TrainingEncounterType) => void;
+  onSummonEncounter: (config: BastionTrainingConfig) => void;
   onClose: () => void;
 }) {
   return (
@@ -1761,6 +1771,9 @@ export function PaleBastionTrainingDummyModal({
       isOpen={isOpen}
       hero={hero}
       forgeEndgame={forgeEndgame}
+      initialConfig={initialConfig}
+      onPreviewTargetChange={onPreviewTargetChange}
+      onSummonEncounter={onSummonEncounter}
       onClose={onClose}
     />
   );

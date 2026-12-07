@@ -95,6 +95,8 @@ export type TownNpcRole =
   | 'bastion_death_throne'
   | 'bastion_training_dummy'
   | 'bastion_war_pinnacle'
+  | 'bastion_conquest_wing'
+  | 'bastion_famine_wing'
   | 'astral_aquarius'
   | 'astral_gauntlet'
   | 'astral_constellation'

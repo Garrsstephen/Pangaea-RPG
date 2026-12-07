@@ -239,6 +239,17 @@ import { computeActiveRealmShrineBonuses } from '../data/realmShrinesData';
 import type { ThroneRealmId } from '../data/realmThemes';
 import { ImmortalSpriteSvg } from './ImmortalSpriteSvg';
 import {
+  getTrainingTargetSpriteCanvas,
+  preloadTrainingTargetSprites,
+  subscribeTrainingTargetSpriteLoad,
+  type TrainingEncounterType,
+} from '../utils/sprites/trainingTargetSprites';
+import {
+  TRAINING_ARMOR_PRESETS,
+  TRAINING_ENCOUNTER_PROFILES,
+  type BastionTrainingConfig,
+} from './BastionTrainingEncounterView';
+import {
   BeelzebubReckoningResult,
   CombatCarryoverSnapshot,
   DruidFormId,
@@ -349,6 +360,8 @@ interface CombatArenaProps {
   onRaidProgressUpdate?: (raidState: PersistentRaidState) => void;
   onUseBattleConsumable?: (type: 'health' | 'mana' | 'energy' | 'cleansing') => void;
   onClaimRealmShrineBlessing?: (realmId: ThroneRealmId) => void;
+  trainingConfig?: BastionTrainingConfig | null;
+  onTrainingEnd?: (action: 'return' | 'reconfigure' | 'summon_again') => void;
 }
 
 interface FloatingPopup {
@@ -1757,6 +1770,61 @@ function isHellCombatForTerrain(isHellThemed: boolean, terrainTile?: TileType): 
   return isHellThemed || terrainTile === 'gates_tartarus';
 }
 
+function TrainingCombatTargetSprite({
+  encounterType,
+  size,
+  accentHex,
+}: {
+  encounterType: TrainingEncounterType;
+  size: number;
+  accentHex: string;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [spriteVersion, setSpriteVersion] = useState(0);
+
+  useEffect(() => {
+    preloadTrainingTargetSprites();
+    return subscribeTrainingTargetSpriteLoad(() => setSpriteVersion((v) => v + 1));
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const sprite = getTrainingTargetSpriteCanvas(encounterType);
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = false;
+    if (!sprite) return;
+    const drawSize = encounterType === 'raid' ? Math.round(w * 0.94) : encounterType === 'boss' ? Math.round(w * 0.88) : Math.round(w * 0.82);
+    const dx = Math.round((w - drawSize) / 2);
+    const dy = Math.round(h - drawSize - 6);
+    ctx.drawImage(sprite, dx, dy, drawSize, drawSize);
+  }, [encounterType, spriteVersion]);
+
+  return (
+    <div className="relative flex items-center justify-center">
+      <div
+        aria-hidden="true"
+        style={{
+          background: `radial-gradient(circle, ${accentHex}44 0%, ${accentHex}12 56%, transparent 74%)`,
+        }}
+        className="pointer-events-none absolute -inset-4 rounded-full blur-md"
+      />
+      <canvas
+        ref={canvasRef}
+        width={224}
+        height={224}
+        style={{ width: size, height: size, imageRendering: 'pixelated' }}
+        className="relative z-10 pixelated select-none -scale-x-100"
+        aria-label={`${TRAINING_ENCOUNTER_PROFILES[encounterType].targetName} 64-bit combat sprite`}
+      />
+    </div>
+  );
+}
+
 export function CombatArena({
   hero,
   entity,
@@ -1780,7 +1848,19 @@ export function CombatArena({
   onRaidProgressUpdate,
   onUseBattleConsumable,
   onClaimRealmShrineBlessing,
+  trainingConfig = null,
+  onTrainingEnd,
 }: CombatArenaProps) {
+  const isTrainingEncounter = Boolean(trainingConfig);
+  const isTrainingInfiniteHp = Boolean(trainingConfig?.healthMode === 'infinite');
+  const trainingProfile = trainingConfig
+    ? TRAINING_ENCOUNTER_PROFILES[trainingConfig.encounterType]
+    : null;
+  const trainingArmor = trainingConfig
+    ? TRAINING_ARMOR_PRESETS[trainingConfig.armorPreset]
+    : null;
+  const [trainingPeakHit, setTrainingPeakHit] = useState(0);
+  const trainingPeakHitRef = useRef(0);
   const perfSettings = usePerformanceSettings();
   const ascensionId = useMemo(() => getEffectiveAscensionId(hero), [hero]);
   const isAscendedHero = Boolean(ascensionId);
@@ -3273,11 +3353,18 @@ export function CombatArena({
     }
     return initialRaidState ? initialRaidState.currentHp : effectiveEnemyMaxHp;
   });
-  const [enemyWard, setEnemyWard] = useState(0);
+  const initialTrainingWard =
+    trainingConfig &&
+    trainingConfig.healthMode === 'standard' &&
+    trainingProfile &&
+    trainingProfile.wardRatio > 0
+      ? Math.round(effectiveEnemyMaxHp * trainingProfile.wardRatio)
+      : 0;
+  const [enemyWard, setEnemyWard] = useState(initialTrainingWard);
   const [enemyMaxWard, setEnemyMaxWard] = useState(() =>
-    Math.max(40, Math.round(enemyTemplate.hp * 0.28))
+    Math.max(40, initialTrainingWard, Math.round(enemyTemplate.hp * 0.28))
   );
-  const enemyWardRef = useRef(0);
+  const enemyWardRef = useRef(initialTrainingWard);
   const syncEnemyWard = (val: number) => {
     const clamped = Math.max(0, Math.round(val));
     enemyWardRef.current = clamped;
@@ -5580,8 +5667,17 @@ export function CombatArena({
     phaseTriggered: RaidPhaseSpec | null;
   } => {
     let dmg = Math.max(0, Math.round(rawDamage));
+    if (trainingConfig && dmg > 0) {
+      const resMult = trainingArmor ? 1 - trainingArmor.resPct / 100 : 1;
+      const weakMult = trainingConfig.weaknessActive ? 1.35 : 1;
+      dmg = Math.max(1, Math.round(dmg * resMult * weakMult));
+    }
     if (!bypassWard && bossReactiveStanceRef.current?.kind === 'aegis_bulwark' && dmg > 0) {
       dmg = Math.max(1, Math.round(dmg * 0.55));
+    }
+    if (isTrainingEncounter && dmg > trainingPeakHitRef.current) {
+      trainingPeakHitRef.current = dmg;
+      setTrainingPeakHit(dmg);
     }
     let postWardDmg = dmg;
     let wardAbsorbed = 0;
@@ -7030,7 +7126,7 @@ export function CombatArena({
         action: `${immortalDef.name} Reckoning`,
         detail: `${hero.name} dealt ${finalTotalDmg.toLocaleString()} damage over ${fullReckoning.turnsSurvived} turns against ${immortalDef.name}${sealJustBroken ? ` — SHATTERING the ${immortalDef.realmName} Realm Seal!` : '!'}`,
       });
-    } else if (isInfiniteHpBoss) {
+    } else if (isInfiniteHpBoss && !isTrainingEncounter) {
       const finalTotalDmg = Math.max(
         damageDealtRef.current,
         raidStateRef.current?.totalDamageDealt ?? 0
@@ -8602,9 +8698,22 @@ export function CombatArena({
           const curUlt = damagePushUltRef.current;
           const damagePushUltImminent =
             isInfiniteHpBoss &&
+            !isTrainingEncounter &&
             (curUlt.turnsSinceLastUlt + 1 >= curUlt.nextTurnThreshold ||
               curUlt.damageSinceLastUlt >= curUlt.nextDamageThreshold * 0.85);
-          if (damagePushUltImminent) {
+          if (isTrainingEncounter && trainingProfile?.ultCadenceTurns) {
+            if (nextTurnNum % trainingProfile.ultCadenceTurns === 0) {
+              if (!bossTelegraphRef.current || bossTelegraphRef.current.turnIssued < turnNumber) {
+                issueBossUltimateTelegraph({
+                  skillName: enemyTemplate.signatureSkill.name,
+                  element: trainingProfile.ultElement,
+                  turnIssued: turnNumber,
+                });
+              }
+            } else if (bossTelegraphRef.current && bossTelegraphRef.current.turnIssued < turnNumber) {
+              syncBossTelegraph(null);
+            }
+          } else if (damagePushUltImminent) {
             if (!bossTelegraphRef.current?.isDamagePushUltimate) {
               const ultSkill = immortalDef?.skills[2] ?? raidDef?.skills[2];
               const ultName = ultSkill?.name ?? `${enemyTemplate.name}'s Realm Ultimate`;
@@ -9554,7 +9663,7 @@ export function CombatArena({
       let isDamagePushUltimateTurn = false;
       let damagePushUltHpPct: BossUltimateMaxHpPct | 0 = 0;
       let damagePushUltTriggerDesc = '';
-      if (isInfiniteHpBoss) {
+      if (isInfiniteHpBoss && !isTrainingEncounter) {
         const curUlt = damagePushUltRef.current;
         const nextTurnsSince = curUlt.turnsSinceLastUlt + 1;
         const triggeredByDamage = curUlt.damageSinceLastUlt >= curUlt.nextDamageThreshold;
@@ -12834,11 +12943,13 @@ export function CombatArena({
     const berserkerUltraGuaranteedCrit =
       hasUltraWarriorBerserker && heroHp < hero.maxHp * 0.35;
     const isCrit =
-      sdGuaranteedCrit ||
-      specGuaranteedCrit ||
-      crimsonDuelistDoubleStrike ||
-      berserkerUltraGuaranteedCrit ||
-      Math.random() * 100 < totalStrikeCritChance;
+      trainingConfig?.allowCrits === false
+        ? false
+        : sdGuaranteedCrit ||
+          specGuaranteedCrit ||
+          crimsonDuelistDoubleStrike ||
+          berserkerUltraGuaranteedCrit ||
+          Math.random() * 100 < totalStrikeCritChance;
     const rawDefFactor = enemyDefShred ? effectiveEnemyStats.def * 0.25 : effectiveEnemyStats.def * 0.4;
     const specDefBypassMult = hasArmorPierce ? 0.78 : 1;
     const defFactor =
@@ -14770,13 +14881,15 @@ export function CombatArena({
         ascensionId === 'rogue_crimson_duelist' && totalHitCritChance > 100;
       if (isCrimsonDoubleHit) crimsonDuelistDoubleStrike = true;
       const hitCrit: boolean =
-        usedGuaranteedCrit ||
-        (hasShadowMomentum && turnNumber % 3 === 0) ||
-        skill.id === 'mirror_execution' ||
-        previewReaction?.id === 'shatter_execution' ||
-        isCrimsonDoubleHit ||
-        (hasUltraWarriorBerserker && hpAfterCost < hero.maxHp * 0.35) ||
-        Math.random() * 100 < totalHitCritChance;
+        trainingConfig?.allowCrits === false
+          ? false
+          : usedGuaranteedCrit ||
+            (hasShadowMomentum && turnNumber % 3 === 0) ||
+            skill.id === 'mirror_execution' ||
+            previewReaction?.id === 'shatter_execution' ||
+            isCrimsonDoubleHit ||
+            (hasUltraWarriorBerserker && hpAfterCost < hero.maxHp * 0.35) ||
+            Math.random() * 100 < totalHitCritChance;
       if (hitCrit) isCrit = true;
       prevHitCrit = hitCrit;
 
@@ -18644,7 +18757,56 @@ export function CombatArena({
                   {RAID_INTENSITY_CONFIG[activeRaidIntensity].shortLabel}
                 </span>
               )}
+              {isTrainingEncounter && onTrainingEnd && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onTrainingEnd('reconfigure')}
+                    className="min-h-[28px] px-2.5 py-1 rounded-[5px] bg-[#141D2E] hover:bg-[#1E2B42] border border-amber-400/55 text-[10px] sm:text-xs font-mono font-bold text-amber-200 cursor-pointer whitespace-nowrap"
+                  >
+                    Reconfigure
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTrainingEnd('return')}
+                    className="min-h-[28px] px-2.5 py-1 rounded-[5px] bg-rose-950/80 hover:bg-rose-900/85 border border-rose-400/60 text-[10px] sm:text-xs font-mono font-bold text-rose-100 cursor-pointer whitespace-nowrap"
+                  >
+                    End Training
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Compact Bastion Training Parse HUD Strip */}
+            {isTrainingEncounter && trainingConfig && trainingProfile && trainingArmor && (
+              <div className="rounded-[6px] bg-[#0B121B]/95 border border-emerald-400/45 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-200">
+                  <span className="text-emerald-300 font-bold uppercase tracking-wider">
+                    Training · {trainingProfile.label}
+                  </span>
+                  <span>
+                    Turns: <strong className="text-white">{turnNumber}</strong>
+                  </span>
+                  <span>
+                    Total: <strong className="text-amber-300">{damageDealt.toLocaleString()}</strong>
+                  </span>
+                  <span>
+                    Avg/T:{' '}
+                    <strong className="text-sky-300">
+                      {Math.round(damageDealt / Math.max(1, turnNumber)).toLocaleString()}
+                    </strong>
+                  </span>
+                  <span>
+                    Peak: <strong className="text-rose-300">{trainingPeakHit.toLocaleString()}</strong>
+                  </span>
+                </div>
+                <span className="text-[10px] text-slate-400">
+                  {trainingArmor.shortLabel} ({trainingArmor.def} DEF · {trainingArmor.resPct}% RES)
+                  {trainingConfig.weaknessActive ? ' · Weak +35%' : ''}
+                  {!trainingConfig.allowCrits ? ' · No Crits' : ''}
+                </span>
+              </div>
+            )}
 
             {/* Wide Top Enemy Health & Ward/Shield Bar (Click to View Enemy Details) */}
             <button
@@ -18673,12 +18835,14 @@ export function CombatArena({
                   <div className="absolute inset-x-0 top-0 h-[2px] bg-white/30" />
                 </div>
                 <div className="absolute inset-0 flex items-center justify-center text-[10px] sm:text-xs font-mono font-extrabold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                  {isInfiniteHpBoss
-                    ? `DAMAGE-PUSH · ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} DMG · TURN ${turnNumber} (UNCAPPED) · BOSS FURY ×${(activeDamagePushEscalation?.totalMultiplier ?? 1).toFixed(2)}`
-                    : `${enemyHp.toLocaleString()} / ${effectiveEnemyMaxHp.toLocaleString()}`}
+                  {isTrainingInfiniteHp
+                    ? `TRAINING · ∞ HP · TOTAL DMG ${damageDealt.toLocaleString()} · TURN ${turnNumber}`
+                    : isInfiniteHpBoss
+                      ? `DAMAGE-PUSH · ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} DMG · TURN ${turnNumber} (UNCAPPED) · BOSS FURY ×${(activeDamagePushEscalation?.totalMultiplier ?? 1).toFixed(2)}`
+                      : `${enemyHp.toLocaleString()} / ${effectiveEnemyMaxHp.toLocaleString()}`}
                 </div>
               </div>
-              {isInfiniteHpBoss && (() => {
+              {isInfiniteHpBoss && !isTrainingEncounter && (() => {
                 const totalPushed = Math.max(damageDealt, raidState?.totalDamageDealt ?? 0);
                 const esc = activeDamagePushEscalation ?? computeDamagePushEscalation(turnNumber, totalPushed);
                 const ult = damagePushUltState;
@@ -20228,7 +20392,13 @@ export function CombatArena({
                     {(entity.enemyId === 'stygian_rift_add' || entity.isRiftAdd) && enemyHp > 0 && (
                       <RiftPurpleAuraVfx size={enemySpriteSize + 44} />
                     )}
-                    {immortalDef && immortalDef.id !== 'raid_beelzebub' ? (
+                    {trainingConfig && trainingProfile ? (
+                      <TrainingCombatTargetSprite
+                        encounterType={trainingConfig.encounterType}
+                        size={Math.max(138, enemySpriteSize)}
+                        accentHex={trainingProfile.accentHex}
+                      />
+                    ) : immortalDef && immortalDef.id !== 'raid_beelzebub' ? (
                       <div className="relative flex items-center justify-center">
                         {enemyHp > 0 && (
                           <div
@@ -20499,8 +20669,75 @@ export function CombatArena({
         })()}
       </main>
 
+      {/* Bastion Training Encounter Clean Practice Summary (Zero Rewards / Zero Leaderboard Writes) */}
+      {isTrainingEncounter && (combatEnded === 'victory' || combatEnded === 'defeat') && (
+        <div className="fixed inset-0 z-50 bg-[#070A10]/82 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-[#0D131E] border-2 border-emerald-400/60 p-5 sm:p-6 space-y-4 shadow-2xl text-slate-100">
+            <div className="space-y-1">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">
+                The Pale Bastion · Training Parse Summary
+              </p>
+              <h3 className="text-xl font-display font-bold text-[#F6E2B3]">
+                {combatEnded === 'victory'
+                  ? `${enemyTemplate.name} Defeated`
+                  : 'Training Session Ended'}
+              </h3>
+              <p className="text-xs text-slate-300">
+                Practice encounter concluded cleanly — no XP, gold, loot, or Firestore leaderboard
+                records were altered.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums">
+              <div className="rounded-lg bg-[#121A28] border border-white/10 p-2.5 text-center">
+                <p className="text-[10px] text-slate-400">TURNS</p>
+                <p className="text-sm font-bold text-white">{turnNumber}</p>
+              </div>
+              <div className="rounded-lg bg-[#121A28] border border-white/10 p-2.5 text-center">
+                <p className="text-[10px] text-slate-400">TOTAL DMG</p>
+                <p className="text-sm font-bold text-amber-300">{damageDealt.toLocaleString()}</p>
+              </div>
+              <div className="rounded-lg bg-[#121A28] border border-white/10 p-2.5 text-center">
+                <p className="text-[10px] text-slate-400">AVG / TURN</p>
+                <p className="text-sm font-bold text-sky-300">
+                  {Math.round(damageDealt / Math.max(1, turnNumber)).toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-lg bg-[#121A28] border border-white/10 p-2.5 text-center">
+                <p className="text-[10px] text-slate-400">PEAK HIT</p>
+                <p className="text-sm font-bold text-rose-300">
+                  {trainingPeakHit.toLocaleString()}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onTrainingEnd?.('summon_again')}
+                className="min-h-[42px] px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+              >
+                Summon Again
+              </button>
+              <button
+                type="button"
+                onClick={() => onTrainingEnd?.('reconfigure')}
+                className="min-h-[42px] px-3 py-2 rounded-lg bg-[#1A2538] hover:bg-[#23314A] border border-amber-400/55 text-amber-200 font-bold text-xs cursor-pointer"
+              >
+                Reconfigure
+              </button>
+              <button
+                type="button"
+                onClick={() => onTrainingEnd?.('return')}
+                className="min-h-[42px] px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-slate-100 font-semibold text-xs cursor-pointer"
+              >
+                Return to Bastion
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Centered Victory / Defeat Resolution Overlay */}
-      {combatEnded === 'victory' && (
+      {!isTrainingEncounter && combatEnded === 'victory' && (
         <div className="fixed inset-0 z-50 bg-[#070A10]/75 backdrop-blur-sm flex items-start sm:items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
           <div className="w-full max-w-2xl my-auto">
             {isStandardRealmGodBattle && immortalDef ? (
@@ -21203,7 +21440,7 @@ export function CombatArena({
         </div>
       )}
 
-      {combatEnded === 'defeat' && isInfiniteHpBoss && beelzebubReckoning ? (
+      {!isTrainingEncounter && combatEnded === 'defeat' && isInfiniteHpBoss && beelzebubReckoning ? (
         <CombatVictoryModal
           hero={hero}
           enemyTemplate={enemyTemplate}
@@ -21259,7 +21496,7 @@ export function CombatArena({
             onDefeat(undefined, beelzebubReckoning);
           }}
         />
-      ) : combatEnded === 'defeat' ? (
+      ) : !isTrainingEncounter && combatEnded === 'defeat' ? (
         <div className="fixed inset-0 z-50 bg-[#070A10]/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-lg rpg-frame-stone rounded-xl p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="space-y-2">
@@ -21976,6 +22213,10 @@ export function CombatArena({
                 type="button"
                 disabled={coopMode === 'guest' ? Boolean(combatEnded) || guestActionPending : isBusy}
                 onClick={() => {
+                  if (isTrainingEncounter && onTrainingEnd) {
+                    onTrainingEnd('return');
+                    return;
+                  }
                   emitBattleArchive('fled');
                   onFlee(
                     heroHp,
@@ -21989,7 +22230,7 @@ export function CombatArena({
                 }`}
               >
                 <PixelRetreatWingIcon className="w-4 h-4 shrink-0" />
-                <span>{isRaidEncounter ? 'Retreat' : 'Flee'}</span>
+                <span>{isTrainingEncounter ? 'End Training' : isRaidEncounter ? 'Retreat' : 'Flee'}</span>
               </button>
             </div>
           </>

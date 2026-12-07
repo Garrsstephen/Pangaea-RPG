@@ -341,170 +341,194 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
 }
 
 export const PALE_BASTION_REALM_ID = 'realm_pale_bastion';
-export const PALE_BASTION_SPAWN_POS = { x: 12, y: 14 };
+export const PALE_BASTION_SPAWN_POS = { x: 12, y: 12 };
 export const PALE_BASTION_RETURN_POS = { x: 196, y: 29 };
+export const PALE_BASTION_HALL_PORTAL_POS = { x: 12, y: 16 };
 
 function buildPaleBastionRealmArea(): TownAreaData {
   const biome: BiomeId = 'iceland';
   const realmId = PALE_BASTION_REALM_ID;
 
   const nodes: WorldNode[] = [
-    // 1. North Grand Throne Keep Dais — 4th Horseman (Death) Sat on His Throne
+    // 1. South Entrance — Pale Bastion Gate (Emerald rune portal set into the southern gothic archway)
     {
-      id: `${realmId}_death_throne`,
+      id: `${realmId}_exit_gate`,
+      x: PALE_BASTION_HALL_PORTAL_POS.x,
+      y: PALE_BASTION_HALL_PORTAL_POS.y,
+      kind: 'portal',
+      biome,
+      label: 'Pale Bastion Gate',
+      portalTheme: 'pale_bastion',
+      townId: realmId,
+    },
+    // 2. Center of the Main Hall — Summonable Bastion Training Altar
+    {
+      id: `${realmId}_training_dummy`,
       x: 12,
-      y: 5,
+      y: 9,
       kind: 'npc',
       biome,
-      label: 'Death — 4th Horseman (Throne of the Pale Rider)',
-      townNpcRole: 'bastion_death_throne',
+      label: 'Bastion Training Altar',
+      townNpcRole: 'bastion_training_dummy',
       townId: realmId,
-      npcSprite: 'death_fourth_horseman',
+      npcSprite: 'obsidian_pale_altar',
     },
-    // 2. West Dedicated Building — Stronghold Wings Hall & Soul-Crucible
-    {
-      id: `${realmId}_stronghold_wings`,
-      x: 6,
-      y: 7,
-      kind: 'npc',
-      biome,
-      label: 'Stronghold Wings Hall — Crucible, Trophies & Vaults',
-      townNpcRole: 'bastion_wings',
-      townId: realmId,
-      npcSprite: 'npc_stronghold_steward',
-    },
-    // 3. East Dedicated Building — Runic Affix Crafting Forge
-    {
-      id: `${realmId}_affix_bench`,
-      x: 17,
-      y: 7,
-      kind: 'npc',
-      biome,
-      label: 'Runic Affix Crafting Forge — Lock, Reroll & Augment',
-      townNpcRole: 'bastion_crafting',
-      townId: realmId,
-      npcSprite: 'warrior_t4_centurion',
-    },
-    // 4. Central Courtyard Building — Pale Altar Sanctuary (Class Ascension)
+    // 3. North Apse — Pale Altar • Ascension (Gothic Reliquary Shrine)
     {
       id: `${realmId}_pale_altar`,
       x: 12,
-      y: 10,
+      y: 3,
       kind: 'npc',
       biome,
-      label: 'Pale Altar Sanctuary — Class Ascension & Respec',
+      label: 'Pale Altar • Ascension',
       townNpcRole: 'bastion_altar',
       townId: realmId,
       npcSprite: 'obsidian_pale_altar',
     },
-    // 5. West Courtyard Shrine — Font of Lucent Light (Sanctuary Healing)
+    // 4. North-West Room — Wing of Conquest (Opulent pale-gold & crimson serpent throne wing)
+    {
+      id: `${realmId}_conquest_wing`,
+      x: 5,
+      y: 4,
+      kind: 'npc',
+      biome,
+      label: 'Wing of Conquest',
+      townNpcRole: 'bastion_conquest_wing',
+      townId: realmId,
+      npcSprite: 'warrior_t4_centurion',
+    },
+    // 5. Mid-West Room — Wing of War (Crimson-bannered war chamber with crossed blades)
+    {
+      id: `${realmId}_war_pinnacle`,
+      x: 5,
+      y: 9,
+      kind: 'npc',
+      biome,
+      label: 'Wing of War',
+      townNpcRole: 'bastion_war_pinnacle',
+      townId: realmId,
+      npcSprite: 'warrior_t10_deicide',
+    },
+    // 6. North-East Room — Wing of Famine (Blighted bone-white roots & crimson overgrowth)
+    {
+      id: `${realmId}_famine_wing`,
+      x: 18,
+      y: 4,
+      kind: 'npc',
+      biome,
+      label: 'Wing of Famine',
+      townNpcRole: 'bastion_famine_wing',
+      townId: realmId,
+      npcSprite: 'shadowmancer_t6_necrolord',
+    },
+    // 7. Mid-East Room — Wing of Death (Ossuary wing with bone-spires & necrotic braziers)
+    {
+      id: `${realmId}_death_throne`,
+      x: 18,
+      y: 9,
+      kind: 'npc',
+      biome,
+      label: 'Wing of Death',
+      townNpcRole: 'bastion_death_throne',
+      townId: realmId,
+      npcSprite: 'death_fourth_horseman',
+    },
+    // 8. South-West Room — Stronghold Wings Hall (Soul-Crucible, Hall of Reaped Trophies & Stygian Vaults)
+    {
+      id: `${realmId}_stronghold_wings`,
+      x: 5,
+      y: 14,
+      kind: 'npc',
+      biome,
+      label: 'Stronghold Wings Hall',
+      townNpcRole: 'bastion_wings',
+      townId: realmId,
+      npcSprite: 'npc_stronghold_steward',
+    },
+    // 9. South-East Room — Runic Affix Crafting Forge (Runic Affix Bench / Anvil & Rune-Braziers)
+    {
+      id: `${realmId}_affix_bench`,
+      x: 18,
+      y: 14,
+      kind: 'npc',
+      biome,
+      label: 'Runic Affix Crafting Forge',
+      townNpcRole: 'bastion_crafting',
+      townId: realmId,
+      npcSprite: 'duelist_imperial_tactician',
+    },
+    // 10. North Nave Sanctuary Shrine — Font of Lucent Light
     {
       id: `${realmId}_lucent_font`,
-      x: 9,
-      y: 11,
+      x: 10,
+      y: 4,
       kind: 'shrine',
       biome,
       label: 'Font of Lucent Light (Sanctuary Restore)',
       townId: realmId,
     },
-    // 6. West-Center Pedestal — DPS Training Dummy (Endgame Target Dummy)
-    {
-      id: `${realmId}_training_dummy`,
-      x: 9,
-      y: 7,
-      kind: 'npc',
-      biome,
-      label: 'DPS Training Dummy — Test Combos & Burst',
-      townNpcRole: 'bastion_training_dummy',
-      townId: realmId,
-      npcSprite: 'obsidian_pale_altar',
-    },
-    // 7. East-Center Pedestal — War (1st Horseman) Endgame Pinnacle Immortal Boss
-    {
-      id: `${realmId}_war_pinnacle`,
-      x: 15,
-      y: 7,
-      kind: 'npc',
-      biome,
-      label: 'War (1st Horseman) — Immortal Boss Trial',
-      townNpcRole: 'bastion_war_pinnacle',
-      townId: realmId,
-      npcSprite: 'warrior_t10_deicide',
-    },
-    // 8. South Gothic Return Teleport Gate (Back to Iceland)
-    {
-      id: `${realmId}_exit_gate`,
-      x: TOWN_EXIT_GATE_POS.x,
-      y: TOWN_EXIT_GATE_POS.y,
-      kind: 'portal',
-      biome,
-      label: 'Iceland Return Gate (Exit Pale Bastion)',
-      portalTheme: 'pale_bastion',
-      townId: realmId,
-    },
   ];
 
-  // Distinct dedicated Gothic castle keeps, buildings & bastion spires in pale-yellow Savathun stonework
-  const buildingCoords = new Set<string>([
-    '12,3',  // Grand Gothic Throne Keep (centerpiece behind Death's Throne at 12,5)
-    '6,6',   // West Building: Stronghold Wings Hall
-    '17,6',  // East Building: Runic Affix Crafting Forge
-    '12,9',  // Central Courtyard Building: Pale Altar Sanctuary
-    '5,12',  // Southwest Cloister Bastion Tower
-    '18,12', // Southeast Cloister Bastion Tower
-    '9,4',   // North-West Flying Buttress Tower
-    '15,4',  // North-East Flying Buttress Tower
+  // Dedicated pale-ivory gothic shrines & wing centerpieces anchored inside each physical room
+  const roomCenterpieceCoords = new Set<string>([
+    '12,2',  // North Apse: Pale Altar • Ascension Reliquary
+    '4,3',   // North-West Room: Wing of Conquest Shrine
+    '4,8',   // Mid-West Room: Wing of War Chamber
+    '4,13',  // South-West Room: Stronghold Wings Hall (Soul-Crucible, Trophies, Vaults)
+    '19,3',  // North-East Room: Wing of Famine Blighted Shrine
+    '19,8',  // Mid-East Room: Wing of Death Ossuary
+    '19,13', // South-East Room: Runic Affix Crafting Forge Bench & Anvil
   ]);
+
+  // Structured walled central-spine interior partitions with open arched doorways at y=4..5, y=8..9, y=12..13
+  const isInteriorPartitionWall = (x: number, y: number): boolean => {
+    // West & East Grand Nave colonnade walls (open at doorways y=4..5, y=8..9, y=12..13)
+    if ((x === 8 || x === 16) && y >= 2 && y <= 15) {
+      const isDoorway = y === 4 || y === 5 || y === 8 || y === 9 || y === 12 || y === 13;
+      return !isDoorway;
+    }
+    // Horizontal stone walls dividing the 3 West rooms & 3 East rooms
+    if ((y === 6 || y === 11) && ((x >= 2 && x <= 7) || (x >= 17 && x <= 21))) {
+      return true;
+    }
+    return false;
+  };
 
   const mapGrid: MapTileCell[][] = Array.from({ length: TOWN_MAP_HEIGHT }, (_, y) =>
     Array.from({ length: TOWN_MAP_WIDTH }, (_, x) => {
       const isOuterBorder =
         x === 0 || y === 0 || x === TOWN_MAP_WIDTH - 1 || y === TOWN_MAP_HEIGHT - 1;
-      const isSouthRoadOutside =
-        (x === 11 || x === 12 || x === 13) && y === TOWN_MAP_HEIGHT - 1;
-      const isSouthGateOpening =
-        (x === 11 || x === 12 || x === 13) && y === TOWN_MAP_HEIGHT - 2;
       const isWallRing =
         x === 1 || y === 1 || x === TOWN_MAP_WIDTH - 2 || y === TOWN_MAP_HEIGHT - 2;
+      const isSouthGatePortal =
+        x === PALE_BASTION_HALL_PORTAL_POS.x && y === PALE_BASTION_HALL_PORTAL_POS.y;
 
       if (isOuterBorder) {
-        if (isSouthRoadOutside) {
-          return { x, y, biome, tile: 'road', walkable: true };
-        }
+        // Deep shadow and swirling pale-emerald Throne World mist surrounding the walled citadel
         return { x, y, biome, tile: 'water', walkable: false };
       }
 
-      if (isWallRing && !isSouthGateOpening) {
-        return { x, y, biome, tile: 'building', walkable: false };
-      }
-
-      if (x === TOWN_EXIT_GATE_POS.x && y === TOWN_EXIT_GATE_POS.y) {
+      if (isSouthGatePortal) {
         return { x, y, biome, tile: 'portal', walkable: true };
       }
 
-      if (isSouthGateOpening) {
-        return { x, y, biome, tile: 'road', walkable: true };
-      }
-
-      if (x === 9 && y === 11) {
-        return { x, y, biome, tile: 'shrine', walkable: true };
-      }
-
-      if (buildingCoords.has(`${x},${y}`)) {
+      if (isWallRing || isInteriorPartitionWall(x, y)) {
         return { x, y, biome, tile: 'building', walkable: false };
       }
 
-      // Flanking Gothic Reflecting Pools inside the courtyard corners
-      const isReflectingPool =
-        ((x >= 3 && x <= 4) || (x >= 19 && x <= 20)) &&
-        ((y >= 3 && y <= 5) || (y >= 13 && y <= 14));
-      if (isReflectingPool) {
-        return { x, y, biome, tile: 'water', walkable: false };
+      if (x === 10 && y === 4) {
+        return { x, y, biome, tile: 'shrine', walkable: true };
       }
 
-      const isGrandNave = x >= 10 && x <= 14 && y >= 5 && y <= 15;
-      const isTransect = y >= 7 && y <= 10 && x >= 5 && x <= 18;
-      if (isGrandNave || isTransect) {
+      if (roomCenterpieceCoords.has(`${x},${y}`)) {
+        return { x, y, biome, tile: 'building', walkable: false };
+      }
+
+      // Grand Central Nave (x: 9..15) and Arched Wing Thresholds
+      const isCentralSpine = x >= 9 && x <= 15 && y >= 2 && y <= 15;
+      const isWingDoorway =
+        (x === 8 || x === 16) && (y === 4 || y === 5 || y === 8 || y === 9 || y === 12 || y === 13);
+      if (isCentralSpine || isWingDoorway) {
         return { x, y, biome, tile: 'forum', walkable: true };
       }
 
@@ -520,14 +544,14 @@ function buildPaleBastionRealmArea(): TownAreaData {
     town: {
       id: realmId,
       name: 'The Pale Bastion',
-      subtitle: 'Gothic Sanctum of the Pale Rider',
+      subtitle: 'Throne World Citadel of the Four Horsemen',
       biomeId: 'iceland',
       centerX: PALE_BASTION_RETURN_POS.x,
       centerY: PALE_BASTION_RETURN_POS.y,
       safeRadius: 12,
       tierHint: 10,
       loreSummary:
-        'A secluded gothic citadel of pale sulfur-yellow walls and lucent jade windows, reached only through the Tier 10 Teleport Gate in Iceland.',
+        'A walled pale-ivory gothic citadel lined with crimson hedges and gold-emerald inlays amid swirling Throne World mist, anchored by the Grand Nave, the central Bastion Training Altar, Pale Altar Ascension, the Four Horsemen Wings, Stronghold Wings Hall, and the Runic Affix Crafting Forge.',
       innkeeperName: 'Warden of the Pale Gate',
       merchantName: 'Soul-Crucible Architect',
     },

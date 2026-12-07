@@ -57,6 +57,10 @@ import {
 } from '../utils/sprites/realmPortalSprites';
 import { getWhisperingBarrowsNodeCanvas } from '../utils/sprites/whisperingBarrowsArt';
 import {
+  getTrainingTargetSpriteCanvas,
+  type TrainingEncounterType,
+} from '../utils/sprites/trainingTargetSprites';
+import {
   getHdEnvCanvas,
   getHdTerrainPattern,
   getHdTerrainPatternByKey,
@@ -158,6 +162,7 @@ interface OverworldCanvasProps {
   inBattleEntityIds?: string[];
   isMultiplayerGuest?: boolean;
   onLocalFloatChange?: (fx: number, fy: number, dir: Direction4) => void;
+  activeTrainingTargetType?: TrainingEncounterType;
 }
 
 export const TILE_PX = 28;
@@ -2038,7 +2043,36 @@ function renderArchitecturalStructure(
             ? 'portal_astral_spire_gate'
             : 'struct_portal_aegean';
 
-      if (customPortalCanvas) {
+      if (isPaleBastionRealm && isPaleBastionPortal) {
+        // South Entrance: Pale Bastion Gate — gothic pale-ivory archway framing the swirling emerald rune portal
+        const gateAura = ctx.createRadialGradient(cx, cy - K(4), K(2), cx, cy - K(4), K(28));
+        gateAura.addColorStop(0, `rgba(52, 211, 153, ${(0.52 * pulse).toFixed(3)})`);
+        gateAura.addColorStop(0.55, `rgba(214, 189, 120, ${(0.24 * pulse).toFixed(3)})`);
+        gateAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = gateAura;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, K(26), K(12), 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const gateSz = Math.round(K(82));
+        if (
+          !drawHdEnvSprite(
+            ctx,
+            'bastion_hall_portal',
+            cx - gateSz * 0.5,
+            cy - gateSz * 0.66,
+            gateSz
+          )
+        ) {
+          drawBakedSpecialLandmark(ctx, 'portal', cx, cy, Math.round(K(52)), flamePhase);
+        }
+
+        ctx.strokeStyle = `rgba(52, 211, 153, ${(0.82 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + K(3), K(14), K(5.4), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (customPortalCanvas) {
         const prevSmooth = ctx.imageSmoothingEnabled;
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(
@@ -2365,29 +2399,37 @@ function renderArchitecturalStructure(
         }
 
         if (isPaleBastionRealm) {
-          const isGateFlankTower = (cell.x === 10 || cell.x === 14) && cell.y === 16;
-          const isBastionSpire =
+          const isSouthGateFlankTower = (cell.x === 11 || cell.x === 13) && cell.y === 16;
+          const isNavePartitionPillar =
+            (cell.x === 8 || cell.x === 16) && (cell.y === 6 || cell.y === 11);
+          const isInteriorVerticalWall =
+            (cell.x === 8 || cell.x === 16) && cell.y >= 2 && cell.y <= 15;
+          const isInteriorHorizontalWall =
+            (cell.y === 6 || cell.y === 11) &&
+            ((cell.x >= 2 && cell.x <= 7) || (cell.x >= 17 && cell.x <= 21));
+          const isAnyCitadelWall =
             isCornerWatchtower ||
-            isGateFlankTower ||
-            ((cell.x === 5 || cell.x === 18) && cell.y === 12) ||
-            ((cell.x === 9 || cell.x === 15) && cell.y === 4);
+            isWallRing ||
+            isInteriorVerticalWall ||
+            isInteriorHorizontalWall;
 
-          if (isCornerWatchtower || isWallRing) {
-            // Anchor perimeter walls & bastion corners cleanly to deterministic tile centers (zero Voronoi jitter gaps)
+          if (isAnyCitadelWall) {
             const detCx = (cell.x + 0.5) * TILE_PX - camX;
             const detCy = (cell.y + 0.5) * TILE_PX - camY;
-            if (isCornerWatchtower || isGateFlankTower) {
-              ctx.fillStyle = 'rgba(5, 8, 14, 0.45)';
+            if (isCornerWatchtower || isSouthGateFlankTower || isNavePartitionPillar) {
+              ctx.fillStyle = 'rgba(5, 8, 14, 0.54)';
               ctx.beginPath();
-              ctx.ellipse(detCx, detCy + K(8), K(21), K(8.5), 0, 0, Math.PI * 2);
+              ctx.ellipse(detCx, detCy + K(7), K(19), K(8), 0, 0, Math.PI * 2);
               ctx.fill();
-              const twSz = Math.round(K(58));
+              const twSz = Math.round(
+                K(isCornerWatchtower ? 66 : isSouthGateFlankTower ? 60 : 54)
+              );
               if (
                 !drawHdEnvSprite(
                   ctx,
                   'bastion_corner_tower',
                   detCx - twSz * 0.5,
-                  detCy - twSz * 0.68,
+                  detCy - twSz * 0.72,
                   twSz
                 )
               ) {
@@ -2396,20 +2438,37 @@ function renderArchitecturalStructure(
                   'corner_watchtower',
                   detCx,
                   detCy,
-                  Math.round(K(54)),
+                  Math.round(K(52)),
                   flamePhase,
                   wallOrient
                 );
               }
+              const lanternGlow = ctx.createRadialGradient(
+                detCx,
+                detCy - K(12),
+                K(2),
+                detCx,
+                detCy - K(12),
+                K(16)
+              );
+              lanternGlow.addColorStop(0, 'rgba(52, 211, 153, 0.24)');
+              lanternGlow.addColorStop(0.55, 'rgba(212, 162, 76, 0.14)');
+              lanternGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = lanternGlow;
+              ctx.beginPath();
+              ctx.arc(detCx, detCy - K(12), K(16), 0, Math.PI * 2);
+              ctx.fill();
             } else {
-              const wKey: HdEnvPropKey = wallOrient === 'v' ? 'bastion_wall_v' : 'bastion_wall_h';
-              const wSz = Math.round(K(wallOrient === 'v' ? 48 : 44));
+              const isVert =
+                isInteriorVerticalWall || ((cell.x === 1 || cell.x === 22) && !isCornerWatchtower);
+              const wKey: HdEnvPropKey = isVert ? 'bastion_wall_v' : 'bastion_wall_h';
+              const wSz = Math.round(K(isVert ? 50 : 48));
               if (
                 !drawHdEnvSprite(
                   ctx,
                   wKey,
                   detCx - wSz * 0.5,
-                  detCy - wSz * 0.6,
+                  detCy - wSz * 0.62,
                   wSz
                 )
               ) {
@@ -2418,76 +2477,165 @@ function renderArchitecturalStructure(
                   'curtain_wall',
                   detCx,
                   detCy,
-                  Math.round(K(50)),
+                  Math.round(K(48)),
                   flamePhase,
-                  wallOrient
+                  isVert ? 'v' : 'h'
                 );
               }
-            }
-            if (isCornerWatchtower || isGateFlankTower) {
-              ctx.fillStyle = 'rgba(52, 211, 153, 0.16)';
-              ctx.beginPath();
-              ctx.arc(detCx, detCy - K(2), K(12), 0, Math.PI * 2);
-              ctx.fill();
             }
             break;
           }
 
-          drawStructureShadow(K(24), K(10), K(9));
-          if (cell.x === 12 && cell.y === 3) {
-            const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0035) * 0.22;
-            const keepGlow = ctx.createRadialGradient(cx, cy - K(10), K(4), cx, cy - K(10), K(34));
-            keepGlow.addColorStop(0, `rgba(230, 220, 150, ${(0.28 * pulse).toFixed(3)})`);
-            keepGlow.addColorStop(0.6, `rgba(52, 211, 153, ${(0.18 * pulse).toFixed(3)})`);
-            keepGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            ctx.fillStyle = keepGlow;
+          drawStructureShadow(K(28), K(11), K(10));
+          const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0036) * 0.22;
+
+          if (cell.x === 12 && cell.y === 2) {
+            // North Apse: PALE ALTAR • ASCENSION reliquary shrine
+            const apseGlow = ctx.createRadialGradient(cx, cy - K(4), K(4), cx, cy - K(4), K(42));
+            apseGlow.addColorStop(0, `rgba(52, 211, 153, ${(0.36 * pulse).toFixed(3)})`);
+            apseGlow.addColorStop(0.55, `rgba(212, 162, 76, ${(0.22 * pulse).toFixed(3)})`);
+            apseGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = apseGlow;
             ctx.beginPath();
-            ctx.arc(cx, cy - K(10), K(34), 0, Math.PI * 2);
+            ctx.arc(cx, cy - K(4), K(42), 0, Math.PI * 2);
             ctx.fill();
 
-            const keepSz = Math.round(K(82));
+            const altarSz = Math.round(K(92));
             if (
               !drawHdEnvSprite(
                 ctx,
-                'bastion_throne_keep',
-                cx - keepSz * 0.5,
-                cy - keepSz * 0.72,
-                keepSz
+                'bastion_pale_altar_bldg',
+                cx - altarSz * 0.5,
+                cy - altarSz * 0.64,
+                altarSz
               )
             ) {
-              drawBakedBastionGothicBuilding(
-                ctx,
-                'chapel',
-                cx,
-                cy,
-                Math.round(K(68)),
-                flamePhase,
-                wallOrient
-              );
+              drawBakedBastionGothicBuilding(ctx, 'chapel', cx, cy, Math.round(K(68)), flamePhase, wallOrient);
             }
-          } else if (cell.x === 6 && cell.y === 6) {
-            const wingSz = Math.round(K(66));
+          } else if (cell.x === 4 && cell.y === 3) {
+            // North-West Room: WING OF CONQUEST — pale-gold & crimson serpent throne wing
+            const goldGlow = ctx.createRadialGradient(cx, cy - K(4), K(3), cx, cy - K(4), K(34));
+            goldGlow.addColorStop(0, `rgba(245, 158, 11, ${(0.26 * pulse).toFixed(3)})`);
+            goldGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = goldGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(4), K(34), 0, Math.PI * 2);
+            ctx.fill();
+
+            const wingSz = Math.round(K(82));
             if (
               !drawHdEnvSprite(
                 ctx,
-                'bastion_gothic_wing',
+                'bastion_wing_conquest',
                 cx - wingSz * 0.5,
                 cy - wingSz * 0.66,
                 wingSz
               )
             ) {
-              drawBakedBastionGothicBuilding(
-                ctx,
-                'watchtower',
-                cx,
-                cy,
-                Math.round(K(58)),
-                flamePhase,
-                wallOrient
-              );
+              drawBakedBastionGothicBuilding(ctx, 'watchtower', cx, cy, Math.round(K(58)), flamePhase, wallOrient);
             }
-          } else if (cell.x === 17 && cell.y === 6) {
-            const forgeSz = Math.round(K(66));
+          } else if (cell.x === 4 && cell.y === 8) {
+            // Mid-West Room: WING OF WAR — crimson-bannered war chamber with crossed blades
+            const warGlow = ctx.createRadialGradient(cx, cy - K(4), K(3), cx, cy - K(4), K(34));
+            warGlow.addColorStop(0, `rgba(220, 38, 38, ${(0.28 * pulse).toFixed(3)})`);
+            warGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = warGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(4), K(34), 0, Math.PI * 2);
+            ctx.fill();
+
+            const warSz = Math.round(K(82));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_wing_war',
+                cx - warSz * 0.5,
+                cy - warSz * 0.66,
+                warSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(ctx, 'watchtower', cx, cy, Math.round(K(58)), flamePhase, wallOrient);
+            }
+          } else if (cell.x === 4 && cell.y === 13) {
+            // South-West Room: STRONGHOLD WINGS HALL — Soul-Crucible, Trophies & Stygian Vaults
+            const strongGlow = ctx.createRadialGradient(cx, cy - K(4), K(3), cx, cy - K(4), K(34));
+            strongGlow.addColorStop(0, `rgba(212, 162, 76, ${(0.26 * pulse).toFixed(3)})`);
+            strongGlow.addColorStop(0.6, `rgba(52, 211, 153, ${(0.16 * pulse).toFixed(3)})`);
+            strongGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = strongGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(4), K(34), 0, Math.PI * 2);
+            ctx.fill();
+
+            const hallSz = Math.round(K(82));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_stronghold_hall',
+                cx - hallSz * 0.5,
+                cy - hallSz * 0.66,
+                hallSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(ctx, 'chapel', cx, cy, Math.round(K(58)), flamePhase, wallOrient);
+            }
+          } else if (cell.x === 19 && cell.y === 3) {
+            // North-East Room: WING OF FAMINE — bone-white roots & blighted crimson overgrowth
+            const famGlow = ctx.createRadialGradient(cx, cy - K(2), K(3), cx, cy - K(2), K(32));
+            famGlow.addColorStop(0, `rgba(74, 222, 128, ${(0.26 * pulse).toFixed(3)})`);
+            famGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = famGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(2), K(32), 0, Math.PI * 2);
+            ctx.fill();
+
+            const famSz = Math.round(K(82));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_wing_famine',
+                cx - famSz * 0.5,
+                cy - famSz * 0.66,
+                famSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(ctx, 'chapel', cx, cy, Math.round(K(56)), flamePhase, wallOrient);
+            }
+          } else if (cell.x === 19 && cell.y === 8) {
+            // Mid-East Room: WING OF DEATH — bone-spire ossuary & necrotic emerald braziers
+            const deathGlow = ctx.createRadialGradient(cx, cy - K(4), K(4), cx, cy - K(4), K(36));
+            deathGlow.addColorStop(0, `rgba(45, 212, 191, ${(0.28 * pulse).toFixed(3)})`);
+            deathGlow.addColorStop(0.6, `rgba(16, 185, 129, ${(0.16 * pulse).toFixed(3)})`);
+            deathGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = deathGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(4), K(36), 0, Math.PI * 2);
+            ctx.fill();
+
+            const deathSz = Math.round(K(84));
+            if (
+              !drawHdEnvSprite(
+                ctx,
+                'bastion_wing_death',
+                cx - deathSz * 0.5,
+                cy - deathSz * 0.68,
+                deathSz
+              )
+            ) {
+              drawBakedBastionGothicBuilding(ctx, 'chapel', cx, cy, Math.round(K(62)), flamePhase, wallOrient);
+            }
+          } else if (cell.x === 19 && cell.y === 13) {
+            // South-East Room: RUNIC AFFIX CRAFTING FORGE — gothic anvil bench & rune braziers
+            const forgeGlow = ctx.createRadialGradient(cx, cy - K(4), K(3), cx, cy - K(4), K(34));
+            forgeGlow.addColorStop(0, `rgba(16, 185, 129, ${(0.26 * pulse).toFixed(3)})`);
+            forgeGlow.addColorStop(0.55, `rgba(212, 162, 76, ${(0.22 * pulse).toFixed(3)})`);
+            forgeGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = forgeGlow;
+            ctx.beginPath();
+            ctx.arc(cx, cy - K(4), K(34), 0, Math.PI * 2);
+            ctx.fill();
+
+            const forgeSz = Math.round(K(82));
             if (
               !drawHdEnvSprite(
                 ctx,
@@ -2497,93 +2645,22 @@ function renderArchitecturalStructure(
                 forgeSz
               )
             ) {
-              drawBakedBastionGothicBuilding(
-                ctx,
-                'watchtower',
-                cx,
-                cy,
-                Math.round(K(58)),
-                flamePhase,
-                wallOrient
-              );
+              drawBakedBastionGothicBuilding(ctx, 'watchtower', cx, cy, Math.round(K(58)), flamePhase, wallOrient);
             }
-          } else if (cell.x === 12 && cell.y === 9) {
-            const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
-            const altarGlow = ctx.createRadialGradient(cx, cy - K(6), K(3), cx, cy - K(6), K(28));
-            altarGlow.addColorStop(0, `rgba(45, 212, 191, ${(0.28 * pulse).toFixed(3)})`);
-            altarGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            ctx.fillStyle = altarGlow;
-            ctx.beginPath();
-            ctx.arc(cx, cy - K(6), K(28), 0, Math.PI * 2);
-            ctx.fill();
-
-            const altarSz = Math.round(K(68));
-            if (
-              !drawHdEnvSprite(
-                ctx,
-                'bastion_pale_altar_bldg',
-                cx - altarSz * 0.5,
-                cy - altarSz * 0.68,
-                altarSz
-              )
-            ) {
-              drawBakedBastionGothicBuilding(
-                ctx,
-                'chapel',
-                cx,
-                cy,
-                Math.round(K(58)),
-                flamePhase,
-                wallOrient
-              );
-            }
-          } else if (isBastionSpire) {
-            const spireSz = Math.round(K(56));
+          } else {
+            const fallbackSz = Math.round(K(58));
             if (
               !drawHdEnvSprite(
                 ctx,
                 'bastion_corner_tower',
-                cx - spireSz * 0.5,
-                cy - spireSz * 0.68,
-                spireSz
+                cx - fallbackSz * 0.5,
+                cy - fallbackSz * 0.68,
+                fallbackSz
               )
             ) {
-              drawBakedBastionGothicBuilding(
-                ctx,
-                'watchtower',
-                cx,
-                cy,
-                Math.round(K(52)),
-                flamePhase,
-                wallOrient
-              );
-            }
-          } else {
-            const wingFallbackSz = Math.round(K(58));
-            if (
-              !drawHdEnvSprite(
-                ctx,
-                'bastion_gothic_wing',
-                cx - wingFallbackSz * 0.5,
-                cy - wingFallbackSz * 0.66,
-                wingFallbackSz
-              )
-            ) {
-              drawBakedBastionGothicBuilding(
-                ctx,
-                'watchtower',
-                cx,
-                cy,
-                Math.round(K(52)),
-                flamePhase,
-                wallOrient
-              );
+              drawBakedBastionGothicBuilding(ctx, 'watchtower', cx, cy, Math.round(K(52)), flamePhase, wallOrient);
             }
           }
-          ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
-          ctx.beginPath();
-          ctx.arc(cx, cy - K(2), K(12), 0, Math.PI * 2);
-          ctx.fill();
           break;
         }
 
@@ -3137,6 +3214,7 @@ export function OverworldCanvas({
   inBattleEntityIds = [],
   isMultiplayerGuest = false,
   onLocalFloatChange,
+  activeTrainingTargetType = 'boss',
 }: OverworldCanvasProps) {
   const resolvedNodes = activeNodes ?? WORLD_NODES;
   const resolvedPorts = activePorts ?? WORLD_PORTS;
@@ -3342,6 +3420,7 @@ export function OverworldCanvas({
     inBattleEntityIds,
     isMultiplayerGuest,
     onLocalFloatChange,
+    activeTrainingTargetType,
   });
   stateRef.current = {
     mapGrid,
@@ -3404,6 +3483,7 @@ export function OverworldCanvas({
     inBattleEntityIds,
     isMultiplayerGuest,
     onLocalFloatChange,
+    activeTrainingTargetType,
   };
 
   const attemptSingleTileStep = (dx: number, dy: number) => {
@@ -4124,29 +4204,38 @@ export function OverworldCanvas({
               ctx.stroke();
               continue;
             }
-            ctx.fillStyle = '#183C5C';
+            const oobBaseFill = s.isPaleBastionRealm
+              ? '#070c10'
+              : s.isAstralSpireRealm
+                ? '#150d28'
+                : '#183C5C';
+            ctx.fillStyle = oobBaseFill;
             ctx.fill();
-            const oobWaterPat = getHdTerrainPattern('water', ctx);
-            if (oobWaterPat) {
+            const oobPat = s.isPaleBastionRealm
+              ? getHdTerrainPatternByKey('terrain_throne_mist', ctx)
+              : s.isAstralSpireRealm
+                ? getHdTerrainPatternByKey('terrain_astral_void', ctx)
+                : getHdTerrainPattern('water', ctx);
+            if (oobPat) {
               ctx.save();
               ctx.imageSmoothingEnabled = false;
               if (
                 terrainMatrix &&
-                !syncedTerrainPatterns.has(oobWaterPat) &&
-                typeof oobWaterPat.setTransform === 'function'
+                !syncedTerrainPatterns.has(oobPat) &&
+                typeof oobPat.setTransform === 'function'
               ) {
-                oobWaterPat.setTransform(terrainMatrix);
-                syncedTerrainPatterns.add(oobWaterPat);
+                oobPat.setTransform(terrainMatrix);
+                syncedTerrainPatterns.add(oobPat);
               }
-              ctx.globalAlpha = 0.85;
-              ctx.fillStyle = oobWaterPat;
+              ctx.globalAlpha = s.isPaleBastionRealm ? 0.98 : 0.85;
+              ctx.fillStyle = oobPat;
               ctx.fill();
-              ctx.strokeStyle = oobWaterPat;
+              ctx.strokeStyle = oobPat;
               ctx.lineWidth = 0.9;
               ctx.stroke();
               ctx.restore();
             } else {
-              ctx.strokeStyle = '#183C5C';
+              ctx.strokeStyle = oobBaseFill;
               ctx.lineWidth = 0.9;
               ctx.stroke();
             }
@@ -4259,7 +4348,7 @@ export function OverworldCanvas({
           }
 
           if (s.isPaleBastionRealm) {
-            baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#122E32' : '#D5CA82';
+            baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#070c10' : '#d4d3c0';
           } else if (s.isAstralSpireRealm) {
             baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#190F30' : '#4C4363';
           } else if (cell.biome === 'ancient_greece') {
@@ -4280,8 +4369,8 @@ export function OverworldCanvas({
           const hdTerrainPat = s.isPaleBastionRealm
             ? getHdTerrainPatternByKey(
                 cell.tile === 'water' || cell.tile === 'port'
-                  ? 'terrain_savathun_water'
-                  : 'terrain_savathun_flagstone',
+                  ? 'terrain_throne_mist'
+                  : 'terrain_throne_ivory_court',
                 ctx
               )
             : s.isAstralSpireRealm
@@ -4515,6 +4604,51 @@ export function OverworldCanvas({
           ctx.fillStyle = `rgba(0, 0, 0, ${structShadow.toFixed(2)})`;
           ctx.fill();
         }
+      }
+
+      // Throne World Pale Bastion: Gold & emerald inlaid Grand Nave spine lines + 6 open gothic wing archways
+      if (s.isPaleBastionRealm) {
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        const naveLeftX = 10.15 * TILE_PX - camX;
+        const naveRightX = 14.85 * TILE_PX - camX;
+        const naveTopY = 3.2 * TILE_PX - camY;
+        const naveBotY = 15.6 * TILE_PX - camY;
+        // Subtle gold & emerald nave runner inlays
+        ctx.strokeStyle = 'rgba(184, 152, 86, 0.58)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(naveLeftX, naveTopY);
+        ctx.lineTo(naveLeftX, naveBotY);
+        ctx.moveTo(naveRightX, naveTopY);
+        ctx.lineTo(naveRightX, naveBotY);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.36)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(naveLeftX + 2.2, naveTopY);
+        ctx.lineTo(naveLeftX + 2.2, naveBotY);
+        ctx.moveTo(naveRightX - 2.2, naveTopY);
+        ctx.lineTo(naveRightX - 2.2, naveBotY);
+        ctx.stroke();
+
+        // Open pointed gothic archways framing the 6 side-room thresholds
+        const archwayCoords = [
+          { x: 8, y: 4.5 },
+          { x: 8, y: 8.5 },
+          { x: 8, y: 12.5 },
+          { x: 16, y: 4.5 },
+          { x: 16, y: 8.5 },
+          { x: 16, y: 12.5 },
+        ];
+        const archSz = Math.round(K(48));
+        for (const arch of archwayCoords) {
+          const ax = (arch.x + 0.5) * TILE_PX - camX;
+          const ay = (arch.y + 0.5) * TILE_PX - camY;
+          drawHdEnvSprite(ctx, 'bastion_archway', ax - archSz * 0.5, ay - archSz * 0.62, archSz);
+        }
+        ctx.restore();
       }
 
       // Compact Tap / Click Press Circle (no tile highlight)
@@ -5032,12 +5166,38 @@ export function OverworldCanvas({
                 sprite: 'death_fourth_horseman' as SpriteKey,
                 isWaystone: false,
                 hdPropKey: 'bastion_death_throne' as HdEnvPropKey,
-                hdPropSize: 54,
+                hdPropSize: 48,
                 badgeIcon: (questDone ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
-                label: 'Death · 4th Horseman',
-                textColor: '#F7F2C6',
-                borderColor: 'rgba(230, 220, 150, 0.98)',
-                auraColor: 'rgba(52, 211, 153, 0.36)',
+                label: 'Wing of Death',
+                textColor: '#A7F3D0',
+                borderColor: 'rgba(45, 212, 191, 0.96)',
+                auraColor: 'rgba(16, 185, 129, 0.34)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_conquest_wing') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'warrior_t9_conqueror') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'sword' as CanvasPixelBadgeKind,
+                label: 'Wing of Conquest',
+                textColor: '#FDE68A',
+                borderColor: 'rgba(212, 162, 76, 0.96)',
+                auraColor: 'rgba(245, 158, 11, 0.3)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_famine_wing') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'mage_t9_celestial') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: 'diamond' as CanvasPixelBadgeKind,
+                label: 'Wing of Famine',
+                textColor: '#86EFAC',
+                borderColor: 'rgba(74, 222, 128, 0.94)',
+                auraColor: 'rgba(74, 222, 128, 0.3)',
               };
             }
             if (n.townNpcRole === 'bastion_altar') {
@@ -5047,9 +5207,9 @@ export function OverworldCanvas({
                 sprite: (n.npcSprite ?? 'mage_t4_archmage') as SpriteKey,
                 isWaystone: false,
                 badgeIcon: 'diamond' as CanvasPixelBadgeKind,
-                label: 'Pale Altar · Ascension',
-                textColor: '#5EEAD4',
-                borderColor: 'rgba(45, 212, 191, 0.96)',
+                label: 'Pale Altar • Ascension',
+                textColor: '#A7F3D0',
+                borderColor: 'rgba(52, 211, 153, 0.96)',
                 auraColor: 'rgba(52, 211, 153, 0.34)',
               };
             }
@@ -5061,9 +5221,9 @@ export function OverworldCanvas({
                 isWaystone: false,
                 badgeIcon: 'shield' as CanvasPixelBadgeKind,
                 label: 'Stronghold Wings Hall',
-                textColor: '#E6DC96',
-                borderColor: 'rgba(52, 211, 153, 0.92)',
-                auraColor: 'rgba(230, 220, 150, 0.26)',
+                textColor: '#FDE68A',
+                borderColor: 'rgba(212, 162, 76, 0.96)',
+                auraColor: 'rgba(245, 158, 11, 0.28)',
               };
             }
             if (n.townNpcRole === 'bastion_crafting') {
@@ -5073,10 +5233,10 @@ export function OverworldCanvas({
                 sprite: (n.npcSprite ?? 'duelist_imperial_tactician') as SpriteKey,
                 isWaystone: false,
                 badgeIcon: 'anvil' as CanvasPixelBadgeKind,
-                label: 'Affix Crafting Forge',
-                textColor: '#FDE68A',
-                borderColor: 'rgba(212, 162, 76, 0.95)',
-                auraColor: 'rgba(212, 162, 76, 0.28)',
+                label: 'Runic Affix Crafting Forge',
+                textColor: '#C4B5FD',
+                borderColor: 'rgba(139, 92, 246, 0.96)',
+                auraColor: 'rgba(139, 92, 246, 0.3)',
               };
             }
             if (n.townNpcRole === 'bastion_training_dummy') {
@@ -5085,11 +5245,12 @@ export function OverworldCanvas({
                 y: n.y,
                 sprite: (n.npcSprite ?? 'warrior_t6_vanguard') as SpriteKey,
                 isWaystone: false,
+                isBastionTrainingAltar: true,
                 badgeIcon: 'sword' as CanvasPixelBadgeKind,
-                label: 'DPS Training Dummy',
-                textColor: '#FCA5A5',
-                borderColor: 'rgba(248, 113, 113, 0.95)',
-                auraColor: 'rgba(239, 68, 68, 0.3)',
+                label: 'Bastion Training Altar',
+                textColor: '#6EE7B7',
+                borderColor: 'rgba(16, 185, 129, 0.98)',
+                auraColor: 'rgba(16, 185, 129, 0.36)',
               };
             }
             if (n.townNpcRole === 'bastion_war_pinnacle') {
@@ -5101,8 +5262,8 @@ export function OverworldCanvas({
                 hdMobKey: 'immortal_war',
                 hdMobSize: 44,
                 badgeIcon: 'sword' as CanvasPixelBadgeKind,
-                label: 'War · 1st Horseman',
-                textColor: '#FDE68A',
+                label: 'Wing of War',
+                textColor: '#FCA5A5',
                 borderColor: 'rgba(239, 68, 68, 0.98)',
                 auraColor: 'rgba(239, 68, 68, 0.38)',
               };
@@ -5244,7 +5405,91 @@ export function OverworldCanvas({
             const cyPos = nCenter.y - camY;
             const hdMobKey =
               'hdMobKey' in npc && typeof npc.hdMobKey === 'string' ? npc.hdMobKey : null;
-            if (hdMobKey) {
+            const isBastionTrainingAltar =
+              'isBastionTrainingAltar' in npc && Boolean(npc.isBastionTrainingAltar);
+            if (isBastionTrainingAltar) {
+              // Central Multi-Tiered BASTION TRAINING ALTAR + Glowing Green Summoning Circle + Live 64-Bit Obsidian Bastion War-Golem
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0045) * 0.22;
+              const altarSz = 82;
+              const golemSz = 54;
+
+              // Outer glowing emerald summoning ground halo
+              const summonAura = ctx.createRadialGradient(
+                cxPos,
+                cyPos + 4,
+                4,
+                cxPos,
+                cyPos + 4,
+                altarSz * 0.62
+              );
+              summonAura.addColorStop(0, `rgba(16, 185, 129, ${(0.44 * pulse).toFixed(3)})`);
+              summonAura.addColorStop(0.55, `rgba(52, 211, 153, ${(0.22 * pulse).toFixed(3)})`);
+              summonAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = summonAura;
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 4, altarSz * 0.62, altarSz * 0.3, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Multi-tiered obsidian altar dais sprite
+              ctx.fillStyle = 'rgba(5, 8, 14, 0.56)';
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 16, altarSz * 0.44, altarSz * 0.18, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              drawHdEnvSprite(
+                ctx,
+                'bastion_training_altar',
+                cxPos - altarSz * 0.5,
+                cyPos - altarSz * 0.44,
+                altarSz
+              );
+
+              // Animated glowing green summoning ring projected across the upper altar dais
+              ctx.save();
+              ctx.strokeStyle = `rgba(52, 211, 153, ${(0.88 * pulse).toFixed(3)})`;
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos - 3, 21, 9.5, 0, 0, Math.PI * 2);
+              ctx.stroke();
+
+              ctx.strokeStyle = `rgba(167, 243, 208, ${(0.72 * pulse).toFixed(3)})`;
+              ctx.lineWidth = 1;
+              ctx.setLineDash([3, 3]);
+              ctx.lineDashOffset = s.prefersReducedMotion ? 0 : -(nowMs * 0.015);
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos - 3, 15, 6.8, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+
+              // Active 64-bit Training Target (Monster / Boss / Raid) standing ready on the dais
+              const targetType = s.activeTrainingTargetType ?? 'boss';
+              const targetCanvas = getTrainingTargetSpriteCanvas(targetType);
+              if (targetCanvas) {
+                const prevSmooth = ctx.imageSmoothingEnabled;
+                ctx.imageSmoothingEnabled = false;
+                ctx.fillStyle = 'rgba(4, 12, 10, 0.55)';
+                ctx.beginPath();
+                ctx.ellipse(cxPos, cyPos - 2, 14, 5.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.drawImage(
+                  targetCanvas,
+                  Math.round(cxPos - golemSz * 0.5),
+                  Math.round(cyPos - golemSz * 0.88 + npcBob),
+                  golemSz,
+                  golemSz
+                );
+                ctx.imageSmoothingEnabled = prevSmooth;
+              } else {
+                drawPixelSprite(
+                  ctx,
+                  npc.sprite,
+                  Math.round(nx + npcOffset),
+                  Math.round(ny + npcOffset - 8 + npcBob),
+                  npcSize
+                );
+              }
+            } else if (hdMobKey) {
               const mobSz =
                 'hdMobSize' in npc && typeof npc.hdMobSize === 'number' ? npc.hdMobSize : 42;
               const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0045) * 0.22;
@@ -6002,13 +6247,17 @@ export function OverworldCanvas({
 
         ctx.font = ELITE_BADGE_FONT;
         const hasHdProp = 'hdPropKey' in npc && Boolean(npc.hdPropKey);
+        const isTrainingAltar =
+          'isBastionTrainingAltar' in npc && Boolean(npc.isBastionTrainingAltar);
         const propSz = 'hdPropSize' in npc && npc.hdPropSize ? npc.hdPropSize : 50;
-        const spriteTopY = hasHdProp
-          ? nCenter.y - camY - propSz * 0.68
-          : ny + npcOffset + npcBob;
+        const spriteTopY = isTrainingAltar
+          ? nCenter.y - camY - 54
+          : hasHdProp
+            ? nCenter.y - camY - propSz * 0.68
+            : ny + npcOffset + npcBob;
         drawFloatingPixelBadgeWithIcon(ctx, {
           cx: Math.round(nCenter.x - camX),
-          boxY: Math.round(spriteTopY - (hasHdProp ? 4 : 7)),
+          boxY: Math.round(spriteTopY - (hasHdProp || isTrainingAltar ? 4 : 7)),
           boxH: 5.2,
           label: inProximity ? npc.label : '???',
           icon: inProximity ? npc.badgeIcon : 'exclamation',
@@ -6070,36 +6319,36 @@ export function OverworldCanvas({
         } else if (s.isTownMap && st.cell.tile === 'portal') {
           drawFloatingPixelBadgeWithIcon(ctx, {
             cx: Math.round(st.center.x - camX),
-            boxY: Math.round(st.center.y - camY - 25),
+            boxY: Math.round(st.center.y - camY - (s.isPaleBastionRealm ? 28 : 25)),
             boxH: 5.4,
             label: s.isPaleBastionRealm
-              ? 'Return to Iceland'
+              ? 'Pale Bastion Gate'
               : s.isAstralSpireRealm
                 ? 'Return to Japan'
                 : 'Exit Town Gate',
             icon: 'door',
             iconPrimaryHex: s.isPaleBastionRealm
-              ? '#E6DC96'
+              ? '#34D399'
               : s.isAstralSpireRealm
                 ? '#C084FC'
                 : '#5EEAD4',
             iconHighlightHex: s.isPaleBastionRealm
-              ? '#34D399'
+              ? '#F7F2C6'
               : s.isAstralSpireRealm
                 ? '#F3E8FF'
                 : '#FDE68A',
             bgColor: s.isPaleBastionRealm
-              ? 'rgba(18, 22, 31, 0.94)'
+              ? 'rgba(11, 18, 22, 0.94)'
               : s.isAstralSpireRealm
                 ? 'rgba(20, 12, 38, 0.94)'
                 : 'rgba(6, 20, 16, 0.94)',
             borderColor: s.isPaleBastionRealm
-              ? 'rgba(230, 220, 150, 0.92)'
+              ? 'rgba(52, 211, 153, 0.95)'
               : s.isAstralSpireRealm
                 ? 'rgba(168, 85, 247, 0.94)'
                 : 'rgba(45, 212, 191, 0.95)',
             textColor: s.isPaleBastionRealm
-              ? '#F7F2C6'
+              ? '#D1FAE5'
               : s.isAstralSpireRealm
                 ? '#F3E8FF'
                 : '#99F6E4',
@@ -6209,8 +6458,19 @@ export function OverworldCanvas({
 
       // PASS 7: Atmospheric Day / Night Lighting Overlay
       if (s.isPaleBastionRealm) {
-        // Soft Savathûn Throne World lucent-gold & sulfur atmospheric haze
-        ctx.fillStyle = 'rgba(22, 32, 28, 0.14)';
+        // Throne World deep shadow & swirling pale-emerald mist outer edge vignette
+        const mistGrad = ctx.createRadialGradient(
+          s.viewport.width * 0.5,
+          s.viewport.height * 0.48,
+          Math.min(s.viewport.width, s.viewport.height) * 0.28,
+          s.viewport.width * 0.5,
+          s.viewport.height * 0.5,
+          Math.max(s.viewport.width, s.viewport.height) * 0.76
+        );
+        mistGrad.addColorStop(0, 'rgba(16, 28, 26, 0.02)');
+        mistGrad.addColorStop(0.68, 'rgba(8, 20, 18, 0.16)');
+        mistGrad.addColorStop(1, 'rgba(5, 11, 14, 0.44)');
+        ctx.fillStyle = mistGrad;
         ctx.fillRect(0, 0, s.viewport.width, s.viewport.height);
       } else if (s.isAstralSpireRealm) {
         // Astral Archive purple nebula & starlit stone atmospheric veil
@@ -6576,19 +6836,16 @@ export function OverworldCanvas({
       const tappedTownNpc = s.activeNodes.find((n) => {
         if (n.kind !== 'npc' || !n.townNpcRole) return false;
         if (isHitTileOrSprite(n.x, n.y)) return true;
-        // Also allow tapping directly onto dedicated Pale Bastion building roofs or Throne Keep
+        // Also allow tapping directly onto dedicated Pale Bastion wings, Stronghold Hall, Forge, Training Altar, or North Apse
         if (s.isPaleBastionRealm) {
-          if (n.townNpcRole === 'bastion_wings' && isHitTileOrSprite(6, 6, 30, 42, 22)) return true;
-          if (n.townNpcRole === 'bastion_crafting' && isHitTileOrSprite(17, 6, 30, 42, 22)) return true;
-          if (n.townNpcRole === 'bastion_altar' && isHitTileOrSprite(12, 9, 30, 42, 22)) return true;
-          if (n.townNpcRole === 'bastion_training_dummy' && isHitTileOrSprite(9, 7, 26, 34, 18)) return true;
-          if (n.townNpcRole === 'bastion_war_pinnacle' && isHitTileOrSprite(15, 7, 26, 34, 18)) return true;
-          if (
-            n.townNpcRole === 'bastion_death_throne' &&
-            (isHitTileOrSprite(12, 5, 28, 36, 20) || isHitTileOrSprite(12, 3, 34, 46, 24))
-          ) {
-            return true;
-          }
+          if (n.townNpcRole === 'bastion_conquest_wing' && isHitTileOrSprite(4, 3, 36, 46, 22)) return true;
+          if (n.townNpcRole === 'bastion_war_pinnacle' && isHitTileOrSprite(4, 8, 36, 46, 22)) return true;
+          if (n.townNpcRole === 'bastion_wings' && isHitTileOrSprite(4, 13, 36, 46, 22)) return true;
+          if (n.townNpcRole === 'bastion_famine_wing' && isHitTileOrSprite(19, 3, 36, 46, 22)) return true;
+          if (n.townNpcRole === 'bastion_death_throne' && (isHitTileOrSprite(18, 9, 30, 38, 20) || isHitTileOrSprite(19, 8, 38, 48, 22))) return true;
+          if (n.townNpcRole === 'bastion_crafting' && isHitTileOrSprite(19, 13, 36, 46, 22)) return true;
+          if (n.townNpcRole === 'bastion_altar' && isHitTileOrSprite(12, 2, 38, 48, 22)) return true;
+          if (n.townNpcRole === 'bastion_training_dummy' && isHitTileOrSprite(12, 9, 40, 52, 24)) return true;
         }
         // Also allow tapping directly onto Astral Archive structures or Aquarius dais
         if (s.isAstralSpireRealm) {
@@ -6693,9 +6950,12 @@ export function OverworldCanvas({
       };
     }
 
-    // 3. Portals (Earth <-> Greece, Hell Portal, Town Exit Gate)
+    // 3. Portals (Earth <-> Greece, Hell Portal, Pale Bastion Hall Portal, Town Exit Gate)
     const tappedPortal = s.activeNodes.find(
-      (n) => n.kind === 'portal' && isHitTileOrSprite(n.x, n.y, 22, 32, 18)
+      (n) =>
+        n.kind === 'portal' &&
+        (isHitTileOrSprite(n.x, n.y, 26, 36, 18) ||
+          (s.isPaleBastionRealm && isHitTileOrSprite(12, 16, 44, 52, 24)))
     );
     if (tappedPortal) {
       return {

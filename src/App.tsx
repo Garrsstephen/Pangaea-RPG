@@ -243,6 +243,12 @@ import {
   getTownAreaById,
 } from './data/townData';
 import {
+  DEFAULT_BASTION_TRAINING_CONFIG,
+  TRAINING_ENCOUNTER_PROFILES,
+  buildTrainingEnemyTemplate,
+  type BastionTrainingConfig,
+} from './components/BastionTrainingEncounterView';
+import {
   ActiveShrineBuffs,
   AstralConstellationState,
   AstralGlyphId,
@@ -2587,6 +2593,13 @@ export default function App() {
   const [showDeathsBastionModal, setShowDeathsBastionModal] = useState(false);
   const [showAquariusSpireModal, setShowAquariusSpireModal] = useState(false);
   const [showTrainingDummyModal, setShowTrainingDummyModal] = useState(false);
+  const [activeTrainingConfig, setActiveTrainingConfig] = useState<BastionTrainingConfig | null>(
+    null
+  );
+  const [lastTrainingConfig, setLastTrainingConfig] = useState<BastionTrainingConfig>(
+    DEFAULT_BASTION_TRAINING_CONFIG
+  );
+  const trainingPreHeroSnapshotRef = useRef<{ hp: number; resource: number } | null>(null);
   const [paleBastionInitialTab, setPaleBastionInitialTab] = useState<
     'stronghold' | 'crafting' | 'pale_altar'
   >('stronghold');
@@ -9005,6 +9018,124 @@ export default function App() {
       setShowTrainingDummyModal(true);
       return;
     }
+    if (node.townNpcRole === 'bastion_conquest_wing') {
+      soundFx.playBossFloorHorn();
+      const curHero = heroRef.current;
+      const tier = Math.max(10, curHero.tier);
+      const scale = 1 + Math.max(0, tier - 10) * 0.25;
+      const conquestTemplate: EnemyTemplate = {
+        id: 'bastion_horseman_conquest',
+        name: 'Conquest, Sovereign of the Gilded Crown',
+        category: 'Myth',
+        faction: 'Four Horsemen · Wing of Conquest',
+        lore: 'The White Rider of gilded dominion, wreathed in coiled golden serpents and radiant subjugation.',
+        biome: 'iceland',
+        tier,
+        level: Math.max(curHero.level, 50),
+        isBoss: true,
+        hp: Math.round(42000 * scale),
+        atk: Math.round(620 * scale),
+        mag: Math.round(680 * scale),
+        def: Math.round(310 * scale),
+        spd: Math.round(78 * scale),
+        xpReward: 4200,
+        goldReward: 2400,
+        weakness: 'curse',
+        signatureSkill: {
+          name: 'Serpent Crown Subjugation',
+          element: 'astral',
+          multiplier: 1.55,
+          appliesStatus: 'armor_break',
+        },
+        bossPhases: [
+          {
+            phase: 2,
+            hpThresholdPct: 50,
+            title: 'Phase II · Gilded Dominion',
+            mechanic: 'Calls forth golden serpent coils to intensify astral pressure.',
+            atkBoostPct: 22,
+            spdBoost: 8,
+          },
+        ],
+      };
+      initiateCombat(
+        {
+          id: `bastion-conquest-${Date.now()}`,
+          enemyId: conquestTemplate.id,
+          name: conquestTemplate.name,
+          sprite: 'warrior_t9_conqueror',
+          tier: conquestTemplate.tier,
+          level: conquestTemplate.level,
+          isBoss: true,
+          biome: 'iceland',
+          x: node.x,
+          y: node.y,
+          defeated: false,
+          terrainTile: 'forum',
+        },
+        { closeModals: true, customTemplate: conquestTemplate }
+      );
+      return;
+    }
+    if (node.townNpcRole === 'bastion_famine_wing') {
+      soundFx.playBossFloorHorn();
+      const curHero = heroRef.current;
+      const tier = Math.max(10, curHero.tier);
+      const scale = 1 + Math.max(0, tier - 10) * 0.25;
+      const famineTemplate: EnemyTemplate = {
+        id: 'bastion_horseman_famine',
+        name: 'Famine, Keeper of the Withered Scales',
+        category: 'Myth',
+        faction: 'Four Horsemen · Wing of Famine',
+        lore: 'The Black Rider of blighted roots and empty harvests who drains vigor with emerald decay.',
+        biome: 'iceland',
+        tier,
+        level: Math.max(curHero.level, 50),
+        isBoss: true,
+        hp: Math.round(40500 * scale),
+        atk: Math.round(540 * scale),
+        mag: Math.round(720 * scale),
+        def: Math.round(285 * scale),
+        spd: Math.round(82 * scale),
+        xpReward: 4200,
+        goldReward: 2400,
+        weakness: 'fire',
+        signatureSkill: {
+          name: 'Blighted Harvest Scales',
+          element: 'curse',
+          multiplier: 1.5,
+          appliesStatus: 'venom',
+        },
+        bossPhases: [
+          {
+            phase: 2,
+            hpThresholdPct: 50,
+            title: 'Phase II · Withering Tithe',
+            mechanic: 'Spreads choking bone-root toxins across the sanctum.',
+            atkBoostPct: 20,
+            spdBoost: 10,
+          },
+        ],
+      };
+      initiateCombat(
+        {
+          id: `bastion-famine-${Date.now()}`,
+          enemyId: famineTemplate.id,
+          name: famineTemplate.name,
+          sprite: 'mage_t9_celestial',
+          tier: famineTemplate.tier,
+          level: famineTemplate.level,
+          isBoss: true,
+          biome: 'iceland',
+          x: node.x,
+          y: node.y,
+          defeated: false,
+          terrainTile: 'forum',
+        },
+        { closeModals: true, customTemplate: famineTemplate }
+      );
+      return;
+    }
     if (node.townNpcRole === 'bastion_war_pinnacle') {
       soundFx.playBossFloorHorn();
       setActiveOuterRealmSanctuaryId('pale_bastion');
@@ -9975,6 +10106,10 @@ export default function App() {
   ) => {
     const currentCombat = activeCombatEntity;
     const combatId = currentCombat?.id ?? '';
+    if (combatId.startsWith('bastion-training-')) {
+      handleTrainingEnd('return');
+      return;
+    }
     const isDungeonEncounter = Boolean(currentCombat?.isDungeonEncounter);
     const isCaravanEncounter = combatId.startsWith('caravan-');
     const isGauntletEncounter = combatId.startsWith('gauntlet-');
@@ -10964,6 +11099,69 @@ export default function App() {
     [activeMapGrid, appendLiveFeed, buildCompactHeroSnapshot, persistGameState, setWorldMessage]
   );
 
+  const handleSummonTrainingEncounter = useCallback((config: BastionTrainingConfig) => {
+    const curHero = heroRef.current;
+    const tpl = buildTrainingEnemyTemplate(config, curHero, forgeEndgameRef.current);
+    const profile = TRAINING_ENCOUNTER_PROFILES[config.encounterType];
+    trainingPreHeroSnapshotRef.current = {
+      hp: curHero.hp,
+      resource: curHero.resource ?? getHeroMaxResource(curHero),
+    };
+    setLastTrainingConfig(config);
+    setActiveTrainingConfig(config);
+    setShowTrainingDummyModal(false);
+    setPlayerScreenOpen(false);
+    setCoopSession(null);
+    setCustomCombatTemplate(tpl);
+    soundFx.playBossFloorHorn();
+    setActiveCombatEntity({
+      id: `bastion-training-${config.encounterType}-${Date.now()}`,
+      enemyId: tpl.id,
+      name: profile.targetName,
+      sprite:
+        config.encounterType === 'raid'
+          ? 'warrior_t10_deicide'
+          : config.encounterType === 'boss'
+            ? 'standing_stone_warden'
+            : 'warrior_t3_vanguard',
+      tier: tpl.tier,
+      level: tpl.level,
+      isBoss: tpl.isBoss,
+      biome: 'iceland',
+      x: 12,
+      y: 9,
+      defeated: false,
+      terrainTile: 'forum',
+    });
+  }, []);
+
+  const handleTrainingEnd = useCallback(
+    (action: 'return' | 'reconfigure' | 'summon_again') => {
+      const snap = trainingPreHeroSnapshotRef.current;
+      if (snap) {
+        setHero((prev) => ({
+          ...prev,
+          hp: Math.min(prev.maxHp, Math.max(1, snap.hp)),
+          resource: Math.max(0, snap.resource),
+        }));
+      }
+      trainingPreHeroSnapshotRef.current = null;
+      setActiveCombatEntity(null);
+      setCustomCombatTemplate(undefined);
+      setActiveTrainingConfig(null);
+      setActiveBattleSnapshot(null);
+
+      if (action === 'reconfigure') {
+        setShowTrainingDummyModal(true);
+      } else if (action === 'summon_again') {
+        window.setTimeout(() => {
+          handleSummonTrainingEncounter(lastTrainingConfig);
+        }, 0);
+      }
+    },
+    [handleSummonTrainingEncounter, lastTrainingConfig]
+  );
+
   const handleUpdateRecentCasts = useCallback((skillIds: string[]) => {
     setHero((prev) => ({
       ...prev,
@@ -11343,6 +11541,10 @@ export default function App() {
     raidState?: PersistentRaidState,
     beelzebubReckoning?: BeelzebubReckoningResult
   ) => {
+    if (activeCombatEntityRef.current?.id.startsWith('bastion-training-')) {
+      handleTrainingEnd('return');
+      return;
+    }
     const saveableRaidState =
       raidState && !RAID_BOSSES[raidState.bossId]?.isInfiniteHp ? raidState : undefined;
     const snapshotHero: HeroBuildState = saveableRaidState
@@ -11668,6 +11870,10 @@ export default function App() {
     raidState?: PersistentRaidState
   ) => {
     const fledCombat = activeCombatEntityRef.current;
+    if (fledCombat?.id.startsWith('bastion-training-')) {
+      handleTrainingEnd('return');
+      return;
+    }
     const wasDungeon = Boolean(activeDungeonRunRef.current);
     const wasGauntlet = Boolean(activeCombatEntity?.id.startsWith('gauntlet-'));
     if (raidState) {
@@ -13232,6 +13438,7 @@ export default function App() {
         inBattleEntityIds={inBattleEntityIds}
         isMultiplayerGuest={mp.mode === 'guest' && mp.isConnected}
         onLocalFloatChange={handleLocalFloatChange}
+        activeTrainingTargetType={lastTrainingConfig.encounterType}
       />
 
       {/* LAYER 0.5: Subtle Screen-Edge Weather VFX & Blood Moon Rim Overlay (hidden in Combat, where CombatArena renders its own) */}
@@ -13948,6 +14155,11 @@ export default function App() {
         isOpen={showTrainingDummyModal && !activeCombatEntity}
         hero={hero}
         forgeEndgame={forgeEndgame}
+        initialConfig={lastTrainingConfig}
+        onPreviewTargetChange={(targetType) =>
+          setLastTrainingConfig((prev) => ({ ...prev, encounterType: targetType }))
+        }
+        onSummonEncounter={handleSummonTrainingEncounter}
         onClose={() => setShowTrainingDummyModal(false)}
       />
 
@@ -14178,6 +14390,8 @@ export default function App() {
               onRaidProgressUpdate={handleRaidProgressUpdate}
               onUseBattleConsumable={handleUseBattleConsumable}
               onClaimRealmShrineBlessing={handleClaimRealmShrineBlessing}
+              trainingConfig={activeTrainingConfig}
+              onTrainingEnd={handleTrainingEnd}
               onInspectEncyclopaedia={(focus, returnLabel) =>
                 handleOpenEncyclopaedia({
                   ...focus,
