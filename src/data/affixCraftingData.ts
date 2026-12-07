@@ -216,7 +216,7 @@ export const AFFIX_CATALOG: AffixDefinition[] = [
   {
     statKey: 'statusResistPct',
     kind: 'suffix',
-    label: 'Status Resist',
+    label: 'Resistance (RES)',
     unit: '%',
     tierNames: ['of Steadiness', 'of Purity', 'of Stoicism', 'of Iron Will', 'of the Unbroken'],
     tierRanges: [
@@ -408,9 +408,133 @@ export function buildSingleAffixRoll(
   };
 }
 
+type WeaponAffixIsolationKind = 'magic_only' | 'attack_only' | null;
+
+function detectWeaponAffixIsolation(
+  template: Pick<LootItemTemplate, 'rarity' | 'isUltraMythic'> &
+    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponType'>>,
+  effectiveRarity?: LootRarity
+): WeaponAffixIsolationKind {
+  const rarity = effectiveRarity ?? template.rarity;
+  if (rarity === 'Mythic' || template.isUltraMythic) return null;
+  if (template.slot !== 'Weapon') return null;
+
+  const lower = (template.name ?? '').toLowerCase();
+  if (template.weaponType === 'quarterstaff' || /\b(quarterstaff|bo-staff|bostaff)\b/.test(lower)) {
+    return null;
+  }
+  if (
+    template.weaponType === 'wand' ||
+    /\b(wand|spellwand|staff|greatstaff|stave|rod|scepter|cane|crook)\b/.test(lower)
+  ) {
+    return 'magic_only';
+  }
+  if (
+    template.weaponType === 'bow' ||
+    template.weaponType === 'crossbow' ||
+    /\b(bow|longbow|recurve|warbow|war-bow|shortbow|runebow|hunter-bow|crossbow|arbalest|ballista|sword|shortsword|longsword|greatsword|scimitar|khopesh|kopis|sabre|saber|tulwar|shotel|shamshir|falchion|katana|rapier|claymore|estoc|blade|blades|runeblade|wraithblade|sunblade|starblade|astralblade|bloodblade|dagger|dirk|kris|kukri|athame|fang|fangs|stiletto|knife|lancet)\b/.test(
+      lower
+    )
+  ) {
+    return 'attack_only';
+  }
+  return null;
+}
+
+function isMainOneHandedWeaponForAffix(
+  template: Partial<Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'>>
+): boolean {
+  if (template.slot !== 'Weapon') return false;
+  if (template.weaponType === 'wand' || template.weaponType === 'bow') return true;
+  if (template.weaponType === 'quarterstaff' || template.weaponType === 'crossbow') return false;
+  if (template.weaponHandedness) return template.weaponHandedness === 'one_handed';
+  const lower = (template.name ?? '').toLowerCase();
+  if (/\b(wand|spellwand)\b/.test(lower)) return true;
+  if (
+    /\b(quarterstaff|bo-staff|bostaff|crossbow|arbalest|ballista|greatsword|halberd|spear|broadspear|pike|firepike|lance|polearm|glaive|crook|staff|greatstaff|stave|scythe|kanabo|labrys|world cleaver|warclub)\b/.test(
+      lower
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isAffixAllowedForWeaponIsolation(
+  statKey: ItemAffixStatKey,
+  isolation: WeaponAffixIsolationKind,
+  disallowWard = false
+): boolean {
+  if (disallowWard && statKey === 'maxWard') return false;
+  if (isolation === 'magic_only' && statKey === 'flatWeaponDmg') return false;
+  if (isolation === 'attack_only' && statKey === 'flatSpellDmg') return false;
+  return true;
+}
+
+function sanitizeAffixesForWeaponIsolation(
+  affixes: ItemAffixRoll[],
+  isolation: WeaponAffixIsolationKind,
+  disallowWard = false
+): ItemAffixRoll[] {
+  if (!isolation && !disallowWard) return affixes;
+  const forbidden: ItemAffixStatKey | null =
+    isolation === 'magic_only'
+      ? 'flatWeaponDmg'
+      : isolation === 'attack_only'
+        ? 'flatSpellDmg'
+        : null;
+  const replacementKey: ItemAffixStatKey | null =
+    isolation === 'magic_only'
+      ? 'flatSpellDmg'
+      : isolation === 'attack_only'
+        ? 'flatWeaponDmg'
+        : null;
+  const replacementDef = replacementKey
+    ? AFFIX_CATALOG.find((d) => d.statKey === replacementKey)
+    : undefined;
+  const hpDef = AFFIX_CATALOG.find((d) => d.statKey === 'maxHp');
+
+  const usedKeys = new Set<ItemAffixStatKey>(
+    affixes
+      .filter((a) => a.statKey !== forbidden && !(disallowWard && a.statKey === 'maxWard'))
+      .map((a) => a.statKey)
+  );
+  const out: ItemAffixRoll[] = [];
+  for (const a of affixes) {
+    if (disallowWard && a.statKey === 'maxWard') {
+      if (!usedKeys.has('maxHp') && hpDef) {
+        const tIdx = Math.max(0, Math.min(4, a.tier - 1));
+        usedKeys.add('maxHp');
+        out.push({
+          ...a,
+          statKey: 'maxHp',
+          name: hpDef.tierNames[tIdx],
+          unit: hpDef.unit,
+        });
+      }
+      continue;
+    }
+    if (forbidden && a.statKey === forbidden) {
+      if (replacementKey && !usedKeys.has(replacementKey) && replacementDef) {
+        const tIdx = Math.max(0, Math.min(4, a.tier - 1));
+        usedKeys.add(replacementKey);
+        out.push({
+          ...a,
+          statKey: replacementKey,
+          name: replacementDef.tierNames[tIdx],
+          unit: replacementDef.unit,
+        });
+      }
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
+
 export function rollProceduralAffixesForItem(
   template: Pick<LootItemTemplate, 'templateId' | 'rarity' | 'minTier' | 'isUltraMythic'> &
-    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponType' | 'icon'>>,
+    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponHandedness' | 'weaponType' | 'icon'>>,
   effectiveRarity: LootRarity,
   heroOrDropTier: number,
   seedStr?: string
@@ -423,12 +547,18 @@ export function rollProceduralAffixesForItem(
   const rng = seedStr ? makeSeededRng(seedStr) : Math.random;
   const effTier = Math.max(heroOrDropTier || 1, template.minTier ?? 1);
   const armourSize = detectArmourAffixSize(template);
+  const weaponIsolation = detectWeaponAffixIsolation(template, effectiveRarity);
+  const disallowWard = isMainOneHandedWeaponForAffix(template);
 
   const usedStats = new Set<ItemAffixStatKey>();
   const result: ItemAffixRoll[] = [];
 
   const pickUnique = (pool: AffixDefinition[]): AffixDefinition | null => {
-    const avail = pool.filter((d) => !usedStats.has(d.statKey));
+    const avail = pool.filter(
+      (d) =>
+        !usedStats.has(d.statKey) &&
+        isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
+    );
     const picked = pickWeightedAffixDef(avail, rng, armourSize);
     if (!picked) return null;
     usedStats.add(picked.statKey);
@@ -455,14 +585,16 @@ export function rollProceduralAffixesForItem(
 export function resolveItemAffixes(
   instance: LootItemInstance,
   template: Pick<LootItemTemplate, 'templateId' | 'rarity' | 'minTier' | 'isUltraMythic'> &
-    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponType' | 'icon'>>,
+    Partial<Pick<LootItemTemplate, 'slot' | 'name' | 'weaponHandedness' | 'weaponType' | 'icon'>>,
   fallbackTier = 1
 ): ItemAffixRoll[] {
   if (template.isUltraMythic) return [];
-  if (Array.isArray(instance.affixes) && instance.affixes.length > 0) {
-    return instance.affixes;
-  }
   const effRarity = instance.rarity ?? template.rarity;
+  const weaponIsolation = detectWeaponAffixIsolation(template, effRarity);
+  const disallowWard = isMainOneHandedWeaponForAffix(template);
+  if (Array.isArray(instance.affixes) && instance.affixes.length > 0) {
+    return sanitizeAffixesForWeaponIsolation(instance.affixes, weaponIsolation, disallowWard);
+  }
   return rollProceduralAffixesForItem(
     template,
     effRarity,
@@ -578,6 +710,8 @@ export function executeCraftingBenchAction(
   const current = resolveItemAffixes(instance, template, heroTier).map((a) => ({ ...a }));
   const effTier = Math.max(heroTier, template.minTier ?? 1);
   const armourSize = detectArmourAffixSize(template);
+  const weaponIsolation = detectWeaponAffixIsolation(template, effRarity);
+  const disallowWard = isMainOneHandedWeaponForAffix(template);
   const rng = Math.random;
 
   if (action === 'augment_affix') {
@@ -594,7 +728,11 @@ export function executeCraftingBenchAction(
     }
     const used = new Set(current.map((a) => a.statKey));
     const pool = canAddPrefix && (!canAddSuffix || Math.random() < 0.5)
-      ? PREFIX_DEFS.filter((d) => !used.has(d.statKey))
+      ? PREFIX_DEFS.filter(
+          (d) =>
+            !used.has(d.statKey) &&
+            isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
+        )
       : SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
     const picked = pickWeightedAffixDef(pool, rng, armourSize);
     if (!picked) {
@@ -650,7 +788,11 @@ export function executeCraftingBenchAction(
   const nextSuffixes: ItemAffixRoll[] = [...lockedSuffixes];
 
   while (nextPrefixes.length < limits.maxPrefixes) {
-    const avail = PREFIX_DEFS.filter((d) => !used.has(d.statKey));
+    const avail = PREFIX_DEFS.filter(
+      (d) =>
+        !used.has(d.statKey) &&
+        isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
+    );
     const picked = pickWeightedAffixDef(avail, rng, armourSize);
     if (!picked) break;
     used.add(picked.statKey);
@@ -726,8 +868,21 @@ export function computeEquippedAffixBonuses(
     const tpl = resolveTemplate(inst);
     if (!tpl || tpl.isUltraMythic) continue;
     const affixes = resolveItemAffixes(inst, tpl, hero.tier);
+    const isMythicItem = tpl.rarity === 'Mythic' || inst.rarity === 'Mythic';
+    const hasAffixAtk = affixes.some((a) => a.statKey === 'flatWeaponDmg');
+    const hasAffixMag = affixes.some((a) => a.statKey === 'flatSpellDmg');
+    const isMythicHybrid =
+      isMythicItem &&
+      (tpl.baseStats.atk > 0 || hasAffixAtk) &&
+      (tpl.baseStats.mag > 0 || hasAffixMag);
+    const isMain1HWeapon = isMainOneHandedWeaponForAffix(tpl);
     for (const a of affixes) {
-      out[a.statKey] += a.value;
+      if (isMain1HWeapon && a.statKey === 'maxWard') continue;
+      if (isMythicHybrid && (a.statKey === 'flatWeaponDmg' || a.statKey === 'flatSpellDmg')) {
+        out[a.statKey] += Math.max(1, Math.round(a.value * 0.8));
+      } else {
+        out[a.statKey] += a.value;
+      }
     }
   }
   return out;

@@ -58,6 +58,8 @@ import {
   getClassManaPotionConfig,
   getMaxEchoSlots,
   getMaxUnlockedTier,
+  normalizeArchetypeId,
+  normalizeLegacySkillId,
 } from './data/classData';
 import {
   ANCESTRAL_ECHO_CATALOG,
@@ -313,6 +315,18 @@ import {
   rollAstralGlyphReward,
   sanitizeAstralConstellationState,
 } from './data/astralConstellationData';
+import {
+  ZODIAC_STAR_BY_ID,
+  canRefundZodiacStar,
+  canUnlockZodiacStar,
+  createDefaultZodiacConstellationState,
+  formatZodiacStatList,
+  sanitizeZodiacConstellationState,
+} from './data/zodiacConstellationData';
+import {
+  TAWERET_ALMANAC_REWARD,
+  TaweretTutorialStepId,
+} from './data/encyclopediaManualData';
 import { SpriteKey } from './utils/pixelSprites';
 import {
   auditEntityAtCoordinate,
@@ -328,6 +342,7 @@ import {
 } from './data/classCodexData';
 import { regionalMusic } from './utils/regionalMusic';
 import { OptionsModal } from './components/OptionsModal';
+import { EventShopView } from './components/EventShopView';
 import { TitleScreen } from './components/TitleScreen';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { DeveloperModeModal, DevWarpTarget } from './components/DeveloperModeModal';
@@ -1674,6 +1689,7 @@ function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: stri
     classSkillSupportLoadouts: {},
     astralConstellation: createDefaultAstralConstellationState(),
     classConstellationLoadouts: {},
+    zodiacConstellation: createDefaultZodiacConstellationState(),
     vanHelsingQuest:
       archetype === 'blood_mage'
         ? {
@@ -1741,11 +1757,11 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
           (id) => SKILL_CATALOG.find((s) => s.id === id)?.archetype === 'blood_mage'
         ));
     const parsedArch: ArchetypeId = (() => {
-      if (rawArchStr === 'omnimancer') return 'mage';
-      if (rawArchStr === 'revenant') {
+      const lowered = rawArchStr.trim().toLowerCase();
+      if (lowered === 'revenant') {
         return hadRevenantBloodUnlock ? 'blood_mage' : 'mage';
       }
-      return rawArchStr in ARCHETYPE_TREES ? (rawArchStr as ArchetypeId) : 'warrior';
+      return normalizeArchetypeId(rawArchStr, 'warrior');
     })();
     const base = createInitialHero(parsedArch, parsed.name);
     const rawSlots = parsed.equippedSlots ?? base.equippedSlots;
@@ -1956,11 +1972,14 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     ): string[] => {
       const targetAscId = sanitizedClassAscensions[targetArch] ?? null;
       const cleaned = Array.isArray(ids)
-        ? ids.filter((id) => {
-            if (!validAllIds.has(id)) return false;
-            const sk = activeSpecSkillLookup.get(id);
-            return !sk || !isSkillForbiddenByAscension(sk, targetAscId).forbidden;
-          })
+        ? ids
+            .map((id) => normalizeLegacySkillId(id))
+            .filter((id, idx, arr) => {
+              if (arr.indexOf(id) !== idx) return false;
+              if (!validAllIds.has(id)) return false;
+              const sk = activeSpecSkillLookup.get(id);
+              return !sk || !isSkillForbiddenByAscension(sk, targetAscId).forbidden;
+            })
         : [];
       return cleaned.length > 0 ? cleaned : fallbackIds;
     };
@@ -1976,11 +1995,14 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     };
     const activeAscForSave = sanitizedClassAscensions[arch] ?? sanitizedAscensionId;
     const savedActiveSkills = Array.isArray(parsed.equippedActiveSkillIds)
-      ? parsed.equippedActiveSkillIds.filter((id) => {
-          if (!validAllIds.has(id)) return false;
-          const sk = activeSpecSkillLookup.get(id);
-          return !sk || !isSkillForbiddenByAscension(sk, activeAscForSave).forbidden;
-        })
+      ? parsed.equippedActiveSkillIds
+          .map((id) => normalizeLegacySkillId(id))
+          .filter((id, idx, arr) => {
+            if (arr.indexOf(id) !== idx) return false;
+            if (!validAllIds.has(id)) return false;
+            const sk = activeSpecSkillLookup.get(id);
+            return !sk || !isSkillForbiddenByAscension(sk, activeAscForSave).forbidden;
+          })
       : syncedLoadouts[arch];
     const finalActiveSkills =
       savedActiveSkills.length > 0 ? savedActiveSkills : syncedLoadouts[arch];
@@ -2258,6 +2280,11 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
         cleanMap[arch] = sanitizeAstralConstellationState(parsed.astralConstellation);
         return cleanMap;
       })(),
+      zodiacConstellation: sanitizeZodiacConstellationState(parsed.zodiacConstellation),
+      taweretTutorial:
+        parsed.taweretTutorial && typeof parsed.taweretTutorial === 'object'
+          ? parsed.taweretTutorial
+          : undefined,
       recentCastSkillIds: Array.isArray(parsed.recentCastSkillIds)
         ? parsed.recentCastSkillIds.filter((id) => validAllIds.has(id)).slice(0, 3)
         : [],
@@ -2592,6 +2619,7 @@ export default function App() {
   const [showPaleBastionModal, setShowPaleBastionModal] = useState(false);
   const [showDeathsBastionModal, setShowDeathsBastionModal] = useState(false);
   const [showAquariusSpireModal, setShowAquariusSpireModal] = useState(false);
+  const [showAetherReliquaryModal, setShowAetherReliquaryModal] = useState(false);
   const [showTrainingDummyModal, setShowTrainingDummyModal] = useState(false);
   const [activeTrainingConfig, setActiveTrainingConfig] = useState<BastionTrainingConfig | null>(
     null
@@ -3273,6 +3301,7 @@ export default function App() {
       activeShrineBuffs: h.activeShrineBuffs,
       skillSupportSockets: activeSupportSockets,
       astralConstellation: h.astralConstellation,
+      zodiacConstellation: h.zodiacConstellation,
       grind: {
         totalSteps: 0,
         enemiesSlain: 0,
@@ -5470,6 +5499,37 @@ export default function App() {
     setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
+    if (tab === 'status' && !heroRef.current.taweretTutorial?.openedStatusPage) {
+      setHero((prev) => ({
+        ...prev,
+        taweretTutorial: { ...(prev.taweretTutorial ?? {}), openedStatusPage: true },
+      }));
+    } else if (
+      (tab === 'equipment' || tab === 'skills' || tab === 'loadout') &&
+      !heroRef.current.taweretTutorial?.inspectedGearOrSkills
+    ) {
+      setHero((prev) => ({
+        ...prev,
+        taweretTutorial: { ...(prev.taweretTutorial ?? {}), inspectedGearOrSkills: true },
+      }));
+    } else if (tab === 'encyclopaedia' && !heroRef.current.taweretTutorial?.openedEncyclopaedia) {
+      setHero((prev) => {
+        const tut = prev.taweretTutorial ?? {};
+        const shouldReward = !tut.almanacRewardClaimed;
+        return {
+          ...prev,
+          gold: shouldReward ? prev.gold + TAWERET_ALMANAC_REWARD.gold : prev.gold,
+          eventCurrency: shouldReward
+            ? (prev.eventCurrency ?? 0) + TAWERET_ALMANAC_REWARD.aetherMarks
+            : prev.eventCurrency,
+          taweretTutorial: {
+            ...tut,
+            openedEncyclopaedia: true,
+            almanacRewardClaimed: true,
+          },
+        };
+      });
+    }
   };
 
   const openWorldEventsPanel = () => {
@@ -5495,6 +5555,34 @@ export default function App() {
       setActivePortModal(null);
       setPlayerMenuTab('encyclopaedia');
       setPlayerScreenOpen(true);
+      if (
+        !heroRef.current.taweretTutorial?.openedEncyclopaedia ||
+        !heroRef.current.taweretTutorial?.almanacRewardClaimed
+      ) {
+        const grantReward = !heroRef.current.taweretTutorial?.almanacRewardClaimed;
+        setHero((prev) => {
+          const tut = prev.taweretTutorial ?? {};
+          const shouldReward = !tut.almanacRewardClaimed;
+          return {
+            ...prev,
+            gold: shouldReward ? prev.gold + TAWERET_ALMANAC_REWARD.gold : prev.gold,
+            eventCurrency: shouldReward
+              ? (prev.eventCurrency ?? 0) + TAWERET_ALMANAC_REWARD.aetherMarks
+              : prev.eventCurrency,
+            taweretTutorial: {
+              ...tut,
+              openedEncyclopaedia: true,
+              almanacRewardClaimed: true,
+            },
+          };
+        });
+        if (grantReward) {
+          soundFx.playUiConfirm();
+          setWorldMessage(
+            `Encyclopedia Almanac unlocked! Claimed ${TAWERET_ALMANAC_REWARD.label}.`
+          );
+        }
+      }
     },
     []
   );
@@ -5622,9 +5710,49 @@ export default function App() {
         ...prev,
         souls: (prev.souls ?? 150) + 150,
         unlockedShrineIds: [...(prev.unlockedShrineIds ?? []), 'taweret-onboarding'],
+        taweretTutorial: {
+          ...(prev.taweretTutorial ?? {}),
+          completed: true,
+        },
       };
     });
     setWorldMessage('Taweret’s Rite of Rebirth completed (+150 Souls)!');
+  }, []);
+
+  const handleMarkTaweretTutorialComplete = useCallback(() => {
+    setHero((prev) => {
+      const tut = prev.taweretTutorial ?? {};
+      const shouldReward = !tut.almanacRewardClaimed;
+      const alreadyClaimedSouls = prev.unlockedShrineIds?.includes('taweret-onboarding');
+      return {
+        ...prev,
+        gold: shouldReward ? prev.gold + TAWERET_ALMANAC_REWARD.gold : prev.gold,
+        eventCurrency: shouldReward
+          ? (prev.eventCurrency ?? 0) + TAWERET_ALMANAC_REWARD.aetherMarks
+          : prev.eventCurrency,
+        souls: alreadyClaimedSouls ? prev.souls : (prev.souls ?? 150) + 150,
+        unlockedShrineIds: alreadyClaimedSouls
+          ? prev.unlockedShrineIds
+          : [...(prev.unlockedShrineIds ?? []), 'taweret-onboarding'],
+        taweretTutorial: {
+          ...tut,
+          openedStatusPage: true,
+          inspectedGearOrSkills: true,
+          drillBasicAttack: true,
+          drillClassSkillOrStatus: true,
+          drillCompanionOrFinisher: true,
+          drillCompleted: true,
+          inspectedStrongholdWings: true,
+          openedEncyclopaedia: true,
+          openedRealmPortal: true,
+          almanacRewardClaimed: true,
+          completed: true,
+        },
+      };
+    });
+    soundFx.playVictory();
+    setShowTaweretModal(false);
+    setWorldMessage('Taweret’s 3-Phase Tutorial completed! Press H or F1 anytime for the Encyclopedia.');
   }, []);
 
   const handleUseShrine = (shrineId: string, label: string) => {
@@ -8790,6 +8918,97 @@ export default function App() {
     setWorldMessage(`Reset Astral Constellation Web (+${refunded} Stygian Shards refunded).`);
   };
 
+  const handleToggleZodiacStar = (starId: string) => {
+    const star = ZODIAC_STAR_BY_ID[starId];
+    if (!star) return;
+    const snap = heroRef.current;
+    const state = sanitizeZodiacConstellationState(snap.zodiacConstellation);
+    const isUnlocked = state.unlockedStarIds.includes(starId);
+
+    if (isUnlocked) {
+      const check = canRefundZodiacStar(state, starId);
+      if (!check.ok) {
+        setWorldMessage(check.reason ?? 'Cannot refund that Zodiac star while downstream stars are attuned.');
+        return;
+      }
+      soundFx.playUiConfirm();
+      const nextState = sanitizeZodiacConstellationState({
+        ...state,
+        focusedSignId: star.signId,
+        unlockedStarIds: state.unlockedStarIds.filter((id) => id !== starId),
+      });
+      setHero((prev) => {
+        const draft: HeroBuildState = {
+          ...prev,
+          zodiacConstellation: nextState,
+        };
+        const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+        return {
+          ...draft,
+          maxHp: totals.maxHp,
+          hp: Math.min(totals.maxHp, prev.hp),
+          resource: Math.min(totals.maxResource, prev.resource ?? totals.maxResource),
+        };
+      });
+      setWorldMessage(`Refunded ${star.name} (+${star.pointCost} Zodiac Star Pt${star.pointCost > 1 ? 's' : ''}).`);
+      return;
+    }
+
+    const check = canUnlockZodiacStar(snap, starId);
+    if (!check.ok) {
+      setWorldMessage(check.reason ?? 'Cannot attune that Zodiac star yet.');
+      return;
+    }
+    soundFx.playObelisk();
+    const nextState = sanitizeZodiacConstellationState({
+      ...state,
+      focusedSignId: star.signId,
+      unlockedStarIds: [...state.unlockedStarIds, starId],
+    });
+    setHero((prev) => {
+      const draft: HeroBuildState = {
+        ...prev,
+        zodiacConstellation: nextState,
+      };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const hpGain = Math.max(0, totals.maxHp - prev.maxHp);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp + hpGain),
+        resource: Math.min(totals.maxResource, prev.resource ?? totals.maxResource),
+      };
+    });
+    setWorldMessage(
+      `Attuned ${star.name} (${formatZodiacStatList(star.stats).join(', ')})!`
+    );
+  };
+
+  const handleResetZodiacConstellation = () => {
+    const snap = heroRef.current;
+    const state = sanitizeZodiacConstellationState(snap.zodiacConstellation);
+    if (state.unlockedStarIds.length === 0) return;
+    soundFx.playObelisk();
+    const nextState = sanitizeZodiacConstellationState({
+      unlockedStarIds: [],
+      focusedSignId: state.focusedSignId ?? 'aries',
+    });
+    setHero((prev) => {
+      const draft: HeroBuildState = {
+        ...prev,
+        zodiacConstellation: nextState,
+      };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+        resource: Math.min(totals.maxResource, prev.resource ?? totals.maxResource),
+      };
+    });
+    setWorldMessage('Reset all attuned Zodiac Constellation stars (100% Star Points refunded).');
+  };
+
   const handleInteractTown = (townId: string) => {
     const area = getTownAreaById(townId);
     if (!area) return;
@@ -9025,10 +9244,10 @@ export default function App() {
       const scale = 1 + Math.max(0, tier - 10) * 0.25;
       const conquestTemplate: EnemyTemplate = {
         id: 'bastion_horseman_conquest',
-        name: 'Conquest, Sovereign of the Gilded Crown',
+        name: 'Conquest, Horseman of the Gilded Crown',
         category: 'Myth',
         faction: 'Four Horsemen · Wing of Conquest',
-        lore: 'The White Rider of gilded dominion, wreathed in coiled golden serpents and radiant subjugation.',
+        lore: 'Mounted upon a pale armored warhorse bearing a white crown-banner lance and radiant bow, Conquest rides forth to claim absolute dominion.',
         biome: 'iceland',
         tier,
         level: Math.max(curHero.level, 50),
@@ -9042,7 +9261,7 @@ export default function App() {
         goldReward: 2400,
         weakness: 'curse',
         signatureSkill: {
-          name: 'Serpent Crown Subjugation',
+          name: 'Crowned Banner Volley',
           element: 'astral',
           multiplier: 1.55,
           appliesStatus: 'armor_break',
@@ -9051,8 +9270,8 @@ export default function App() {
           {
             phase: 2,
             hpThresholdPct: 50,
-            title: 'Phase II · Gilded Dominion',
-            mechanic: 'Calls forth golden serpent coils to intensify astral pressure.',
+            title: 'Phase II · Sovereign Dominion',
+            mechanic: 'Raises the white crown banner and looses radiant astral arrows across the Wing of Conquest.',
             atkBoostPct: 22,
             spdBoost: 8,
           },
@@ -9063,7 +9282,7 @@ export default function App() {
           id: `bastion-conquest-${Date.now()}`,
           enemyId: conquestTemplate.id,
           name: conquestTemplate.name,
-          sprite: 'warrior_t9_conqueror',
+          sprite: 'conquest_horse_rider',
           tier: conquestTemplate.tier,
           level: conquestTemplate.level,
           isBoss: true,
@@ -9084,10 +9303,10 @@ export default function App() {
       const scale = 1 + Math.max(0, tier - 10) * 0.25;
       const famineTemplate: EnemyTemplate = {
         id: 'bastion_horseman_famine',
-        name: 'Famine, Keeper of the Withered Scales',
+        name: 'Famine, Horseman of the Withered Scales',
         category: 'Myth',
         faction: 'Four Horsemen · Wing of Famine',
-        lore: 'The Black Rider of blighted roots and empty harvests who drains vigor with emerald decay.',
+        lore: 'Mounted atop a bone-armored steed of blight, Famine weighs every living soul on gilded scales and reaps vigor with a cursed harvest scythe.',
         biome: 'iceland',
         tier,
         level: Math.max(curHero.level, 50),
@@ -9110,8 +9329,8 @@ export default function App() {
           {
             phase: 2,
             hpThresholdPct: 50,
-            title: 'Phase II · Withering Tithe',
-            mechanic: 'Spreads choking bone-root toxins across the sanctum.',
+            title: 'Phase II · Pale Charger Stampede',
+            mechanic: 'Spurs the blighted steed across the Wing of Famine, spreading choking bone-root toxins.',
             atkBoostPct: 20,
             spdBoost: 10,
           },
@@ -9122,7 +9341,7 @@ export default function App() {
           id: `bastion-famine-${Date.now()}`,
           enemyId: famineTemplate.id,
           name: famineTemplate.name,
-          sprite: 'mage_t9_celestial',
+          sprite: 'famine_horse_rider',
           tier: famineTemplate.tier,
           level: famineTemplate.level,
           isBoss: true,
@@ -9134,6 +9353,11 @@ export default function App() {
         },
         { closeModals: true, customTemplate: famineTemplate }
       );
+      return;
+    }
+    if (node.townNpcRole === 'bastion_aether_reliquary') {
+      soundFx.playObelisk();
+      setShowAetherReliquaryModal(true);
       return;
     }
     if (node.townNpcRole === 'bastion_war_pinnacle') {
@@ -9877,7 +10101,6 @@ export default function App() {
 
       return {
         ...prev,
-        eventCurrency: (prev.eventCurrency ?? 0) + (rewards.aetherMarks ?? 0),
         duelistDecks: baseDecks,
         premiumStore: {
           ownedNonConsumableSkus: nextOwnedSkus,
@@ -9891,20 +10114,6 @@ export default function App() {
         },
       };
     });
-
-    if ((rewards.astralDust ?? 0) > 0 || (rewards.voidStarFragments ?? 0) > 0) {
-      setForgeEndgame((prevForge) => ({
-        ...prevForge,
-        salvageMaterials: {
-          ...prevForge.salvageMaterials,
-          astral_dust:
-            (prevForge.salvageMaterials.astral_dust ?? 0) + (rewards.astralDust ?? 0),
-          void_star_fragments:
-            (prevForge.salvageMaterials.void_star_fragments ?? 0) +
-            (rewards.voidStarFragments ?? 0),
-        },
-      }));
-    }
 
     setWorldMessage(`Store Purchase Granted: ${product.title} synced to your chronicle.`);
   };
@@ -11160,6 +11369,96 @@ export default function App() {
       }
     },
     [handleSummonTrainingEncounter, lastTrainingConfig]
+  );
+
+  const handleLaunchTaweretTutorialAction = useCallback(
+    (stepId: TaweretTutorialStepId) => {
+      soundFx.playUiConfirm();
+      setShowTaweretModal(false);
+      if (stepId === 'open_status_page') {
+        openPlayerScreenAt('status');
+        setWorldMessage('Taweret Phase 1: Inspect your central STATUS stats & [?] formulas.');
+        return;
+      }
+      if (stepId === 'inspect_gear_skills') {
+        openPlayerScreenAt('equipment');
+        setWorldMessage('Taweret Phase 1: Inspect your isolated weapons, armor, and class skill bar.');
+        return;
+      }
+      if (
+        stepId === 'combat_basic_strike' ||
+        stepId === 'combat_class_skill_status' ||
+        stepId === 'combat_companion_finisher'
+      ) {
+        setHero((prev) => ({
+          ...prev,
+          taweretTutorial: {
+            ...(prev.taweretTutorial ?? {}),
+            drillBasicAttack: true,
+            drillClassSkillOrStatus:
+              stepId === 'combat_class_skill_status' || stepId === 'combat_companion_finisher'
+                ? true
+                : prev.taweretTutorial?.drillClassSkillOrStatus,
+            drillCompanionOrFinisher:
+              stepId === 'combat_companion_finisher'
+                ? true
+                : prev.taweretTutorial?.drillCompanionOrFinisher,
+            drillCompleted:
+              stepId === 'combat_companion_finisher'
+                ? true
+                : prev.taweretTutorial?.drillCompleted,
+          },
+        }));
+        handleSummonTrainingEncounter({
+          encounterType: 'monster',
+          healthMode: 'standard',
+          armorPreset: 'unarmored',
+          allowCrits: true,
+          weaknessActive: true,
+        });
+        setWorldMessage(
+          'Taweret Phase 2 Combat Drill: Practice strikes, class skills, statuses, and finishers with zero death penalty!'
+        );
+        return;
+      }
+      if (stepId === 'inspect_stronghold_wings') {
+        setHero((prev) => ({
+          ...prev,
+          taweretTutorial: { ...(prev.taweretTutorial ?? {}), inspectedStrongholdWings: true },
+        }));
+        if (heroRef.current.tier >= 10) {
+          setPaleBastionInitialTab('stronghold');
+          setShowPaleBastionModal(true);
+        } else {
+          handleOpenEncyclopaedia({
+            tab: 'guide',
+            articleId: 'pale_bastion_wings',
+            returnTo: { label: 'Return to World', closeToOverlay: true },
+          });
+        }
+        return;
+      }
+      if (stepId === 'open_encyclopaedia_almanac') {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          chapterId: 'hud_controls',
+          returnTo: { label: 'Return to World', closeToOverlay: true },
+        });
+        return;
+      }
+      if (stepId === 'open_realm_portal') {
+        setHero((prev) => ({
+          ...prev,
+          taweretTutorial: { ...(prev.taweretTutorial ?? {}), openedRealmPortal: true },
+        }));
+        handleOpenEncyclopaedia({
+          tab: 'tiers',
+          returnTo: { label: 'Return to World', closeToOverlay: true },
+        });
+        setWorldMessage('Taweret Phase 3: Explore the Tier Roadmap & Realm Portals.');
+      }
+    },
+    [handleOpenEncyclopaedia, handleSummonTrainingEncounter]
   );
 
   const handleUpdateRecentCasts = useCallback((skillIds: string[]) => {
@@ -13148,6 +13447,84 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeShopBiome, activePortModal]);
 
+  useEffect(() => {
+    const onEncyclopediaShortcut = (e: KeyboardEvent) => {
+      if (screenState !== 'playing') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const isF1 = e.key === 'F1';
+      const isH = (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (!isF1 && !isH) return;
+      if (isF1) e.preventDefault();
+
+      if (playerScreenOpen && playerMenuTab === 'encyclopaedia') {
+        setPlayerScreenOpen(false);
+        return;
+      }
+
+      if (activeCombatEntity) {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          articleId: 'damage_hierarchy_formulas',
+          returnTo: { label: 'Return to Combat', closeToOverlay: true },
+        });
+      } else if (showPaleBastionModal) {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          articleId:
+            paleBastionInitialTab === 'crafting'
+              ? 'runic_affix_forge'
+              : paleBastionInitialTab === 'pale_altar'
+                ? 'endgame_ascensions'
+                : 'pale_bastion_wings',
+          returnTo: { label: 'Return to Bastion', closeToOverlay: true },
+        });
+      } else if (playerScreenOpen && playerMenuTab === 'astral_web') {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          articleId: 'zodiac_constellation_tree',
+          returnTo: { label: 'Return to Zodiac Tree', playerTab: 'astral_web' },
+        });
+      } else {
+        const returnableTabs = new Set([
+          'status',
+          'loadout',
+          'equipment',
+          'skills',
+          'pets',
+          'event_shop',
+          'deck_builder',
+          'combat',
+          'encyclopaedia',
+          'astral_web',
+        ]);
+        const canReturnToTab = playerScreenOpen && returnableTabs.has(playerMenuTab);
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          returnTo: canReturnToTab
+            ? {
+                label: 'Return',
+                playerTab: playerMenuTab as NonNullable<EncyclopaediaReturnContext['playerTab']>,
+              }
+            : { label: 'Return to World', closeToOverlay: true },
+        });
+      }
+    };
+    window.addEventListener('keydown', onEncyclopediaShortcut);
+    return () => window.removeEventListener('keydown', onEncyclopediaShortcut);
+  }, [
+    activeCombatEntity,
+    handleOpenEncyclopaedia,
+    paleBastionInitialTab,
+    playerMenuTab,
+    playerScreenOpen,
+    screenState,
+    showPaleBastionModal,
+  ]);
+
   const isOverworldModalOpen =
     playerScreenOpen ||
     Boolean(activeCombatEntity) ||
@@ -13167,6 +13544,7 @@ export default function App() {
     showPaleBastionModal ||
     showDeathsBastionModal ||
     showAquariusSpireModal ||
+    showAetherReliquaryModal ||
     showTrainingDummyModal ||
     Boolean(activeColosseumArenaId) ||
     showStygianRiftModal ||
@@ -13525,6 +13903,13 @@ export default function App() {
             soundFx.playUiConfirm();
             setShowRealmShrinesModal(true);
           }}
+          onOpenEncyclopaedia={() => {
+            soundFx.playUiConfirm();
+            handleOpenEncyclopaedia({
+              tab: 'guide',
+              returnTo: { label: 'Return to World', closeToOverlay: true },
+            });
+          }}
           multiplayerHudSlot={
             <div className="relative pointer-events-auto">
               <button
@@ -13621,6 +14006,12 @@ export default function App() {
         onClose={() => setShowTaweretModal(false)}
         hero={hero}
         onManualSave={() => persistGameState('manual')}
+        onLaunchTutorialAction={handleLaunchTaweretTutorialAction}
+        onMarkTutorialComplete={handleMarkTaweretTutorialComplete}
+        onOpenEncyclopaedia={(focus) => {
+          setShowTaweretModal(false);
+          handleOpenEncyclopaedia(focus);
+        }}
       />
 
       {/* ABRAHAM VAN HELSING · TIER 7 BLOOD MAGE UNLOCK QUEST MODAL */}
@@ -13973,6 +14364,12 @@ export default function App() {
         onSocketAstralGlyph={handleSocketAstralGlyph}
         onUpgradeAstralGlyph={handleUpgradeAstralGlyph}
         onResetConstellationWeb={handleResetConstellationWeb}
+        onToggleZodiacStar={handleToggleZodiacStar}
+        onResetZodiacConstellation={handleResetZodiacConstellation}
+        onOpenTaweretGuide={() => {
+          setPlayerScreenOpen(false);
+          setShowTaweretModal(true);
+        }}
         onOpenDeathsLedger={handleOpenDeathsLedger}
         onOpenStygianRift={handleOpenStygianRift}
         onEquipSpriteSkin={handleEquipSpriteSkin}
@@ -14149,6 +14546,14 @@ export default function App() {
         onRespecAscension={handleRespecAscension}
         onToggleItemAffixLock={handleToggleItemAffixLock}
         onCraftItemAffixes={handleCraftItemAffixes}
+        onOpenEncyclopaedia={(articleId) => {
+          setShowPaleBastionModal(false);
+          handleOpenEncyclopaedia({
+            tab: 'guide',
+            articleId,
+            returnTo: { label: 'Return to Bastion', closeToOverlay: true },
+          });
+        }}
       />
 
       <PaleBastionTrainingDummyModal
@@ -14162,6 +14567,46 @@ export default function App() {
         onSummonEncounter={handleSummonTrainingEncounter}
         onClose={() => setShowTrainingDummyModal(false)}
       />
+
+      {showAetherReliquaryModal && !activeCombatEntity && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4"
+          onClick={() => setShowAetherReliquaryModal(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-[#100D16] border border-rose-500/45 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-4 py-3 bg-[#181120] border-b border-rose-500/30">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-emerald-300/90">
+                  The Pale Bastion · Wing of Famine
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-[#F6E2B3] truncate">
+                  Aether Reliquary
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAetherReliquaryModal(false)}
+                className="min-h-[40px] min-w-[40px] px-3 py-1.5 rounded-lg bg-[#23192D] hover:bg-[#2F213D] border border-rose-500/35 text-xs font-mono font-bold text-rose-100 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+              <EventShopView
+                hero={hero}
+                onPurchaseWorldEventReward={handlePurchaseWorldEventReward}
+                onOpenEncyclopaedia={(focus) => {
+                  setShowAetherReliquaryModal(false);
+                  handleOpenEncyclopaedia(focus);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeColosseumArenaId && !activeCombatEntity && (
         <ColosseumTournamentModal

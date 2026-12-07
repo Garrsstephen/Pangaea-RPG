@@ -11,7 +11,9 @@ import {
   WeaponHandedness,
 } from '../types/game';
 import { ARCHETYPE_TREES, ArchetypeId } from './classData';
-import { applyLineageStatBoosts } from './lineageData';
+import { computeGuardDefenseScaling } from './combatTaxonomy';
+import { applyLineageStatBoosts, LINEAGE_PROFICIENCIES } from './lineageData';
+import { canHeroUsePets, getPetById, isShadowmancerGhostSynergy, SHADOWMANCER_GHOST_PET_BUFF_PCT } from './petData';
 import { buildRevisedLootCatalog } from './lootCatalogBuilder';
 import { getRaidIntensityConfig, rollRaidConsumableDrop } from './raidData';
 import { getEquippedSpecialisation, hasSpecCombatEffect } from './specialisationData';
@@ -48,6 +50,10 @@ import {
   rollProceduralAffixesForItem,
 } from './affixCraftingData';
 import { computeAstralConstellationBonuses } from './astralConstellationData';
+import {
+  computeZodiacConstellationBonuses,
+  type ZodiacFlatStats,
+} from './zodiacConstellationData';
 import {
   IMMORTAL_LOOT_TEMPLATES,
   getImmortalLootBundle,
@@ -211,18 +217,95 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     allowedClasses: ['warrior', 'sword_dancer'],
     icon: 'item_basic_copper_khopesh',
     lore: 'Cast in early Eridu smithies for river-patrol phalanx troops and desert duelists.',
-    baseStats: { atk: 9, mag: 2, def: 2, spd: 1, crit: 2 },
+    baseStats: { atk: 10, mag: 0, def: 2, spd: 1, crit: 2 },
   },
   {
     templateId: 'basic_cedar_wand',
     name: 'Cedar Wand',
     slot: 'Weapon',
     weaponHandedness: 'one_handed',
+    weaponType: 'wand',
     rarity: 'Basic',
-    allowedClasses: ['mage', 'blood_mage'],
+    allowedClasses: ['mage', 'blood_mage', 'shadowmancer', 'warden'],
     icon: 'item_basic_cedar_wand',
-    lore: 'Carved cuneiform ash-wand tipped with temple copper wire.',
-    baseStats: { atk: 2, mag: 10, def: 1, spd: 3, crit: 2 },
+    lore: 'Carved 1-handed cuneiform ash-wand tipped with temple copper wire; channels pure Magic while leaving the Off-Hand free.',
+    baseStats: { atk: 0, mag: 11, def: 1, spd: 3, crit: 3 },
+  },
+  {
+    templateId: 'std_lapis_wand',
+    name: 'Lapis Runewand',
+    slot: 'Weapon',
+    weaponHandedness: 'one_handed',
+    weaponType: 'wand',
+    rarity: 'Standard',
+    minTier: 2,
+    allowedClasses: ['mage', 'blood_mage', 'shadowmancer', 'warden'],
+    icon: 'item_std_lapis_wand',
+    lore: 'Compact 1-handed lapis-and-bronze casting wand inset with an emerald prism; grants pure Magic with zero Attack bleed.',
+    baseStats: { atk: 0, mag: 17, def: 2, spd: 5, crit: 4 },
+  },
+  {
+    templateId: 'adv_astral_wand',
+    name: 'Starlight Sapphire Wand',
+    slot: 'Weapon',
+    weaponHandedness: 'one_handed',
+    weaponType: 'wand',
+    rarity: 'Advanced',
+    minTier: 4,
+    allowedClasses: ['mage', 'blood_mage', 'shadowmancer', 'warden'],
+    icon: 'item_adv_astral_wand',
+    lore: 'Twin-pronged silver 1-handed wand channeling celestial sapphire resonance for Omnimancers and arcane hybrids.',
+    baseStats: { atk: 0, mag: 24, def: 3, spd: 7, crit: 6 },
+  },
+  {
+    templateId: 'leg_amethyst_wand',
+    name: 'Sovereign Amethyst Wand',
+    slot: 'Weapon',
+    weaponHandedness: 'one_handed',
+    weaponType: 'wand',
+    rarity: 'Legendary',
+    minTier: 6,
+    allowedClasses: ['mage', 'blood_mage', 'shadowmancer', 'warden'],
+    icon: 'item_leg_amethyst_wand',
+    lore: 'Gilded 1-handed arcane spire crowned with an imperial amethyst prism that focuses high-tier elemental triads.',
+    baseStats: { atk: 0, mag: 32, def: 4, spd: 9, crit: 8, resBonus: 5 },
+  },
+  {
+    templateId: 'orn_solar_wand',
+    name: 'Sunforged Ruby Wand',
+    slot: 'Weapon',
+    weaponHandedness: 'one_handed',
+    weaponType: 'wand',
+    rarity: 'Ornate',
+    minTier: 8,
+    allowedClasses: ['mage', 'blood_mage', 'shadowmancer', 'warden'],
+    icon: 'item_orn_solar_wand',
+    lore: 'Ornate 1-handed sun-gold wand bearing a radiant ruby focus; maximizes spell potency alongside an Off-Hand Tome or Orb.',
+    baseStats: { atk: 0, mag: 42, def: 5, spd: 11, crit: 10, resBonus: 8 },
+  },
+  {
+    templateId: 'mythic_omnimancer_triad_wand',
+    name: 'Triad Prism Wand of Pangaea',
+    slot: 'Weapon',
+    weaponHandedness: 'one_handed',
+    weaponType: 'wand',
+    rarity: 'Mythic',
+    minTier: 9,
+    allowedClasses: ['mage', 'blood_mage', 'shadowmancer', 'warden'],
+    icon: 'item_mythic_omnimancer_wand',
+    lore: 'Obsidian-and-gold 1-handed Mythic wand forged in the Pale Bastion to weave Fire, Storm, and Frost conduits simultaneously.',
+    baseStats: { atk: 0, mag: 54, def: 8, spd: 14, crit: 12, resBonus: 12 },
+    mythicAbility: {
+      type: 'skill_altering',
+      title: 'Triad Conduit Focus',
+      description: '1H Wand Mastery: Elemental spells echo for +22% bonus Magic power while preserving synergy primers.',
+    },
+    mythicMod: {
+      elementBonus: 'astral',
+      bonusPct: 22,
+      mageKeepSynergyPrimer: true,
+      mageMultiElementEchoPct: 22,
+    },
   },
   {
     templateId: 'basic_flint_dirk',
@@ -233,7 +316,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     allowedClasses: ['rogue'],
     icon: 'item_basic_flint_dirk',
     lore: 'Razor-edged desert flint dagger balanced for quick ambushes.',
-    baseStats: { atk: 7, mag: 1, def: 0, spd: 5, crit: 5 },
+    baseStats: { atk: 8, mag: 0, def: 0, spd: 5, crit: 5 },
   },
   {
     templateId: 'basic_oak_totem_staff',
@@ -244,7 +327,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     allowedClasses: ['warden'],
     icon: 'item_basic_cedar_wand',
     lore: 'Gnarled bog-oak shepherd staff carved with beast-binding runes.',
-    baseStats: { atk: 8, mag: 9, def: 3, spd: 2, crit: 3, hpBonus: 16 },
+    baseStats: { atk: 0, mag: 12, def: 3, spd: 2, crit: 3, hpBonus: 16 },
   },
   {
     templateId: 'basic_umbral_dirk',
@@ -254,8 +337,8 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Basic',
     allowedClasses: ['shadowmancer'],
     icon: 'item_basic_flint_dirk',
-    lore: 'Runed twilight-iron blade balanced for melee combos and spectral channeling.',
-    baseStats: { atk: 7, mag: 8, def: 1, spd: 4, crit: 5 },
+    lore: 'Runed twilight-iron dagger balanced for swift strikes and combo generation.',
+    baseStats: { atk: 10, mag: 0, def: 1, spd: 4, crit: 5 },
   },
   {
     templateId: 'basic_iron_shortsword',
@@ -265,8 +348,8 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Basic',
     allowedClasses: ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage'],
     icon: 'item_basic_flint_dirk',
-    lore: 'Balanced off-hand or main-hand bronze parrying blade carried by caravan scouts of all disciplines.',
-    baseStats: { atk: 7, mag: 6, def: 2, spd: 4, crit: 4, hpBonus: 8 },
+    lore: 'Balanced off-hand or main-hand bronze parrying sword carried by caravan scouts of all disciplines.',
+    baseStats: { atk: 9, mag: 0, def: 2, spd: 4, crit: 4, hpBonus: 8 },
   },
   {
     templateId: 'basic_ash_quarterstaff',
@@ -3362,11 +3445,23 @@ function normalizeEquipArchetype(archetype: string | undefined): ArchetypeId {
 }
 
 export function isItemUsableByClass(
-  template: Pick<LootItemTemplate, 'slot' | 'rarity' | 'allowedClasses'>,
+  template: Pick<LootItemTemplate, 'slot' | 'rarity' | 'allowedClasses'> &
+    Partial<Pick<LootItemTemplate, 'weaponType' | 'name'>>,
   archetype: ArchetypeId,
   ascensionId?: ClassAscensionId | null
 ): boolean {
   const normalizedArch = normalizeEquipArchetype(archetype);
+  const isAstralSdWand =
+    normalizedArch === 'sword_dancer' &&
+    ascensionId === 'sword_dancer_astral' &&
+    template.slot === 'Weapon' &&
+    isWandWeapon({
+      slot: template.slot,
+      weaponType: template.weaponType,
+      name: template.name ?? '',
+    });
+  if (isAstralSdWand) return true;
+
   const allowsClass = (allowed: ArchetypeId[]) => {
     const normalizedAllowed = allowed.map((cls) => normalizeEquipArchetype(cls));
     return (
@@ -3395,10 +3490,23 @@ export function isItemUsableByClass(
 }
 
 export function hasNativeClassAffinity(
-  template: Pick<LootItemTemplate, 'allowedClasses'>,
+  template: Pick<LootItemTemplate, 'allowedClasses'> &
+    Partial<Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name'>>,
   archetype: ArchetypeId,
   ascensionId?: ClassAscensionId | null
 ): boolean {
+  if (
+    archetype === 'sword_dancer' &&
+    ascensionId === 'sword_dancer_astral' &&
+    template.slot === 'Weapon' &&
+    isWandWeapon({
+      slot: template.slot,
+      weaponType: template.weaponType,
+      name: template.name ?? '',
+    })
+  ) {
+    return true;
+  }
   if (!template.allowedClasses || template.allowedClasses.length === 0) return true;
   return (
     template.allowedClasses.includes(archetype) ||
@@ -3432,7 +3540,7 @@ export function formatClassRestriction(
   }
   const labels: Record<ArchetypeId, string> = {
     warrior: 'Warrior',
-    mage: 'Mage',
+    mage: 'Omnimancer',
     rogue: 'Rogue',
     warden: 'Warden',
     shadowmancer: 'Shadowmancer',
@@ -3471,7 +3579,7 @@ export interface ArmourPieceWeightProfile {
   hpMult: number;
   /** Multiplier applied to Ward secondary stat */
   wardMult: number;
-  /** Multiplier applied to Elemental Resistance secondary stat */
+  /** Multiplier applied to Resistance (RES) secondary stat */
   resMult: number;
   /** Multiplier applied to Speed / Crit utility stats */
   utilityMult: number;
@@ -3592,77 +3700,275 @@ export function getArmourPieceProfile(
   return null;
 }
 
+export const MYTHIC_HYBRID_DAMAGE_CAP_PCT = 80;
+export const MYTHIC_HYBRID_DAMAGE_CAP_MULT = 0.8;
+export const BASE_CRIT_MULTIPLIER_PCT = 150;
+export const MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT = 10;
+
+export interface BaseClassLevelCritMultBreakdown {
+  classBasePct: number;
+  levelBonusPct: number;
+  uncappedPct: number;
+  cappedPct: number;
+  isCapped: boolean;
+}
+
 /**
- * Normalizes raw template baseStats for armour pieces so DEF and defensive/utility secondaries
- * (Max HP, Ward, Elemental Resistance, Speed/Crit) lead while ATK and MAG stay modest,
- * strictly respecting Big Piece (Chest, Legs, Shield) vs. Small Piece (Helmet, Feet) budgets.
- * Non-armour items (Weapon, non-shield Off-Hand, Amulet) return their raw baseStats unchanged.
+ * Computes the Critical Damage Multiplier bonus contributed strictly by Base Class + Character Level.
+ * Hard-capped at +10% (0.10) regardless of how high character level climbs; bonuses beyond +10%
+ * must come from Gear/Affixes, Astral Web, Stronghold, Realm Shrines, Pets, or Specialisations/Ascensions.
+ */
+export function computeBaseClassLevelCritMultBonusPct(
+  archetype: ArchetypeId,
+  level: number
+): BaseClassLevelCritMultBreakdown {
+  const classBasePct =
+    archetype === 'rogue'
+      ? 4
+      : archetype === 'sword_dancer' || archetype === 'monk'
+        ? 3
+        : 2;
+  const levelBonusPct = Math.floor(Math.max(0, level - 1) / 5);
+  const uncappedPct = classBasePct + levelBonusPct;
+  const cappedPct = Math.min(MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT, uncappedPct);
+  return {
+    classBasePct,
+    levelBonusPct,
+    uncappedPct,
+    cappedPct,
+    isCapped: uncappedPct > MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT,
+  };
+}
+
+export interface ItemWeaponStatPolicy {
+  kind: 'magic_only' | 'attack_only' | 'mythic_hybrid_capped' | 'standard_general';
+  subtypeLabel: string;
+  ruleSummary: string;
+  isHybridCapped: boolean;
+  hybridCapPct?: number;
+  rawAtkBeforeCap?: number;
+  rawMagBeforeCap?: number;
+  cappedAtk?: number;
+  cappedMag?: number;
+}
+
+export function getWeaponSubtypeLabel(
+  template: Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'> & {
+    templateId?: string;
+  }
+): string {
+  if (template.slot !== 'Weapon') return template.slot;
+  if (isWandWeapon(template)) return '1H Wand';
+  if (isQuarterstaffWeapon(template)) return '2H Quarterstaff';
+  if (isCrossbowWeapon(template)) return '2H Crossbow';
+  if (isBowWeapon(template)) return '1H Bow';
+  const handPrefix = getWeaponHandedness(template) === 'two_handed' ? '2H' : '1H';
+  if (isStaffWeapon(template)) return `${handPrefix} Staff`;
+  if (isDaggerWeapon(template)) return `${handPrefix} Dagger`;
+  if (isSwordWeapon(template)) return `${handPrefix} Sword`;
+  return `${handPrefix} Weapon`;
+}
+
+export function getItemWeaponStatPolicy(
+  template: LootItemTemplate | undefined
+): ItemWeaponStatPolicy | null {
+  if (!template) return null;
+  const subtypeLabel = getWeaponSubtypeLabel(template);
+  const isMythicTier = template.rarity === 'Mythic' || isUltraMythicItem(template);
+  const noWardNote = isMainOneHandedWeapon(template)
+    ? ' Main 1H weapons do not grant Ward (use Off-Hand or Armour for Ward).'
+    : '';
+
+  if (isMythicTier) {
+    const raw = template.baseStats;
+    if (raw.atk > 0 && raw.mag > 0) {
+      const cappedAtk = Math.max(1, Math.round(raw.atk * MYTHIC_HYBRID_DAMAGE_CAP_MULT));
+      const cappedMag = Math.max(1, Math.round(raw.mag * MYTHIC_HYBRID_DAMAGE_CAP_MULT));
+      return {
+        kind: 'mythic_hybrid_capped',
+        subtypeLabel: template.slot === 'Weapon' ? `${subtypeLabel} · Hybrid` : `${template.slot} · Hybrid`,
+        ruleSummary: `Hybrid Damage Cap (${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% Max): Combined Attack & Magic scaling is capped at ${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% per offensive stat to prevent 100% dual-stat double-dipping.${noWardNote}`,
+        isHybridCapped: true,
+        hybridCapPct: MYTHIC_HYBRID_DAMAGE_CAP_PCT,
+        rawAtkBeforeCap: raw.atk,
+        rawMagBeforeCap: raw.mag,
+        cappedAtk,
+        cappedMag,
+      };
+    }
+    return template.slot === 'Weapon'
+      ? {
+          kind: 'standard_general',
+          subtypeLabel,
+          ruleSummary: `${isUltraMythicItem(template) ? 'Ultra-Mythic' : 'Mythic'} single-stat weapon (full 100% scaling).${noWardNote}`,
+          isHybridCapped: false,
+        }
+      : null;
+  }
+
+  if (template.slot !== 'Weapon') return null;
+
+  if (isWandWeapon(template) || isStaffWeapon(template)) {
+    return {
+      kind: 'magic_only',
+      subtypeLabel,
+      ruleSummary: `Magic Only · Standard Staffs & 1H Wands grant Magic stats only (no Attack).${noWardNote}`,
+      isHybridCapped: false,
+    };
+  }
+
+  if (
+    isBowWeapon(template) ||
+    isCrossbowWeapon(template) ||
+    isSwordWeapon(template) ||
+    isDaggerWeapon(template)
+  ) {
+    return {
+      kind: 'attack_only',
+      subtypeLabel,
+      ruleSummary: `Attack Only · Standard Bows, Swords & Daggers grant Attack stats only (no Magic).${noWardNote}`,
+      isHybridCapped: false,
+    };
+  }
+
+  return {
+    kind: 'standard_general',
+    subtypeLabel,
+    ruleSummary: `${subtypeLabel} · Standard Weapon.${noWardNote}`,
+    isHybridCapped: false,
+  };
+}
+
+/**
+ * Normalizes raw template baseStats for:
+ * 1) Armour Big/Small piece balance (DEF/HP/Ward/RES lead while ATK/MAG stay modest)
+ * 2) Strict Standard Weapon Stat Isolation (Staffs & 1H Wands = Magic only; Bows, Swords & Daggers = Attack only)
+ * 3) Mythic & Ultra-Mythic Hybrid Cap (items combining Attack + Magic cap both offensive stats at 80% max)
+ * 4) Main 1-Handed Weapon Ward Exclusion (main 1H weapons never grant Ward)
  */
 export function getBalancedBaseLootStats(template: LootItemTemplate): LootStatTemplate {
   const profile = getArmourPieceProfile(template);
   const raw = template.baseStats;
+  const isMythicTier = template.rarity === 'Mythic' || isUltraMythicItem(template);
+  const isMain1HWeapon = isMainOneHandedWeapon(template);
+
+  let normalized: LootStatTemplate;
+
   if (!profile) {
-    return raw;
+    normalized = { ...raw };
+  } else {
+    // Convert legacy offense-heavy armour templates (e.g. caster robes / artifact crowns) into primary DEF
+    const convertedDefBase = Math.max(
+      raw.def,
+      Math.round((raw.atk + raw.mag) * 0.42)
+    );
+    const balancedDef = Math.max(1, Math.round(convertedDefBase * profile.defMult));
+    const offenseCap = Math.max(1, Math.round(balancedDef * profile.offenseCapVsDef));
+
+    const balancedAtk =
+      raw.atk > 0
+        ? Math.max(1, Math.min(offenseCap, Math.round(raw.atk * profile.offenseMult)))
+        : 0;
+    const balancedMag =
+      raw.mag > 0
+        ? Math.max(1, Math.min(offenseCap, Math.round(raw.mag * profile.offenseMult)))
+        : 0;
+
+    const balancedSpd =
+      raw.spd > 0 ? Math.max(1, Math.round(raw.spd * profile.utilityMult)) : 0;
+    const balancedCrit =
+      raw.crit > 0 ? Math.max(1, Math.round(raw.crit * profile.utilityMult)) : 0;
+
+    const rawHp = raw.hpBonus ?? 0;
+    const implicitHpFloor = Math.round(balancedDef * profile.implicitHpPerDef);
+    const balancedHp =
+      rawHp > 0
+        ? Math.max(Math.round(rawHp * profile.hpMult), Math.round(implicitHpFloor * 0.7))
+        : implicitHpFloor;
+
+    const rawWard = raw.wardBonus ?? 0;
+    const implicitWardFloor = Math.round(balancedDef * profile.implicitWardPerDef);
+    const balancedWard =
+      rawWard > 0
+        ? Math.max(Math.round(rawWard * profile.wardMult), Math.round(implicitWardFloor * 0.75))
+        : implicitWardFloor;
+
+    const tier = template.minTier ?? 1;
+    const rawRes = raw.resBonus ?? 0;
+    const implicitRes =
+      tier >= 3
+        ? Math.min(16, Math.max(1, Math.round((tier - 1) * 0.9 * profile.implicitResTierMult)))
+        : 0;
+    const balancedRes =
+      rawRes > 0
+        ? Math.min(20, Math.max(1, Math.round(rawRes * profile.resMult)))
+        : implicitRes;
+
+    normalized = {
+      ...raw,
+      atk: balancedAtk,
+      mag: balancedMag,
+      def: balancedDef,
+      spd: balancedSpd,
+      crit: balancedCrit,
+      hpBonus: balancedHp,
+      wardBonus: balancedWard,
+      resBonus: balancedRes,
+    };
   }
 
-  // Convert legacy offense-heavy armour templates (e.g. caster robes / artifact crowns) into primary DEF
-  const convertedDefBase = Math.max(
-    raw.def,
-    Math.round((raw.atk + raw.mag) * 0.42)
-  );
-  const balancedDef = Math.max(1, Math.round(convertedDefBase * profile.defMult));
-  const offenseCap = Math.max(1, Math.round(balancedDef * profile.offenseCapVsDef));
+  // Main 1-handed weapons never grant Ward (pair with an Off-Hand Shield/Focus or Armour for Ward)
+  if (isMain1HWeapon && (normalized.wardBonus ?? 0) !== 0) {
+    normalized = {
+      ...normalized,
+      wardBonus: 0,
+    };
+  }
 
-  const balancedAtk =
-    raw.atk > 0
-      ? Math.max(1, Math.min(offenseCap, Math.round(raw.atk * profile.offenseMult)))
-      : 0;
-  const balancedMag =
-    raw.mag > 0
-      ? Math.max(1, Math.min(offenseCap, Math.round(raw.mag * profile.offenseMult)))
-      : 0;
+  // Enforce strict Mythic & Ultra-Mythic 80% Combined / Hybrid Damage Cap per item
+  if (isMythicTier) {
+    if (normalized.atk > 0 && normalized.mag > 0) {
+      normalized = {
+        ...normalized,
+        atk: Math.max(1, Math.round(normalized.atk * MYTHIC_HYBRID_DAMAGE_CAP_MULT)),
+        mag: Math.max(1, Math.round(normalized.mag * MYTHIC_HYBRID_DAMAGE_CAP_MULT)),
+      };
+    }
+    return isMain1HWeapon ? { ...normalized, wardBonus: 0 } : normalized;
+  }
 
-  const balancedSpd =
-    raw.spd > 0 ? Math.max(1, Math.round(raw.spd * profile.utilityMult)) : 0;
-  const balancedCrit =
-    raw.crit > 0 ? Math.max(1, Math.round(raw.crit * profile.utilityMult)) : 0;
+  // Enforce strict Standard (non-Mythic) Weapon Stat Isolation
+  if (template.slot === 'Weapon') {
+    if (isWandWeapon(template) || isStaffWeapon(template)) {
+      return {
+        ...normalized,
+        atk: 0,
+        mag:
+          normalized.atk > 0
+            ? Math.max(1, normalized.mag + Math.round(normalized.atk * 0.35))
+            : normalized.mag,
+        ...(isMain1HWeapon ? { wardBonus: 0 } : {}),
+      };
+    }
+    if (
+      isBowWeapon(template) ||
+      isCrossbowWeapon(template) ||
+      isSwordWeapon(template) ||
+      isDaggerWeapon(template)
+    ) {
+      return {
+        ...normalized,
+        atk:
+          normalized.mag > 0
+            ? Math.max(1, normalized.atk + Math.round(normalized.mag * 0.35))
+            : normalized.atk,
+        mag: 0,
+        ...(isMain1HWeapon ? { wardBonus: 0 } : {}),
+      };
+    }
+  }
 
-  const rawHp = raw.hpBonus ?? 0;
-  const implicitHpFloor = Math.round(balancedDef * profile.implicitHpPerDef);
-  const balancedHp =
-    rawHp > 0
-      ? Math.max(Math.round(rawHp * profile.hpMult), Math.round(implicitHpFloor * 0.7))
-      : implicitHpFloor;
-
-  const rawWard = raw.wardBonus ?? 0;
-  const implicitWardFloor = Math.round(balancedDef * profile.implicitWardPerDef);
-  const balancedWard =
-    rawWard > 0
-      ? Math.max(Math.round(rawWard * profile.wardMult), Math.round(implicitWardFloor * 0.75))
-      : implicitWardFloor;
-
-  const tier = template.minTier ?? 1;
-  const rawRes = raw.resBonus ?? 0;
-  const implicitRes =
-    tier >= 3
-      ? Math.min(16, Math.max(1, Math.round((tier - 1) * 0.9 * profile.implicitResTierMult)))
-      : 0;
-  const balancedRes =
-    rawRes > 0
-      ? Math.min(20, Math.max(1, Math.round(rawRes * profile.resMult)))
-      : implicitRes;
-
-  return {
-    ...raw,
-    atk: balancedAtk,
-    mag: balancedMag,
-    def: balancedDef,
-    spd: balancedSpd,
-    crit: balancedCrit,
-    hpBonus: balancedHp,
-    wardBonus: balancedWard,
-    resBonus: balancedRes,
-  };
+  return isMain1HWeapon ? { ...normalized, wardBonus: 0 } : normalized;
 }
 
 /**
@@ -3682,13 +3988,14 @@ function computeRawScaledAtRollPct(
   const base = getBalancedBaseLootStats(template);
   const armourProfile = getArmourPieceProfile(template);
 
-  const implicitWardBase =
-    base.wardBonus ??
-    (template.slot === 'Off-Hand'
-      ? Math.round(base.def * 0.85)
-      : template.slot === 'Armor' || template.slot === 'Amulet'
-      ? Math.round((base.def + base.mag) * 0.35)
-      : 0);
+  const implicitWardBase = isMainOneHandedWeapon(template)
+    ? 0
+    : (base.wardBonus ??
+      (template.slot === 'Off-Hand'
+        ? Math.round(base.def * 0.85)
+        : template.slot === 'Armor' || template.slot === 'Amulet'
+        ? Math.round((base.def + base.mag) * 0.35)
+        : 0));
   const implicitResBase =
     base.resBonus ??
     ((template.minTier ?? 1) >= 5 &&
@@ -3870,10 +4177,11 @@ export function getWeaponHandedness(
   template: Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'> | undefined
 ): WeaponHandedness {
   if (!template) return 'one_handed';
+  if (template.weaponType === 'wand' || template.weaponType === 'bow') return 'one_handed';
   if (template.weaponType === 'quarterstaff' || template.weaponType === 'crossbow') return 'two_handed';
-  if (template.weaponType === 'bow') return 'one_handed';
   if (template.weaponHandedness) return template.weaponHandedness;
   const lower = template.name.toLowerCase();
+  if (/\b(wand|spellwand)\b/.test(lower)) return 'one_handed';
   if (
     /\b(quarterstaff|bo-staff|bostaff|crossbow|arbalest|ballista|greatsword|halberd|spear|broadspear|pike|firepike|lance|polearm|glaive|crook|staff|greatstaff|stave|scythe|kanabo|labrys|world cleaver|warclub)\b/.test(
       lower
@@ -3884,6 +4192,20 @@ export function getWeaponHandedness(
   return 'one_handed';
 }
 
+export function isMainOneHandedWeapon(
+  template: Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'> | undefined | null
+): boolean {
+  return Boolean(template && template.slot === 'Weapon' && getWeaponHandedness(template) === 'one_handed');
+}
+
+export function isWandWeapon(
+  template: Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name'> | undefined
+): boolean {
+  if (!template || template.slot !== 'Weapon') return false;
+  if (template.weaponType === 'wand') return true;
+  return /\b(wand|spellwand)\b/i.test(template.name);
+}
+
 export function isQuarterstaffWeapon(
   template: Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name'> | undefined
 ): boolean {
@@ -3891,6 +4213,23 @@ export function isQuarterstaffWeapon(
   if (template.weaponType === 'quarterstaff') return true;
   const lower = template.name.toLowerCase();
   return /\b(quarterstaff|bo-staff|bostaff)\b/.test(lower);
+}
+
+export function isStaffWeapon(
+  template: Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name'> | undefined
+): boolean {
+  if (!template || template.slot !== 'Weapon') return false;
+  if (isWandWeapon(template) || isQuarterstaffWeapon(template)) return false;
+  const lower = template.name.toLowerCase();
+  return /\b(staff|greatstaff|stave|rod|scepter|cane|crook)\b/.test(lower);
+}
+
+export function isDaggerWeapon(
+  template: Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name'> | undefined
+): boolean {
+  if (!template || template.slot !== 'Weapon') return false;
+  const lower = template.name.toLowerCase();
+  return /\b(dagger|dirk|kris|kukri|athame|fang|fangs|stiletto|knife|lancet)\b/.test(lower);
 }
 
 export function isCrossbowWeapon(
@@ -3957,10 +4296,10 @@ export function isSwordWeapon(
   if (!template || template.slot !== 'Weapon') return false;
   if (template.templateId === 'ultra_sword_dancer_astral') return true;
   const lower = template.name.toLowerCase();
-  if (/\b(quarterstaff|bo-staff|bostaff|halberd|spear|broadspear|pike|firepike|lance|polearm|staff|greatstaff|stave|wand|rod|scepter|cane|crook|axe|labrys|cleaver|kanabo|warclub)\b/.test(lower)) {
+  if (/\b(quarterstaff|bo-staff|bostaff|halberd|spear|broadspear|pike|firepike|lance|polearm|staff|greatstaff|stave|wand|spellwand|rod|scepter|cane|crook|axe|labrys|cleaver|kanabo|warclub)\b/.test(lower)) {
     // Allow explicit dual sword/blade words even if none of the above match
   }
-  return /\b(sword|shortsword|longsword|greatsword|scimitar|khopesh|kopis|sabre|saber|tulwar|shotel|shamshir|falchion|katana|rapier|claymore|estoc|blade|blades)\b|(runeblade|wraithblade|sunblade|starblade|astralblade|shehai)/i.test(
+  return /\b(sword|shortsword|longsword|greatsword|scimitar|khopesh|kopis|sabre|saber|tulwar|shotel|shamshir|falchion|katana|rapier|claymore|estoc|blade|blades)\b|(runeblade|wraithblade|sunblade|starblade|astralblade|bloodblade|shehai)/i.test(
     lower
   );
 }
@@ -3969,9 +4308,7 @@ export function isStaffOrWandWeapon(
   template: Pick<LootItemTemplate, 'slot' | 'weaponType' | 'name'> | undefined
 ): boolean {
   if (!template || template.slot !== 'Weapon') return false;
-  if (template.weaponType === 'quarterstaff') return true;
-  const lower = template.name.toLowerCase();
-  return /\b(staff|greatstaff|stave|wand|rod|scepter|cane|crook)\b/.test(lower);
+  return isWandWeapon(template) || isStaffWeapon(template) || isQuarterstaffWeapon(template);
 }
 
 export function isHeroUnarmed(hero: HeroBuildState): boolean {
@@ -4574,10 +4911,46 @@ export function computeHeroViewDistanceBreakdown(hero: HeroBuildState): {
   };
 }
 
-export function computeHeroTotalStats(
-  hero: HeroBuildState,
-  forgeExtras?: LocalForgeEndgameSave | null
-): {
+export type HeroStatBreakdownSourceKey =
+  | 'base'
+  | 'gear'
+  | 'zodiac'
+  | 'astral_web'
+  | 'class_lineage'
+  | 'stronghold'
+  | 'pet'
+  | 'shrines_buffs';
+
+export interface HeroStatBreakdownSource {
+  key: HeroStatBreakdownSourceKey;
+  label: string;
+  value: number;
+  detail?: string;
+}
+
+export type HeroStatLedgerKey =
+  | 'hp'
+  | 'resource'
+  | 'ward'
+  | 'atk'
+  | 'def'
+  | 'mag'
+  | 'res'
+  | 'spd'
+  | 'stancePoise'
+  | 'crit'
+  | 'critMult'
+  | 'viewDistance';
+
+export interface HeroStatLedgerEntry {
+  total: number;
+  base: number;
+  bonus: number;
+  sources: HeroStatBreakdownSource[];
+  note?: string;
+}
+
+export interface HeroComputedTotalStats {
   maxHp: number;
   atk: number;
   mag: number;
@@ -4589,23 +4962,187 @@ export function computeHeroTotalStats(
   maxResource: number;
   gearResourceBonus: number;
   viewDistanceBonusPct: number;
-} {
+  critMultiplierPct: number;
+  baseClassLevelCritMultBonusPct: number;
+  baseClassLevelCritMultUncappedPct: number;
+  hybridCappedMythicItems: string[];
+  stancePoise: number;
+  guardMitigationPct: number;
+  staggerResistPct: number;
+  viewDistanceMeters: number;
+  viewDistanceBaseMeters: number;
+  viewDistanceBonusMeters: number;
+  isBerserkerNoWard: boolean;
+  hasGlassAstralCannon: boolean;
+  baseProficiencyPct: number;
+  maxDamageMitigationPct: number;
+  wardMitigationStrengthPct: number;
+  zodiacFlat: ZodiacFlatStats;
+}
+
+export interface HeroStatBreakdownResult {
+  totals: HeroComputedTotalStats;
+  rows: Record<HeroStatLedgerKey, HeroStatLedgerEntry>;
+}
+
+const SOURCE_LABELS: Record<HeroStatBreakdownSourceKey, string> = {
+  base: 'Base Class & Level',
+  gear: 'Gear, Runes & Affixes',
+  zodiac: 'Zodiac Constellation Tree',
+  astral_web: 'Astral Web & Keystones',
+  class_lineage: 'Class, Lineage & Ascension',
+  stronghold: 'Stronghold & Obelisks',
+  pet: 'Active Companion Pet',
+  shrines_buffs: 'Realm Shrines & Active Buffs',
+};
+
+const SOURCE_ORDER: HeroStatBreakdownSourceKey[] = [
+  'base',
+  'gear',
+  'zodiac',
+  'class_lineage',
+  'astral_web',
+  'stronghold',
+  'pet',
+  'shrines_buffs',
+];
+
+function allocateProportionalDelta(
+  totalDelta: number,
+  weighted: { key: HeroStatBreakdownSourceKey; weight: number }[]
+): Record<HeroStatBreakdownSourceKey, number> {
+  const result: Record<HeroStatBreakdownSourceKey, number> = {
+    base: 0,
+    gear: 0,
+    zodiac: 0,
+    astral_web: 0,
+    class_lineage: 0,
+    stronghold: 0,
+    pet: 0,
+    shrines_buffs: 0,
+  };
+  if (totalDelta === 0) return result;
+  const active = weighted.filter((w) => w.weight > 0);
+  const weightSum = active.reduce((sum, w) => sum + w.weight, 0);
+  if (weightSum <= 0 || active.length === 0) return result;
+
+  const sign = totalDelta < 0 ? -1 : 1;
+  const absTotal = Math.abs(totalDelta);
+  const shares = active.map((item) => {
+    const exact = (absTotal * item.weight) / weightSum;
+    const floored = Math.floor(exact);
+    return {
+      key: item.key,
+      floored,
+      remainder: exact - floored,
+    };
+  });
+
+  let remaining = absTotal - shares.reduce((sum, s) => sum + s.floored, 0);
+  const sortedByRem = [...shares].sort((a, b) => b.remainder - a.remainder);
+  for (let i = 0; i < remaining; i++) {
+    sortedByRem[i % sortedByRem.length].floored += 1;
+  }
+  for (const s of shares) {
+    result[s.key] += s.floored * sign;
+  }
+  return result;
+}
+
+function buildLedgerEntry(
+  total: number,
+  baseVal: number,
+  rawBuckets: Partial<Record<HeroStatBreakdownSourceKey, number>>,
+  details?: Partial<Record<HeroStatBreakdownSourceKey, string>>,
+  note?: string
+): HeroStatLedgerEntry {
+  const clampedBase = Math.max(0, Math.round(baseVal));
+  const sources: HeroStatBreakdownSource[] = [];
+  let sumWithoutAdjust = 0;
+
+  for (const key of SOURCE_ORDER) {
+    const val = Math.round(rawBuckets[key] ?? 0);
+    if (key === 'base' || val !== 0 || Boolean(details?.[key])) {
+      sources.push({
+        key,
+        label: SOURCE_LABELS[key],
+        value: val,
+        detail: details?.[key],
+      });
+      sumWithoutAdjust += val;
+    }
+  }
+
+  // Keep source rows mathematically reconciled with the displayed total
+  const diff = total - sumWithoutAdjust;
+  if (diff !== 0) {
+    const adjustTarget =
+      sources.find((s) => s.key !== 'base' && s.value !== 0) ??
+      sources.find((s) => s.key === 'base');
+    if (adjustTarget) {
+      adjustTarget.value += diff;
+    }
+  }
+
+  const bonus = total - clampedBase;
+  return {
+    total,
+    base: clampedBase,
+    bonus,
+    sources: sources.filter((s) => s.key === 'base' || s.value !== 0 || Boolean(s.detail)),
+    note,
+  };
+}
+
+export function computeHeroStatBreakdown(
+  hero: HeroBuildState,
+  forgeExtras?: LocalForgeEndgameSave | null
+): HeroStatBreakdownResult {
   const base = ARCHETYPE_TREES[hero.archetype].baseStats;
   const levelScale = 1 + Math.max(0, hero.level - 1) * 0.022 + (hero.tier - 1) * 0.14;
   const spdScale = 1 + Math.max(0, hero.level - 1) * 0.005 + (hero.tier - 1) * 0.04;
 
-  let maxHp = Math.round(base.hp * levelScale);
-  let atk = Math.round(base.atk * levelScale);
-  let mag = Math.round(base.mag * levelScale);
-  let def = Math.round(base.def * levelScale);
-  let spd = Math.round(base.spd * spdScale);
-  let crit = base.crit;
+  const baseHpCore = Math.round(base.hp * levelScale);
+  const baseAtkCore = Math.round(base.atk * levelScale);
+  const baseMagCore = Math.round(base.mag * levelScale);
+  const baseDefCore = Math.round(base.def * levelScale);
+  const baseSpdCore = Math.round(base.spd * spdScale);
+  const baseCritCore = base.crit;
+
+  let maxHp = baseHpCore;
+  let atk = baseAtkCore;
+  let mag = baseMagCore;
+  let def = baseDefCore;
+  let spd = baseSpdCore;
+  let crit = baseCritCore;
   let ward = 0;
   let res = 0;
   let gearResourceBonus = 0;
   let specResBonus = 0;
 
-  // Add Equipped Sub-Class Specialisation Passive Stats (Active STRICTLY while equipped)
+  // Track exact flat contributions per source
+  let gearHpFlat = 0;
+  let gearAtkFlat = 0;
+  let gearMagFlat = 0;
+  let gearDefFlat = 0;
+  let gearSpdFlat = 0;
+  let gearCritFlat = 0;
+  let gearWardFlat = 0;
+  let gearResFlat = 0;
+  let gearArmourShieldDef = 0;
+  let shieldResFlat = 0;
+  let dreadnoughtResBonus = 0;
+  let dreadnoughtShieldResToWardPct = 0;
+
+  let specHpFlat = 0;
+  let specAtkFlat = 0;
+  let specMagFlat = 0;
+  let specDefFlat = 0;
+  let specSpdFlat = 0;
+  let specCritFlat = 0;
+  let specWardFlat = 0;
+
+  // Equipped Sub-Class Specialisation Passive Stats (Active STRICTLY while equipped)
   const equippedSpec = getEquippedSpecialisation(hero);
   if (equippedSpec) {
     atk += equippedSpec.passiveStats.atk;
@@ -4617,14 +5154,27 @@ export function computeHeroTotalStats(
     ward += equippedSpec.passiveStats.wardBonus;
     res += equippedSpec.passiveStats.resBonus;
     specResBonus = equippedSpec.passiveStats.resBonus;
+
+    specAtkFlat = equippedSpec.passiveStats.atk;
+    specMagFlat = equippedSpec.passiveStats.mag;
+    specDefFlat = equippedSpec.passiveStats.def;
+    specSpdFlat = equippedSpec.passiveStats.spd;
+    specCritFlat = equippedSpec.passiveStats.crit;
+    specHpFlat = equippedSpec.passiveStats.hpBonus;
+    specWardFlat = equippedSpec.passiveStats.wardBonus;
   }
 
-  // Add Assignable Slot Equipment (scaled by Fixed Rarity Roll % + Hero Tier/Level + Dual-Wield & Bow/Quiver scaling)
+  // Assignable Slot Equipment (scaled by Fixed Rarity Roll % + Hero Tier/Level + Dual-Wield & Bow/Quiver scaling)
   const equipped = getEquippedSlotItems(hero);
   const dualWieldInfo = getDualWieldStatInfo(hero);
+  const hybridCappedMythicItems: string[] = [];
   for (const slot of EQUIPMENT_SLOTS) {
     const entry = equipped[slot];
     if (!entry) continue;
+    const itemPolicy = getItemWeaponStatPolicy(entry.template);
+    if (itemPolicy?.isHybridCapped) {
+      hybridCappedMythicItems.push(entry.template.name);
+    }
     const slotMult =
       slot === 'Weapon'
         ? dualWieldInfo.weaponMultiplier
@@ -4643,19 +5193,47 @@ export function computeHeroTotalStats(
           getUltraMythicAwakeningRank(forgeExtras, entry.template.templateId)
         )
       : 1;
-    atk += Math.round(scaled.atk * ultraAwakenMult);
-    mag += Math.round(scaled.mag * ultraAwakenMult);
-    def += Math.round(scaled.def * ultraAwakenMult);
-    spd += Math.round(scaled.spd * ultraAwakenMult);
-    crit += Math.round(scaled.crit * ultraAwakenMult);
-    maxHp += Math.round(scaled.hpBonus * ultraAwakenMult);
-    ward += Math.round(scaled.wardBonus * ultraAwakenMult);
-    res += Math.round((scaled.resBonus + (entry.template.mythicMod?.resistancePct ?? 0)) * ultraAwakenMult);
-    gearResourceBonus += Math.round(scaled.resourceBonus * ultraAwakenMult);
+    const itemAtk = Math.round(scaled.atk * ultraAwakenMult);
+    const itemMag = Math.round(scaled.mag * ultraAwakenMult);
+    const itemDef = Math.round(scaled.def * ultraAwakenMult);
+    const itemSpd = Math.round(scaled.spd * ultraAwakenMult);
+    const itemCrit = Math.round(scaled.crit * ultraAwakenMult);
+    const itemHp = Math.round(scaled.hpBonus * ultraAwakenMult);
+    const itemWard = Math.round(scaled.wardBonus * ultraAwakenMult);
+    const itemRes = Math.round(
+      (scaled.resBonus + (entry.template.mythicMod?.resistancePct ?? 0)) * ultraAwakenMult
+    );
+    const itemResource = Math.round(scaled.resourceBonus * ultraAwakenMult);
+
+    atk += itemAtk;
+    mag += itemMag;
+    def += itemDef;
+    spd += itemSpd;
+    crit += itemCrit;
+    maxHp += itemHp;
+    ward += itemWard;
+    res += itemRes;
+    gearResourceBonus += itemResource;
+
+    gearAtkFlat += itemAtk;
+    gearMagFlat += itemMag;
+    gearDefFlat += itemDef;
+    gearSpdFlat += itemSpd;
+    gearCritFlat += itemCrit;
+    gearHpFlat += itemHp;
+    gearWardFlat += itemWard;
+    gearResFlat += itemRes;
+    if (slot === 'Off-Hand' && isShieldEquipment(entry.template)) {
+      shieldResFlat += itemRes;
+    }
+    if (getArmourPieceProfile(entry.template)) {
+      gearArmourShieldDef += itemDef;
+    }
   }
 
-  // Add Socketed Rune Forge Bonuses
+  // Socketed Rune Forge Bonuses
   let runeSocketCount = 0;
+  let wardRetentionPctTotal = 0;
   if (forgeExtras) {
     const runeBonuses = computeSocketedRuneBonuses(forgeExtras.socketedSlotRunes);
     atk += runeBonuses.atk;
@@ -4665,37 +5243,105 @@ export function computeHeroTotalStats(
     crit += runeBonuses.crit;
     maxHp += runeBonuses.hpBonus;
     ward += runeBonuses.wardBonus;
+    wardRetentionPctTotal += runeBonuses.wardRetentionPct;
     runeSocketCount = runeBonuses.socketCount;
     gearResourceBonus += runeSocketCount * 6;
+
+    gearAtkFlat += runeBonuses.atk;
+    gearMagFlat += runeBonuses.mag;
+    gearDefFlat += runeBonuses.def;
+    gearSpdFlat += runeBonuses.spd;
+    gearCritFlat += runeBonuses.crit;
+    gearHpFlat += runeBonuses.hpBonus;
+    gearWardFlat += runeBonuses.wardBonus;
   }
 
+  // Procedural Item Affixes (flat additions before lineage/percentage pool; % stats enter additive pool)
+  const affixBonuses = computeEquippedAffixBonuses(hero, resolveLootInstanceTemplate);
+
+  const preLineageHp = maxHp + affixBonuses.maxHp;
+  const preLineageAtk = atk + affixBonuses.flatWeaponDmg;
+  const preLineageMag = mag + affixBonuses.flatSpellDmg;
+  const preLineageDef = def;
+  const preLineageSpd = spd;
+  const preLineageCrit = crit;
+
   const boosted = applyLineageStatBoosts(hero.archetype, { maxHp, atk, mag, def, spd, crit });
+  const lineageHpGain = boosted.maxHp - maxHp;
+  const lineageAtkGain = boosted.atk - atk;
+  const lineageMagGain = boosted.mag - mag;
+  const lineageDefGain = boosted.def - def;
+  const lineageSpdGain = boosted.spd - spd;
+  const lineageCritGain = boosted.crit - crit;
 
-  // Unified additive percentage bonus pools (prevents exponential multiplicative compounding)
-  let hpBonusPct = 0;
-  let atkBonusPct = 0;
-  let magBonusPct = 0;
-  let defBonusPct = 0;
-  let spdBonusPct = 0;
-  let wardBonusPct = 0;
-  let manaBonusPct = 0;
-  let critAddTotal = 0;
-  let wardBaselineFraction = 0;
+  // Zodiac Constellation Tree (12 Star Signs — pure Flat stat additions entering Base -> Flat layer)
+  const zodiacBonuses = computeZodiacConstellationBonuses(hero);
+  const zodiacFlat = zodiacBonuses.flat;
 
-  const ensureWardBaseline = (frac: number) => {
-    if (frac > wardBaselineFraction) wardBaselineFraction = frac;
+  boosted.maxHp += affixBonuses.maxHp + zodiacFlat.hp;
+  boosted.atk += affixBonuses.flatWeaponDmg + zodiacFlat.atk;
+  boosted.mag += affixBonuses.flatSpellDmg + zodiacFlat.mag;
+  boosted.def += zodiacFlat.def;
+  boosted.spd += zodiacFlat.spd;
+  ward += affixBonuses.maxWard;
+  res += affixBonuses.statusResistPct + zodiacFlat.res;
+
+  gearAtkFlat += affixBonuses.flatWeaponDmg;
+  gearMagFlat += affixBonuses.flatSpellDmg;
+  gearHpFlat += affixBonuses.maxHp;
+  gearWardFlat += affixBonuses.maxWard;
+  gearResFlat += affixBonuses.statusResistPct;
+
+  const prePctHp = boosted.maxHp;
+  const prePctAtk = boosted.atk;
+  const prePctMag = boosted.mag;
+  const prePctDef = boosted.def;
+  const prePctSpd = boosted.spd;
+
+  // Source-tagged additive percentage pools
+  const pctPools: Record<
+    'hp' | 'atk' | 'mag' | 'def' | 'spd' | 'ward' | 'mana',
+    Record<HeroStatBreakdownSourceKey, number>
+  > = {
+    hp: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+    atk: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+    mag: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+    def: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+    spd: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+    ward: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+    mana: { base: 0, gear: 0, zodiac: 0, astral_web: 0, class_lineage: 0, stronghold: 0, pet: 0, shrines_buffs: 0 },
+  };
+  const critAdds: Record<HeroStatBreakdownSourceKey, number> = {
+    base: 0,
+    gear: 0,
+    zodiac: 0,
+    astral_web: 0,
+    class_lineage: 0,
+    stronghold: 0,
+    pet: 0,
+    shrines_buffs: 0,
   };
 
-  const activeDuelistBuffs = (hero.temporaryDuelistBuffs ?? []).filter((b) => b.remainingSec > 0);
-  if (activeDuelistBuffs.length > 0) {
-    for (const buff of activeDuelistBuffs) {
-      if (buff.stat === 'atk') atkBonusPct += buff.pct;
-      else if (buff.stat === 'mag') magBonusPct += buff.pct;
-      else if (buff.stat === 'def') defBonusPct += buff.pct;
-      else if (buff.stat === 'spd') spdBonusPct += buff.pct;
-      else if (buff.stat === 'maxHp') hpBonusPct += buff.pct;
-      else if (buff.stat === 'crit') critAddTotal += buff.pct;
+  const wardBaselineState: { fraction: number; owner: HeroStatBreakdownSourceKey } = {
+    fraction: 0,
+    owner: 'class_lineage',
+  };
+  const ensureWardBaseline = (frac: number, owner: HeroStatBreakdownSourceKey) => {
+    if (frac > wardBaselineState.fraction) {
+      wardBaselineState.fraction = frac;
+      wardBaselineState.owner = owner;
     }
+  };
+
+  // Active Duelist / Arena Shrine Buffs
+  const activeDuelistBuffs = (hero.temporaryDuelistBuffs ?? []).filter((b) => b.remainingSec > 0);
+  for (const buff of activeDuelistBuffs) {
+    if (buff.stat === 'atk') pctPools.atk.shrines_buffs += buff.pct;
+    else if (buff.stat === 'mag') pctPools.mag.shrines_buffs += buff.pct;
+    else if (buff.stat === 'def') pctPools.def.shrines_buffs += buff.pct;
+    else if (buff.stat === 'spd') pctPools.spd.shrines_buffs += buff.pct;
+    else if (buff.stat === 'maxHp') pctPools.hp.shrines_buffs += buff.pct;
+    else if (buff.stat === 'crit') critAdds.shrines_buffs += buff.pct;
   }
 
   // Regional 2-Piece & 4-Piece Set Bonuses + Stronghold Trophy Aura
@@ -4705,66 +5351,77 @@ export function computeHeroTotalStats(
       resolveLootInstanceTemplate,
       forgeExtras.itemDropBiomes
     );
-    hpBonusPct += setBonuses.maxHpPct;
-    defBonusPct += setBonuses.defPct;
-    spdBonusPct += setBonuses.spdPct;
+    pctPools.hp.gear += setBonuses.maxHpPct;
+    pctPools.def.gear += setBonuses.defPct;
+    pctPools.spd.gear += setBonuses.spdPct;
+    wardRetentionPctTotal += setBonuses.wardRetentionPct;
     if (setBonuses.maxWardPct > 0) {
-      ensureWardBaseline(0.1);
-      wardBonusPct += setBonuses.maxWardPct;
+      ensureWardBaseline(0.1, 'gear');
+      pctPools.ward.gear += setBonuses.maxWardPct;
     }
-    critAddTotal += setBonuses.critAdd;
+    critAdds.gear += setBonuses.critAdd;
 
     const shBonuses = computeStrongholdBonuses(
       forgeExtras.stronghold,
       hero.defeatedBossIds?.length ?? 0,
       forgeExtras.hadesDefeated
     );
-    critAddTotal += shBonuses.trophyCritPct;
+    critAdds.stronghold += shBonuses.trophyCritPct;
     if (shBonuses.trophyMaxWardPct > 0) {
-      ensureWardBaseline(0.08);
-      wardBonusPct += shBonuses.trophyMaxWardPct;
+      ensureWardBaseline(0.08, 'stronghold');
+      pctPools.ward.stronghold += shBonuses.trophyMaxWardPct;
     }
   }
 
   // Regional Lore Obelisk permanent passive bonuses
   const obeliskBonuses = computeObeliskPassiveBonuses(hero);
-  hpBonusPct += obeliskBonuses.maxHpPct;
-  wardBonusPct += obeliskBonuses.maxWardPct;
-  critAddTotal += obeliskBonuses.critPct;
+  pctPools.hp.stronghold += obeliskBonuses.maxHpPct;
+  pctPools.ward.stronghold += obeliskBonuses.maxWardPct;
+  critAdds.stronghold += obeliskBonuses.critPct;
 
-  // Permanent +5% Realm Shrine Blessings (claimed from bested Realm Gods across the 18 Realms)
+  // Permanent +5% Realm Shrine Blessings
   const realmShrineBonuses = computeActiveRealmShrineBonuses(hero.claimedRealmBlessings);
-  hpBonusPct += realmShrineBonuses.maxHpPct;
-  atkBonusPct += realmShrineBonuses.atkPct;
-  magBonusPct += realmShrineBonuses.magPct;
-  defBonusPct += realmShrineBonuses.defPct;
-  spdBonusPct += realmShrineBonuses.spdPct;
+  pctPools.hp.shrines_buffs += realmShrineBonuses.maxHpPct;
+  pctPools.atk.shrines_buffs += realmShrineBonuses.atkPct;
+  pctPools.mag.shrines_buffs += realmShrineBonuses.magPct;
+  pctPools.def.shrines_buffs += realmShrineBonuses.defPct;
+  pctPools.spd.shrines_buffs += realmShrineBonuses.spdPct;
   if (realmShrineBonuses.wardPct > 0) {
-    ensureWardBaseline(0.08);
-    wardBonusPct += realmShrineBonuses.wardPct;
+    ensureWardBaseline(0.08, 'shrines_buffs');
+    pctPools.ward.shrines_buffs += realmShrineBonuses.wardPct;
   }
-  critAddTotal += realmShrineBonuses.critChancePct;
+  critAdds.shrines_buffs += realmShrineBonuses.critChancePct;
   res += realmShrineBonuses.resPct;
 
-  // Shrine of Astral Aegis active buff (+25% Additive Max Ward & +15% Crit/Dodge)
+  // Shrine of Astral Aegis active buff
   if (getActiveShrineRemainingSec(hero.activeShrineBuffs, 'astral_aegis') > 0) {
-    ensureWardBaseline(0.12);
-    wardBonusPct += 25;
-    critAddTotal += 15;
+    ensureWardBaseline(0.12, 'shrines_buffs');
+    pctPools.ward.shrines_buffs += 25;
+    critAdds.shrines_buffs += 15;
   }
 
-  // Procedural Item Affixes (flat additions before additive % pool; % stats enter additive pool)
-  const affixBonuses = computeEquippedAffixBonuses(hero, resolveLootInstanceTemplate);
-  boosted.atk += affixBonuses.flatWeaponDmg;
-  boosted.mag += affixBonuses.flatSpellDmg;
-  boosted.maxHp += affixBonuses.maxHp;
-  ward += affixBonuses.maxWard;
-  spdBonusPct += affixBonuses.attackCastSpdPct;
-  critAddTotal += affixBonuses.critChancePct;
-  res += affixBonuses.statusResistPct;
+  // Affix percentage stats
+  pctPools.spd.gear += affixBonuses.attackCastSpdPct;
+  critAdds.gear += affixBonuses.critChancePct;
 
-  // Tier 10 Class Ascension Stat Modifiers (Normalized power budgets; additive % pool)
-  const ascId: ClassAscensionId | null = hero.classAscensions?.[hero.archetype] ?? hero.ascensionId ?? null;
+  // Active Companion Pet Aura (with Shadowmancer Ghost synergy)
+  const equippedPet = canHeroUsePets(hero.archetype) ? getPetById(hero.equippedPetId) : undefined;
+  const petSynergyMult =
+    equippedPet && isShadowmancerGhostSynergy(equippedPet, hero.archetype)
+      ? 1 + SHADOWMANCER_GHOST_PET_BUFF_PCT / 100
+      : 1;
+  if (equippedPet?.auraBuff) {
+    const auraPct = Math.round(equippedPet.auraBuff.pct * petSynergyMult);
+    if (equippedPet.auraBuff.stat === 'atk') pctPools.atk.pet += auraPct;
+    else if (equippedPet.auraBuff.stat === 'mag') pctPools.mag.pet += auraPct;
+    else if (equippedPet.auraBuff.stat === 'def') pctPools.def.pet += auraPct;
+    else if (equippedPet.auraBuff.stat === 'spd') pctPools.spd.pet += auraPct;
+    else if (equippedPet.auraBuff.stat === 'crit') critAdds.pet += auraPct;
+  }
+
+  // Tier 10 Class Ascension Stat Modifiers
+  const ascId: ClassAscensionId | null =
+    hero.classAscensions?.[hero.archetype] ?? hero.ascensionId ?? null;
   const masteryBonuses = computeAscensionMasteryBonuses(hero, ascId);
   const hasEquippedUltra = (tplId: string) =>
     Object.values(equipped).some((entry) => entry?.template.templateId === tplId);
@@ -4772,124 +5429,130 @@ export function computeHeroTotalStats(
   if (ascId) {
     switch (ascId) {
       case 'warden_spirit': {
-        hpBonusPct += 18;
-        atkBonusPct += 14;
-        magBonusPct += 18;
-        ensureWardBaseline(0.1);
-        wardBonusPct += 30;
+        pctPools.hp.class_lineage += 18;
+        pctPools.atk.class_lineage += 14;
+        pctPools.mag.class_lineage += 18;
+        ensureWardBaseline(0.1, 'class_lineage');
+        pctPools.ward.class_lineage += 30;
         break;
       }
       case 'warden_druid': {
-        hpBonusPct += 20;
-        atkBonusPct += 12;
-        magBonusPct += 12;
+        pctPools.hp.class_lineage += 20;
+        pctPools.atk.class_lineage += 12;
+        pctPools.mag.class_lineage += 12;
         const druidForm: DruidFormId | null = hero.druidForm ?? null;
         const hasChimeraPelt = hasEquippedUltra('ultra_warden_druid');
         if (druidForm === 'bear') {
-          defBonusPct += 35;
-          atkBonusPct += 15;
-          ensureWardBaseline(0.12);
-          wardBonusPct += 25;
+          pctPools.def.class_lineage += 35;
+          pctPools.atk.class_lineage += 15;
+          ensureWardBaseline(0.12, 'class_lineage');
+          pctPools.ward.class_lineage += 25;
         } else if (druidForm === 'dire_wolf') {
-          spdBonusPct += 25;
-          atkBonusPct += 18;
-          critAddTotal += 18;
+          pctPools.spd.class_lineage += 25;
+          pctPools.atk.class_lineage += 18;
+          critAdds.class_lineage += 18;
         } else if (druidForm === 'storm_eagle') {
-          spdBonusPct += 20;
-          magBonusPct += 20;
+          pctPools.spd.class_lineage += 20;
+          pctPools.mag.class_lineage += 20;
         }
-        // Pelt of the Tri-Horned Chimera: grants 35% of inactive shapeshift bonuses additively
         if (hasChimeraPelt) {
           if (druidForm !== 'bear') {
-            defBonusPct += 12;
-            atkBonusPct += 5;
-            ensureWardBaseline(0.12);
-            wardBonusPct += 9;
+            pctPools.def.class_lineage += 12;
+            pctPools.atk.class_lineage += 5;
+            ensureWardBaseline(0.12, 'class_lineage');
+            pctPools.ward.class_lineage += 9;
           }
           if (druidForm !== 'dire_wolf') {
-            spdBonusPct += 9;
-            atkBonusPct += 6;
-            critAddTotal += 6;
+            pctPools.spd.class_lineage += 9;
+            pctPools.atk.class_lineage += 6;
+            critAdds.class_lineage += 6;
           }
           if (druidForm !== 'storm_eagle') {
-            spdBonusPct += 7;
-            magBonusPct += 7;
+            pctPools.spd.class_lineage += 7;
+            pctPools.mag.class_lineage += 7;
           }
         }
         break;
       }
       case 'warrior_dreadnought': {
-        defBonusPct += 22;
-        ensureWardBaseline(0.12);
-        wardBonusPct += 22;
+        pctPools.def.class_lineage += 22;
+        ensureWardBaseline(0.12, 'class_lineage');
+        pctPools.ward.class_lineage += 22;
+        if (dualWieldInfo.isDreadnoughtShieldEquipped) {
+          dreadnoughtResBonus = 20;
+          res += dreadnoughtResBonus;
+          dreadnoughtShieldResToWardPct = Math.round((shieldResFlat + dreadnoughtResBonus) * 0.25);
+          pctPools.ward.class_lineage += dreadnoughtShieldResToWardPct;
+          wardRetentionPctTotal += dreadnoughtShieldResToWardPct;
+        }
         break;
       }
       case 'warrior_berserker': {
-        atkBonusPct += 18;
+        pctPools.atk.class_lineage += 18;
         break;
       }
       case 'mage_astral_omnimancer': {
-        magBonusPct += 20;
-        manaBonusPct += 20;
+        pctPools.mag.class_lineage += 20;
+        pctPools.mana.class_lineage += 20;
         break;
       }
       case 'mage_shadow_weaver': {
-        spdBonusPct += 20;
-        magBonusPct += 10;
+        pctPools.spd.class_lineage += 20;
+        pctPools.mag.class_lineage += 10;
         break;
       }
       case 'rogue_nightblade': {
-        spdBonusPct += 14;
-        atkBonusPct += 12;
+        pctPools.spd.class_lineage += 14;
+        pctPools.atk.class_lineage += 12;
         break;
       }
       case 'rogue_crimson_duelist': {
-        atkBonusPct += 20;
-        critAddTotal += 8;
+        pctPools.atk.class_lineage += 20;
+        critAdds.class_lineage += 8;
         break;
       }
       case 'shadowmancer_necro_sovereign': {
-        hpBonusPct += 14;
-        magBonusPct += 14;
+        pctPools.hp.class_lineage += 14;
+        pctPools.mag.class_lineage += 14;
         break;
       }
       case 'shadowmancer_void_channeler': {
-        magBonusPct += 22;
-        critAddTotal += 16;
+        pctPools.mag.class_lineage += 22;
+        critAdds.class_lineage += 16;
         break;
       }
       case 'monk_eight_limb': {
-        atkBonusPct += 15;
-        spdBonusPct += 15;
+        pctPools.atk.class_lineage += 15;
+        pctPools.spd.class_lineage += 15;
         break;
       }
       case 'monk_astral': {
-        magBonusPct += 22;
-        ensureWardBaseline(0.2);
+        pctPools.mag.class_lineage += 22;
+        ensureWardBaseline(0.2, 'class_lineage');
         const astralWardBonus =
           (hasEquippedUltra('ultra_monk_astral') ? 135 : 75) +
           (masteryBonuses.mechanicPctByOrder[1] ?? 0);
-        wardBonusPct += astralWardBonus;
+        pctPools.ward.class_lineage += astralWardBonus;
         break;
       }
       case 'sword_dancer_master_ansei': {
-        atkBonusPct += 14;
-        spdBonusPct += 12;
+        pctPools.atk.class_lineage += 14;
+        pctPools.spd.class_lineage += 12;
         break;
       }
       case 'sword_dancer_astral': {
-        magBonusPct += 22;
-        manaBonusPct += 25;
+        pctPools.mag.class_lineage += 22;
+        pctPools.mana.class_lineage += 25;
         break;
       }
       case 'blood_mage_crimson_lord': {
-        magBonusPct += 14;
-        hpBonusPct += 12;
+        pctPools.mag.class_lineage += 14;
+        pctPools.hp.class_lineage += 12;
         break;
       }
       case 'blood_mage_reaver': {
-        magBonusPct += 16;
-        atkBonusPct += 12;
+        pctPools.mag.class_lineage += 16;
+        pctPools.atk.class_lineage += 12;
         break;
       }
       default:
@@ -4897,57 +5560,102 @@ export function computeHeroTotalStats(
     }
   }
 
-  // Tier 10-15 Stygian Soul-Rift Mastery Nodes (additive pool)
-  hpBonusPct += masteryBonuses.hpPct;
-  atkBonusPct += masteryBonuses.atkPct;
-  magBonusPct += masteryBonuses.magPct;
-  defBonusPct += masteryBonuses.defPct;
-  spdBonusPct += masteryBonuses.spdPct;
+  // Tier 10-15 Stygian Soul-Rift Mastery Nodes
+  pctPools.hp.class_lineage += masteryBonuses.hpPct;
+  pctPools.atk.class_lineage += masteryBonuses.atkPct;
+  pctPools.mag.class_lineage += masteryBonuses.magPct;
+  pctPools.def.class_lineage += masteryBonuses.defPct;
+  pctPools.spd.class_lineage += masteryBonuses.spdPct;
   if (masteryBonuses.wardPct > 0) {
-    ensureWardBaseline(0.1);
-    wardBonusPct += masteryBonuses.wardPct;
+    ensureWardBaseline(0.1, 'class_lineage');
+    pctPools.ward.class_lineage += masteryBonuses.wardPct;
   }
-  manaBonusPct += masteryBonuses.manaPct;
-  critAddTotal += masteryBonuses.critBonus;
+  pctPools.mana.class_lineage += masteryBonuses.manaPct;
+  critAdds.class_lineage += masteryBonuses.critBonus;
 
-  // Tier 10 Astral Constellation Web, Glyphs & Keystones (additive pool)
+  // Tier 10 Astral Constellation Web, Glyphs & Keystones
   const constellationBonuses = computeAstralConstellationBonuses(hero, forgeExtras);
-  hpBonusPct += constellationBonuses.hpPct;
-  atkBonusPct += constellationBonuses.atkPct;
-  magBonusPct += constellationBonuses.magPct;
-  defBonusPct += constellationBonuses.defPct;
-  spdBonusPct += constellationBonuses.spdPct;
+  pctPools.hp.astral_web += constellationBonuses.hpPct;
+  pctPools.atk.astral_web += constellationBonuses.atkPct;
+  pctPools.mag.astral_web += constellationBonuses.magPct;
+  pctPools.def.astral_web += constellationBonuses.defPct;
+  pctPools.spd.astral_web += constellationBonuses.spdPct;
   if (constellationBonuses.wardPct > 0) {
-    ensureWardBaseline(0.1);
-    wardBonusPct += constellationBonuses.wardPct;
+    ensureWardBaseline(0.1, 'astral_web');
+    pctPools.ward.astral_web += constellationBonuses.wardPct;
   }
-  manaBonusPct += constellationBonuses.manaPct;
-  critAddTotal += constellationBonuses.critAdd;
+  pctPools.mana.astral_web += constellationBonuses.manaPct;
+  critAdds.astral_web += constellationBonuses.critAdd;
   res += constellationBonuses.statusResistAdd;
 
-  // Apply unified additive percentage pools with sensible caps (no exponential runaway)
+  const sumPool = (p: Record<HeroStatBreakdownSourceKey, number>) =>
+    Object.values(p).reduce((s, v) => s + v, 0);
   const capStatPct = (pct: number, cap = 260) => Math.max(-50, Math.min(cap, pct));
-  boosted.maxHp = Math.round(boosted.maxHp * (1 + capStatPct(hpBonusPct, 260) / 100));
-  boosted.atk = Math.round(boosted.atk * (1 + capStatPct(atkBonusPct, 260) / 100));
-  boosted.mag = Math.round(boosted.mag * (1 + capStatPct(magBonusPct, 260) / 100));
-  boosted.def = Math.round(boosted.def * (1 + capStatPct(defBonusPct, 260) / 100));
-  boosted.spd = Math.round(boosted.spd * (1 + capStatPct(spdBonusPct, 200) / 100));
-  boosted.crit = Math.min(95, boosted.crit + critAddTotal);
 
-  if (ward === 0 && wardBaselineFraction > 0) {
-    ward = Math.round(boosted.maxHp * wardBaselineFraction);
+  const hpBonusPct = sumPool(pctPools.hp);
+  const atkBonusPct = sumPool(pctPools.atk);
+  const magBonusPct = sumPool(pctPools.mag);
+  const defBonusPct = sumPool(pctPools.def);
+  const spdBonusPct = sumPool(pctPools.spd);
+  const wardBonusPct = sumPool(pctPools.ward);
+  const manaBonusPct = sumPool(pctPools.mana);
+  const critAddTotal = sumPool(critAdds);
+
+  boosted.maxHp = Math.round(prePctHp * (1 + capStatPct(hpBonusPct, 260) / 100));
+  boosted.atk = Math.round(prePctAtk * (1 + capStatPct(atkBonusPct, 260) / 100));
+  boosted.mag = Math.round(prePctMag * (1 + capStatPct(magBonusPct, 260) / 100));
+  boosted.def = Math.round(prePctDef * (1 + capStatPct(defBonusPct, 260) / 100));
+  boosted.spd = Math.round(prePctSpd * (1 + capStatPct(spdBonusPct, 200) / 100));
+  const critSheetCap = ascId === 'rogue_crimson_duelist' ? 145 : 95;
+  boosted.crit = Math.min(critSheetCap, boosted.crit + critAddTotal);
+
+  const hpPctBuckets = allocateProportionalDelta(
+    boosted.maxHp - prePctHp,
+    SOURCE_ORDER.map((key) => ({ key, weight: pctPools.hp[key] }))
+  );
+  const atkPctBuckets = allocateProportionalDelta(
+    boosted.atk - prePctAtk,
+    SOURCE_ORDER.map((key) => ({ key, weight: pctPools.atk[key] }))
+  );
+  const magPctBuckets = allocateProportionalDelta(
+    boosted.mag - prePctMag,
+    SOURCE_ORDER.map((key) => ({ key, weight: pctPools.mag[key] }))
+  );
+  const defPctBuckets = allocateProportionalDelta(
+    boosted.def - prePctDef,
+    SOURCE_ORDER.map((key) => ({ key, weight: pctPools.def[key] }))
+  );
+  const spdPctBuckets = allocateProportionalDelta(
+    boosted.spd - prePctSpd,
+    SOURCE_ORDER.map((key) => ({ key, weight: pctPools.spd[key] }))
+  );
+
+  // Ward baseline + % scaling
+  let wardBaselineAdded = 0;
+  if (ward === 0 && wardBaselineState.fraction > 0) {
+    wardBaselineAdded = Math.round(boosted.maxHp * wardBaselineState.fraction);
+    ward = wardBaselineAdded;
   }
+  const wardAfterBaseline = ward;
   if (ward > 0 && wardBonusPct !== 0) {
     ward = Math.round(ward * (1 + capStatPct(wardBonusPct, 300) / 100));
   }
+  const wardPctDelta = ward - wardAfterBaseline;
+  const wardPctBuckets = allocateProportionalDelta(
+    wardPctDelta,
+    SOURCE_ORDER.map((key) => ({ key, weight: pctPools.ward[key] }))
+  );
 
-  // Dreadnought Shield DEF -> ATK conversion (55% base / 110% Ultra-Mythic; applied after DEF pool)
+  // Dreadnought Shield DEF -> ATK conversion
+  let dreadnoughtDefToAtkBonus = 0;
   if (ascId === 'warrior_dreadnought' && dualWieldInfo.isDreadnoughtShieldEquipped) {
     const defToAtkRatio = hasEquippedUltra('ultra_warrior_dreadnought') ? 1.1 : 0.55;
-    boosted.atk += Math.round(boosted.def * defToAtkRatio);
+    dreadnoughtDefToAtkBonus = Math.round(boosted.def * defToAtkRatio);
+    boosted.atk += dreadnoughtDefToAtkBonus;
   }
 
-  // Keystone: Ironclad Bastion (converts Dodge Rating into Armor & Parry, capped)
+  // Keystone: Ironclad Bastion (converts Dodge Rating into Armor & Parry)
+  let ironcladDefBonus = 0;
   if (constellationBonuses.hasIroncladBastion) {
     const dodgeRating = Math.min(
       90,
@@ -4956,42 +5664,416 @@ export function computeHeroTotalStats(
         affixBonuses.dodgeParryPct +
         (getActiveShrineRemainingSec(hero.activeShrineBuffs, 'astral_aegis') > 0 ? 15 : 0)
     );
-    boosted.def = Math.round(boosted.def * (1 + dodgeRating / 100)) + dodgeRating;
+    const nextDef = Math.round(boosted.def * (1 + dodgeRating / 100)) + dodgeRating;
+    ironcladDefBonus = nextDef - boosted.def;
+    boosted.def = nextDef;
   }
 
   // Keystone: Glass Astral Cannon (caps Max HP at 1 and converts 35% into Max Ward)
+  let glassCannonHpDelta = 0;
+  let glassCannonWardBonus = 0;
   if (constellationBonuses.hasGlassAstralCannon) {
     const sacrificedHp = Math.max(0, boosted.maxHp - 1);
     const baseW = ward > 0 ? ward : Math.round(boosted.maxHp * 0.15);
-    ward = Math.round(baseW * 1.25) + Math.round(sacrificedHp * 0.35);
+    const nextWard = Math.round(baseW * 1.25) + Math.round(sacrificedHp * 0.35);
+    glassCannonWardBonus = nextWard - ward;
+    ward = nextWard;
+    glassCannonHpDelta = 1 - boosted.maxHp;
     boosted.maxHp = 1;
   }
 
   // Hard class/ascension passive overrides: Berserker Warrior is never allowed a Ward
-  if (ascId === 'warrior_berserker' && hero.archetype === 'warrior') {
+  const isBerserkerNoWard = ascId === 'warrior_berserker' && hero.archetype === 'warrior';
+  if (isBerserkerNoWard) {
     ward = 0;
   }
 
+  const MAX_DAMAGE_MITIGATION_CAP_PCT = 65;
+  const finalRes = Math.min(MAX_DAMAGE_MITIGATION_CAP_PCT, res);
   const resourceAscMult = 1 + capStatPct(manaBonusPct, 200) / 100;
-  const maxResource = Math.round(
-    computeHeroMaxResourceFromComputed(
-      hero,
-      boosted,
-      gearResourceBonus,
-      specResBonus,
-      dualWieldInfo
-    ) * resourceAscMult
-  );
-
-  const viewBreakdown = computeHeroViewDistanceBreakdown(hero);
-  return {
-    ...boosted,
-    ward,
-    res: Math.min(75, res),
-    maxResource,
+  const rawMaxResource = computeHeroMaxResourceFromComputed(
+    hero,
+    boosted,
     gearResourceBonus,
-    viewDistanceBonusPct: viewBreakdown.totalPct,
+    specResBonus,
+    dualWieldInfo
+  );
+  const maxResource = Math.round(rawMaxResource * resourceAscMult);
+
+  // Stance Poise (Guard & Stagger-Resistance Rating)
+  const lineageDef = LINEAGE_PROFICIENCIES[hero.archetype];
+  const wardMitigationStrengthPct = Math.round(
+    lineageDef.wardPotencyMultiplier * 100 + wardRetentionPctTotal
+  );
+  const poiseGear = Math.round(gearArmourShieldDef * 0.25);
+  let poiseClassSpec =
+    (hero.archetype === 'warrior' ? 25 : 0) +
+    (ascId === 'warrior_dreadnought' ? 30 : 0) +
+    Math.max(0, Math.round((lineageDef.wardPotencyMultiplier - 1) * 100));
+  if (hasSpecCombatEffect(hero, 'guard_opening_ward')) poiseClassSpec += 15;
+  if (hasSpecCombatEffect(hero, 'guard_thorns')) poiseClassSpec += 20;
+  if (hasSpecCombatEffect(hero, 'unyielding_bastion')) poiseClassSpec += 25;
+  const poiseAstralWeb = Math.round(constellationBonuses.parryBlockAdd * 2);
+  const poiseShrines = Math.round(realmShrineBonuses.mitigationPct * 2);
+  const stancePoise = 100 + poiseGear + poiseClassSpec + poiseAstralWeb + poiseShrines;
+  const guardMitigationPct = computeGuardDefenseScaling(
+    def,
+    hero.tier,
+    lineageDef.wardPotencyMultiplier,
+    MAX_DAMAGE_MITIGATION_CAP_PCT
+  ).totalGuardMitPct;
+  const staggerResistPct = Math.min(75, Math.round(((stancePoise - 100) / (stancePoise + 100)) * 100));
+
+  // Critical Multiplier (%)
+  // Base 150% + Base Class & Level bonus STRICTLY CAPPED at +10% (max 160% from base class & level)
+  const baseClassLevelCrit = computeBaseClassLevelCritMultBonusPct(hero.archetype, hero.level);
+  const baseCritMultPct = BASE_CRIT_MULTIPLIER_PCT + baseClassLevelCrit.cappedPct;
+  const rawAffixCritMult = Math.round(affixBonuses.critMultPct);
+  const rawShrineCritMult = Math.round(realmShrineBonuses.critDmgPct);
+  const rawWebCritMult = Math.round(constellationBonuses.critMultPct);
+  const rawPoolCritMult = rawAffixCritMult + rawShrineCritMult + rawWebCritMult;
+  const cappedPoolCritMult = Math.min(120, rawPoolCritMult);
+  const poolCritBuckets = allocateProportionalDelta(cappedPoolCritMult, [
+    { key: 'gear', weight: rawAffixCritMult },
+    { key: 'astral_web', weight: rawWebCritMult },
+    { key: 'shrines_buffs', weight: rawShrineCritMult },
+  ]);
+  let specAscCritMultPct = 0;
+  if (hasSpecCombatEffect(hero, 'boss_bane')) specAscCritMultPct += 12;
+  if (hasSpecCombatEffect(hero, 'crit_pack_frenzy')) specAscCritMultPct += 15;
+  if (hasSpecCombatEffect(hero, 'crit_echo')) {
+    specAscCritMultPct += Math.round(baseCritMultPct * 0.15);
+  }
+  if (ascId === 'rogue_crimson_duelist') specAscCritMultPct += 20;
+  if (ascId === 'sword_dancer_astral') specAscCritMultPct += 25;
+  const critMultiplierPct = baseCritMultPct + cappedPoolCritMult + specAscCritMultPct;
+
+  // View Distance (meters; 2.5m per overworld sight tile)
+  const VIEW_METERS_PER_TILE = 2.5;
+  const baseTileRadius = hero.archetype === 'rogue' || hero.archetype === 'warden' ? 8.2 : 7.2;
+  const viewBreakdown = computeHeroViewDistanceBreakdown(hero);
+  const viewDistanceBaseMeters = Math.round(baseTileRadius * VIEW_METERS_PER_TILE);
+  const viewDistanceMeters = Math.round(baseTileRadius * viewBreakdown.multiplier * VIEW_METERS_PER_TILE);
+  const viewDistanceBonusMeters = Math.max(0, viewDistanceMeters - viewDistanceBaseMeters);
+  const viewShrineBuffPct =
+    viewBreakdown.torchPct + viewBreakdown.potionPct + viewBreakdown.wayfarerShrinePct;
+  const viewBuckets = allocateProportionalDelta(viewDistanceBonusMeters, [
+    { key: 'gear', weight: viewBreakdown.gearPct },
+    { key: 'shrines_buffs', weight: viewShrineBuffPct },
+  ]);
+
+  // Resource source decomposition
+  const resourceBuckets: Partial<Record<HeroStatBreakdownSourceKey, number>> = {};
+  let resourceBaseVal = 0;
+  if (hero.archetype === 'blood_mage') {
+    resourceBaseVal = baseHpCore;
+    resourceBuckets.base = baseHpCore;
+    resourceBuckets.gear = gearHpFlat + hpPctBuckets.gear;
+    resourceBuckets.zodiac = zodiacFlat.hp;
+    resourceBuckets.class_lineage = specHpFlat + lineageHpGain + hpPctBuckets.class_lineage;
+    resourceBuckets.astral_web = hpPctBuckets.astral_web + glassCannonHpDelta;
+    resourceBuckets.stronghold = hpPctBuckets.stronghold;
+    resourceBuckets.pet = hpPctBuckets.pet;
+    resourceBuckets.shrines_buffs = hpPctBuckets.shrines_buffs;
+  } else if (hero.archetype === 'rogue') {
+    const tierCharges = Math.floor(Math.max(0, hero.tier - 1) / 3);
+    const hasXbow = isCrossbowWeapon(dualWieldInfo.mainHandTemplate);
+    const gearCharges =
+      Math.floor(gearResourceBonus / 55) +
+      dualWieldInfo.bowQuiverChargeBonus +
+      (hasXbow ? (hero.tier >= 5 ? 2 : 1) : 0);
+    const specCharges = specResBonus >= 4 ? 1 : 0;
+    const basePoolCharges = 5 + tierCharges;
+    resourceBaseVal = basePoolCharges;
+    const manaDelta = maxResource - rawMaxResource;
+    const manaPctAlloc = allocateProportionalDelta(
+      manaDelta,
+      SOURCE_ORDER.map((key) => ({ key, weight: pctPools.mana[key] }))
+    );
+    resourceBuckets.base = basePoolCharges;
+    resourceBuckets.gear = gearCharges + manaPctAlloc.gear;
+    resourceBuckets.class_lineage = specCharges + manaPctAlloc.class_lineage;
+    resourceBuckets.astral_web = manaPctAlloc.astral_web;
+  } else {
+    const baseStatsOnly = {
+      maxHp: baseHpCore,
+      atk: baseAtkCore,
+      mag: baseMagCore,
+      def: baseDefCore,
+      spd: baseSpdCore,
+    };
+    const baseResOnly = computeHeroMaxResourceFromComputed(
+      hero,
+      baseStatsOnly,
+      0,
+      0,
+      {
+        ...dualWieldInfo,
+        isBowPairedWithQuiver: false,
+        bowQuiverChargeBonus: 0,
+      }
+    );
+    resourceBaseVal = baseResOnly;
+    const nonBaseRawDelta = Math.max(0, rawMaxResource - baseResOnly);
+    const bowQuiverFlatBonus = dualWieldInfo.isBowPairedWithQuiver
+      ? 10 + dualWieldInfo.bowQuiverChargeBonus * 6
+      : 0;
+    const gearResWeight =
+      Math.max(0, gearResourceBonus) +
+      bowQuiverFlatBonus +
+      Math.max(0, gearMagFlat * 0.35 + gearAtkFlat * 0.2 + gearDefFlat * 0.25 + gearSpdFlat * 0.3);
+    const classResWeight =
+      Math.max(0, specResBonus) +
+      Math.max(
+        0,
+        lineageMagGain * 0.35 +
+          lineageAtkGain * 0.2 +
+          lineageDefGain * 0.25 +
+          lineageSpdGain * 0.3 +
+          specMagFlat * 0.3 +
+          specSpdFlat * 0.3
+      );
+    const zodiacResWeight = Math.max(
+      0,
+      zodiacFlat.mag * 0.35 + zodiacFlat.atk * 0.2 + zodiacFlat.def * 0.25 + zodiacFlat.spd * 0.3
+    );
+    const rawAlloc = allocateProportionalDelta(nonBaseRawDelta, [
+      { key: 'gear', weight: gearResWeight },
+      { key: 'zodiac', weight: zodiacResWeight },
+      { key: 'class_lineage', weight: classResWeight },
+      { key: 'astral_web', weight: Math.max(0, (pctPools.mag.astral_web + pctPools.spd.astral_web) * 2) },
+      { key: 'stronghold', weight: Math.max(0, strongholdHpWeight(pctPools)) },
+      { key: 'pet', weight: Math.max(0, (pctPools.atk.pet + pctPools.mag.pet + pctPools.def.pet + pctPools.spd.pet) * 2) },
+      { key: 'shrines_buffs', weight: Math.max(0, (pctPools.atk.shrines_buffs + pctPools.mag.shrines_buffs + pctPools.def.shrines_buffs + pctPools.spd.shrines_buffs) * 2) },
+    ]);
+    const manaPctAlloc = allocateProportionalDelta(
+      maxResource - rawMaxResource,
+      SOURCE_ORDER.map((key) => ({ key, weight: pctPools.mana[key] }))
+    );
+    resourceBuckets.base = baseResOnly;
+    resourceBuckets.gear = rawAlloc.gear + manaPctAlloc.gear;
+    resourceBuckets.zodiac = rawAlloc.zodiac + manaPctAlloc.zodiac;
+    resourceBuckets.class_lineage = rawAlloc.class_lineage + manaPctAlloc.class_lineage;
+    resourceBuckets.astral_web = rawAlloc.astral_web + manaPctAlloc.astral_web;
+    resourceBuckets.stronghold = rawAlloc.stronghold + manaPctAlloc.stronghold;
+    resourceBuckets.pet = rawAlloc.pet + manaPctAlloc.pet;
+    resourceBuckets.shrines_buffs = rawAlloc.shrines_buffs + manaPctAlloc.shrines_buffs;
+  }
+
+  // Ward buckets
+  const wardBuckets: Partial<Record<HeroStatBreakdownSourceKey, number>> = {};
+  if (!isBerserkerNoWard) {
+    wardBuckets.base = 0;
+    wardBuckets.gear =
+      gearWardFlat +
+      (wardBaselineState.owner === 'gear' ? wardBaselineAdded : 0) +
+      wardPctBuckets.gear;
+    wardBuckets.class_lineage =
+      specWardFlat +
+      (wardBaselineState.owner === 'class_lineage' ? wardBaselineAdded : 0) +
+      wardPctBuckets.class_lineage;
+    wardBuckets.astral_web =
+      (wardBaselineState.owner === 'astral_web' ? wardBaselineAdded : 0) +
+      wardPctBuckets.astral_web +
+      glassCannonWardBonus;
+    wardBuckets.stronghold =
+      (wardBaselineState.owner === 'stronghold' ? wardBaselineAdded : 0) + wardPctBuckets.stronghold;
+    wardBuckets.shrines_buffs =
+      (wardBaselineState.owner === 'shrines_buffs' ? wardBaselineAdded : 0) + wardPctBuckets.shrines_buffs;
+  }
+
+  const rows: Record<HeroStatLedgerKey, HeroStatLedgerEntry> = {
+    hp: buildLedgerEntry(
+      boosted.maxHp,
+      baseHpCore,
+      {
+        base: baseHpCore,
+        gear: gearHpFlat + hpPctBuckets.gear,
+        zodiac: zodiacFlat.hp,
+        class_lineage: specHpFlat + lineageHpGain + hpPctBuckets.class_lineage,
+        astral_web: hpPctBuckets.astral_web + glassCannonHpDelta,
+        stronghold: hpPctBuckets.stronghold,
+        pet: hpPctBuckets.pet,
+        shrines_buffs: hpPctBuckets.shrines_buffs,
+      },
+      undefined,
+      constellationBonuses.hasGlassAstralCannon
+        ? 'Glass Astral Cannon locks Max HP at 1 and converts 35% of sacrificed HP into Max Ward.'
+        : preLineageHp === 0
+          ? undefined
+          : undefined
+    ),
+    resource: buildLedgerEntry(maxResource, resourceBaseVal, resourceBuckets),
+    ward: buildLedgerEntry(
+      ward,
+      0,
+      isBerserkerNoWard ? { base: 0 } : wardBuckets,
+      undefined,
+      isBerserkerNoWard
+        ? 'Berserker Warrior Ascension forbids protective Ward in exchange for +18% ATK and Frenzy Cleaves.'
+        : undefined
+    ),
+    atk: buildLedgerEntry(boosted.atk, baseAtkCore, {
+      base: baseAtkCore,
+      gear: gearAtkFlat + atkPctBuckets.gear,
+      zodiac: zodiacFlat.atk,
+      class_lineage:
+        specAtkFlat + lineageAtkGain + atkPctBuckets.class_lineage + dreadnoughtDefToAtkBonus,
+      astral_web: atkPctBuckets.astral_web,
+      stronghold: atkPctBuckets.stronghold,
+      pet: atkPctBuckets.pet,
+      shrines_buffs: atkPctBuckets.shrines_buffs,
+    }),
+    def: buildLedgerEntry(boosted.def, baseDefCore, {
+      base: baseDefCore,
+      gear: gearDefFlat + defPctBuckets.gear,
+      zodiac: zodiacFlat.def,
+      class_lineage: specDefFlat + lineageDefGain + defPctBuckets.class_lineage,
+      astral_web: defPctBuckets.astral_web + ironcladDefBonus,
+      stronghold: defPctBuckets.stronghold,
+      pet: defPctBuckets.pet,
+      shrines_buffs: defPctBuckets.shrines_buffs,
+    }),
+    mag: buildLedgerEntry(boosted.mag, baseMagCore, {
+      base: baseMagCore,
+      gear: gearMagFlat + magPctBuckets.gear,
+      zodiac: zodiacFlat.mag,
+      class_lineage: specMagFlat + lineageMagGain + magPctBuckets.class_lineage,
+      astral_web: magPctBuckets.astral_web,
+      stronghold: magPctBuckets.stronghold,
+      pet: magPctBuckets.pet,
+      shrines_buffs: magPctBuckets.shrines_buffs,
+    }),
+    res: buildLedgerEntry(
+      finalRes,
+      0,
+      {
+        base: 0,
+        gear: gearResFlat,
+        zodiac: zodiacFlat.res,
+        class_lineage: specResBonus + dreadnoughtResBonus,
+        astral_web: constellationBonuses.statusResistAdd,
+        shrines_buffs: realmShrineBonuses.resPct,
+      },
+      undefined,
+      res > MAX_DAMAGE_MITIGATION_CAP_PCT
+        ? `Uncapped total ${res}% (capped at ${MAX_DAMAGE_MITIGATION_CAP_PCT}% maximum Damage Mitigation).`
+        : dreadnoughtShieldResToWardPct > 0
+          ? `Dreadnought Shield Posture grants +${dreadnoughtResBonus}% RES and converts 25% of Shield RES into +${dreadnoughtShieldResToWardPct}% Ward strength.`
+          : undefined
+    ),
+    spd: buildLedgerEntry(boosted.spd, baseSpdCore, {
+      base: baseSpdCore,
+      gear: gearSpdFlat + spdPctBuckets.gear,
+      zodiac: zodiacFlat.spd,
+      class_lineage: specSpdFlat + lineageSpdGain + spdPctBuckets.class_lineage,
+      astral_web: spdPctBuckets.astral_web,
+      stronghold: spdPctBuckets.stronghold,
+      pet: spdPctBuckets.pet,
+      shrines_buffs: spdPctBuckets.shrines_buffs,
+    }),
+    stancePoise: buildLedgerEntry(stancePoise, 100, {
+      base: 100,
+      gear: poiseGear,
+      class_lineage: poiseClassSpec,
+      astral_web: poiseAstralWeb,
+      shrines_buffs: poiseShrines,
+    }),
+    crit: buildLedgerEntry(
+      boosted.crit,
+      baseCritCore,
+      {
+        base: baseCritCore,
+        gear: gearCritFlat + critAdds.gear,
+        class_lineage: specCritFlat + lineageCritGain + critAdds.class_lineage,
+        astral_web: critAdds.astral_web,
+        stronghold: critAdds.stronghold,
+        pet: critAdds.pet,
+        shrines_buffs: critAdds.shrines_buffs,
+      },
+      undefined,
+      ascId === 'rogue_crimson_duelist'
+        ? 'Crimson Duelist allows Crit Chance above 100% (up to 145%) so excess Crit triggers guaranteed 75% Double-Strikes.'
+        : preLineageCrit + critAddTotal > 95
+          ? 'Capped at 95% maximum Critical Hit Chance.'
+          : undefined
+    ),
+    critMult: buildLedgerEntry(
+      critMultiplierPct,
+      baseCritMultPct,
+      {
+        base: baseCritMultPct,
+        gear: poolCritBuckets.gear,
+        class_lineage: specAscCritMultPct,
+        astral_web: poolCritBuckets.astral_web,
+        shrines_buffs: poolCritBuckets.shrines_buffs,
+      },
+      {
+        base: `${BASE_CRIT_MULTIPLIER_PCT}% Base + ${baseClassLevelCrit.cappedPct}% Class/Lv (${
+          baseClassLevelCrit.isCapped
+            ? `Capped at +${MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT}% max · uncapped +${baseClassLevelCrit.uncappedPct}%`
+            : `Max +${MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT}% cap`
+        })`,
+      },
+      baseClassLevelCrit.isCapped
+        ? `Base Class & Level Crit Multiplier bonus is capped at +${MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT}% (160% base max). Additional bonuses come from Gear/Affixes, Astral Web, Stronghold, Shrines, Pets & Ascensions.`
+        : `Base Class & Level Crit Multiplier bonus scales up to a strict +${MAX_BASE_CLASS_LEVEL_CRIT_MULT_BONUS_PCT}% cap (160% base max); bonuses beyond +10% come from Gear/Affixes, Astral Web, Stronghold, Shrines, Pets & Ascensions.`
+    ),
+    viewDistance: buildLedgerEntry(viewDistanceMeters, viewDistanceBaseMeters, {
+      base: viewDistanceBaseMeters,
+      gear: viewBuckets.gear,
+      shrines_buffs: viewBuckets.shrines_buffs,
+    }),
   };
+
+  void preLineageAtk;
+  void preLineageMag;
+  void preLineageDef;
+  void preLineageSpd;
+
+  return {
+    totals: {
+      ...boosted,
+      ward,
+      res: finalRes,
+      maxResource,
+      gearResourceBonus,
+      viewDistanceBonusPct: viewBreakdown.totalPct,
+      critMultiplierPct,
+      baseClassLevelCritMultBonusPct: baseClassLevelCrit.cappedPct,
+      baseClassLevelCritMultUncappedPct: baseClassLevelCrit.uncappedPct,
+      hybridCappedMythicItems,
+      stancePoise,
+      guardMitigationPct,
+      staggerResistPct,
+      viewDistanceMeters,
+      viewDistanceBaseMeters,
+      viewDistanceBonusMeters,
+      isBerserkerNoWard,
+      hasGlassAstralCannon: Boolean(constellationBonuses.hasGlassAstralCannon),
+      baseProficiencyPct: 25,
+      maxDamageMitigationPct: MAX_DAMAGE_MITIGATION_CAP_PCT,
+      wardMitigationStrengthPct,
+      zodiacFlat,
+    },
+    rows,
+  };
+}
+
+function strongholdHpWeight(
+  pools: Record<
+    'hp' | 'atk' | 'mag' | 'def' | 'spd' | 'ward' | 'mana',
+    Record<HeroStatBreakdownSourceKey, number>
+  >
+): number {
+  return (pools.hp.stronghold + pools.ward.stronghold) * 1.5;
+}
+
+export function computeHeroTotalStats(
+  hero: HeroBuildState,
+  forgeExtras?: LocalForgeEndgameSave | null
+): HeroComputedTotalStats {
+  return computeHeroStatBreakdown(hero, forgeExtras).totals;
 }
 
 function computeHeroMaxResourceFromComputed(

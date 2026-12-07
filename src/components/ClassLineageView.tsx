@@ -91,7 +91,7 @@ const BRACKET_ORDER: SpecialisationBracket[] = ['T1', 'T3', 'T5', 'T7', 'T9'];
 
 const ARCH_SHORT_LABELS: Record<ArchetypeId, string> = {
   warrior: 'Warrior',
-  mage: 'Mage',
+  mage: 'Omnimancer',
   rogue: 'Rogue',
   warden: 'Warden',
   shadowmancer: 'Shadowmancer',
@@ -860,7 +860,7 @@ export const ClassLineageView = memo(function ClassLineageView({
                 [
                   { id: 'all', label: 'All' },
                   { id: 'warrior', label: 'Warrior' },
-                  { id: 'mage', label: 'Mage' },
+                  { id: 'mage', label: 'Omnimancer' },
                   { id: 'rogue', label: 'Rogue' },
                   { id: 'warden', label: 'Warden' },
                   { id: 'shadowmancer', label: 'Shadowmancer' },

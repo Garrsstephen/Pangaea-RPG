@@ -134,6 +134,9 @@ export type BaseSpriteKey =
   | 'aegis_of_knossos'
   | 'taweret_hippo_goddess'
   | 'death_fourth_horseman'
+  | 'famine_horse_rider'
+  | 'war_horse_rider'
+  | 'conquest_horse_rider'
   | 'hades_raid_boss'
   | 'raid_beelzebub'
   // Expanded Regional Lore, Myth & Historical Warrior Sprites
@@ -386,6 +389,11 @@ export type BaseSpriteKey =
   | 'item_adv_sanguine_scythe'
   | 'item_leg_stygian_scythe'
   | 'item_orn_harbinger_scythe'
+  | 'item_std_lapis_wand'
+  | 'item_adv_astral_wand'
+  | 'item_leg_amethyst_wand'
+  | 'item_orn_solar_wand'
+  | 'item_mythic_omnimancer_wand'
   // British/Sussex Raid Bosses & Minions (24x24)
   | 'raid_knucker_lyminster'
   | 'raid_wilmington_longman'
@@ -457,7 +465,12 @@ type Base24SpriteKey = Exclude<
 >;
 
 const NPC_QUEST_GIVER_SPRITES_24: Record<
-  'taweret_hippo_goddess' | 'death_fourth_horseman' | 'hades_raid_boss',
+  | 'taweret_hippo_goddess'
+  | 'death_fourth_horseman'
+  | 'famine_horse_rider'
+  | 'war_horse_rider'
+  | 'conquest_horse_rider'
+  | 'hades_raid_boss',
   SpriteDef
 > = {
   // Taweret, Hippo Goddess of Rebirth: Rounded hippo snout & ears facing right, golden horned solar crown, lapis-gold dress, left solar sistrum & Ankh staff
@@ -537,6 +550,128 @@ const NPC_QUEST_GIVER_SPRITES_24: Record<
       '........OSSSS.SSSSO..OTO',
       '........OOOOO.OOOOO..OGO',
       '.....................OOO',
+      '........................',
+      '........................',
+      '........................',
+    ],
+  },
+  // Famine, Horseman of the Withered Scales: Hooded rider mounted on a dark-armored pale steed with golden scales & blight scythe
+  famine_horse_rider: {
+    palette: {
+      O: '#090D16',
+      D: '#1A1F2C',
+      K: '#31394D',
+      B: '#D8CFC0',
+      W: '#F1ECE1',
+      S: '#8C857B',
+      G: '#D4A24C',
+      Y: '#FDE68A',
+      E: '#34D399',
+      T: '#5C3A21',
+    },
+    rows: [
+      '........OOOOO....OOOOO..',
+      '.......ODKKKDO..OWWSSSO.',
+      '......ODDDDDDO.OWO..OTO.',
+      '......ODKOPPDO......OTO.',
+      '......ODDOEEOO..OO..OTO.',
+      '.....OODDDDDDOOGYYGOOTO.',
+      '....ODDDDDDDDOO.OG..OTO.',
+      '....ODKDDDDDKDO.OG..OTO.',
+      '....ODDDDDDDDDOOOGOOOTO.',
+      '...OOOBBBBBBBBOOOOO.OTO.',
+      '..OBWWBBBBBBBBWBO...OTO.',
+      '.OBWWOBBBBBBBBWWBO..OTO.',
+      '.OBBBOODDDDDDDBBBO..OTO.',
+      '..OO.OBBBBBBBBBBO...OTO.',
+      '.....OBBSSSSSSBBBO..OTO.',
+      '.....OBBO....OBBBO..OTO.',
+      '.....OBO..OO..OBO...OTO.',
+      '....OBO..OBBO..OBO..OTO.',
+      '....OSO..OSSO..OSO..OGO.',
+      '....OOO..OOOO..OOO..OOO.',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+    ],
+  },
+  // War, 1st Horseman of the Apocalypse: Horned crimson-armored colossus with skull pauldrons & blazing flame greatsword
+  war_horse_rider: {
+    palette: {
+      O: '#090D16',
+      R: '#991B1B',
+      C: '#DC2626',
+      K: '#3B0F14',
+      B: '#E5DCCB',
+      F: '#F97316',
+      Y: '#FDE047',
+      S: '#64748B',
+      D: '#1E293B',
+    },
+    rows: [
+      '.......OO....OO.........',
+      '......OFOO..OOFO........',
+      '......O.OORROO.O........',
+      '.......OORCCROO.........',
+      '.....FFOOROKROOFF.......',
+      '....OFBOORCCROOBFO......',
+      '...OOBBOORCCROOBBOO.....',
+      '...ORRCROCRRCROCRRO.....',
+      '..OORCCROOOBOOORCCRO....',
+      '..OORKROODBBDOOORKROO...',
+      '..OYFOOORCCCCROOORCCO...',
+      '.OYFSO.ORCKKCRO..ORCRO..',
+      '.OFSDO.ORRKKRRO..ORKRRO.',
+      'OFSDO..OBBOOBBO...OKRRO.',
+      'OFDO...ORROORRO...OKKRO.',
+      'ODO....ORCOORCO....OKRO.',
+      'OO.....ORKOORKO.....OO..',
+      '.......ORROORRO.........',
+      '......OORROORROO........',
+      '......OOOO..OOOO........',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+    ],
+  },
+  // Conquest, Horseman of the Gilded Crown: Crowned jade-and-gold mounted rider wielding white crown banner lance & glowing bow
+  conquest_horse_rider: {
+    palette: {
+      O: '#090D16',
+      W: '#F1F5F9',
+      S: '#CBD5E1',
+      G: '#D4A24C',
+      Y: '#FDE68A',
+      T: '#0F766E',
+      E: '#2DD4BF',
+      C: '#67E8F9',
+      B: '#E7E0D0',
+      D: '#475569',
+    },
+    rows: [
+      '.OO...OOOOOOO...........',
+      '..OO.OWWWWWWWO..........',
+      '...OOWWTTWTTWWO.........',
+      '....OOWWTTTWWO.O.O.O....',
+      '.....OOWWWWWOO.OGGGO....',
+      '......OOWOO....OGOGO....',
+      '.......OOWO...OOGTGOO...',
+      '..OO....OOWO..OGTTTGGO..',
+      '.OBBO...OOGOOOGTGGGGTOO.',
+      'OBBGBO..OOGTGGTTTTTGGOO.',
+      'OBDGBBO.OGTTTTTTTGGTTCO.',
+      '.OOBBGGOOGTTTTTTGGCCEYO.',
+      '..OOBBBBGGTTTTTGGO..OYO.',
+      '..OBWWBBBTTTTTTGO...OO..',
+      '.OBWOBBBOOTTTTTOO.......',
+      '.OBO..OBO.OOBBBO........',
+      '..O...OBO..OBBO.........',
+      '......ODO..OBO..........',
+      '......OOO..ODO..........',
+      '...........OOO..........',
+      '........................',
       '........................',
       '........................',
       '........................',
@@ -2061,7 +2196,7 @@ const BASE_PIXEL_SPRITES_RAW: Record<BaseSpriteKey, SpriteDef> = {
     ],
   },
   item_basic_cedar_wand: {
-    palette: { O: '#14110F', W: '#8A5A36', L: '#B57B4C', C: '#D98A4E', G: '#FDE047' },
+    palette: { O: '#090D16', W: '#8A5A36', L: '#B57B4C', C: '#D98A4E', G: '#FDE047' },
     rows: [
       '..........OOOO..',
       '.........OCGGCO.',
@@ -3001,6 +3136,111 @@ const BASE_PIXEL_SPRITES_RAW: Record<BaseSpriteKey, SpriteDef> = {
       '.OWWO...........',
       '.OOO............',
       '................',
+      '................',
+      '................',
+    ],
+  },
+  item_std_lapis_wand: {
+    palette: { O: '#090D16', W: '#1E3A5F', L: '#3B82F6', C: '#34D399', G: '#A7F3D0', M: '#D4A24C' },
+    rows: [
+      '..........OOOO..',
+      '.........OCGGCO.',
+      '........OCGCLCO.',
+      '........OMCCMO..',
+      '.........OMMO...',
+      '........OWLO....',
+      '.......OWLO.....',
+      '......OWLO......',
+      '.....OWLO.......',
+      '....OWLO........',
+      '...OWLO.........',
+      '..OMMO..........',
+      '.OWWO...........',
+      '.OOO............',
+      '................',
+      '................',
+    ],
+  },
+  item_adv_astral_wand: {
+    palette: { O: '#090D16', W: '#1E293B', L: '#60A5FA', C: '#38BDF8', G: '#E0F2FE', M: '#CBD5E1' },
+    rows: [
+      '.........OO.OO..',
+      '........OMOGOMO.',
+      '........OCGGCO..',
+      '........OMCCMO..',
+      '.........OMMO...',
+      '........OWLO....',
+      '.......OWLO.....',
+      '......OMLO......',
+      '.....OWLO.......',
+      '....OWLO........',
+      '...OWLO.........',
+      '..OMMO..........',
+      '.OWMO...........',
+      '.OOO............',
+      '................',
+      '................',
+    ],
+  },
+  item_leg_amethyst_wand: {
+    palette: { O: '#090D16', W: '#3B0764', L: '#A855F7', C: '#C084FC', G: '#F5D0FE', M: '#FBBF24' },
+    rows: [
+      '.........OOOOO..',
+      '........OMGGMO..',
+      '.......OMCGCMO..',
+      '........OMCCMO..',
+      '.........OMMO...',
+      '........OWLO....',
+      '.......OMLO.....',
+      '......OWLO......',
+      '.....OWLO.......',
+      '....OMLO........',
+      '...OWLO.........',
+      '..OMMO..........',
+      '.OMWO...........',
+      '.OOO............',
+      '................',
+      '................',
+    ],
+  },
+  item_orn_solar_wand: {
+    palette: { O: '#090D16', W: '#450A0A', L: '#EF4444', C: '#FB7185', G: '#FEF08A', M: '#F59E0B' },
+    rows: [
+      '........OO.OOO..',
+      '.......OMOGGGMO.',
+      '.......OMCGCCMO.',
+      '........OMCCMO..',
+      '.........OMMO...',
+      '........OWLO....',
+      '.......OMLO.....',
+      '......OWLO......',
+      '.....OMLO.......',
+      '....OWLO........',
+      '...OWLO.........',
+      '..OMMO..........',
+      '.OMGO...........',
+      '.OOO............',
+      '................',
+      '................',
+    ],
+  },
+  item_mythic_omnimancer_wand: {
+    palette: { O: '#090D16', W: '#181326', L: '#38BDF8', C: '#F59E0B', G: '#FEF08A', M: '#EAB308', E: '#34D399' },
+    rows: [
+      '........OOOOOO..',
+      '.......OMLGGEMO.',
+      '.......OMCECLMO.',
+      '........OMCCMO..',
+      '.........OMMO...',
+      '........OWLO....',
+      '.......OMEO.....',
+      '......OWLO......',
+      '.....OMCO.......',
+      '....OWLO........',
+      '...OMMO.........',
+      '..OMGO..........',
+      '.OMGO...........',
+      '.OOO............',
       '................',
       '................',
     ],

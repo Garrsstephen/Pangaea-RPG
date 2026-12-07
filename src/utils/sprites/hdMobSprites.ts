@@ -469,7 +469,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/lineage_redesigned_sheet_1796430642571.jpg',
+    url: '/src/assets/images/lineage_redesigned_sheet_1796430642571.webp',
     hasCaptions: false,
     cols: 3,
     rows: 3,
@@ -486,7 +486,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/specs_pack_a_sheet_1796430642059.jpg',
+    url: '/src/assets/images/specs_pack_a_sheet_1796430642059.webp',
     hasCaptions: false,
     cols: 4,
     rows: 3,
@@ -506,7 +506,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/specs_pack_b_sheet_1796430644649.jpg',
+    url: '/src/assets/images/specs_pack_b_sheet_1796430644649.webp',
     hasCaptions: false,
     cols: 3,
     rows: 3,
@@ -523,7 +523,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/specs_pack_c_sheet_1796430645326.jpg',
+    url: '/src/assets/images/specs_pack_c_sheet_1796430645326.webp',
     hasCaptions: false,
     cols: 3,
     rows: 3,
@@ -540,7 +540,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/asc_tier10_pack_a_1796596232619.jpg',
+    url: '/src/assets/images/asc_tier10_pack_a_1796596232619.webp',
     hasCaptions: false,
     cols: 3,
     rows: 2,
@@ -554,7 +554,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/asc_tier10_pack_b_1796596233201.jpg',
+    url: '/src/assets/images/asc_tier10_pack_b_1796596233201.webp',
     hasCaptions: true,
     cols: 3,
     rows: 2,
@@ -568,7 +568,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/store_exclusive_skins_sheet_1796598504952.jpg',
+    url: '/src/assets/images/store_exclusive_skins_sheet_1796598504952.webp',
     hasCaptions: false,
     cols: 3,
     rows: 2,
@@ -582,7 +582,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/immortals_gods_a_sheet_1796430648601.jpg',
+    url: '/src/assets/images/immortals_gods_a_sheet_1796430648601.webp',
     hasCaptions: false,
     cols: 3,
     rows: 3,
@@ -599,7 +599,7 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/immortals_gods_b_sheet_1796590747379.jpg',
+    url: '/src/assets/images/immortals_gods_b_sheet_1796590747379.webp',
     hasCaptions: false,
     hasGridLines: true,
     cols: 3,
@@ -756,13 +756,22 @@ const WARDEN_DRUID_MORPH_SLOT_INDEX: Record<string, number> = {
 // (asc_tier10_pack_a, asc_tier10_pack_b, warden_druid_morphs_sheet, and dedicated hdHeroSprites entries).
 const ASCENSION_HD_VARIANTS = new Map<string, HdVariantSeed>();
 
+const STANDALONE_HD_SPRITE_URLS: Readonly<Record<string, string>> = {
+  famine_horse_rider: '/assets/aistudio/Gemini_Generated_Image_4cxmt04cxmt04cxm_b93ffaf8.webp',
+  war_horse_rider: '/assets/aistudio/Gemini_Generated_Image_3lyjx03lyjx03lyj_75a9a959.webp',
+  immortal_war: '/assets/aistudio/Gemini_Generated_Image_3lyjx03lyjx03lyj_75a9a959.webp',
+  conquest_horse_rider: '/assets/aistudio/Gemini_Generated_Image_wse3qwse3qwse3qw_1ab912ca.webp',
+};
+
 const slicedSheetCache = new Map<string, HTMLCanvasElement[]>();
+const standaloneSpriteCache = new Map<string, HTMLCanvasElement>();
 const variantCanvasCache = new Map<string, HTMLCanvasElement>();
 const loadingSheetUrls = new Set<string>();
 const loadListeners = new Set<() => void>();
 
 export function isHdMobOrBossKey(key: string): boolean {
   const lookupKey = key === 'warrior' ? 'warrior_t1_conscript' : key;
+  if (lookupKey in STANDALONE_HD_SPRITE_URLS) return true;
   if (BASE_KEY_TO_SLOT.has(lookupKey)) return true;
   if (lookupKey in WARDEN_DRUID_MORPH_SLOT_INDEX) return true;
   const exp =
@@ -1597,8 +1606,236 @@ function getBaseCellCanvas(slotRef: SheetSlotRef): HTMLCanvasElement | null {
 
 const shadowmancerGreyCache = new Map<string, HTMLCanvasElement>();
 
+function isCheckerboardNeutralBg(r: number, g: number, b: number): boolean {
+  if (isLightNeutralBg(r, g, b)) return true;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const sat = max - min;
+  const mean = (r + g + b) / 3;
+  // Catch baked transparent-checkerboard light grey/white squares (including JPEG edge blend)
+  return mean >= 170 && min >= 158 && sat <= 26;
+}
+
+function processStandaloneSpriteCutout(img: HTMLImageElement): HTMLCanvasElement {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const total = w * h;
+
+  const work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  const ctx = work.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return work;
+
+  ctx.drawImage(img, 0, 0, w, h);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  // 1. Exterior 4-edge BFS flood-fill removing white/grey checkerboard backdrop
+  const isBg = new Uint8Array(total);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const trySeed = (idx: number) => {
+    if (visited[idx]) return;
+    visited[idx] = 1;
+    const p = idx * 4;
+    if (isCheckerboardNeutralBg(data[p], data[p + 1], data[p + 2])) {
+      isBg[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    trySeed(x);
+    trySeed((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    trySeed(y * w);
+    trySeed(y * w + (w - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0) trySeed(idx - 1);
+    if (x < w - 1) trySeed(idx + 1);
+    if (y > 0) trySeed(idx - w);
+    if (y < h - 1) trySeed(idx + w);
+  }
+
+  // 2. Remove enclosed checkerboard pockets (e.g. between horse legs, scythe shaft, scales)
+  const pocketVisited = new Uint8Array(total);
+  const pocketQueue = new Int32Array(total);
+  for (let i = 0; i < total; i++) {
+    if (isBg[i] || pocketVisited[i]) continue;
+    const p0 = i * 4;
+    if (!isCheckerboardNeutralBg(data[p0], data[p0 + 1], data[p0 + 2])) continue;
+
+    let pHead = 0;
+    let pTail = 0;
+    pocketVisited[i] = 1;
+    pocketQueue[pTail++] = i;
+
+    let pureWhiteCount = 0;
+    let midGreyCount = 0;
+    let pureNeutralCount = 0;
+    let checkerEdgeTransitions = 0;
+    let darkBorderContacts = 0;
+    let borderContacts = 0;
+
+    while (pHead < pTail) {
+      const cur = pocketQueue[pHead++];
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+      const cp = cur * 4;
+      const cr = data[cp];
+      const cg = data[cp + 1];
+      const cb = data[cp + 2];
+      const cMin = Math.min(cr, cg, cb);
+      const cMax = Math.max(cr, cg, cb);
+      const cSat = cMax - cMin;
+      const cMean = (cr + cg + cb) / 3;
+      if (cSat <= 10) pureNeutralCount++;
+      if (cMin >= 236 && cSat <= 12) pureWhiteCount++;
+      else if (cMean >= 176 && cMean <= 222 && cSat <= 12) midGreyCount++;
+
+      // Detect crisp neutral white <-> mid-grey checkerboard square transitions (not smooth painted cloth)
+      if (cSat <= 12) {
+        if (cx + 1 < w) {
+          const rp = (cur + 1) * 4;
+          const rSat = Math.max(data[rp], data[rp + 1], data[rp + 2]) - Math.min(data[rp], data[rp + 1], data[rp + 2]);
+          const rMean = (data[rp] + data[rp + 1] + data[rp + 2]) / 3;
+          if (rSat <= 12 && Math.abs(cMean - rMean) >= 24 && Math.min(cMean, rMean) >= 174) {
+            checkerEdgeTransitions++;
+          }
+        }
+        if (cy + 1 < h) {
+          const bp = (cur + w) * 4;
+          const bSat = Math.max(data[bp], data[bp + 1], data[bp + 2]) - Math.min(data[bp], data[bp + 1], data[bp + 2]);
+          const bMean = (data[bp] + data[bp + 1] + data[bp + 2]) / 3;
+          if (bSat <= 12 && Math.abs(cMean - bMean) >= 24 && Math.min(cMean, bMean) >= 174) {
+            checkerEdgeTransitions++;
+          }
+        }
+      }
+
+      const neighbors = [
+        cx > 0 ? cur - 1 : -1,
+        cx < w - 1 ? cur + 1 : -1,
+        cy > 0 ? cur - w : -1,
+        cy < h - 1 ? cur + w : -1,
+      ];
+      for (let nIdx = 0; nIdx < 4; nIdx++) {
+        const nb = neighbors[nIdx];
+        if (nb < 0 || isBg[nb] || pocketVisited[nb]) continue;
+        const np = nb * 4;
+        if (isCheckerboardNeutralBg(data[np], data[np + 1], data[np + 2])) {
+          pocketVisited[nb] = 1;
+          pocketQueue[pTail++] = nb;
+        } else {
+          borderContacts++;
+          const nMean = (data[np] + data[np + 1] + data[np + 2]) / 3;
+          if (nMean <= 112) darkBorderContacts++;
+        }
+      }
+    }
+
+    const neutralRatio = pTail > 0 ? pureNeutralCount / pTail : 0;
+    const looksLikeMultiSquareCheckerboard =
+      pTail >= 24 && pureWhiteCount >= 6 && midGreyCount >= 6 && checkerEdgeTransitions >= 10;
+    const looksLikeSmallSingleSquareHole =
+      pTail >= 16 &&
+      pTail <= 900 &&
+      neutralRatio >= 0.82 &&
+      borderContacts > 0 &&
+      darkBorderContacts / borderContacts >= 0.64;
+
+    if (looksLikeMultiSquareCheckerboard || looksLikeSmallSingleSquareHole) {
+      for (let k = 0; k < pTail; k++) {
+        isBg[pocketQueue[k]] = 1;
+      }
+    }
+  }
+
+  // 3. Strip anti-aliased light halo & snap strict 1-bit alpha
+  stripWhiteHaloAndSnapAlpha(data, w, h, isBg);
+
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let i = 0; i < total; i++) {
+    if (data[i * 4 + 3] >= 200) {
+      const x = i % w;
+      const y = (i - x) / w;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  if (maxX < minX || maxY < minY) return work;
+
+  const out = cropAndFinalizePixelSprite(work, minX, minY, maxX, maxY, 256, 0.04, {
+    alphaThreshold: 200,
+    outlineHex: '#090d16',
+    reinforceDarkOutline: true,
+    pruneStrayDust: true,
+  });
+  if (out !== work) {
+    disposeCanvas(work);
+  }
+  return out;
+}
+
+function getStandaloneSpriteCanvas(key: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return null;
+  }
+  const cached = standaloneSpriteCache.get(key);
+  if (cached) return cached;
+
+  const url = STANDALONE_HD_SPRITE_URLS[key];
+  if (!url) return null;
+
+  if (!loadingSheetUrls.has(url)) {
+    loadingSheetUrls.add(url);
+    enqueueImageLoad(
+      url,
+      (img) => {
+        try {
+          const processed = processStandaloneSpriteCutout(img);
+          for (const [aliasKey, aliasUrl] of Object.entries(STANDALONE_HD_SPRITE_URLS)) {
+            if (aliasUrl === url) {
+              standaloneSpriteCache.set(aliasKey, processed);
+            }
+          }
+        } catch {
+          // fallback cleanly to 24x24 pixel matrix sprite if canvas read fails
+        } finally {
+          loadingSheetUrls.delete(url);
+          notifyLoadListeners();
+        }
+      },
+      () => {
+        loadingSheetUrls.delete(url);
+      }
+    );
+  }
+  return null;
+}
+
 export function getHdMobOrBossCanvas(rawKey: string): HTMLCanvasElement | null {
   const key = rawKey === 'warrior' ? 'warrior_t1_conscript' : rawKey;
+  if (key in STANDALONE_HD_SPRITE_URLS) {
+    return getStandaloneSpriteCanvas(key);
+  }
   if (key in WARDEN_DRUID_MORPH_SLOT_INDEX) {
     return getDruidMorphCellCanvas(key);
   }
@@ -1678,6 +1915,10 @@ export function preloadCoreMobAndClassSheets(): void {
     'blood_mage_t7_sanguimancer',
     'summon_world_tree_stag',
     'ghost_spectral_knight',
+    'famine_horse_rider',
+    'war_horse_rider',
+    'immortal_war',
+    'conquest_horse_rider',
   ];
   for (const k of coreKeys) {
     getHdMobOrBossCanvas(k);

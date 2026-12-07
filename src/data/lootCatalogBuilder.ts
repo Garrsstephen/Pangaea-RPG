@@ -530,13 +530,13 @@ const BIOME_CRAFT_ORIGIN: Record<
 const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
   Weapon: {
     warrior: ['Cleaver', 'Axe', 'Khopesh', 'Broadspear', 'Greatsword', 'Halberd'],
-    mage: ['Staff', 'Scepter', 'Rod', 'Wand', 'Cane', 'Crook'],
+    mage: ['Wand', 'Staff', 'Scepter', 'Wand', 'Rod', 'Spellwand'],
     rogue: ['Bow', 'Recurve', 'Longbow', 'Warbow', 'Crossbow', 'Arbalest'],
-    warden: ['Crook', 'Glaive', 'Spear', 'Staff', 'Mace', 'Rod'],
-    shadowmancer: ['Wraithblade', 'Kris', 'Scythe', 'Athame', 'Fang', 'Dirk'],
+    warden: ['Crook', 'Glaive', 'Spear', 'Staff', 'Wand', 'Rod'],
+    shadowmancer: ['Wraithblade', 'Kris', 'Wand', 'Athame', 'Fang', 'Dirk'],
     monk: ['Quarterstaff', 'Bostaff', 'Quarterstaff', 'Staff', 'Baton', 'Cestus'],
     sword_dancer: ['Scimitar', 'Khopesh', 'Shamshir', 'Sabre', 'Tulwar', 'Runeblade'],
-    blood_mage: ['Scythe', 'Lancet', 'Athame', 'Scepter', 'Glaive', 'Bloodblade'],
+    blood_mage: ['Wand', 'Scythe', 'Athame', 'Scepter', 'Spellwand', 'Staff'],
   },
   'Off-Hand': {
     warrior: ['Buckler', 'Hoplon', 'Targe', 'Tower', 'Aegis', 'Shield'],
@@ -2447,9 +2447,17 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
       slot === 'Weapon' &&
       (lowerNoun.includes('crossbow') || lowerNoun.includes('arbalest') || lowerNoun.includes('ballista'));
     const isBow = slot === 'Weapon' && !isCrossbow && (lowerNoun.includes('bow') || lowerNoun === 'recurve');
+    const isWand = slot === 'Weapon' && lowerNoun.includes('wand');
     const isScythe = slot === 'Weapon' && lowerNoun.includes('scythe');
     const isQuiver = slot === 'Off-Hand' && lowerNoun.includes('quiver');
 
+    const WAND_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_basic_cedar_wand',
+      Standard: 'item_std_lapis_wand',
+      Advanced: 'item_adv_astral_wand',
+      Legendary: 'item_leg_amethyst_wand',
+      Ornate: 'item_orn_solar_wand',
+    };
     const BOW_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
       Basic: 'item_basic_hunter_bow',
       Standard: 'item_std_recurve_bow',
@@ -2479,15 +2487,17 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
       Ornate: 'item_orn_astral_quiver',
     };
 
-    const icon = isCrossbow
-      ? CROSSBOW_ICON_MAP[rarity]
-      : isBow
-        ? BOW_ICON_MAP[rarity]
-        : isScythe
-          ? SCYTHE_ICON_MAP[rarity]
-          : isQuiver
-            ? QUIVER_ICON_MAP[rarity]
-            : ICON_BY_SLOT_CLASS_RARITY[slot][cls][rarity];
+    const icon = isWand
+      ? WAND_ICON_MAP[rarity]
+      : isCrossbow
+        ? CROSSBOW_ICON_MAP[rarity]
+        : isBow
+          ? BOW_ICON_MAP[rarity]
+          : isScythe
+            ? SCYTHE_ICON_MAP[rarity]
+            : isQuiver
+              ? QUIVER_ICON_MAP[rarity]
+              : ICON_BY_SLOT_CLASS_RARITY[slot][cls][rarity];
     const templateId = `mob_${enemy.id}_${cls}_${variantIdx}_${slot.toLowerCase().replace('-', '')}_${idx}`;
 
     const elemTag = suffixMap[enemy.signatureSkill.element];
@@ -2500,37 +2510,71 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
     const safePrefix = prefix.toLowerCase() === lowerNoun ? adj : prefix;
     const itemName = `${safePrefix} ${noun}`;
 
-    const lore = isCrossbow
-      ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} 2H crossbow taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; fires DoT-reactive Bolts without needing a quiver.`
-      : isBow
-        ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} 1H bow taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; designed to pair with an Off-Hand quiver.`
-        : isQuiver
-          ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} Off-Hand quiver taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; empowers 1H Bow volleys.`
-          : `${enemy.isBoss ? 'Trophy' : 'Salvaged'} ${slot.toLowerCase()} taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; ${craft.smithingLore}.`;
+    const lore = isWand
+      ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} 1H wand taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; channels pure Magic while leaving your Off-Hand free for a Focus, Orb, or Tome.`
+      : isCrossbow
+        ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} 2H crossbow taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; fires DoT-reactive Bolts without needing a quiver.`
+        : isBow
+          ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} 1H bow taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; designed to pair with an Off-Hand quiver.`
+          : isQuiver
+            ? `${enemy.isBoss ? 'Trophy' : 'Salvaged'} Off-Hand quiver taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; empowers 1H Bow volleys.`
+            : `${enemy.isBoss ? 'Trophy' : 'Salvaged'} ${slot.toLowerCase()} taken from ${enemy.name} in ${BIOMES[enemy.biome].countryLabel}; ${craft.smithingLore}.`;
     const weaponHandedness: WeaponHandedness | undefined =
       slot === 'Weapon'
-        ? isCrossbow || TWO_HANDED_WEAPON_NOUNS.has(noun)
-          ? 'two_handed'
-          : 'one_handed'
+        ? isWand
+          ? 'one_handed'
+          : isCrossbow || TWO_HANDED_WEAPON_NOUNS.has(noun)
+            ? 'two_handed'
+            : 'one_handed'
         : undefined;
     const isQuarterstaff =
       slot === 'Weapon' &&
       (lowerNoun.includes('quarterstaff') || lowerNoun.includes('bostaff'));
-    const weaponType = isQuarterstaff
-      ? ('quarterstaff' as const)
-      : isCrossbow
-        ? ('crossbow' as const)
-        : isBow
-          ? ('bow' as const)
-          : isQuiver
-            ? ('quiver' as const)
-            : undefined;
-    const allowedClasses: ArchetypeId[] =
-      isBow || isQuiver
-        ? Array.from(new Set<ArchetypeId>([cls, 'rogue', 'warrior', 'warden', 'sword_dancer']))
+    const weaponType = isWand
+      ? ('wand' as const)
+      : isQuarterstaff
+        ? ('quarterstaff' as const)
         : isCrossbow
-          ? Array.from(new Set<ArchetypeId>([cls, 'rogue', 'warrior', 'warden', 'sword_dancer', 'shadowmancer']))
-          : [cls];
+          ? ('crossbow' as const)
+          : isBow
+            ? ('bow' as const)
+            : isQuiver
+              ? ('quiver' as const)
+              : undefined;
+    const allowedClasses: ArchetypeId[] =
+      isWand
+        ? Array.from(new Set<ArchetypeId>([cls, 'mage', 'blood_mage', 'shadowmancer', 'warden']))
+        : isBow || isQuiver
+          ? Array.from(new Set<ArchetypeId>([cls, 'rogue', 'warrior', 'warden', 'sword_dancer']))
+          : isCrossbow
+            ? Array.from(new Set<ArchetypeId>([cls, 'rogue', 'warrior', 'warden', 'sword_dancer', 'shadowmancer']))
+            : [cls];
+
+    const rawBaseStats = makeSlotStats(slot, cls, rarity, classSeq + variantIdx, weaponHandedness);
+    const isCasterStaffOrWandNoun =
+      slot === 'Weapon' &&
+      !isQuarterstaff &&
+      (isWand || /\b(staff|greatstaff|stave|rod|scepter|cane|crook)\b/.test(lowerNoun));
+    const isPhysicalWeaponNoun =
+      slot === 'Weapon' &&
+      (isBow ||
+        isCrossbow ||
+        /\b(sword|shortsword|longsword|greatsword|scimitar|khopesh|kopis|sabre|saber|tulwar|shotel|shamshir|falchion|katana|rapier|claymore|estoc|blade|blades|runeblade|wraithblade|bloodblade|dagger|dirk|kris|kukri|athame|fang|stiletto|knife|lancet)\b/.test(
+          lowerNoun
+        ));
+    const isolatedBaseStats: LootStatTemplate = isCasterStaffOrWandNoun
+      ? {
+          ...rawBaseStats,
+          atk: 0,
+          mag: Math.max(1, rawBaseStats.mag + Math.round(rawBaseStats.atk * 0.35)),
+        }
+      : isPhysicalWeaponNoun
+        ? {
+            ...rawBaseStats,
+            atk: Math.max(1, rawBaseStats.atk + Math.round(rawBaseStats.mag * 0.35)),
+            mag: 0,
+          }
+        : rawBaseStats;
 
     pool.push({
       templateId,
@@ -2542,7 +2586,7 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
       allowedClasses,
       icon,
       lore,
-      baseStats: makeSlotStats(slot, cls, rarity, classSeq + variantIdx, weaponHandedness),
+      baseStats: isolatedBaseStats,
       biome: enemy.biome,
       sourceEnemyIds: [enemy.id],
     });

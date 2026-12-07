@@ -61,7 +61,7 @@ interface NormalizedSpecialSkin {
 
 const LINEAGE_TABS: { id: ArchetypeId; label: string }[] = [
   { id: 'warrior', label: 'Warrior' },
-  { id: 'mage', label: 'Mage' },
+  { id: 'mage', label: 'Omnimancer' },
   { id: 'rogue', label: 'Rogue' },
   { id: 'warden', label: 'Warden' },
   { id: 'shadowmancer', label: 'Shadowmancer' },

@@ -42,9 +42,12 @@ import {
   resolveItemAffixes,
 } from '../data/affixCraftingData';
 import {
+  MYTHIC_HYBRID_DAMAGE_CAP_PCT,
   RARITY_CONFIG,
   computeHeroTotalStats,
+  getItemWeaponStatPolicy,
   getLootRarityDisplay,
+  getWeaponSubtypeLabel,
   resolveLootInstanceTemplate,
 } from '../data/lootData';
 import { ASTRAL_SPIRE_COORDS } from '../data/explorationGauntletData';
@@ -307,6 +310,7 @@ export function PaleBastionModal({
   onRespecAscension,
   onToggleItemAffixLock,
   onCraftItemAffixes,
+  onOpenEncyclopaedia,
 }: {
   isOpen: boolean;
   initialTab?: 'stronghold' | 'crafting' | 'pale_altar';
@@ -319,6 +323,7 @@ export function PaleBastionModal({
   onRespecAscension?: (targetAscId: ClassAscensionId) => void;
   onToggleItemAffixLock?: (instanceId: string, affixId: string) => void;
   onCraftItemAffixes?: (instanceId: string, action: CraftingActionKind) => void;
+  onOpenEncyclopaedia?: (articleId: string) => void;
 }) {
   const bastionTab = initialTab;
   const [selectedCraftInstanceId, setSelectedCraftInstanceId] = useState<string | null>(null);
@@ -396,9 +401,9 @@ export function PaleBastionModal({
             closeLabel: 'Close Runic Affix Crafting Forge',
           }
         : {
-            eyebrow: 'Pale Bastion · West Sanctum Building (6, 6)',
+            eyebrow: 'Pale Bastion · South-West Hall (5, 14)',
             title: 'Stronghold Wings Hall — Crucible, Trophies & Vaults',
-            imgUrl: getHdEnvDataUrl('bastion_gothic_wing'),
+            imgUrl: getHdEnvDataUrl('bastion_stronghold_hall'),
             closeLabel: 'Close Stronghold Wings Hall',
           };
 
@@ -411,7 +416,8 @@ export function PaleBastionModal({
               <img
                 src={buildingMeta.imgUrl}
                 alt={buildingMeta.title}
-                className="w-12 h-12 rounded-xl border border-[#E6DC96]/40 bg-[#0B0E14] object-contain p-0.5 shrink-0"
+                style={{ imageRendering: 'pixelated' }}
+                className="w-12 h-12 rounded-xl border border-[#E6DC96]/40 bg-[#0B0E14] object-contain p-0.5 shrink-0 pixelated"
               />
             ) : (
               <PaleBastionSvg64 className="w-12 h-12 shrink-0" />
@@ -425,14 +431,34 @@ export function PaleBastionModal({
               </h2>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={buildingMeta.closeLabel}
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-[#E6DC96] cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenEncyclopaedia(
+                    bastionTab === 'crafting'
+                      ? 'runic_affix_forge'
+                      : bastionTab === 'pale_altar'
+                        ? 'endgame_ascensions'
+                        : 'pale_bastion_wings'
+                  )
+                }
+                title="Open Encyclopedia entry for this Pale Bastion facility"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/50 text-[11px] font-mono font-bold text-sky-200 cursor-pointer shrink-0"
+              >
+                ? Wiki
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={buildingMeta.closeLabel}
+              className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-[#E6DC96] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Dedicated Standalone Building Resource Strip (Walk between Bastion buildings to access each sanctum) */}
@@ -690,6 +716,7 @@ export function PaleBastionModal({
               const activeAffixes = activeEntry
                 ? resolveItemAffixes(activeEntry.inst, activeEntry.tpl, hero.tier)
                 : [];
+              const craftPolicy = activeEntry ? getItemWeaponStatPolicy(activeEntry.tpl) : null;
               const activeRarity = activeEntry
                 ? activeEntry.inst.rarity ?? activeEntry.tpl.rarity
                 : 'Basic';
@@ -753,7 +780,8 @@ export function PaleBastionModal({
                                   {tpl.name}
                                 </p>
                                 <p className="text-[10px] font-mono text-slate-400 truncate">
-                                  {inst.rarity ?? tpl.rarity} · {tpl.slot}
+                                  {inst.rarity ?? tpl.rarity} ·{' '}
+                                  {tpl.slot === 'Weapon' ? getWeaponSubtypeLabel(tpl) : tpl.slot}
                                   {isEq ? ' · Equipped' : ''}
                                 </p>
                               </div>
@@ -773,11 +801,26 @@ export function PaleBastionModal({
                                   {activeEntry.tpl.name}
                                 </p>
                                 <p className="text-[10px] font-mono text-slate-300">
-                                  {activeRarity} · Slots: {prefixCount}/{limits.maxPrefixes} Prefixes · {suffixCount}/{limits.maxSuffixes} Suffixes
+                                  {activeRarity} ·{' '}
+                                  {activeEntry.tpl.slot === 'Weapon'
+                                    ? getWeaponSubtypeLabel(activeEntry.tpl)
+                                    : activeEntry.tpl.slot}{' '}
+                                  · Slots: {prefixCount}/{limits.maxPrefixes} Prefixes · {suffixCount}/{limits.maxSuffixes} Suffixes
                                 </p>
                               </div>
                             </div>
                           </div>
+                          {craftPolicy && (
+                            <p
+                              className={`text-[10.5px] font-mono leading-snug ${
+                                craftPolicy.isHybridCapped ? 'text-amber-300' : 'text-sky-300'
+                              }`}
+                            >
+                              {craftPolicy.isHybridCapped
+                                ? `Mythic Hybrid Cap (${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% Max): Combined Attack & Magic stats and prefixes on this item are capped at ${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% each.`
+                                : `${craftPolicy.subtypeLabel} Affix Isolation: ${craftPolicy.ruleSummary}`}
+                            </p>
+                          )}
 
                           <div className="space-y-1.5">
                             {activeAffixes.map((afx) => (

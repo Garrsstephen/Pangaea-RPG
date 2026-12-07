@@ -208,7 +208,7 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/throne_wall_arch_hedge_quad_1796601956492.jpg',
+    url: '/src/assets/images/throne_wall_arch_hedge_quad_1796601956492.webp',
     grid: 2,
     slots: [
       'bastion_corner_tower',
@@ -218,7 +218,7 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/throne_gate_altars_quad_1796601958898.jpg',
+    url: '/src/assets/images/throne_gate_altars_quad_1796601958898.webp',
     grid: 2,
     slots: [
       'bastion_hall_portal',
@@ -228,7 +228,7 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/throne_horsemen_wings_quad_1796601959222.jpg',
+    url: '/src/assets/images/throne_horsemen_wings_quad_1796601959222.webp',
     grid: 2,
     slots: [
       'bastion_wing_conquest',
@@ -264,11 +264,13 @@ const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
 
 const SINGLE_ENV_PROP_URLS: Partial<Record<HdEnvPropKey, string>> = {
   portal_pale_bastion_gate: '/src/assets/images/portal_iceland_bastion_1796419628085.webp',
-  bastion_throne_keep: '/src/assets/images/bastion_hall_portal_hd_1796600750052.jpg',
+  bastion_throne_keep: '/src/assets/images/bastion_hall_portal_hd_1796600750052.webp',
   bastion_gothic_wing: '/src/assets/images/pale_bastion_gothic_wing_1796419629880.webp',
-  struct_pale_bastion: '/src/assets/images/bastion_hall_portal_hd_1796600750052.jpg',
+  struct_pale_bastion: '/src/assets/images/bastion_hall_portal_hd_1796600750052.webp',
   bastion_crystal_spire: '/src/assets/images/bastion_corner_tower_1796421504246.webp',
-  bastion_crafting_forge_bldg: '/src/assets/images/throne_runic_forge_hd_1796601959497.jpg',
+  bastion_crafting_forge_bldg: '/src/assets/images/runic_affix_forge_1796644898378.webp',
+  bastion_stronghold_hall: '/src/assets/images/stronghold_wings_hall_1796644876931.webp',
+  bastion_pale_altar_bldg: '/src/assets/images/pale_altar_ascension_1796644694048.webp',
   bastion_death_throne: '/src/assets/images/bastion_death_throne_1796421505368.webp',
   portal_astral_spire_gate: '/src/assets/images/astral_portal_japan_1796421865677.webp',
   astral_archive_citadel: '/src/assets/images/astral_archive_citadel_1796421865837.webp',

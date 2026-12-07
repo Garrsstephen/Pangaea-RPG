@@ -1,16 +1,14 @@
 // Google Play In-App Purchase SKU Catalog for Pangaea RPG (com.garrsstudios.pangaea_rpg)
-// Strictly cosmetic, convenience, and currency/material entitlements — ZERO pay-to-win combat stats.
+// Strictly non-pay-to-win microtransactions: 64-bit cosmetic skins, Supporter QoL, and permanent Vault/Deck slot expansions.
+// ZERO combat stats, ZERO gear, ZERO Aether Marks, and ZERO crafting materials are sold for real money.
 
 import type { HeroSpriteSkinId, PremiumStoreEntitlements } from '../types/game';
 
 export const PLAY_STORE_PACKAGE_NAME = 'com.garrsstudios.pangaea_rpg';
 
-export type PremiumStoreCategory = 'featured' | 'currency_boosts' | 'exclusive_skins';
+export type PremiumStoreCategory = 'featured' | 'convenience_qol' | 'exclusive_skins';
 
 export interface PremiumStoreRewardGrant {
-  aetherMarks?: number;
-  astralDust?: number;
-  voidStarFragments?: number;
   bonusInventorySlots?: number;
   bonusDeckSlots?: number;
   supporterPerks?: boolean;
@@ -44,143 +42,92 @@ export const DEFAULT_PREMIUM_STORE_ENTITLEMENTS: PremiumStoreEntitlements = {
 
 export const PREMIUM_STORE_CATALOG: PremiumStoreProduct[] = [
   // =========================================================================
-  // 1. FEATURED & STARTER BUNDLES
+  // 1. FEATURED COSMETIC & SUPPORTER BUNDLES (NON-PAY-TO-WIN)
   // =========================================================================
   {
     sku: `${PLAY_STORE_PACKAGE_NAME}.founder_supporter_pack`,
     title: 'Pangaea Founder’s Sovereign Pack',
-    subtitle: 'One-time Supporter bundle with exclusive 64-bit regalia, permanent vault expansion & QoL seal.',
+    subtitle: 'One-time Supporter bundle with exclusive 64-bit regalia, permanent Vault expansion & Supporter QoL seal.',
     category: 'featured',
     defaultPriceGbp: '£9.99',
     priceAmountMicros: 9_990_000,
     purchaseType: 'one_time',
-    badgeLabel: 'Best Value · One-Time',
+    badgeLabel: 'Founder Pack · One-Time',
     accentHex: '#F59E0B',
     previewSkinId: 'store_gilded_sovereign',
     contentsSummary: [
       'Exclusive Skin: Gilded Sovereign (64-bit)',
       'Permanent Supporter QoL Seal (Zero-Fee Inns & Founder Crest)',
       '+20 Permanent Inventory Vault Slots',
-      '600 Aether Marks + 250 Astral Dust',
+      '100% Cosmetic & Convenience — Zero Combat Stats',
     ],
     rewards: {
       skinIds: ['store_gilded_sovereign'],
       supporterPerks: true,
       bonusInventorySlots: 20,
-      aetherMarks: 600,
-      astralDust: 250,
     },
   },
   {
     sku: `${PLAY_STORE_PACKAGE_NAME}.ascension_starter_bundle`,
-    title: 'Ascension Wayfarer Bundle',
-    subtitle: 'Kickstart your Wardrobe and Forge craft reserves without affecting leaderboard parity.',
+    title: 'Ascension Wayfarer Wardrobe Pack',
+    subtitle: 'Expand your Wardrobe and Folio slots with zero impact on combat power or leaderboard parity.',
     category: 'featured',
     defaultPriceGbp: '£4.99',
     priceAmountMicros: 4_990_000,
     purchaseType: 'one_time',
-    badgeLabel: 'Starter Pack · One-Time',
+    badgeLabel: 'Cosmetic + QoL · One-Time',
     accentHex: '#38BDF8',
     previewSkinId: 'store_astral_starknight',
     contentsSummary: [
       'Exclusive Skin: Astral Star-Knight (64-bit)',
       '+10 Permanent Inventory Vault Slots',
-      '400 Aether Marks',
-      '150 Astral Dust + 150 Void-Star Fragments',
+      '+1 Permanent Deck Builder Preset Slot',
     ],
     rewards: {
       skinIds: ['store_astral_starknight'],
       bonusInventorySlots: 10,
-      aetherMarks: 400,
-      astralDust: 150,
-      voidStarFragments: 150,
+      bonusDeckSlots: 1,
     },
   },
   {
     sku: `${PLAY_STORE_PACKAGE_NAME}.eclipse_cosmetic_pack`,
     title: 'Twin Eclipse Wardrobe Bundle',
-    subtitle: 'Two dark-fantasy 64-bit mythic outfits paired with Aether Marks for the Reliquary.',
+    subtitle: 'Two dark-fantasy 64-bit mythic outfits bundled together at a cosmetic collector discount.',
     category: 'featured',
-    defaultPriceGbp: '£6.99',
-    priceAmountMicros: 6_990_000,
+    defaultPriceGbp: '£5.49',
+    priceAmountMicros: 5_490_000,
     purchaseType: 'one_time',
-    badgeLabel: '2 Skins + Marks',
+    badgeLabel: '2 Exclusive Skins',
     accentHex: '#E11D48',
     previewSkinId: 'store_crimson_eclipse_warlord',
     contentsSummary: [
       'Exclusive Skin: Crimson Eclipse Warlord (64-bit)',
       'Exclusive Skin: Obsidian Void-Strider (64-bit)',
-      '350 Aether Marks',
+      'Usable across all 8 classes & Ascensions',
     ],
     rewards: {
       skinIds: ['store_crimson_eclipse_warlord', 'store_obsidian_voidstrider'],
-      aetherMarks: 350,
     },
   },
 
   // =========================================================================
-  // 2. PREMIUM CURRENCY, MATERIALS & PERMANENT QOL EXPANSIONS
+  // 2. PERMANENT CONVENIENCE & QUALITY-OF-LIFE (ZERO CURRENCIES OR POWER)
   // =========================================================================
-  {
-    sku: `${PLAY_STORE_PACKAGE_NAME}.aether_marks_300`,
-    title: 'Pouch of 300 Aether Marks',
-    subtitle: 'Spend inside the Aether Reliquary on rotating event relics, tonics, and runes.',
-    category: 'currency_boosts',
-    defaultPriceGbp: '£2.49',
-    priceAmountMicros: 2_490_000,
-    purchaseType: 'consumable',
-    accentHex: '#A855F7',
-    contentsSummary: ['300 Aether Marks delivered immediately'],
-    rewards: {
-      aetherMarks: 300,
-    },
-  },
-  {
-    sku: `${PLAY_STORE_PACKAGE_NAME}.aether_marks_1000`,
-    title: 'Royal Coffer of 1,150 Aether Marks',
-    subtitle: '1,000 Aether Marks plus 150 bonus Marks for dedicated Reliquary collectors.',
-    category: 'currency_boosts',
-    defaultPriceGbp: '£6.99',
-    priceAmountMicros: 6_990_000,
-    purchaseType: 'consumable',
-    badgeLabel: '+15% Bonus',
-    accentHex: '#C084FC',
-    contentsSummary: ['1,000 Base Aether Marks', '+150 Bonus Aether Marks (1,150 Total)'],
-    rewards: {
-      aetherMarks: 1150,
-    },
-  },
-  {
-    sku: `${PLAY_STORE_PACKAGE_NAME}.astral_forge_cache`,
-    title: 'Astral Dust & Star-Shard Satchel',
-    subtitle: 'Refill Pale Bastion respec and crafting reserves with Astral Dust and Void-Star Fragments.',
-    category: 'currency_boosts',
-    defaultPriceGbp: '£3.99',
-    priceAmountMicros: 3_990_000,
-    purchaseType: 'consumable',
-    accentHex: '#22D3EE',
-    contentsSummary: [
-      '300 Astral Dust',
-      '200 Void-Star Fragments',
-      '150 Aether Marks',
-    ],
-    rewards: {
-      astralDust: 300,
-      voidStarFragments: 200,
-      aetherMarks: 150,
-    },
-  },
   {
     sku: `${PLAY_STORE_PACKAGE_NAME}.inventory_vault_20`,
     title: 'Gilded Vault Expansion (+20 Slots)',
-    subtitle: 'Permanently expands your maximum Inventory loot capacity by +20 slots across all zones.',
-    category: 'currency_boosts',
+    subtitle: 'Permanently expands your maximum Inventory loot storage capacity by +20 slots across all zones.',
+    category: 'convenience_qol',
     defaultPriceGbp: '£2.99',
     priceAmountMicros: 2_990_000,
     purchaseType: 'one_time',
     badgeLabel: 'Permanent QoL',
     accentHex: '#D4A24C',
-    contentsSummary: ['+20 Permanent Inventory Vault Capacity', 'Stacks with Pale Bastion Stronghold upgrades'],
+    contentsSummary: [
+      '+20 Permanent Inventory Vault Capacity',
+      'Stacks with Pale Bastion Stronghold upgrades',
+      'Convenience storage only — no combat bonuses',
+    ],
     rewards: {
       bonusInventorySlots: 20,
     },
@@ -188,14 +135,18 @@ export const PREMIUM_STORE_CATALOG: PremiumStoreProduct[] = [
   {
     sku: `${PLAY_STORE_PACKAGE_NAME}.deck_slots_2`,
     title: 'Duelist Folio Expansion (+2 Deck Slots)',
-    subtitle: 'Unlocks 2 extra Deck Builder preset slots (up to 5 saved card decks) for regional duelists.',
-    category: 'currency_boosts',
+    subtitle: 'Unlocks 2 extra Deck Builder preset slots for organizing regional duelist card loadouts.',
+    category: 'convenience_qol',
     defaultPriceGbp: '£2.49',
     priceAmountMicros: 2_490_000,
     purchaseType: 'one_time',
     badgeLabel: 'Permanent QoL',
     accentHex: '#34D399',
-    contentsSummary: ['+2 Permanent Deck Builder Preset Slots (3 → 5)', 'Instant access inside Deck Builder'],
+    contentsSummary: [
+      '+2 Permanent Deck Builder Preset Slots',
+      'Instant loadout switching inside Deck Builder',
+      'Convenience presets only — no card power changes',
+    ],
     rewards: {
       bonusDeckSlots: 2,
     },
@@ -203,8 +154,8 @@ export const PREMIUM_STORE_CATALOG: PremiumStoreProduct[] = [
   {
     sku: `${PLAY_STORE_PACKAGE_NAME}.supporter_qol_seal`,
     title: 'Royal Supporter QoL Seal',
-    subtitle: 'Support Pangaea RPG development with permanent convenience perks and zero P2W combat stats.',
-    category: 'currency_boosts',
+    subtitle: 'Support Pangaea RPG development with a permanent Supporter Crest and town convenience perks.',
+    category: 'convenience_qol',
     defaultPriceGbp: '£4.49',
     priceAmountMicros: 4_490_000,
     purchaseType: 'one_time',
@@ -213,11 +164,10 @@ export const PREMIUM_STORE_CATALOG: PremiumStoreProduct[] = [
     contentsSummary: [
       'Permanent Supporter Crest on Hero Hub',
       'Complimentary Safe-Town Inn Rests & Auto-Salvage Presets',
-      '150 Aether Marks Bonus',
+      'Strictly Non-Pay-to-Win — zero currency or stat boosts',
     ],
     rewards: {
       supporterPerks: true,
-      aetherMarks: 150,
     },
   },
 

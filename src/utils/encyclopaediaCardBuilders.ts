@@ -31,8 +31,10 @@ import {
   formatClassRestriction,
   getArmourPieceProfile,
   getBalancedBaseLootStats,
+  getItemWeaponStatPolicy,
   getLootRarityDisplay,
   getMobLootTemplates,
+  getWeaponSubtypeLabel,
   isUltraMythicItem,
 } from '../data/lootData';
 import {
@@ -52,7 +54,8 @@ import {
 } from '../data/specialisationData';
 import { BIOMES } from '../data/worldData';
 import type { HeroBuildState, LootItemTemplate, LootRarity, PetDefinition } from '../types/game';
-import { ELEMENT_VISUALS, getSkillDamageBasisLabel } from './elementVisuals';
+import { ELEMENT_VISUALS, getSkillClassification } from './elementVisuals';
+import { STATUS_TAXONOMY_MAP, getStatusSourceDisplay } from '../data/combatTaxonomy';
 import type { SpriteKey } from './pixelSprites';
 import { PIXEL_SPRITES } from './pixelSprites';
 import { isHdHeroSpriteKey } from './sprites/hdHeroSprites';
@@ -122,7 +125,8 @@ export function buildSkillCardData(
   equippedSkillSet: Set<string>
 ): EncyclopaediaCardData {
   const elVis = ELEMENT_VISUALS[sk.element];
-  const basis = getSkillDamageBasisLabel(sk);
+  const skInfo = getSkillClassification(sk);
+  const basis = skInfo.scalingShortTag;
   const hasCostReduction = getSpecCostReductionFraction(hero);
   const adaptedCost = getAdaptedSkillCost(sk, hero.archetype, hasCostReduction);
   const isShop = sk.source === 'shop';
@@ -142,9 +146,7 @@ export function buildSkillCardData(
     sk.archetype === 'blood_mage'
       ? 'Blood Mage'
       : sk.archetype === 'mage'
-      ? sk.tierUnlock >= 6
-        ? 'Mage (Omnimancer)'
-        : 'Mage'
+      ? 'Omnimancer'
       : sk.archetype === 'shadowmancer'
       ? 'Shadowmancer'
       : sk.archetype === 'monk'
@@ -156,16 +158,14 @@ export function buildSkillCardData(
       : sk.archetype.charAt(0).toUpperCase() + sk.archetype.slice(1);
 
   const kindLabel = isSummon
-    ? 'Summon Spell'
-    : sk.skillKind === 'spell'
-    ? `${elVis.label} Spell`
-    : `${elVis.label} Skill`;
+    ? `Summon ${skInfo.kindLabel}`
+    : `${skInfo.subtype} ${skInfo.supportGroupLabel}`;
 
   const subtitle = isShop
     ? `Tier ${tierRoman} ${kindLabel}`
     : isSpec
-    ? `Tier ${tierRoman} ${parentSpec?.name ?? 'Sub-Class'} ${sk.skillKind === 'spell' ? 'Spell' : 'Skill'}`
-    : `Tier ${tierRoman} ${archetypeLabel} ${kindLabel}`;
+    ? `Tier ${tierRoman} ${parentSpec?.name ?? 'Sub-Class'} · ${kindLabel}`
+    : `Tier ${tierRoman} ${archetypeLabel} · ${kindLabel}`;
 
   const frontBullets: CardBulletLine[] = [];
 
@@ -244,17 +244,21 @@ export function buildSkillCardData(
       text: `${costLabel} · Lv.${sk.levelReq ?? 1}+`,
     });
     frontBullets.push({
+      label: 'Type & Scaling',
+      text: `${skInfo.supportGroupLabel} · ${skInfo.subtype} · Scales: ${skInfo.scalingLabel}`,
+    });
+    frontBullets.push({
       label: 'Potency',
       text:
         sk.powerMultiplier > 0
-          ? `${Math.round(sk.powerMultiplier * 100)}% ${elVis.label} (${basis})`
+          ? `${Math.round(sk.powerMultiplier * 100)}% ${skInfo.subtype} (${basis})`
           : sk.wardDamageAbsorbPct
           ? sk.channeledWardTurns
-            ? `${sk.wardDamageAbsorbPct}% DMG Absorbed (${sk.channeledWardTurns}T Channeled)`
-            : `${sk.wardDamageAbsorbPct}% DMG Absorbed (${sk.wardDurationTurns ?? 2}T Ward)`
+            ? `${sk.wardDamageAbsorbPct}% DMG Absorbed (${sk.channeledWardTurns}T Channeled · ${basis})`
+            : `${sk.wardDamageAbsorbPct}% DMG Absorbed (${sk.wardDurationTurns ?? 2}T Ward · ${basis})`
           : sk.healPct
-          ? `Restores ${Math.round(sk.healPct * 100)}% Max HP`
-          : 'Tactical Utility / Stance',
+          ? `Restores ${Math.round(sk.healPct * 100)}% Max HP (${basis})`
+          : `${skInfo.subtype} Support (${basis})`,
     });
 
     const effectParts: string[] = [];
@@ -266,7 +270,7 @@ export function buildSkillCardData(
       );
     }
     if (sk.wardGainPct) {
-      effectParts.push(`+${Math.round(sk.wardGainPct * 100)}% Max Ward`);
+      effectParts.push(`+${Math.round(sk.wardGainPct * 100)}% Max Ward (RES-Scaled)`);
     }
     if (sk.comboBuilder) {
       effectParts.push(
@@ -280,12 +284,12 @@ export function buildSkillCardData(
     }
     if (sk.appliesStatus) {
       effectParts.push(
-        `${Math.round((sk.statusChance ?? 1) * 100)}% ${STATUS_EFFECT_CATALOG[sk.appliesStatus].label}`
+        `${Math.round((sk.statusChance ?? 1) * 100)}% ${getStatusSourceDisplay(sk.appliesStatus)}`
       );
     }
     if (sk.secondaryStatus) {
       effectParts.push(
-        `${Math.round(sk.secondaryStatus.chance * 100)}% ${STATUS_EFFECT_CATALOG[sk.secondaryStatus.id].label}`
+        `${Math.round(sk.secondaryStatus.chance * 100)}% ${getStatusSourceDisplay(sk.secondaryStatus.id)}`
       );
     }
     if (sk.ignoresStunResistance) {
@@ -335,8 +339,8 @@ export function buildSkillCardData(
               : 'Universal Resonance Alignment',
         },
         {
-          title: 'Discipline',
-          detail: `${elVis.label} Aspect · ${basis} Tradition`,
+          title: 'Type & Stat Scaling',
+          detail: `${skInfo.supportGroupLabel} · ${skInfo.subtype} · ${skInfo.scalingLabel} — ${skInfo.scalingFormulaNote}`,
         },
       ],
     },
@@ -790,11 +794,17 @@ export function buildEffectCardData(eff: UnifiedEffectCardInput): EncyclopaediaC
       ? 'emerald'
       : eff.statusId === 'cursed'
       ? 'curse'
+      : eff.statusId === 'suspended'
+      ? 'astral'
       : eff.statusId === 'stunned'
       ? 'storm'
       : 'blood';
 
   const isPermanent = eff.durationSummary.includes('Entire Battle') || eff.durationSummary.includes('∞');
+  const statusTax =
+    eff.statusId && eff.statusId in STATUS_TAXONOMY_MAP
+      ? STATUS_TAXONOMY_MAP[eff.statusId as keyof typeof STATUS_TAXONOMY_MAP]
+      : undefined;
 
   return {
     id: `effect-${eff.id}`,
@@ -811,6 +821,14 @@ export function buildEffectCardData(eff: UnifiedEffectCardInput): EncyclopaediaC
       badgeText: eff.shortBadge,
     },
     frontBullets: [
+      ...(statusTax
+        ? [
+            {
+              label: 'Type & Scaling',
+              text: `${statusTax.categoryLabel} · Source: ${statusTax.sourceDisplay} · Scales: ${statusTax.scalingLabel}`,
+            },
+          ]
+        : []),
       { label: 'Duration & Range', text: eff.durationSummary },
       { label: 'Combat Rule', text: eff.description },
       { label: 'Stacking & Cleanse', text: `${eff.stackingRule} ${eff.cleanseRule}` },
@@ -983,10 +1001,13 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
   const classText = formatClassRestriction(weapon);
   const rStyle = getLootRarityDisplay(weapon);
   const armourProfile = getArmourPieceProfile(weapon);
+  const weaponPolicy = getItemWeaponStatPolicy(weapon);
   const stats = getBalancedBaseLootStats(weapon);
   const slotDisplay = armourProfile
     ? `${armourProfile.slotLabel} (${armourProfile.sizeLabel})`
-    : weapon.slot;
+    : weapon.slot === 'Weapon'
+      ? getWeaponSubtypeLabel(weapon)
+      : weapon.slot;
 
   const statSummary = armourProfile
     ? [
@@ -1000,11 +1021,11 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
         ...(stats.mag > 0 ? [`MAG +${stats.mag}`] : []),
       ]
     : [
-        `ATK +${stats.atk}`,
-        `MAG +${stats.mag}`,
-        `DEF +${stats.def}`,
-        `SPD +${stats.spd}`,
-        `CRIT +${stats.crit}%`,
+        ...(stats.atk > 0 ? [`ATK +${stats.atk}`] : []),
+        ...(stats.mag > 0 ? [`MAG +${stats.mag}`] : []),
+        ...(stats.def > 0 ? [`DEF +${stats.def}`] : []),
+        ...(stats.spd > 0 ? [`SPD +${stats.spd}`] : []),
+        ...(stats.crit > 0 ? [`CRIT +${stats.crit}%`] : []),
         ...(stats.hpBonus ? [`HP +${stats.hpBonus}`] : []),
         ...(stats.wardBonus ? [`WARD +${stats.wardBonus}`] : []),
         ...(stats.resBonus ? [`RES +${stats.resBonus}%`] : []),
@@ -1012,8 +1033,18 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
 
   const frontBullets: CardBulletLine[] = [
     { label: 'Equippable By', text: `${classText} · ${slotDisplay}` },
-    { label: 'Stat Bonuses', text: statSummary.join(' · ') },
+    { label: 'Stat Bonuses', text: statSummary.length > 0 ? statSummary.join(' · ') : 'Utility Relic' },
   ];
+  if (weaponPolicy) {
+    frontBullets.push({
+      label: weaponPolicy.isHybridCapped
+        ? `Hybrid Damage Cap (${weaponPolicy.hybridCapPct ?? 80}% Max)`
+        : `${weaponPolicy.subtypeLabel} Stat Isolation`,
+      text: weaponPolicy.isHybridCapped
+        ? `${weaponPolicy.ruleSummary} (Base ATK ${weaponPolicy.rawAtkBeforeCap} → ${weaponPolicy.cappedAtk} · Base MAG ${weaponPolicy.rawMagBeforeCap} → ${weaponPolicy.cappedMag})`
+        : weaponPolicy.ruleSummary,
+    });
+  }
   if (weapon.mythicAbility) {
     frontBullets.push({
       label: weapon.mythicAbility.title,

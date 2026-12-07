@@ -6,13 +6,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
-import {
-  deleteUserSaveSlot,
-  getOrCreateUser,
-  listUserSaveSlots,
-  upsertUserSaveSlot,
-} from './src/db/users.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -261,7 +254,6 @@ async function startServer() {
   });
 
   app.use('/api/dev', express.json({ limit: '16kb' }));
-  app.use('/api/cloudsql', express.json({ limit: '2mb' }));
 
   app.use('/api', (err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (err) {
@@ -269,114 +261,6 @@ async function startServer() {
       return;
     }
     next();
-  });
-
-  app.post('/api/cloudsql/sync-user', requireAuth, async (req: AuthRequest, res: Response) => {
-    if (!req.user?.uid) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    try {
-      const userRow = await getOrCreateUser(
-        req.user.uid,
-        req.user.email ?? '',
-        typeof req.user.name === 'string' ? req.user.name : null
-      );
-      res.json({
-        uid: userRow.uid,
-        email: userRow.email,
-        displayName: userRow.displayName,
-      });
-    } catch (error) {
-      console.error('Failed to sync Cloud SQL user:', error);
-      res.status(500).json({ error: 'Failed to sync user profile' });
-    }
-  });
-
-  app.get('/api/cloudsql/saves', requireAuth, async (req: AuthRequest, res: Response) => {
-    if (!req.user?.uid) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    try {
-      await getOrCreateUser(
-        req.user.uid,
-        req.user.email ?? '',
-        typeof req.user.name === 'string' ? req.user.name : null
-      );
-      const rows = await listUserSaveSlots(req.user.uid);
-      res.json({ saves: rows });
-    } catch (error) {
-      console.error('Failed to fetch Cloud SQL saves:', error);
-      res.status(500).json({ error: 'Failed to fetch saves' });
-    }
-  });
-
-  app.put('/api/cloudsql/saves/:slot', requireAuth, async (req: AuthRequest, res: Response) => {
-    if (!req.user?.uid) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const slotNum = Number(req.params.slot);
-    if (slotNum !== 1 && slotNum !== 2 && slotNum !== 3) {
-      res.status(400).json({ error: 'Invalid save slot' });
-      return;
-    }
-    const body = (req.body ?? {}) as {
-      heroName?: unknown;
-      archetype?: unknown;
-      tier?: unknown;
-      level?: unknown;
-      score?: unknown;
-      payloadJson?: unknown;
-    };
-    const heroName = typeof body.heroName === 'string' ? body.heroName.slice(0, 64) : 'Adventurer';
-    const archetype = typeof body.archetype === 'string' ? body.archetype.slice(0, 48) : 'warrior';
-    const tier = typeof body.tier === 'number' && Number.isFinite(body.tier) ? Math.max(1, Math.min(15, Math.floor(body.tier))) : 1;
-    const level = typeof body.level === 'number' && Number.isFinite(body.level) ? Math.max(1, Math.floor(body.level)) : 1;
-    const score = typeof body.score === 'number' && Number.isFinite(body.score) ? Math.max(0, Math.floor(body.score)) : 0;
-    const payloadJson = typeof body.payloadJson === 'string' ? body.payloadJson : '';
-    if (!payloadJson) {
-      res.status(400).json({ error: 'Missing save payload' });
-      return;
-    }
-    try {
-      const saved = await upsertUserSaveSlot({
-        uid: req.user.uid,
-        email: req.user.email ?? '',
-        displayName: typeof req.user.name === 'string' ? req.user.name : null,
-        slot: slotNum,
-        heroName,
-        archetype,
-        tier,
-        level,
-        score,
-        payloadJson,
-      });
-      res.json({ ok: true, slot: saved.slot, updatedAt: saved.updatedAt });
-    } catch (error) {
-      console.error('Failed to persist Cloud SQL save slot:', error);
-      res.status(500).json({ error: 'Failed to persist save slot' });
-    }
-  });
-
-  app.delete('/api/cloudsql/saves/:slot', requireAuth, async (req: AuthRequest, res: Response) => {
-    if (!req.user?.uid) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const slotNum = Number(req.params.slot);
-    if (slotNum !== 1 && slotNum !== 2 && slotNum !== 3) {
-      res.status(400).json({ error: 'Invalid save slot' });
-      return;
-    }
-    try {
-      await deleteUserSaveSlot(req.user.uid, slotNum);
-      res.json({ ok: true });
-    } catch (error) {
-      console.error('Failed to delete Cloud SQL save slot:', error);
-      res.status(500).json({ error: 'Failed to delete save slot' });
-    }
   });
 
   app.get('/api/dev/status', (req: Request, res: Response) => {

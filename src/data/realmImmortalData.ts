@@ -1103,8 +1103,8 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
     id: 'immortal_war',
     realmKey: 'pale_bastion',
     realmName: 'The Pale Bastion',
-    name: 'War (1st Horseman)',
-    title: 'Pinnacle Sovereign of the Pale Bastion',
+    name: 'War',
+    title: '1st Horseman · Sovereign of the Wing of War',
     biome: 'iceland',
     element: 'fire',
     weakness: 'astral',
@@ -1118,8 +1118,8 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
     mag: 495,
     def: 260,
     spd: 145,
-    accentHex: '#F59E0B',
-    lore: 'Towering alabaster-and-crimson plate colossus of the First Horseman, wielding Chaoseater amidst Pale Bastion banners.',
+    accentHex: '#EF4444',
+    lore: 'Horned crimson-plate colossus of the First Horseman, draped in skull-forged armor and roaring war-fire as he wields a blazing greatsword.',
     skills: [
       {
         id: 'war_apocalyptic_cleave',

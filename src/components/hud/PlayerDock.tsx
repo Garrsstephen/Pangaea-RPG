@@ -14,6 +14,7 @@ import {
 } from '../PixelUiIcons';
 import { SpriteManager } from '../../utils/SpriteManager';
 import { SpriteKey } from '../../utils/pixelSprites';
+import { useResolvedUiLayout } from '../../utils/uiLayoutSettings';
 import type { PlayerMenuTab } from '../PlayerScreenModal';
 
 interface PlayerDockProps {
@@ -31,6 +32,8 @@ export function PlayerDock({
   onHoldItemsRefill,
 }: PlayerDockProps) {
   const holdTimerRef = useRef<number | null>(null);
+  const uiLayout = useResolvedUiLayout();
+  const compact = uiLayout.compactHud || uiLayout.isMobile;
 
   const heroVisual = SpriteManager.resolveVisualKey(hero) as SpriteKey;
 
@@ -62,13 +65,22 @@ export function PlayerDock({
   const availableTierAdvancement = getAvailableTierAdvancement(hero);
   const isLowHp = hpPct < 25;
   const isLowResource = resourcePct < 25;
+  const barWidthCls = compact
+    ? 'max-w-[104px] p-1 space-y-1'
+    : uiLayout.isTablet
+      ? 'max-w-[144px] p-1.5 space-y-1'
+      : 'max-w-[172px] p-1.5 sm:p-2 space-y-1 sm:space-y-1.5';
 
   return (
-    <div className="w-full max-w-full flex items-end justify-center gap-1.5 sm:gap-3 pointer-events-auto px-0.5 sm:px-2 pb-1 min-w-0">
+    <div
+      className={`w-full max-w-full flex items-end justify-center pointer-events-auto pb-1 min-w-0 ${
+        compact ? 'gap-1 px-0.5' : 'gap-1.5 sm:gap-3 px-0.5 sm:px-2'
+      }`}
+    >
       {/* HEALTH BAR TO THE LEFT OF THE PLAYER BUTTON */}
       <div
         aria-label={`Health ${hero.hp} of ${hero.maxHp}`}
-        className="flex-1 min-w-0 max-w-[128px] sm:max-w-[172px] rpg-frame-stone rounded-[6px] p-1.5 sm:p-2 space-y-1 sm:space-y-1.5"
+        className={`flex-1 min-w-0 rpg-frame-stone rounded-[6px] ${barWidthCls}`}
       >
         <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-[#F3F4F6] min-w-0">
           <PixelHeartVitalIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -116,14 +128,20 @@ export function PlayerDock({
             onClick={() => onOpenPlayerTab('menu')}
             aria-label="Open Navigation Hub"
             title="Open Character & Arsenal Menu"
-            className="group relative w-[58px] h-[58px] sm:w-[70px] sm:h-[70px] rounded-[8px] rpg-frame-bronze hover:outline-[#FEF08A] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0 overflow-hidden"
+            className={`group relative rounded-[8px] rpg-frame-bronze hover:outline-[#FEF08A] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0 overflow-hidden ${
+              compact
+                ? 'w-[52px] h-[52px]'
+                : uiLayout.isTablet
+                  ? 'w-[62px] h-[62px]'
+                  : 'w-[58px] h-[58px] sm:w-[70px] sm:h-[70px]'
+            }`}
           >
             <div className="absolute inset-[3px] rounded-[4px] bg-[radial-gradient(circle_at_50%_38%,#342B2D_0%,#191416_70%,#0D0A0B_100%)] border border-[#090708] pointer-events-none" />
             <PixelSprite
               sprite={heroVisual}
-              size={44}
+              size={compact ? 38 : 44}
               crownAccessory={hero.equippedCrownAccessory}
-              className="w-11 h-11 sm:w-12 sm:h-12 z-10"
+              className={compact ? 'w-9 h-9 z-10' : 'w-11 h-11 sm:w-12 sm:h-12 z-10'}
             />
             {/* Crisp bottom pixel XP progress strip inside the portrait bevel */}
             <div className="absolute inset-x-[4px] bottom-[4px] h-[4px] bg-[#090708] border border-[#3B3235] z-20 overflow-hidden">
@@ -159,7 +177,7 @@ export function PlayerDock({
             ? `${tree.resourceName} ${hero.hp} of ${hero.maxHp}`
             : `${tree.resourceName} ${currentResource} of ${maxResource}`
         }
-        className="flex-1 min-w-0 max-w-[128px] sm:max-w-[172px] rpg-frame-stone rounded-[6px] p-1.5 sm:p-2 space-y-1 sm:space-y-1.5"
+        className={`flex-1 min-w-0 rpg-frame-stone rounded-[6px] ${barWidthCls}`}
       >
         <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-[#F3F4F6] min-w-0">
           <PixelResourceOrbIcon

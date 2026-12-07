@@ -177,14 +177,16 @@ export function CombatSpecView({ onChallengeBoss }: CombatSpecViewProps) {
               aria-label="Test Status Effect"
               className="bg-[#0D1017] border border-white/15 rounded-lg px-3 py-1.5 text-[#F3F4F6]"
             >
-              <option value="drenched">Status: Drenched</option>
+              <option value="drenched">Status: Drenched (Water)</option>
               <option value="oiled">Status: Oiled</option>
-              <option value="cursed">Status: Cursed</option>
-              <option value="bleeding">Status: Bleeding</option>
-              <option value="venom">Status: Venom</option>
-              <option value="burning">Status: Burning</option>
+              <option value="cursed">Status: Cursed (Hex)</option>
+              <option value="suspended">Status: Suspend (Astral)</option>
+              <option value="bleeding">Status: Bleed (Stab)</option>
+              <option value="maimed">Status: Maimed (Slash)</option>
+              <option value="venom">Status: Venom (Poison)</option>
+              <option value="burning">Status: Burn (Fire)</option>
               <option value="slowed">Status: Slowed</option>
-              <option value="stunned">Status: Stunned</option>
+              <option value="stunned">Status: Stun (Crush)</option>
             </select>
             <span className="text-[#9AA4B2]">+</span>
             <select
@@ -197,10 +199,10 @@ export function CombatSpecView({ onChallengeBoss }: CombatSpecViewProps) {
               <option value="wind">Element: Wind</option>
               <option value="fire">Element: Fire</option>
               <option value="water">Element: Water</option>
-              <option value="earth">Element: Earth</option>
+              <option value="earth">Element: Earth (Physical Scaling)</option>
               <option value="physical">Element: Physical</option>
               <option value="blood">Element: Blood Magic</option>
-              <option value="curse">Element: Curse</option>
+              <option value="curse">Element: Hex (Curse)</option>
               <option value="astral">Element: Astral</option>
             </select>
           </div>

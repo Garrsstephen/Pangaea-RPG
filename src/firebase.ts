@@ -1,6 +1,6 @@
-import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeApp } from "@firebase/app";
+import { getAuth, GoogleAuthProvider } from "@firebase/auth";
+import { createFirestoreRestClient } from "./firestoreRest";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDaEquQnY2pwCnCy55iEtnW8mwJMVu8VDQ",
@@ -16,4 +16,8 @@ const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
+export const db = createFirestoreRestClient({
+  projectId: firebaseConfig.projectId,
+  apiKey: firebaseConfig.apiKey,
+  getIdToken: async () => (auth.currentUser ? auth.currentUser.getIdToken() : null),
+});

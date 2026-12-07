@@ -1,19 +1,26 @@
-import { useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { BookOpen, CheckCircle2, Circle, Compass, Shield, Sparkles, Swords, X } from 'lucide-react';
+import {
+  ENCYCLOPEDIA_GLOSSARY_BY_ID,
+  TAWERET_ALMANAC_REWARD,
+  TAWERET_TUTORIAL_PHASES,
+  TaweretTutorialPhaseId,
+  TaweretTutorialStepId,
+  computeTaweretTutorialProgress,
+} from '../data/encyclopediaManualData';
 import { HeroBuildState } from '../types/game';
 import { PixelSprite } from './PixelSprite';
-import {
-  PixelBookTomeIcon,
-  PixelCompassMapIcon,
-  PixelFloppyIcon,
-  PixelXpSparkleIcon,
-} from './PixelUiIcons';
+import { PixelBookTomeIcon, PixelFloppyIcon } from './PixelUiIcons';
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 
 interface TaweretGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
   hero: HeroBuildState;
   onManualSave?: () => void;
+  onLaunchTutorialAction?: (stepId: TaweretTutorialStepId) => void;
+  onMarkTutorialComplete?: () => void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 export function TaweretGuideModal({
@@ -21,219 +28,273 @@ export function TaweretGuideModal({
   onClose,
   hero,
   onManualSave,
+  onLaunchTutorialAction,
+  onMarkTutorialComplete,
+  onOpenEncyclopaedia,
 }: TaweretGuideModalProps) {
-  const [activeTab, setActiveTab] = useState<'welcome' | 'campaign' | 'mechanics'>('welcome');
-  const [savedFlash, setSavedFlash] = useState(false);
+  const progress = useMemo(() => computeTaweretTutorialProgress(hero), [hero]);
+  const [selectedPhaseId, setSelectedPhaseId] = useState<TaweretTutorialPhaseId>(() =>
+    progress.activePhaseNumber === 1
+      ? 'phase_1_loadout'
+      : progress.activePhaseNumber === 2
+        ? 'phase_2_combat'
+        : 'phase_3_progression'
+  );
+  const [savedNotice, setSavedNotice] = useState(false);
 
   if (!isOpen) return null;
 
+  const activePhase =
+    TAWERET_TUTORIAL_PHASES.find((p) => p.id === selectedPhaseId) ?? TAWERET_TUTORIAL_PHASES[0];
+
+  const handleSave = () => {
+    onManualSave?.();
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-start sm:items-center justify-center p-2.5 sm:p-4 overflow-y-auto animate-fadeIn select-none"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Taweret Interactive Tutorial Quest"
     >
-      <div className="rpg-frame-bronze rounded-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[92dvh] my-auto">
+      <div className="w-full max-w-3xl max-h-[90vh] bg-[#101521] border-2 border-teal-400/55 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#1E191B] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#121D26] border-b border-teal-400/25 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg rpg-panel-recessed border-teal-400/40 flex items-center justify-center shrink-0">
-              <PixelSprite sprite="taweret_hippo_goddess" size={38} showAura={true} />
+            <div className="w-12 h-12 rounded-xl bg-teal-950/80 border border-teal-400/50 flex items-center justify-center shrink-0">
+              <PixelSprite sprite="taweret_hippo_goddess" size={40} />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-mono text-teal-300 uppercase tracking-wider leading-snug break-words">
-                United Kingdom (Albion) · Death&apos;s Emissary
-              </p>
-              <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] leading-tight break-words">
-                Taweret, Hippo Goddess of Rebirth
-              </h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded bg-teal-500/20 border border-teal-400/45 text-[10px] font-mono font-bold uppercase text-teal-200">
+                  3-Phase Guided Tutorial
+                </span>
+                <span className="text-[10.5px] font-mono text-[#FDE68A] tabular-nums">
+                  {progress.completedCount}/{progress.totalSteps} Steps Complete
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] leading-snug break-words">
+                Taweret · Goddess of Rebirth &amp; Expedition Coach
+              </h2>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Taweret Tutorial Guide"
+            className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 border border-white/15 text-[#CBD5E1] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* 3-Phase Switcher Bar */}
+        <div className="px-4 py-2.5 bg-[#0C121B] border-b border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0">
+          {TAWERET_TUTORIAL_PHASES.map((phase) => {
+            const done = progress.phaseDone[phase.id];
+            const isSel = activePhase.id === phase.id;
+            const phaseStepsDone = phase.steps.filter((s) => progress.steps[s.id]).length;
+            return (
+              <button
+                key={phase.id}
+                type="button"
+                onClick={() => setSelectedPhaseId(phase.id)}
+                className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer min-w-0 ${
+                  isSel
+                    ? 'bg-[#162733] border-teal-300 text-[#F6E2B3]'
+                    : done
+                      ? 'bg-emerald-950/30 border-emerald-400/45 text-emerald-100'
+                      : 'bg-[#101622] border-white/10 hover:border-white/25 text-[#CBD5E1]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-teal-300">
+                    Phase {phase.phaseNumber}
+                  </span>
+                  <span
+                    className={`text-[10px] font-mono font-bold tabular-nums ${
+                      done ? 'text-emerald-300' : 'text-[#9AA4B2]'
+                    }`}
+                  >
+                    {done ? '✓ DONE' : `${phaseStepsDone}/${phase.steps.length}`}
+                  </span>
+                </div>
+                <p className="text-xs font-bold leading-snug break-words mt-0.5">
+                  {phase.phaseNumber === 1
+                    ? 'Loadout & STATUS'
+                    : phase.phaseNumber === 2
+                      ? 'Controlled Combat Drill'
+                      : 'Stronghold & Realms'}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Phase Body */}
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 min-h-0">
+          <div className="rounded-xl bg-[#0D1620] border border-teal-400/25 p-3.5 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] break-words">
+                {activePhase.title}
+              </h3>
+              <span className="text-[10.5px] font-mono text-teal-300">
+                {activePhase.rewardHint}
+              </span>
+            </div>
+            <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">
+              {activePhase.subtitle}
+            </p>
+          </div>
+
+          {/* Interactive Step Cards */}
+          <div className="space-y-2.5">
+            {activePhase.steps.map((step) => {
+              const isDone = progress.steps[step.id];
+              const isAlmanacStep = step.id === 'open_encyclopaedia_almanac';
+              const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[step.encyclopediaArticleId];
+              return (
+                <div
+                  key={step.id}
+                  className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
+                    isDone
+                      ? 'bg-emerald-950/20 border-emerald-400/45'
+                      : 'bg-[#131926] border-white/12'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      {isDone ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-5 h-5 text-teal-300/75 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 space-y-1">
+                        <h4 className="text-sm font-bold text-[#F3F4F6] leading-snug break-words">
+                          {step.title}
+                        </h4>
+                        <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">
+                          {step.description}
+                        </p>
+                        <p className="text-[11px] font-mono text-teal-200/90 leading-snug break-words">
+                          {step.coachTip}
+                        </p>
+                        {isAlmanacStep && (
+                          <p className="text-[11px] font-mono font-bold text-[#FDE68A]">
+                            {progress.almanacRewardClaimed
+                              ? `✓ Starter Almanac Bonus Claimed (${TAWERET_ALMANAC_REWARD.label})`
+                              : `Reward: ${TAWERET_ALMANAC_REWARD.label}`}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {onLaunchTutorialAction && (
+                        <button
+                          type="button"
+                          onClick={() => onLaunchTutorialAction(step.id)}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            isDone
+                              ? 'bg-[#15222C] hover:bg-[#1E3140] border border-emerald-400/45 text-emerald-200'
+                              : 'bg-gradient-to-r from-teal-400 to-emerald-400 hover:brightness-110 text-[#071014]'
+                          }`}
+                        >
+                          {step.phaseId === 'phase_2_combat' ? (
+                            <Swords className="w-3.5 h-3.5 shrink-0" />
+                          ) : step.id === 'open_encyclopaedia_almanac' ? (
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          ) : step.id === 'open_realm_portal' ? (
+                            <Compass className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Shield className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{isDone ? `Replay: ${step.actionLabel}` : step.actionLabel}</span>
+                        </button>
+                      )}
+
+                      {onOpenEncyclopaedia && art && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenEncyclopaedia({
+                              tab: 'guide',
+                              chapterId: art.chapterId,
+                              articleId: art.id,
+                            });
+                          }}
+                          title={`Read "${art.title}" in Encyclopedia`}
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-[11px] font-mono font-bold text-sky-200 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <PixelBookTomeIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>Wiki</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Footer: Save + Soft-Lock Completion Fallback + Wiki Link */}
+        <div className="px-4 sm:px-5 py-3 bg-[#0C121B] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {onManualSave && (
               <button
                 type="button"
-                onClick={() => {
-                  onManualSave();
-                  setSavedFlash(true);
-                  window.setTimeout(() => setSavedFlash(false), 1600);
-                }}
-                aria-label="Save Game Now"
-                title="Save Game State (Floppy Disk)"
-                className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  savedFlash
-                    ? 'bg-emerald-500/20 border-2 border-emerald-400 text-emerald-300'
-                    : 'rpg-btn-stone text-[#D4A24C]'
-                }`}
+                onClick={handleSave}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#192232] hover:bg-[#233046] border border-[#D4A24C]/45 text-xs font-semibold text-[#F6E2B3] inline-flex items-center gap-1.5 cursor-pointer"
               >
-                {savedFlash ? <Check className="w-4 h-4" /> : <PixelFloppyIcon className="w-4 h-4" />}
+                <PixelFloppyIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{savedNotice ? 'Progress Saved!' : 'Save Progress'}</span>
+              </button>
+            )}
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenEncyclopaedia({
+                    tab: 'guide',
+                    chapterId: 'hud_controls',
+                    articleId: 'radial_hub_status',
+                  });
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Full Encyclopedia (H / F1)</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!progress.allComplete && onMarkTutorialComplete && (
+              <button
+                type="button"
+                onClick={onMarkTutorialComplete}
+                title="Veteran skip / soft-lock fallback: marks Taweret's tutorial complete and claims starter rewards"
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1A2426] hover:bg-[#243436] border border-emerald-400/45 text-xs font-semibold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Mark Tutorial Complete</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Taweret Guide"
-              className="w-10 h-10 rounded-full rpg-close-circle flex items-center justify-center transition-colors cursor-pointer"
+              className="min-h-[38px] px-4 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              Close
             </button>
           </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 px-3 sm:px-6 py-2.5 bg-[#151213] border-b border-white/10 text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('welcome')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'welcome'
-                ? 'rpg-btn-sage'
-                : 'bg-[#231E20] text-[#B5AAA4] hover:text-white'
-            }`}
-          >
-            <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" /> Welcome &amp; Onboarding
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('campaign')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'campaign'
-                ? 'rpg-btn-sage'
-                : 'bg-[#231E20] text-[#B5AAA4] hover:text-white'
-            }`}
-          >
-            <PixelCompassMapIcon className="w-3.5 h-3.5 shrink-0" /> Tier Campaign &amp; Hades Raid
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('mechanics')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'mechanics'
-                ? 'rpg-btn-sage'
-                : 'bg-[#231E20] text-[#B5AAA4] hover:text-white'
-            }`}
-          >
-            <PixelBookTomeIcon className="w-3.5 h-3.5 shrink-0" /> Core Mechanics Guide
-          </button>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5 text-sm text-[#DDD6D0] leading-relaxed bg-[#141112]">
-          {activeTab === 'welcome' && (
-            <div className="space-y-4">
-              <div className="bg-teal-950/30 border border-teal-500/30 rounded-xl p-4 space-y-2">
-                <h4 className="font-bold text-teal-300 text-base">Greetings, Mortal Champion.</h4>
-                <p>
-                  &ldquo;I am Taweret, the celestial hippopotamus goddess of childbirth, fertility, and rebirth. Here in the mist-shrouded shores of Albion (United Kingdom), I stand vigil beside the Grim Reaper (Death) to guide courageous souls through the trials of Pangaea Aeterna.&rdquo;
-                </p>
-              </div>
-
-              <div className="space-y-2 text-xs text-[#A3ACB9]">
-                <p>
-                  <strong>Your Mission:</strong> The afterlife pantheons require soul tithes to maintain cosmic balance. As you travel the length of Pangaea—from Celtic barrows to Norse fjords, Greek ruins, Mesopotamian ziggurats, Vedic plateaus, and Maya cenotes—you must harvest souls, collect scaling equipment across <strong>8 gear slots</strong>, and command up to <strong>3 active battlefield companions</strong>.
-                </p>
-                <p>
-                  You may consult me here anytime to review your tier progression, understand combat mechanics, or check your path toward the ultimate Tier 10 Raid showdown with Hades.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'campaign' && (
-            <div className="space-y-4">
-              <h4 className="font-bold text-teal-300 text-base">Tier-Capped Campaign &amp; Endgame Raids</h4>
-              <p className="text-xs text-[#9AA4B2]">
-                Progression across Pangaea Aeterna is strictly tier-capped. Defeat regional World Bosses and fulfill Underworld Bounties to advance.
-              </p>
-
-              <div className="space-y-2.5 text-xs">
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-3">
-                  <span className="font-mono text-amber-400 font-bold shrink-0">Tiers 1–2</span>
-                  <div>
-                    <p className="font-bold text-[#F3F4F6]">Albion &amp; Celtic Barrows</p>
-                    <p className="text-[#9AA4B2]">Learn basic combat, potion management, and summon your first Warden spirits.</p>
-                  </div>
-                </div>
-
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-3">
-                  <span className="font-mono text-amber-400 font-bold shrink-0">Tiers 3–4</span>
-                  <div>
-                    <p className="font-bold text-[#F3F4F6]">Scandinavia &amp; Mediterranean Threshold</p>
-                    <p className="text-[#9AA4B2]">Face Norse Draugr and Greek hoplites; unlock Ancestral Echoes and dual-class inheritance.</p>
-                  </div>
-                </div>
-
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-3">
-                  <span className="font-mono text-amber-400 font-bold shrink-0">Tiers 5–8</span>
-                  <div>
-                    <p className="font-bold text-[#F3F4F6]">Mesopotamia, India, Americas &amp; East Asia</p>
-                    <p className="text-[#9AA4B2]">Collect mythic artifacts like the Tablet of Uruk and Macuahuitl of the Fifth Sun.</p>
-                  </div>
-                </div>
-
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-3 border-teal-500/40 bg-teal-950/20">
-                  <span className="font-mono text-teal-300 font-bold shrink-0">Tier 9–10</span>
-                  <div>
-                    <p className="font-bold text-teal-200">The Duat &amp; Hades Raid Showdown</p>
-                    <p className="text-[#A3ACB9]">
-                      At Tier 10, unlock <strong>Endgame Raids</strong> and challenge <strong>Hades, Lord of the Underworld</strong> in a multi-phase trial. Defeating Hades yields the legendary <em>Scythe of the Underworld King</em>, permanently boosting soul collection by <strong>+200% at base (3x multiplier)</strong>!
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'mechanics' && (
-            <div className="space-y-4 text-xs">
-              <h4 className="font-bold text-teal-300 text-base">Core Mechanics Quick Reference</h4>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1">
-                  <p className="font-bold text-[#F3F4F6]">Mobile HUD &amp; Scaling</p>
-                  <p className="text-[#9AA4B2]">
-                    The player menu is centered at the bottom, flanked by HP (left) and Class Resources (right), with XP tracking in a circular ring. Adjust HUD scale anytime in Options.
-                  </p>
-                </div>
-
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1">
-                  <p className="font-bold text-[#F3F4F6]">7 Equipment Slots</p>
-                  <p className="text-[#9AA4B2]">
-                    Equip Weapons, Off-Hands, Helmets, Armor, Legs, Feet, and Amulets across scaling regional gear templates.
-                  </p>
-                </div>
-
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1">
-                  <p className="font-bold text-[#F3F4F6]">Battlefield Summons (Max 3)</p>
-                  <p className="text-[#9AA4B2]">
-                    Warden and Summoners can keep up to 3 active companions on the field for autonomous volleys and damage interception.
-                  </p>
-                </div>
-
-                <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1">
-                  <p className="font-bold text-[#F3F4F6]">Souls &amp; Sub-Class Specialisations</p>
-                  <p className="text-[#9AA4B2]">
-                    Harvest souls from fallen enemies and bounties to unlock primary class milestones and universal Sub-Class Specialisations in the Classes tab.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-3.5 sm:p-4 bg-[#1E191B] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="text-xs font-mono text-[#A69C96] leading-snug break-words min-w-0">
-            Current Hero: {hero.name} (Lv.{hero.level} · T{hero.tier})
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl rpg-btn-sage font-bold text-xs transition-colors shadow-lg cursor-pointer shrink-0"
-          >
-            Return to Expedition
-          </button>
         </div>
       </div>
     </div>

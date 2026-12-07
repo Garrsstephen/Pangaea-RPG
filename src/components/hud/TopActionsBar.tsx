@@ -26,6 +26,7 @@ import {
   PixelCogIcon,
   PixelCrosshairTargetIcon,
   PixelElementIcon,
+  PixelEncyclopaediaIcon,
   PixelExitSaveIcon,
   PixelFloppyIcon,
   PixelGalleonShipIcon,
@@ -65,6 +66,7 @@ interface TopActionsBarProps {
   onChangeZoom: (nextZoom: number) => void;
   onReturnToPlayer: () => void;
   onOpenAtlas: () => void;
+  onOpenEncyclopaedia?: () => void;
   onPortAction: () => void;
   onToggleCollision: () => void;
   onToggleMute: () => void;
@@ -100,6 +102,7 @@ export function TopActionsBar({
   onChangeZoom,
   onReturnToPlayer,
   onOpenAtlas,
+  onOpenEncyclopaedia,
   onPortAction,
   onToggleCollision,
   onToggleMute,
@@ -238,6 +241,23 @@ export function TopActionsBar({
           </button>
         )}
 
+        {/* Instant Access First-Stop Encyclopedia Tome Button (H / F1) */}
+        {onOpenEncyclopaedia && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsRadialOpen(false);
+              setIsWeatherPopoutOpen(false);
+              onOpenEncyclopaedia();
+            }}
+            aria-label="Open Encyclopedia Wiki (H or F1)"
+            title="Encyclopedia & Wiki Manual (Shortcut: H or F1)"
+            className="pointer-events-auto absolute top-[2px] right-[112px] z-20 w-10 h-10 rounded-full rpg-btn-stone border-2 border-sky-400/80 hover:border-[#FDE68A] ring-2 ring-[#090708] flex items-center justify-center shadow-xl transition-all active:scale-95 cursor-pointer"
+          >
+            <PixelEncyclopaediaIcon className="w-[20px] h-[20px]" />
+          </button>
+        )}
+
         {/* 8:00 Clock Position: Pixel Bronze Cog / Settings & World Menu */}
         <button
           type="button"
@@ -290,6 +310,23 @@ export function TopActionsBar({
               </span>
               <span className="text-[10px] font-mono uppercase opacity-85">All Tabs</span>
             </button>
+
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRadialOpen(false);
+                  onOpenEncyclopaedia();
+                }}
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0F1826] hover:bg-[#17263B] border border-sky-400/50 text-xs font-bold text-sky-200 flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <PixelEncyclopaediaIcon className="w-4 h-4 shrink-0" />
+                  <span>Encyclopedia &amp; Manual</span>
+                </span>
+                <span className="text-[10px] font-mono uppercase text-sky-300/90">H / F1</span>
+              </button>
+            )}
 
             {/* Quick Audio Toggles */}
             <div className="rpg-panel-recessed rounded-lg p-2 space-y-1.5">

@@ -15,7 +15,7 @@ import {
   setDoc,
   updateDoc,
   type Timestamp,
-} from 'firebase/firestore';
+} from './firestoreRest';
 import { db } from './firebase';
 import type { ArchetypeId } from './data/classData';
 import type { ClassAscensionId } from './types/game';

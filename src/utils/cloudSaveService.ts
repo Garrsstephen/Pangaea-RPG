@@ -12,6 +12,7 @@ import {
   savePlayerProgress,
   type PlayerSavePayload,
 } from '../cloudSave';
+import { normalizeArchetypeId } from '../data/classData';
 import {
   EquipmentSlot,
   HeroBuildState,
@@ -450,8 +451,7 @@ function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
   const safeName = (rawName || 'Wanderer').slice(0, 64) || 'Wanderer';
   const safeLevel = Math.min(10000, safeCloudInt(hero.level, 1, 1));
   const safeTier = Math.min(10, safeCloudInt(hero.tier, 1, 1));
-  const rawArch = typeof hero.archetype === 'string' ? hero.archetype.trim() : '';
-  const safeArchetype = (rawArch || 'warrior').slice(0, 32) as HeroBuildState['archetype'];
+  const safeArchetype = normalizeArchetypeId(hero.archetype, 'warrior');
 
   const baseHero: Record<string, unknown> = {};
   if (hero && typeof hero === 'object' && !Array.isArray(hero)) {
@@ -596,6 +596,7 @@ function buildFlatProgressSections(record: SaveSlotRecord | null) {
       unlockedMerchantSkins: normalizeCloudStringArray(h.unlockedMerchantSkins),
       defeatedStandardRealms: normalizeCloudStringArray(h.defeatedStandardRealms),
       claimedRealmBlessings: normalizeCloudStringArray(h.claimedRealmBlessings),
+      zodiacUnlockedStarIds: normalizeCloudStringArray(h.zodiacConstellation?.unlockedStarIds),
       icelandRealmRoomUnlocked: Boolean(
         h.icelandRealmRoomUnlocked ||
           hasDefeatedAllStandardRealms(normalizeCloudStringArray(h.defeatedStandardRealms))

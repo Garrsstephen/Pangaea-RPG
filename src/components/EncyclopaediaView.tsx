@@ -9,6 +9,14 @@ import {
 import type { ThroneRealmId } from '../data/realmThemes';
 import { RoadmapRealmPortalsSection } from './RoadmapRealmPortalsSection';
 import {
+  ENCYCLOPEDIA_GLOSSARY_BY_ID,
+  EncyclopediaChapterId,
+} from '../data/encyclopediaManualData';
+import {
+  EncyclopediaManualDashboard,
+  UniversalEncyclopediaSearchBar,
+} from './EncyclopediaManualDashboard';
+import {
   ENEMY_BESTIARY,
   EnemyTemplate,
   STAT_MODIFIER_CATALOG,
@@ -16,6 +24,7 @@ import {
   StatModifierCatalogCategory,
   formatStatModifierBadgeText,
 } from '../data/combatData';
+import { STATUS_TAXONOMY_MAP } from '../data/combatTaxonomy';
 import { ALL_SKILLS } from '../data/shopSkillsData';
 import {
   ARCHETYPE_TREES,
@@ -211,7 +220,8 @@ export interface EncyclopaediaReturnContext {
     | 'event_shop'
     | 'deck_builder'
     | 'combat'
-    | 'encyclopaedia';
+    | 'encyclopaedia'
+    | 'astral_web';
   shopBiome?: BiomeId;
   closeToOverlay?: boolean;
 }
@@ -226,6 +236,9 @@ export interface EncyclopaediaFocusTarget {
   subClassId?: string;
   specId?: string;
   effectId?: string;
+  chapterId?: EncyclopediaChapterId;
+  articleId?: string;
+  initialSearch?: string;
   returnTo?: EncyclopaediaReturnContext;
   requestKey: number;
 }
@@ -241,6 +254,7 @@ interface EncyclopaediaViewProps {
   icelandRealmRoomUnlocked?: boolean;
   isDevRealmsUnlocked?: boolean;
   onQuickLaunchRealmPortal?: (realmId: ThroneRealmId) => void;
+  onOpenTaweretGuide?: () => void;
 }
 
 type SkillSourceFilter = 'all' | 'class' | 'specialisation' | 'shop' | 'echo';
@@ -312,7 +326,7 @@ const LINEAGE_META: Record<
     icon: <PixelShieldGuardIcon className="w-4 h-4" />,
   },
   mage: {
-    short: 'Mage',
+    short: 'Omnimancer',
     tagline: 'Tomes, Staves & Omnimancer Tri-Stat Elemental Mastery',
     accentHex: '#4BA3C7',
     icon: <PixelXpSparkleIcon className="w-4 h-4" />,
@@ -325,7 +339,7 @@ const LINEAGE_META: Record<
   },
   warden: {
     short: 'Warden',
-    tagline: 'Primal Totems, Beast Packs & Nature Wards (Max 3 Summons)',
+    tagline: 'Primal Totems, Beast Packs & Nature Wards (3 Base · 4 T7+ · 5 Spirit Warden)',
     accentHex: '#14B8A6',
     icon: <PixelPetIcon className="w-4 h-4" />,
   },
@@ -500,7 +514,7 @@ const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
     ],
     nextTierPrep: [
       'Save 360,000 Souls (480,000 for Blood Mage) for Tier 9 at Level 200.',
-      'Make sure your Elem Resist and Speed (SPD) are high enough to act before fast Apex bosses.',
+      'Make sure your Resistance (RES) and Speed (SPD) are high enough to act before fast Apex bosses.',
     ],
   },
   {
@@ -549,6 +563,7 @@ export function EncyclopaediaView({
   icelandRealmRoomUnlocked,
   isDevRealmsUnlocked,
   onQuickLaunchRealmPortal,
+  onOpenTaweretGuide,
 }: EncyclopaediaViewProps) {
   const [activeTab, setActiveTab] = useState<EncyclopaediaTab>(focusTarget?.tab ?? 'guide');
   const [selectedGuideTier, setSelectedGuideTier] = useState<number>(() =>
@@ -587,6 +602,15 @@ export function EncyclopaediaView({
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [selectedSpecId, setSelectedSpecId] = useState<string | null>(null);
   const [selectedCardRuleId, setSelectedCardRuleId] = useState<string | null>(null);
+  const [universalQuery, setUniversalQuery] = useState<string>(
+    () => focusTarget?.initialSearch ?? ''
+  );
+  const [activeManualChapterId, setActiveManualChapterId] = useState<EncyclopediaChapterId>(
+    () => focusTarget?.chapterId ?? 'hud_controls'
+  );
+  const [activeManualArticleId, setActiveManualArticleId] = useState<string>(
+    () => focusTarget?.articleId ?? 'radial_hub_status'
+  );
 
   const topAnchorRef = useRef<HTMLDivElement | null>(null);
 
@@ -645,6 +669,20 @@ export function EncyclopaediaView({
     if (!focusTarget) return;
     setActiveTab(focusTarget.tab);
     setSearchQuery('');
+    if (focusTarget.initialSearch) {
+      setUniversalQuery(focusTarget.initialSearch);
+    }
+    if (focusTarget.articleId) {
+      const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[focusTarget.articleId];
+      setActiveManualArticleId(focusTarget.articleId);
+      if (art) {
+        setActiveManualChapterId(art.chapterId);
+      } else if (focusTarget.chapterId) {
+        setActiveManualChapterId(focusTarget.chapterId);
+      }
+    } else if (focusTarget.chapterId) {
+      setActiveManualChapterId(focusTarget.chapterId);
+    }
     setSkillSourceFilter('all');
     setSkillClassFilter('all');
     setGearSlotFilter('All');
@@ -1013,21 +1051,23 @@ export function EncyclopaediaView({
     });
 
     const statusOrder: StatusEffectId[] = [
+      'burning',
+      'drenched',
+      'cursed',
+      'suspended',
       'bleeding',
       'maimed',
-      'burning',
       'venom',
       'stunned',
-      'slowed',
-      'drenched',
       'oiled',
-      'cursed',
+      'slowed',
       'shielded',
     ];
 
     const statusEntries: UnifiedEncyclopaediaEffect[] = statusOrder.map((statusId) => {
       const meta = STATUS_EFFECT_CATALOG[statusId];
-      const subLabel = meta.isDot ? 'DoT Status Effect' : meta.isControl ? 'Control Status Effect' : 'Primer / Ward Status';
+      const tax = STATUS_TAXONOMY_MAP[statusId];
+      const subLabel = `${tax.categoryLabel} Status · ${tax.scalingLabel}`;
       const sources = ALL_SKILLS.flatMap((sk) => {
         const hitsPrimary = sk.appliesStatus === statusId;
         const hitsSecondary = sk.secondaryStatus?.id === statusId;
@@ -1038,7 +1078,7 @@ export function EncyclopaediaView({
             ? `Shop T${sk.tierUnlock}`
             : sk.source === 'specialisation'
             ? `Sub-Class T${sk.tierUnlock}`
-            : `${sk.archetype.toUpperCase()} T${sk.tierUnlock}`;
+            : `${(sk.archetype === 'mage' ? 'OMNIMANCER' : sk.archetype.toUpperCase())} T${sk.tierUnlock}`;
         const chancePct = hitsPrimary
           ? Math.round((sk.statusChance ?? 1) * 100)
           : hitsSecondary
@@ -1049,7 +1089,7 @@ export function EncyclopaediaView({
             id: sk.id,
             name: sk.name,
             detail: hitsWard ? '2T Guard' : `${chancePct}% Chance`,
-            kind: `${srcTag} · ${sk.skillKind === 'spell' ? 'Spell' : 'Skill'}`,
+            kind: `${srcTag} · ${sk.skillKind === 'spell' ? 'Magic Spell' : 'Physical Skill'}`,
           },
         ];
       });
@@ -1058,15 +1098,15 @@ export function EncyclopaediaView({
         id: `status_${statusId}`,
         group: 'status',
         groupLabel: subLabel,
-        title: meta.label,
+        title: tax.sourceDisplay,
         shortBadge: meta.label.toUpperCase(),
         durationSummary: `Default ${meta.defaultDuration} Turn${meta.defaultDuration === 1 ? '' : 's'}`,
         description: meta.shortRule,
         stackingRule: 'Re-applying refreshes remaining turns to the higher duration and upgrades potency to the higher caster level.',
         cleanseRule:
           statusId === 'shielded'
-            ? 'Beneficial defensive ward; expires after its duration.'
-            : 'Cleansed immediately on the Hero by drinking a Reed-Honey Draught; expires naturally or upon Synergy detonation on enemies.',
+            ? 'Beneficial physical defensive ward; expires after its duration.'
+            : 'Cleansed immediately on the Hero by Cleanse spells or a Reed-Honey Draught; expires naturally or upon Synergy detonation on enemies.',
         badgeClass: meta.badgeClass,
         colorHex: meta.colorHex,
         statusId,
@@ -1120,14 +1160,14 @@ export function EncyclopaediaView({
       {
         id: 'stance_summon_companion',
         group: 'status',
-        groupLabel: 'Companion Summon (Max 3)',
+        groupLabel: 'Companion Summon (Cap 3–6)',
         title: 'Battlefield Companions & Spirit Summons',
-        shortBadge: 'MAX 3 PACT',
-        durationSummary: 'Until Slain · Limit 3 Active on Battlefield',
+        shortBadge: '3–6 PACT',
+        durationSummary: 'Until Slain · 3 Base / 4 T7+ Warden / 5 Spirit Warden / 6 Necro-Sovereign',
         description:
-          'Summoned beasts, totems, and spirit familiars fight autonomously after every Hero action, radiate passive stat auras, amplify Pack-Command skills, and intercept incoming enemy strikes. Up to 3 companions can occupy the battlefield simultaneously.',
+          'Summoned beasts, totems, and spirit familiars fight autonomously after every Hero action, radiate passive stat auras, amplify Pack-Command skills, and intercept incoming enemy strikes via Guard-Share. Active summon cap is 3 by default, 4 for Tier 7+ Warden, 5 for Spirit Warden Ascension, and 6 for Necro-Sovereign Ascension.',
         stackingRule:
-          'Summons remain on the battlefield until slain or rotated out. Summoning a 4th distinct companion rotates out the oldest summon.',
+          'Summons remain on the battlefield until slain or rotated out. Exceeding your active Summon Cap rotates out the oldest summon.',
         cleanseRule: 'Never expires from turn count; despawns only when companion HP reaches 0 or when rotated/sacrificed.',
         badgeClass: 'bg-teal-500/15 border-teal-400/45 text-teal-200',
         colorHex: '#14B8A6',
@@ -1687,6 +1727,34 @@ export function EncyclopaediaView({
         </div>
       )}
 
+      {/* Universal First-Stop Fuzzy Search Bar (Always Available Across Every Encyclopedia Tab) */}
+      <UniversalEncyclopediaSearchBar
+        query={universalQuery}
+        onQueryChange={setUniversalQuery}
+        onOpenArticle={(articleId) => {
+          const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[articleId];
+          setActiveTab('guide');
+          clearCardSelection();
+          setActiveManualArticleId(articleId);
+          if (art) setActiveManualChapterId(art.chapterId);
+          topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        onJumpToCatalog={(target) => {
+          setActiveTab(target.tab);
+          clearCardSelection();
+          if (target.classArchetype) setClassViewFilter(target.classArchetype);
+          if (target.skillId) setSelectedSkillId(target.skillId);
+          if (target.effectId) setSelectedEffectId(target.effectId);
+          if (target.enemyId && ENEMY_BESTIARY[target.enemyId]) {
+            setSelectedEnemy(ENEMY_BESTIARY[target.enemyId]);
+          }
+          if (target.petId) {
+            const p = PET_CATALOG.find((x) => x.id === target.petId);
+            if (p) setSelectedPet(p);
+          }
+        }}
+      />
+
       {/* Grand Archive Masthead */}
       <div className="bg-[#121621] border border-[#D4A24C]/30 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="min-w-0 space-y-1">
@@ -2042,9 +2110,24 @@ export function EncyclopaediaView({
             </div>
           )}
 
-          {/* CHAPTER 1: GAME BASICS & HOW TO PLAY (Simple Forefront; Details live in Sub-Menus & Tier Roadmap) */}
+          {/* CHAPTER 1: FIRST-STOP WIKI DASHBOARD (7 Chapters + A-Z Index + Cross-Links + Taweret Review) */}
           {activeTab === 'guide' && (
             <div className="space-y-5">
+              <EncyclopediaManualDashboard
+                hero={hero}
+                activeChapterId={activeManualChapterId}
+                activeArticleId={activeManualArticleId}
+                onSelectChapter={setActiveManualChapterId}
+                onSelectArticle={setActiveManualArticleId}
+                onJumpToCatalog={(target) => {
+                  setActiveTab(target.tab);
+                  clearCardSelection();
+                  if (target.classArchetype) setClassViewFilter(target.classArchetype);
+                  if (target.effectId) setSelectedEffectId(target.effectId);
+                }}
+                onOpenTaweretGuide={onOpenTaweretGuide}
+              />
+
               {/* Simple 4-Step Game Loop */}
               <div className="bg-[#141822] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
@@ -2622,9 +2705,10 @@ export function EncyclopaediaView({
                                 )}
                               </div>
                               <p className="text-[11px] font-mono text-[#9AA4B2] leading-snug break-words">
-                                {originTag} · <span className={skInfo.roleTextClass}>{skInfo.kindLabel}</span> ·{' '}
-                                <span className={elVis.textClass}>{elVis.shortLabel}</span> ({skInfo.basis}) ·{' '}
-                                {sk.powerMultiplier > 0 ? `${Math.round(sk.powerMultiplier * 100)}%` : skInfo.roleLabel}
+                                {originTag} · <span className={skInfo.roleTextClass}>{skInfo.supportGroupLabel}</span> ·{' '}
+                                <span className={elVis.textClass}>{skInfo.subtype}</span> · Scales:{' '}
+                                <span className="text-[#CBD5E1]">{skInfo.scalingShortTag}</span>
+                                {skInfo.linkedStatusDisplay ? ` · ${skInfo.linkedStatusDisplay}` : ''}
                               </p>
                             </div>
                           </button>

@@ -72,12 +72,15 @@ export const CAMPAIGN_QUESTS: CampaignQuest[] = [
     id: 'quest_t0_onboarding',
     questGiver: 'taweret',
     tierRequirement: 1,
-    title: '0. Taweret’s Rite of Rebirth',
-    subtitle: 'Tutorial · Hippo Goddess Onboarding Quest',
-    description: 'Meet Taweret, the celestial hippopotamus goddess of rebirth, at Port of Dover in Albion (United Kingdom). Learn the fundamentals of soul collection and expedition survival.',
-    objective: `Speak with Taweret at Port of Dover ${TAWERET_POS_LABEL} in the United Kingdom and receive her blessing.`,
-    isComplete: (hero) => (hero.unlockedShrineIds?.includes('taweret-onboarding') ?? false) || hero.level >= 2,
-    rewardText: '+150 Souls & Expedition Onboarding Complete',
+    title: '0. Taweret’s 3-Phase Rite of Rebirth',
+    subtitle: 'Hands-On Tutorial · Loadout, Combat Drill & Realms',
+    description:
+      'Follow Taweret through three hands-on phases: (1) check your STATUS medallion, starter gear & skills, (2) run a guided Combat Drill practicing basic strikes, class skills/Guard/Ward, and finishers, and (3) preview Stronghold Wings, open the Encyclopedia (+150 Gold & +25 Aether Marks), and open Realm Portals.',
+    objective: `Complete Taweret’s 3-Phase Tutorial Guide or speak with Taweret at Port of Dover ${TAWERET_POS_LABEL}.`,
+    isComplete: (hero) =>
+      Boolean(hero.taweretTutorial?.completed) ||
+      (hero.unlockedShrineIds?.includes('taweret-onboarding') ?? false),
+    rewardText: '+150 Gold, +25 Aether Marks Almanac Bonus & +150 Souls',
   },
   {
     id: 'quest_t1_albion',

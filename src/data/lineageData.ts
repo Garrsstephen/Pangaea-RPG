@@ -6,6 +6,7 @@ import type {
   StatusEffectId,
   SummonCompanionSpec,
 } from './classData';
+import type { ClassAscensionId, HeroBuildState } from '../types/game';
 
 export const LINEAGE_MAX_ACTIVE_SUMMONS = 3;
 
@@ -516,6 +517,157 @@ export function getActiveResourceUnitLabel(archetype: ArchetypeId): string {
   }
 }
 
+export interface HeroResourceDisplayInfo {
+  label: string;
+  uppercaseLabel: string;
+  shortUnit: string;
+  accentHex: string;
+  usesHpAsResource: boolean;
+  usesManaPotions: boolean;
+  roleSummary: string;
+  generationRule: string;
+}
+
+export function getHeroResourceDisplayInfo(
+  hero: Pick<HeroBuildState, 'archetype' | 'ascensionId' | 'classAscensions'>
+): HeroResourceDisplayInfo {
+  const ascId: ClassAscensionId | null =
+    hero.classAscensions?.[hero.archetype] ?? hero.ascensionId ?? null;
+
+  switch (hero.archetype) {
+    case 'warrior': {
+      const ascNote =
+        ascId === 'warrior_dreadnought'
+          ? ' Dreadnoughts convert Shield Guard blocks into surging Stance Poise counter-windows.'
+          : ascId === 'warrior_berserker'
+            ? ' Berserkers channel relentless bloodlust and incoming damage directly into Stance Poise.'
+            : '';
+      return {
+        label: 'Stance Poise',
+        uppercaseLabel: 'STANCE POISE',
+        shortUnit: 'Poise',
+        accentHex: '#F97316',
+        usesHpAsResource: false,
+        usesManaPotions: false,
+        roleSummary:
+          'Warrior martial battle-energy consumed by heavy cleaves, warcries, and bastion finishers.' +
+          ascNote,
+        generationRule:
+          'Generated in battle via Basic Strikes, Defending/Guarding, and taking incoming hits rather than Mana Philtres.',
+      };
+    }
+    case 'mage':
+      return {
+        label: 'Astral Mana',
+        uppercaseLabel: 'ASTRAL MANA',
+        shortUnit: 'Astral Mana',
+        accentHex: '#3B82F6',
+        usesHpAsResource: false,
+        usesManaPotions: true,
+        roleSummary:
+          ascId === 'mage_astral_omnimancer'
+            ? 'Expanded Omnimancer reservoir fueling Elemental Triad convergences and multi-element spells.'
+            : ascId === 'mage_shadow_weaver'
+              ? 'High-tempo arcane conduit powering rapid Shadow-Weave spell chains and elemental detonations.'
+              : 'Arcane spellcasting reservoir fueling Elemental, Astral, and Triad sorceries.',
+        generationRule:
+          'Scales with MAG, Level, Tier, and Gear Mana bonuses; restored by Basic Astral Strikes, Astral Mana Philtres, and per-turn regeneration.',
+      };
+    case 'rogue':
+      return {
+        label: 'Shadow & Blood',
+        uppercaseLabel: 'SHADOW & BLOOD',
+        shortUnit: 'Charges',
+        accentHex: '#84CC16',
+        usesHpAsResource: false,
+        usesManaPotions: true,
+        roleSummary:
+          ascId === 'rogue_crimson_duelist'
+            ? 'Discrete combo charges spent on lethal Crimson Duelist finishers and bleed-amplified strikes.'
+            : ascId === 'rogue_nightblade'
+              ? 'Discrete stealth charges fueling Nightblade ambushes, venom rites, and shadow finishers.'
+              : 'Discrete combo charge pool fueling agile assassinations, ranged volleys, and finisher skills.',
+        generationRule:
+          'Earned per Basic Strike, Critical Hit, Bow/Quiver synergy, and Shadow-Mana Phials (starts battle full).',
+      };
+    case 'warden':
+      return {
+        label: 'Spirit Bond',
+        uppercaseLabel: 'SPIRIT BOND',
+        shortUnit: 'Spirit',
+        accentHex: '#14B8A6',
+        usesHpAsResource: false,
+        usesManaPotions: true,
+        roleSummary:
+          ascId === 'warden_druid'
+            ? 'Primal nature reservoir powering shapeshift Aspect Surges across Bear, Dire-Wolf, and Storm-Eagle forms.'
+            : 'Living grove energy consumed to summon Pack Companions, fortify Wards, and invoke nature rites.',
+        generationRule:
+          'Scales with MAG, Max HP, Level, and Gear bonuses; replenished via Strikes, Spirit-Mana Draughts, and pack resonance.',
+      };
+    case 'blood_mage':
+      return {
+        label: 'Blood Pact (HP)',
+        uppercaseLabel: 'BLOOD PACT (HP)',
+        shortUnit: 'Blood HP',
+        accentHex: '#EF4444',
+        usesHpAsResource: true,
+        usesManaPotions: false,
+        roleSummary:
+          ascId === 'blood_mage_reaver'
+            ? 'Blood Mage skills spend a percentage of Max HP directly, pairing Crimson Reaver scythe cleaves with heavy Drain & Siphon sustain.'
+            : 'Blood Mage spells spend a percentage of Max HP instead of Mana—your vitality is both lifeblood and casting fuel.',
+        generationRule:
+          'Mirrors Max HP directly. Sustain through Blood Drain, Lifesteal, Bleeding ticks, and Health Potions rather than Mana Philtres.',
+      };
+    case 'shadowmancer':
+      return {
+        label: 'Shadow Focus',
+        uppercaseLabel: 'SHADOW FOCUS',
+        shortUnit: 'Focus',
+        accentHex: '#94A3B8',
+        usesHpAsResource: false,
+        usesManaPotions: true,
+        roleSummary:
+          ascId === 'shadowmancer_necro_sovereign'
+            ? 'Umbral command pool fueling Dread Marshal necromancy, spectral pacts, and soul detonations.'
+            : 'Umbral conduit powering Void channeling, Curse hexes, and Shadow Combo finishers.',
+        generationRule:
+          'Scales with MAG, ATK, and Gear bonuses; replenished via Strikes, Void-Mana Philtres, and DoT/Debuff synergies.',
+      };
+    case 'monk':
+      return {
+        label: 'Chi Mana',
+        uppercaseLabel: 'CHI MANA',
+        shortUnit: 'Chi Mana',
+        accentHex: '#F59E0B',
+        usesHpAsResource: false,
+        usesManaPotions: true,
+        roleSummary:
+          ascId === 'monk_eight_limb'
+            ? 'Martial-spiritual Ki powering dual-stance Eight-Limb flurries and Tiger/Crane/Turtle techniques.'
+            : 'Harmonized Ki reservoir powering flowing Martial Stances, palm strikes, and Astral meditation.',
+        generationRule:
+          'Scales with SPD, MAG, and Level; restored through Tiger/Crane Strikes, Chi-Mana Elixirs, and stance flow.',
+      };
+    case 'sword_dancer':
+      return {
+        label: 'Astral Mana',
+        uppercaseLabel: 'ASTRAL MANA',
+        shortUnit: 'Astral Mana',
+        accentHex: '#38BDF8',
+        usesHpAsResource: false,
+        usesManaPotions: true,
+        roleSummary:
+          ascId === 'sword_dancer_master_ansei'
+            ? 'Shehai blade-spirit energy woven into lethal Ansei swordforms, counters, and astral slashes.'
+            : 'Spirit-blade reservoir channeling Spirit Blade summons, Star-Edge arcs, and celestial sword dances.',
+        generationRule:
+          'Scales with SPD, MAG, and Gear bonuses; restored via Spirit Blade Strikes, Star-Mana Philtres, and offensive weaves.',
+      };
+  }
+}
+
 export function isElementalElement(element: ElementType): boolean {
   return (
     element === 'fire' ||
@@ -811,7 +963,7 @@ export const ANCESTRAL_ECHO_RULES = {
   summary:
     'Unlocking or mastering any class tier adds its signature Ancestral Fragment permanently to your Spell Book. Slot two distinct fragments into Slot A + Slot B to forge a unique Ancestral Echo—castable at any Charge % (+15% Action / +25% Crit or Weakness) with linear potency or at 100% for turn-altering Ultimates.',
   slotRule:
-    'Slot A + Slot B forge your active Ancestral Echo. Unlock class milestones across the 8 Lineages (Warrior, Mage, Rogue, Warden, Shadowmancer, Monk, Sword-Dancer, and Blood Mage) to discover powerful hybrid combinations.',
+    'Slot A + Slot B forge your active Ancestral Echo. Unlock class milestones across the 8 Lineages (Warrior, Omnimancer, Rogue, Warden, Shadowmancer, Monk, Sword-Dancer, and Blood Mage) to discover powerful hybrid combinations.',
 };
 
 export function getMaxEchoSlots(_maxTier?: number): number {
@@ -1075,7 +1227,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Incinerating Elemental Burn',
     linkedMilestoneId: 'mage_1',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T1 · Apprentice',
+    sourceClassTitle: 'Omnimancer T1 · Apprentice',
     flavorCategory: 'elemental_burn',
     fragmentRole: 'heavy_damage',
     element: 'fire',
@@ -1091,7 +1243,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Elemental Burn · 295% Crit + Burn',
     description:
-      'Mage T1 (Apprentice) Signature Fragment [Elemental Burn]: Call down a 295% Fire solar lance that always Crits, pierces 45% DEF, and inflicts Burning (3T) & Oiled.',
+      'Omnimancer T1 (Apprentice) Signature Fragment [Elemental Burn]: Call down a 295% Fire solar lance that always Crits, pierces 45% DEF, and inflicts Burning (3T) & Oiled.',
   },
   {
     id: 'echo_mage_mana_drain',
@@ -1099,7 +1251,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Tidal Mana Drain & Leech',
     linkedMilestoneId: 'mage_2',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T2 · Sorcerer',
+    sourceClassTitle: 'Omnimancer T2 · Sorcerer',
     flavorCategory: 'mana_drain',
     fragmentRole: 'elemental_dot',
     element: 'water',
@@ -1117,7 +1269,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Mana Drain · +55% Resource + +35% MAG',
     description:
-      'Mage T2 (Sorcerer) Signature Fragment [Mana Drain]: Siphon 205% Water/Astral essence to restore 55% Resource, raise +35% MAG (3T), and inflict Drenched & Slowed.',
+      'Omnimancer T2 (Sorcerer) Signature Fragment [Mana Drain]: Siphon 205% Water/Astral essence to restore 55% Resource, raise +35% MAG (3T), and inflict Drenched & Slowed.',
   },
   {
     id: 'echo_duat_nightveil',
@@ -1125,7 +1277,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Abyssal AoE Detonation',
     linkedMilestoneId: 'mage_3',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T3 · Wizard',
+    sourceClassTitle: 'Omnimancer T3 · Wizard',
     flavorCategory: 'aoe_detonation',
     fragmentRole: 'elemental_dot',
     element: 'curse',
@@ -1142,7 +1294,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'AoE Detonation · Triple Status + Evade',
     description:
-      'Mage T3 (Wizard) Signature Fragment [AoE Detonation]: Erupt a 230% Curse shockwave applying Cursed, Burning & Venom while cloaking you in 2T Shadow Evade.',
+      'Omnimancer T3 (Wizard) Signature Fragment [AoE Detonation]: Erupt a 230% Curse shockwave applying Cursed, Burning & Venom while cloaking you in 2T Shadow Evade.',
   },
   {
     id: 'echo_elemental_convergence',
@@ -1150,7 +1302,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Storm-Oil AoE Detonation',
     linkedMilestoneId: 'mage_4',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T4 · Archmage',
+    sourceClassTitle: 'Omnimancer T4 · Archmage',
     flavorCategory: 'aoe_detonation',
     fragmentRole: 'vulnerability',
     element: 'storm',
@@ -1170,7 +1322,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'AoE Detonation · Prime All + -32% DEF',
     description:
-      'Mage T4 (Archmage) Signature Fragment [AoE Detonation]: Crash a 265% Storm tempest priming Drenched, Oiled & Slowed, -32% DEF (3T), and restoring 35% Resource.',
+      'Omnimancer T4 (Archmage) Signature Fragment [AoE Detonation]: Crash a 265% Storm tempest priming Drenched, Oiled & Slowed, -32% DEF (3T), and restoring 35% Resource.',
   },
   {
     id: 'echo_sage_eclipse_siphon',
@@ -1178,7 +1330,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Grand Mana Drain & Cosmic Burn',
     linkedMilestoneId: 'mage_5',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T5 · Sage',
+    sourceClassTitle: 'Omnimancer T5 · Sage',
     flavorCategory: 'mana_drain',
     fragmentRole: 'heavy_damage',
     element: 'astral',
@@ -1194,7 +1346,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Mana Drain · 345% Astral + 75% Resource',
     description:
-      'Mage T5 (Sage) Signature Fragment [Mana Drain]: Unleash a 345% Astral beam ignoring 65% DEF, recharging 75% Resource, and scorching with Burning & Cursed.',
+      'Omnimancer T5 (Sage) Signature Fragment [Mana Drain]: Unleash a 345% Astral beam ignoring 65% DEF, recharging 75% Resource, and scorching with Burning & Cursed.',
   },
   {
     id: 'echo_mage_6_battlemage',
@@ -1202,7 +1354,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Omnimancer Battlemage Elemental Burn',
     linkedMilestoneId: 'mage_6',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T6 · Omnimancer Battlemage',
+    sourceClassTitle: 'Omnimancer T6 · Battlemage',
     flavorCategory: 'elemental_burn',
     fragmentRole: 'elemental_dot',
     element: 'fire',
@@ -1218,7 +1370,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Elemental Burn · 295% Fire + 4T Burn',
     description:
-      'Mage T6 (Omnimancer Battlemage) Signature Fragment [Elemental Burn]: 295% Fire Qi blast inflicting 4T Burning & Oiled while raising 2T Eclipse Ward.',
+      'Omnimancer T6 (Battlemage) Signature Fragment [Elemental Burn]: 295% Fire Qi blast inflicting 4T Burning & Oiled while raising 2T Eclipse Ward.',
   },
   {
     id: 'echo_mage_7_spellweaver',
@@ -1226,7 +1378,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Rift Spellweaver Time-Tide Drain',
     linkedMilestoneId: 'mage_7',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T7 · Rift Spellweaver',
+    sourceClassTitle: 'Omnimancer T7 · Rift Spellweaver',
     flavorCategory: 'mana_drain',
     fragmentRole: 'cleanse',
     element: 'water',
@@ -1243,7 +1395,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Mana Drain · Cleanse + 80% Resource',
     description:
-      'Mage T7 (Rift Spellweaver) Signature Fragment [Mana Drain]: 270% Water spell purging debuffs, restoring 35% HP & 80% Resource, and inflicting Drenched & Slowed.',
+      'Omnimancer T7 (Rift Spellweaver) Signature Fragment [Mana Drain]: 270% Water spell purging debuffs, restoring 35% HP & 80% Resource, and inflicting Drenched & Slowed.',
   },
   {
     id: 'echo_mage_8_cosmicinvoker',
@@ -1251,7 +1403,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Trinity Invoker AoE Detonation',
     linkedMilestoneId: 'mage_8',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T8 · Trinity Invoker',
+    sourceClassTitle: 'Omnimancer T8 · Trinity Invoker',
     flavorCategory: 'aoe_detonation',
     fragmentRole: 'heavy_damage',
     element: 'astral',
@@ -1267,7 +1419,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'AoE Detonation · 375% Crit + Burn/Curse',
     description:
-      'Mage T8 (Trinity Invoker) Signature Fragment [AoE Detonation]: Guaranteed-Crit 375% Astral beam ignoring 65% DEF and scorching with Burning & Cursed.',
+      'Omnimancer T8 (Trinity Invoker) Signature Fragment [AoE Detonation]: Guaranteed-Crit 375% Astral beam ignoring 65% DEF and scorching with Burning & Cursed.',
   },
   {
     id: 'echo_mage_9_grandmagus',
@@ -1275,7 +1427,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Cosmos Magus Vulnerability Seal',
     linkedMilestoneId: 'mage_9',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T9 · Cosmos Magus',
+    sourceClassTitle: 'Omnimancer T9 · Cosmos Magus',
     flavorCategory: 'aoe_detonation',
     fragmentRole: 'vulnerability',
     element: 'curse',
@@ -1294,7 +1446,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'AoE Detonation · -35% DEF ∞ + 65% Mana',
     description:
-      'Mage T9 (Cosmos Magus) Signature Fragment [AoE Detonation]: 340% Curse collapse applying Cursed & Venom, +65% Resource, and Perm -35% Enemy DEF (∞).',
+      'Omnimancer T9 (Cosmos Magus) Signature Fragment [AoE Detonation]: 340% Curse collapse applying Cursed & Venom, +65% Resource, and Perm -35% Enemy DEF (∞).',
   },
   {
     id: 'echo_mage_10_archsage',
@@ -1302,7 +1454,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     title: 'Prime Astral Burn',
     linkedMilestoneId: 'mage_10',
     sourceArchetype: 'mage',
-    sourceClassTitle: 'Mage T10 · Prime',
+    sourceClassTitle: 'Omnimancer T10 · Prime',
     flavorCategory: 'elemental_burn',
     fragmentRole: 'heavy_damage',
     element: 'fire',
@@ -1320,7 +1472,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Elemental Burn · 450% Crit + 85% Mana',
     description:
-      'Mage T10 (Prime) Signature Fragment [Elemental Burn]: Guaranteed-Crit 450% Origin blast (80% pierce) restoring 85% Resource and applying Burning, Drenched & Cursed.',
+      'Omnimancer T10 (Prime) Signature Fragment [Elemental Burn]: Guaranteed-Crit 450% Origin blast (80% pierce) restoring 85% Resource and applying Burning, Drenched & Cursed.',
   },
 
   // ======================== ROGUE LINE (Speed Buffs · Critical Multipliers · Cleanse & Dispel) ========================

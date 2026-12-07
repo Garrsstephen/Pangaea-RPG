@@ -72,12 +72,12 @@ const UI_ICON_SHEETS: readonly UiIconSheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/ui_icon_store_chest_1796598502919.jpg',
+    url: '/src/assets/images/ui_icon_store_chest_1796598502919.webp',
     layout: 'single',
     slots: ['icon_store'],
   },
   {
-    url: '/src/assets/images/ui_icon_astral_web_1796598505476.jpg',
+    url: '/src/assets/images/ui_icon_astral_web_1796598505476.webp',
     layout: 'single',
     slots: ['icon_astral_web'],
   },

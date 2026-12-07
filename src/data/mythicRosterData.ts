@@ -168,7 +168,7 @@ interface ClassMythicBlueprint {
   hookVerb: string;
   hookShortDesc: (pct: number) => string;
   slotsCycle: [EquipmentSlot, EquipmentSlot, EquipmentSlot, EquipmentSlot, EquipmentSlot];
-  weaponType?: 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
+  weaponType?: 'wand' | 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
   weaponHandedness: WeaponHandedness;
   iconsBySlot: Record<EquipmentSlot, SpriteKey>;
   ultraName: string;
@@ -201,7 +201,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     ultraTwist: 'Dual-wield unleashes an extra 110% Warlord strike while Armor fortifies ATK & Guard.',
   },
   mage: {
-    label: 'Mage',
+    label: 'Omnimancer',
     primaryElem: 'astral',
     hookField: 'mageMultiElementEchoPct',
     hookVerb: 'Elemental Echo',
@@ -423,6 +423,9 @@ function buildTierRedBaselineStats(
     return isBigArmour ? raw : Math.max(6, Math.round(raw * 0.78));
   };
 
+  const isMain1HWeapon = slot === 'Weapon' && handedness === 'one_handed';
+  const wardSc = (val: number) => (isMain1HWeapon ? 0 : sc(val));
+
   switch (cls) {
     case 'warrior':
       return {
@@ -432,7 +435,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 24 : 16),
         crit: sc(slot === 'Helmet' ? 18 : 14),
         hpBonus: sc(isBigArmour ? 340 : isArmourSlot ? 240 : 210),
-        wardBonus: sc(isShieldOffHand ? 190 : isBigArmour ? 140 : 110),
+        wardBonus: wardSc(isShieldOffHand ? 190 : isBigArmour ? 140 : 110),
         resBonus: resForSlot(10),
       };
     case 'mage':
@@ -443,7 +446,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 28 : 20),
         crit: sc(slot === 'Helmet' ? 24 : 18),
         hpBonus: sc(isBigArmour ? 235 : 175),
-        wardBonus: sc(slot === 'Off-Hand' || isBigArmour ? 225 : 150),
+        wardBonus: wardSc(slot === 'Off-Hand' || isBigArmour ? 225 : 150),
         resBonus: resForSlot(11),
       };
     case 'rogue':
@@ -454,7 +457,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 46 : 36),
         crit: sc(slot === 'Helmet' ? 34 : 28),
         hpBonus: sc(isBigArmour ? 225 : 165),
-        wardBonus: sc(isBigArmour ? 135 : 105),
+        wardBonus: wardSc(isBigArmour ? 135 : 105),
         resBonus: resForSlot(9),
       };
     case 'warden':
@@ -465,7 +468,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 25 : 18),
         crit: sc(slot === 'Helmet' ? 18 : 14),
         hpBonus: sc(isBigArmour ? 315 : 230),
-        wardBonus: sc(isShieldOffHand ? 230 : isBigArmour ? 195 : 150),
+        wardBonus: wardSc(isShieldOffHand ? 230 : isBigArmour ? 195 : 150),
         resBonus: resForSlot(11),
       };
     case 'shadowmancer':
@@ -476,7 +479,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 38 : 28),
         crit: sc(slot === 'Helmet' ? 30 : 24),
         hpBonus: sc(isBigArmour ? 245 : 185),
-        wardBonus: sc(isBigArmour ? 175 : 135),
+        wardBonus: wardSc(isBigArmour ? 175 : 135),
         resBonus: resForSlot(10),
       };
     case 'monk':
@@ -487,7 +490,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 44 : 34),
         crit: sc(slot === 'Helmet' ? 28 : 22),
         hpBonus: sc(isBigArmour ? 275 : 210),
-        wardBonus: sc(isBigArmour ? 155 : 120),
+        wardBonus: wardSc(isBigArmour ? 155 : 120),
         resBonus: resForSlot(10),
       };
     case 'sword_dancer':
@@ -498,7 +501,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 44 : 34),
         crit: sc(slot === 'Helmet' ? 31 : 25),
         hpBonus: sc(isBigArmour ? 250 : 190),
-        wardBonus: sc(isBigArmour ? 165 : 130),
+        wardBonus: wardSc(isBigArmour ? 165 : 130),
         resBonus: resForSlot(10),
       };
     case 'blood_mage':
@@ -509,7 +512,7 @@ function buildTierRedBaselineStats(
         spd: sc(slot === 'Feet' ? 30 : 22),
         crit: sc(slot === 'Helmet' ? 25 : 20),
         hpBonus: sc(isBigArmour ? 385 : 290),
-        wardBonus: sc(isBigArmour ? 215 : 165),
+        wardBonus: wardSc(isBigArmour ? 215 : 165),
         resBonus: resForSlot(11),
       };
   }
@@ -616,7 +619,7 @@ interface UltraMythicAscensionSpec {
   ascensionId: ClassAscensionId;
   ascensionName: string;
   weaponHandedness?: WeaponHandedness;
-  weaponType?: 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
+  weaponType?: 'wand' | 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
   icon: SpriteKey;
   elementBonus: ElementType;
   lore: string;
@@ -1079,16 +1082,18 @@ function buildAscensionUltraMythicItem(spec: UltraMythicAscensionSpec): LootItem
   const handedness: WeaponHandedness =
     spec.slot === 'Weapon' ? (spec.weaponHandedness ?? bp.weaponHandedness) : 'one_handed';
 
+  const isMain1HWeapon = spec.slot === 'Weapon' && handedness === 'one_handed';
+
   const mod: MythicCombatMod = {
     elementBonus: spec.elementBonus,
     bonusPct: 45,
     echoStrikeChance: 0.45,
     echoStrikeMultPct: 80,
     wardPiercePct: 55,
-    cheatDeathWardPct: 65,
+    cheatDeathWardPct: isMain1HWeapon ? undefined : 65,
     lifestealPct: spec.archetype === 'blood_mage' ? 30 : 20,
     freeSkillChance: 0.35,
-    wardRegenPct: 20,
+    wardRegenPct: isMain1HWeapon ? undefined : 20,
     critBonus: 24,
     bossDmgBonusPct: 40,
     synergyBonus: 0.45,

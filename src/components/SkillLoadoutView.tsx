@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   ARCHETYPE_TREES,
+  ASCENSION_SHOWCASE_LOADOUTS,
   ArchetypeId,
   CLASS_SHOWCASE_LOADOUTS,
   ElementType,
@@ -41,7 +42,12 @@ import {
   synthesizeEchoSurge,
 } from '../data/lineageData';
 import { SHOP_SKILLS } from '../data/shopSkillsData';
-import { getEffectiveAscensionId, isSkillForbiddenByAscension } from '../data/ascensionData';
+import {
+  getAscensionDef,
+  getAscensionsForArchetype,
+  getEffectiveAscensionId,
+  isSkillForbiddenByAscension,
+} from '../data/ascensionData';
 import {
   getActiveSpecialisationSkills,
   getEquippedSpecialisation,
@@ -55,13 +61,23 @@ import {
   getSkillSupportState,
   getSupportSocketUnlockCost,
 } from '../data/supportRuneData';
-import { HeroBuildState, SupportRuneId } from '../types/game';
+import { ClassAscensionId, HeroBuildState, SupportRuneId } from '../types/game';
 import {
   ELEMENT_VISUALS,
   ElementIcon,
   SkillTypeGlyph,
   getSkillClassification,
 } from '../utils/elementVisuals';
+import { resolveSkillTaxonomy } from '../data/combatTaxonomy';
+import {
+  ASCENSION_SHOWCASE_PRIMERS,
+  CLASS_BASICS_PRIMERS,
+  SHOWCASE_CATEGORY_META,
+  SHOWCASE_CATEGORY_ORDER,
+  TIER_BASICS_PRIMERS,
+  analyzeShowcaseSlot,
+  summarizeShowcaseCoverage,
+} from '../data/classShowcaseData';
 import { buildEchoCardData, buildSkillCardData } from '../utils/encyclopaediaCardBuilders';
 import { EncyclopaediaCardData, EncyclopaediaCardModal } from './EncyclopaediaCardModal';
 import { PixelSprite } from './PixelSprite';
@@ -69,6 +85,7 @@ import {
   PixelEncyclopaediaIcon,
   PixelLayersDeckIcon,
   PixelLockPadlockIcon,
+  PixelShowcaseCategoryIcon,
   PixelStoreStallIcon,
   PixelWandStaffIcon,
   PixelXpSparkleIcon,
@@ -102,7 +119,7 @@ type FragmentSortBy = 'unlocked' | 'tier_asc' | 'name_asc';
 const CLASS_FILTER_OPTIONS: Array<{ id: 'all' | ArchetypeId; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'warrior', label: 'Warrior' },
-  { id: 'mage', label: 'Mage' },
+  { id: 'mage', label: 'Omnimancer' },
   { id: 'rogue', label: 'Rogue' },
   { id: 'warden', label: 'Warden' },
   { id: 'shadowmancer', label: 'Shadowmancer' },
@@ -130,48 +147,42 @@ const ELEMENT_FILTER_OPTIONS: Array<{ id: ElementType; label: string }> = [
   { id: 'wind', label: 'Wind' },
   { id: 'earth', label: 'Earth' },
   { id: 'blood', label: 'Blood' },
-  { id: 'curse', label: 'Shadow' },
-  { id: 'astral', label: 'Spectral' },
+  { id: 'curse', label: 'Hex' },
+  { id: 'astral', label: 'Astral' },
 ];
 
 function matchesSkillKind(skill: SkillDefinition, kindFilter: SkillKindFilter): boolean {
   if (kindFilter === 'all') return true;
   if (kindFilter === 'summon') return Boolean(skill.summon);
   if (kindFilter === 'combo') return Boolean(skill.comboBuilder || skill.comboFinisher);
-  if (kindFilter === 'utility') return skill.powerMultiplier <= 0 && !skill.summon;
-  if (kindFilter === 'spell') {
-    if (skill.skillKind) return skill.skillKind === 'spell';
-    return (
-      skill.element === 'fire' ||
-      skill.element === 'water' ||
-      skill.element === 'storm' ||
-      skill.element === 'wind' ||
-      skill.element === 'blood' ||
-      skill.element === 'curse' ||
-      skill.element === 'astral'
-    );
-  }
-  if (kindFilter === 'skill') {
-    if (skill.skillKind) return skill.skillKind === 'skill';
-    return skill.element === 'physical' || skill.element === 'earth';
-  }
+  const tax = resolveSkillTaxonomy(skill);
+  if (kindFilter === 'utility') return tax.isSupport;
+  if (kindFilter === 'spell') return tax.category === 'magic_spell';
+  if (kindFilter === 'skill') return tax.category === 'physical_skill';
   return true;
 }
 
 function matchesSkillSearch(skill: SkillDefinition, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
+  const tax = resolveSkillTaxonomy(skill);
   const hay = [
     skill.name,
     skill.description,
     skill.element,
-    skill.element === 'curse' ? 'shadow' : '',
-    skill.element === 'astral' ? 'spectral' : '',
+    skill.element === 'curse' ? 'hex shadow' : '',
+    skill.element === 'astral' ? 'spectral astral' : '',
     skill.secondaryElement ?? '',
     skill.appliesStatus ?? '',
+    tax.categoryLabel,
+    tax.supportGroupLabel,
+    tax.subtype,
+    tax.scalingShortTag,
+    tax.scalingLabel,
+    tax.linkedStatusDisplay ?? '',
     skill.summon?.name ?? '',
     skill.combatStyle?.styleName ?? '',
-    skill.archetype === 'blood_mage' ? 'blood mage' : skill.archetype,
+    skill.archetype === 'blood_mage' ? 'blood mage' : skill.archetype === 'mage' ? 'omnimancer mage' : skill.archetype,
   ]
     .join(' ')
     .toLowerCase();
@@ -207,6 +218,18 @@ export function SkillLoadoutView({
   const [showcaseTier, setShowcaseTier] = useState<number>(() =>
     Math.max(1, Math.min(10, hero.tier))
   );
+  const [showcaseAscensionId, setShowcaseAscensionId] = useState<ClassAscensionId | null>(() =>
+    getEffectiveAscensionId(hero)
+  );
+  const [pendingShowcaseApply, setPendingShowcaseApply] = useState<{
+    archetype: ArchetypeId;
+    tier: number;
+    loadoutName: string;
+    incomingIds: string[];
+    existingIds: string[];
+    isClassSwitch: boolean;
+    hasBackfilledLocks: boolean;
+  } | null>(null);
   const [skillClassFilter, setSkillClassFilter] = useState<'all' | ArchetypeId>('all');
   const [skillSearch, setSkillSearch] = useState('');
   const [skillKindFilter, setSkillKindFilter] = useState<SkillKindFilter>('all');
@@ -647,17 +670,26 @@ export function SkillLoadoutView({
                               {skill.name}
                             </div>
                             <div className="text-[10px] font-mono text-[#8892A0] truncate mt-0.5 tabular-nums">
-                              <span className={hpCost > 0 ? 'text-red-300 font-semibold' : ''}>
-                                {costLabel}
-                              </span>
-                              <span> · </span>
-                              <span className={elVis.textClass}>{elVis.shortLabel}</span>
-                              {isCrossClass && (
-                                <span className="text-[#D4A24C]"> · {getOriginLabel(skill)}</span>
-                              )}
-                              {lineageBadges.length > 0 && (
-                                <span className={lineageTheme.text}> · ★</span>
-                              )}
+                              {(() => {
+                                const info = getSkillClassification(skill);
+                                return (
+                                  <>
+                                    <span className={hpCost > 0 ? 'text-red-300 font-semibold' : ''}>
+                                      {costLabel}
+                                    </span>
+                                    <span> · </span>
+                                    <span className={info.roleTextClass}>{info.subtype}</span>
+                                    <span> · </span>
+                                    <span className="text-[#CBD5E1]">{info.scalingShortTag}</span>
+                                    {isCrossClass && (
+                                      <span className="text-[#D4A24C]"> · {getOriginLabel(skill)}</span>
+                                    )}
+                                    {lineageBadges.length > 0 && (
+                                      <span className={lineageTheme.text}> · ★</span>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -938,16 +970,17 @@ export function SkillLoadoutView({
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-mono text-[#8892A0] leading-snug sm:pl-9">
-                          <span className={skillInfo.roleTextClass}>{skillInfo.kindLabel}</span>
+                          <span className={skillInfo.roleTextClass}>{skillInfo.supportGroupLabel}</span>
                           <span>·</span>
-                          <span className={elVis.textClass}>
-                            {elVis.shortLabel}
-                            {skill.secondaryElement
-                              ? `+${ELEMENT_VISUALS[skill.secondaryElement].shortLabel}`
-                              : ''}
-                          </span>
+                          <span className={elVis.textClass}>{skillInfo.subtype}</span>
                           <span>·</span>
-                          <span>{skillInfo.basis}</span>
+                          <span className="text-[#CBD5E1]">Scales: {skillInfo.scalingShortTag}</span>
+                          {skillInfo.linkedStatusDisplay && (
+                            <>
+                              <span>·</span>
+                              <span className="text-[#F6E2B3]">{skillInfo.linkedStatusDisplay}</span>
+                            </>
+                          )}
                           <span>·</span>
                           <span className={hpCost > 0 ? 'text-red-300 font-semibold' : ''}>
                             {costLabel}
@@ -1058,11 +1091,11 @@ export function SkillLoadoutView({
                   className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0D1017] border border-white/15 text-xs text-[#E2E8F0] focus:border-[#38BDF8] focus:outline-none"
                 >
                   <option value="all">Type: All</option>
-                  <option value="spell">Spells</option>
-                  <option value="skill">Skills</option>
+                  <option value="spell">Magic Spells</option>
+                  <option value="skill">Physical Skills</option>
+                  <option value="utility">Support (Evade · Heal · Ward · Cleanse · Shielded · Guard)</option>
                   <option value="summon">Summons</option>
                   <option value="combo">Combos</option>
-                  <option value="utility">Buffs &amp; Hexes</option>
                 </select>
 
                 <select
@@ -1183,13 +1216,17 @@ export function SkillLoadoutView({
                         )}
                       </div>
                       <div className="text-[11px] font-mono text-[#8892A0] truncate tabular-nums mt-0.5">
-                        <span className={elVis.textClass}>
-                          {elVis.shortLabel}
-                          {skill.secondaryElement ? `+${ELEMENT_VISUALS[skill.secondaryElement].shortLabel}` : ''}
-                        </span>
+                        <span className={skillInfo.roleTextClass}>{skillInfo.supportGroupLabel}</span>
+                        <span> · </span>
+                        <span className={elVis.textClass}>{skillInfo.subtype}</span>
+                        <span> · </span>
+                        <span className="text-[#CBD5E1]">{skillInfo.scalingShortTag}</span>
                         <span> · </span>
                         <span className={hpCost > 0 ? 'text-red-300 font-semibold' : ''}>{costLabel}</span>
                         <span> · T{skill.tierUnlock}</span>
+                        {skillInfo.linkedStatusDisplay && (
+                          <span className="text-[#F6E2B3]"> · {skillInfo.linkedStatusDisplay}</span>
+                        )}
                         {showOriginInCard && <span> · {originName}</span>}
                         {lineageBadges.length > 0 && <span className={`font-semibold ${lineageTheme.text}`}> · ★</span>}
                       </div>
@@ -1371,193 +1408,581 @@ export function SkillLoadoutView({
       {/* SUB-TAB 2: SHOWCASE PRESETS */}
       {subTab === 'showcase' && (() => {
         const showcaseSpec = CLASS_SHOWCASE_LOADOUTS[showcaseArch];
-        const clampedTier = Math.max(showcaseSpec.minTier, Math.min(10, showcaseTier));
+        const classPrimer = CLASS_BASICS_PRIMERS[showcaseArch];
+        const archAscensions = getAscensionsForArchetype(showcaseArch);
+        const heroAscForShowcaseArch: ClassAscensionId | null =
+          hero.classAscensions?.[showcaseArch] ??
+          (hero.archetype === showcaseArch ? getEffectiveAscensionId(hero) : null);
+        const activeShowcaseAscId =
+          showcaseAscensionId &&
+          ASCENSION_SHOWCASE_LOADOUTS[showcaseAscensionId]?.archetype === showcaseArch
+            ? showcaseAscensionId
+            : null;
+        const activeShowcaseAscDef = activeShowcaseAscId
+          ? getAscensionDef(activeShowcaseAscId)
+          : null;
+        const activeShowcaseAscSpec = activeShowcaseAscId
+          ? ASCENSION_SHOWCASE_LOADOUTS[activeShowcaseAscId]
+          : null;
+        const activeShowcaseAscPrimer = activeShowcaseAscId
+          ? ASCENSION_SHOWCASE_PRIMERS[activeShowcaseAscId]
+          : null;
+
+        const clampedTier = activeShowcaseAscId
+          ? 10
+          : Math.max(showcaseSpec.minTier, Math.min(10, showcaseTier));
+        const tierPrimer = TIER_BASICS_PRIMERS[clampedTier] ?? TIER_BASICS_PRIMERS[1];
         const resolvedShowcase = resolveClassShowcaseSkills(
           showcaseArch,
           clampedTier,
           unlockedSubClassesList,
-          hero.level
+          hero.level,
+          activeShowcaseAscId
         );
         const showcaseTheme = LINEAGE_THEME_CLASSES[showcaseArch];
         const isTargetClassUnlocked =
           unlockedSubClassesList.some((id) => id.startsWith(`${showcaseArch}_`));
         const isTargetTierUnlocked = unlockedSet.has(`${showcaseArch}_${clampedTier}`);
-        const applySkillList =
-          showcaseArch === hero.archetype && !isTargetTierUnlocked
+        const isViewingUnownedAscension =
+          Boolean(activeShowcaseAscId) && heroAscForShowcaseArch !== activeShowcaseAscId;
+        const applyAscensionConstraint = activeShowcaseAscId ?? heroAscForShowcaseArch;
+        const effectiveApplyResolution =
+          showcaseArch === hero.archetype && !isTargetTierUnlocked && !activeShowcaseAscId
             ? resolveClassShowcaseSkills(
                 showcaseArch,
                 maxTier,
                 unlockedSubClassesList,
-                hero.level
-              ).equippableIds
-            : resolvedShowcase.equippableIds;
+                hero.level,
+                applyAscensionConstraint
+              )
+            : resolveClassShowcaseSkills(
+                showcaseArch,
+                clampedTier,
+                unlockedSubClassesList,
+                hero.level,
+                applyAscensionConstraint
+              );
+        const applySkillList = effectiveApplyResolution.equippableIds;
         const currentBarSet = new Set(hero.equippedActiveSkillIds ?? []);
         const isShowcaseEquipped =
           showcaseArch === hero.archetype &&
+          !isViewingUnownedAscension &&
           applySkillList.length > 0 &&
           applySkillList.length === currentBarSet.size &&
           applySkillList.every((id) => currentBarSet.has(id));
 
+        const recommendedSkillDefs = resolvedShowcase.recommendedIds
+          .map((id) => skillLookup.get(id))
+          .filter((s): s is SkillDefinition => Boolean(s));
+        const coverage = summarizeShowcaseCoverage(recommendedSkillDefs);
+        const applyTierNumber = activeShowcaseAscId
+          ? 10
+          : isTargetTierUnlocked
+            ? clampedTier
+            : maxTier;
+        const displayedLoadoutName =
+          activeShowcaseAscSpec?.loadoutName ?? showcaseSpec.loadoutName;
+        const displayedPlaystyleTag =
+          activeShowcaseAscSpec?.playstyleTag ?? showcaseSpec.playstyleTag;
+        const displayedSummary = activeShowcaseAscSpec?.summary ?? showcaseSpec.summary;
+        const displayedRotation =
+          activeShowcaseAscSpec?.rotationGuide ?? showcaseSpec.rotationGuide;
+
+        const handleRequestApplyShowcase = () => {
+          if (
+            !onApplySkillLoadout ||
+            !isTargetClassUnlocked ||
+            isViewingUnownedAscension ||
+            applySkillList.length === 0 ||
+            isShowcaseEquipped
+          ) {
+            return;
+          }
+          const isClassSwitch = showcaseArch !== hero.archetype;
+          const existingIds = isClassSwitch
+            ? (hero.classSkillLoadouts?.[showcaseArch] ?? [])
+            : (hero.equippedActiveSkillIds ?? []);
+          const existingSet = new Set(existingIds);
+          const wouldReplaceCustomBar =
+            isClassSwitch ||
+            (existingIds.length > 0 &&
+              (existingIds.length !== applySkillList.length ||
+                applySkillList.some((id) => !existingSet.has(id))));
+
+          if (!wouldReplaceCustomBar) {
+            onApplySkillLoadout(applySkillList, isClassSwitch ? showcaseArch : undefined);
+            return;
+          }
+
+          setPendingShowcaseApply({
+            archetype: showcaseArch,
+            tier: applyTierNumber,
+            loadoutName: displayedLoadoutName,
+            incomingIds: applySkillList,
+            existingIds,
+            isClassSwitch,
+            hasBackfilledLocks: effectiveApplyResolution.lockedIds.length > 0,
+          });
+        };
+
         return (
-          <div className={`bg-[#141822] border ${showcaseTheme.panelBorder} rounded-2xl p-4 space-y-3`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {CLASS_SECTION_ORDER.map((archId) => {
-                const spec = CLASS_SHOWCASE_LOADOUTS[archId];
-                const theme = LINEAGE_THEME_CLASSES[archId];
-                const isSelected = showcaseArch === archId;
-                const isArchUnlocked =
-                  unlockedSubClassesList.some((id) => id.startsWith(`${archId}_`));
-                const shortTitle =
-                  archId === 'blood_mage'
-                    ? 'Blood Mage'
-                    : archId === 'sword_dancer'
-                    ? 'Sword-Dancer'
-                    : ARCHETYPE_TREES[archId].title.split(' ')[0];
-                return (
-                  <button
-                    key={`showcase-arch-${archId}`}
-                    type="button"
-                    onClick={() => {
-                      setShowcaseArch(archId);
-                      setShowcaseTier((prev) => Math.max(spec.minTier, Math.min(10, prev)));
-                    }}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      isSelected
-                        ? `bg-[#1B2232] ${theme.border} ${theme.text}`
-                        : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
-                    }`}
-                  >
-                    {!isArchUnlocked && <PixelLockPadlockIcon className="w-3 h-3" />}
-                    <span>{shortTitle}</span>
-                    {archId === hero.archetype && (
-                      <span className="text-[10px] font-mono text-[#D4A24C]">★</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10px] font-mono uppercase text-[#8892A0] mr-1">Tier:</span>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-                .filter((t) => t >= showcaseSpec.minTier)
-                .map((t) => {
-                  const unlockedForArch = unlockedSet.has(`${showcaseArch}_${t}`);
-                  const active = clampedTier === t;
+          <div className={`bg-[#141822] border ${showcaseTheme.panelBorder} rounded-2xl p-4 sm:p-5 space-y-5`}>
+            {/* 1. Class, Path (Base vs. 2 Ascensions) & Tier Controls */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CLASS_SECTION_ORDER.map((archId) => {
+                  const spec = CLASS_SHOWCASE_LOADOUTS[archId];
+                  const theme = LINEAGE_THEME_CLASSES[archId];
+                  const isSelected = showcaseArch === archId;
+                  const isArchUnlocked =
+                    unlockedSubClassesList.some((id) => id.startsWith(`${archId}_`));
+                  const shortTitle =
+                    archId === 'blood_mage'
+                      ? 'Blood Mage'
+                      : archId === 'sword_dancer'
+                      ? 'Sword-Dancer'
+                      : archId === 'mage'
+                      ? 'Omnimancer'
+                      : ARCHETYPE_TREES[archId].title.split(' ')[0];
                   return (
                     <button
-                      key={`showcase-tier-${t}`}
+                      key={`showcase-arch-${archId}`}
                       type="button"
-                      onClick={() => setShowcaseTier(t)}
-                      className={`min-w-[34px] h-7 px-2 rounded border text-[11px] font-mono font-bold transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#38BDF8] border-[#38BDF8] text-[#091017]'
-                          : unlockedForArch
-                            ? 'bg-[#0D1017] border-white/15 text-[#E2E8F0] hover:border-[#38BDF8]/60'
-                            : 'bg-[#0A0D14] border-white/5 text-[#64748B] hover:border-white/20'
+                      onClick={() => {
+                        setShowcaseArch(archId);
+                        const activeForTarget = hero.classAscensions?.[archId] ?? null;
+                        setShowcaseAscensionId(activeForTarget);
+                        setShowcaseTier((prev) =>
+                          activeForTarget ? 10 : Math.max(spec.minTier, Math.min(10, prev))
+                        );
+                      }}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                        isSelected
+                          ? `bg-[#1B2232] ${theme.border} ${theme.text}`
+                          : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
                       }`}
                     >
-                      T{t}
-                    </button>
-                  );
-                })}
-              <span className="text-[10px] font-mono text-[#8892A0] ml-auto">
-                {resolvedShowcase.slotCap} Combat Slots · Tier {clampedTier}
-              </span>
-            </div>
-
-            <div className="rounded-xl bg-[#0D1017] border border-white/10 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 space-y-0.5">
-                  <h4 className={`text-sm font-bold ${showcaseTheme.text}`}>
-                    {showcaseSpec.loadoutName} · <span className="text-xs font-mono text-[#CBD5E1]">{showcaseSpec.playstyleTag}</span>
-                  </h4>
-                  <p className="text-xs text-[#B7C0CE]">{showcaseSpec.summary}</p>
-                </div>
-
-                {onApplySkillLoadout && (
-                  <button
-                    type="button"
-                    disabled={!isTargetClassUnlocked || applySkillList.length === 0 || isShowcaseEquipped}
-                    onClick={() =>
-                      onApplySkillLoadout(
-                        applySkillList,
-                        showcaseArch !== hero.archetype ? showcaseArch : undefined
-                      )
-                    }
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-colors flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
-                      isShowcaseEquipped
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 cursor-default'
-                        : !isTargetClassUnlocked
-                          ? 'bg-[#141822] border-white/10 text-[#64748B] cursor-not-allowed'
-                          : 'bg-[#D4A24C] border-[#F6E2B3]/60 text-[#0B0E14] hover:bg-[#E5B865] cursor-pointer shadow'
-                    }`}
-                  >
-                    {isShowcaseEquipped ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Active</span>
-                      </>
-                    ) : !isTargetClassUnlocked ? (
-                      <>
-                        <PixelLockPadlockIcon className="w-3.5 h-3.5" />
-                        <span>Locked</span>
-                      </>
-                    ) : showcaseArch !== hero.archetype ? (
-                      <>
-                        <ArrowLeftRight className="w-3.5 h-3.5" />
-                        <span>Switch &amp; Apply</span>
-                      </>
-                    ) : (
-                      <>
-                        <PixelXpSparkleIcon className="w-3.5 h-3.5" />
-                        <span>Apply T{isTargetTierUnlocked ? clampedTier : maxTier} ({applySkillList.length})</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {resolvedShowcase.recommendedIds.map((skillId) => {
-                  const skill = skillLookup.get(skillId);
-                  if (!skill) return null;
-                  const elVis = ELEMENT_VISUALS[skill.element];
-                  const isUnlockedSkill =
-                    unlockedSet.has(skill.milestoneId) && hero.level >= (skill.levelReq ?? 1);
-                  const isEquippedNow = equippedIdSet.has(skill.id);
-                  return (
-                    <button
-                      key={`showcase-skill-${clampedTier}-${skill.id}`}
-                      type="button"
-                      onClick={() => openSkillCardModal(skill)}
-                      className={`rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
-                        isEquippedNow
-                          ? 'bg-[#D4A24C]/12 border-[#D4A24C]/55'
-                          : isUnlockedSkill
-                            ? 'bg-[#141822]/90 hover:bg-[#19202D] border-white/10'
-                            : 'bg-[#090B10]/80 border-white/5 opacity-70'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <SkillTypeGlyph skill={skill} size="xs" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#F3F4F6] truncate">
-                            {skill.name}
-                          </div>
-                          <div className="text-[10px] font-mono text-[#8892A0]">
-                            <span className={elVis.textClass}>{elVis.shortLabel}</span> · T{skill.tierUnlock}
-                          </div>
-                        </div>
-                      </div>
-                      {!isUnlockedSkill && (
-                        <span className="text-[10px] font-mono text-amber-300/90 shrink-0">
-                          Lv.{skill.levelReq ?? 1}
-                        </span>
+                      {!isArchUnlocked && <PixelLockPadlockIcon className="w-3 h-3" />}
+                      <span>{shortTitle}</span>
+                      {archId === hero.archetype && (
+                        <span className="text-[10px] font-mono text-[#D4A24C]">★</span>
                       )}
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Path Selector: Base Class (T1-T10) vs. 2 Endgame Ascensions (T10) */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
+                <span className="text-[11px] font-mono text-[#8892A0] mr-1">Path:</span>
+                <button
+                  type="button"
+                  onClick={() => setShowcaseAscensionId(null)}
+                  className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    !activeShowcaseAscId
+                      ? 'bg-[#1D2638] border-[#38BDF8]/75 text-[#E0F2FE]'
+                      : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
+                  }`}
+                >
+                  Base Class (T{showcaseSpec.minTier}–T10)
+                </button>
+                {archAscensions.map((asc) => {
+                  const isAscSelected = activeShowcaseAscId === asc.id;
+                  const isHeroActiveAsc = heroAscForShowcaseArch === asc.id;
+                  return (
+                    <button
+                      key={`showcase-asc-${asc.id}`}
+                      type="button"
+                      onClick={() => {
+                        setShowcaseAscensionId(asc.id);
+                        setShowcaseTier(10);
+                      }}
+                      style={
+                        isAscSelected
+                          ? { borderColor: asc.accentHex, color: '#FFFFFF' }
+                          : undefined
+                      }
+                      className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                        isAscSelected
+                          ? 'bg-[#1F1A2B]'
+                          : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: asc.accentHex }}
+                      />
+                      <span>{asc.name}</span>
+                      <span className="text-[10px] font-mono text-[#8892A0]">T10</span>
+                      {isHeroActiveAsc && (
+                        <span className="text-[10px] font-mono text-[#D4A24C]">★</span>
+                      )}
+                    </button>
+                  );
+                })}
+                <span className="text-[11px] font-mono tabular-nums text-[#9AA4B2] ml-auto">
+                  {activeShowcaseAscDef
+                    ? `Tier 10 Ascension · ${resolvedShowcase.slotCap} Combat Slots`
+                    : `Tier ${clampedTier} · ${resolvedShowcase.slotCap} Combat Slots · ${tierPrimer.title}`}
+                </span>
+              </div>
+
+              {!activeShowcaseAscId && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
+                  <span className="text-[11px] font-mono text-[#8892A0] mr-1">Tier:</span>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+                    .filter((t) => t >= showcaseSpec.minTier)
+                    .map((t) => {
+                      const unlockedForArch = unlockedSet.has(`${showcaseArch}_${t}`);
+                      const active = clampedTier === t;
+                      return (
+                        <button
+                          key={`showcase-tier-${t}`}
+                          type="button"
+                          onClick={() => setShowcaseTier(t)}
+                          className={`min-w-[36px] h-8 px-2 rounded border text-[11px] font-mono font-bold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            active
+                              ? 'bg-[#38BDF8] border-[#38BDF8] text-[#091017]'
+                              : unlockedForArch
+                                ? 'bg-[#0D1017] border-white/15 text-[#E2E8F0] hover:border-[#38BDF8]/60'
+                                : 'bg-[#0A0D14] border-white/5 text-[#64748B] hover:border-white/20'
+                          }`}
+                        >
+                          T{t}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Preset Header & Safe Apply Action */}
+            <div className="pt-4 border-t border-white/10 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-[11px] font-mono text-[#9AA4B2]">
+                  <span
+                    className={activeShowcaseAscDef ? '' : showcaseTheme.text}
+                    style={activeShowcaseAscDef ? { color: activeShowcaseAscDef.accentHex } : undefined}
+                  >
+                    {activeShowcaseAscDef
+                      ? `${classPrimer.classTitle} · ${activeShowcaseAscDef.name} (${activeShowcaseAscDef.title})`
+                      : `${classPrimer.classTitle} Showcase`}
+                  </span>
+                  <span> · </span>
+                  <span>{displayedPlaystyleTag}</span>
+                </div>
+                <h4 className="text-base sm:text-lg font-bold text-[#F6E2B3] leading-snug">
+                  {displayedLoadoutName}
+                </h4>
+                <p className="text-xs sm:text-[13px] text-[#C8D0DC] leading-relaxed max-w-3xl">
+                  {displayedSummary}
+                </p>
+              </div>
+
+              {onApplySkillLoadout && (
+                <button
+                  type="button"
+                  disabled={
+                    !isTargetClassUnlocked ||
+                    isViewingUnownedAscension ||
+                    applySkillList.length === 0 ||
+                    isShowcaseEquipped
+                  }
+                  onClick={handleRequestApplyShowcase}
+                  className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold border transition-colors flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
+                    isShowcaseEquipped
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 cursor-default'
+                      : !isTargetClassUnlocked || isViewingUnownedAscension
+                        ? 'bg-[#0D1017] border-white/10 text-[#64748B] cursor-not-allowed'
+                        : 'bg-[#D4A24C] border-[#F6E2B3]/60 text-[#0B0E14] hover:bg-[#E5B865] cursor-pointer shadow'
+                  }`}
+                >
+                  {isShowcaseEquipped ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Showcase Active</span>
+                    </>
+                  ) : !isTargetClassUnlocked ? (
+                    <>
+                      <PixelLockPadlockIcon className="w-3.5 h-3.5" />
+                      <span>Class Locked</span>
+                    </>
+                  ) : isViewingUnownedAscension && activeShowcaseAscDef ? (
+                    <>
+                      <PixelLockPadlockIcon className="w-3.5 h-3.5" />
+                      <span>Ascend to {activeShowcaseAscDef.name} to Equip</span>
+                    </>
+                  ) : showcaseArch !== hero.archetype ? (
+                    <>
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>Switch &amp; Equip Preset</span>
+                    </>
+                  ) : (
+                    <>
+                      <PixelXpSparkleIcon className="w-3.5 h-3.5" />
+                      <span>
+                        Equip {activeShowcaseAscDef ? activeShowcaseAscDef.name : `T${applyTierNumber}`} Preset ({applySkillList.length})
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* 3. Class / Ascension & Tier Basics Primer (Clean 2-Column Editorial Split) */}
+            {activeShowcaseAscDef && activeShowcaseAscPrimer ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-white/10">
+                <div className="space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h5
+                      className="text-xs font-bold tracking-wide"
+                      style={{ color: activeShowcaseAscDef.accentHex }}
+                    >
+                      Ascension Mechanics — {activeShowcaseAscDef.name}
+                    </h5>
+                    <span className="text-[11px] font-mono text-[#8892A0]">Endgame T10 Path</span>
+                  </div>
+                  <dl className="space-y-2 text-xs leading-relaxed">
+                    <div>
+                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Signature Loop</dt>
+                      <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.signatureMechanic}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-[#7DD3FC]">Weapon &amp; Gear Pairing</dt>
+                      <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.weaponGearPairing}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-rose-300">Trade-Off &amp; Restrictions</dt>
+                      <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.sacrificeRule}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="space-y-2.5 lg:border-l lg:border-white/10 lg:pl-6">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h5 className="text-xs font-bold tracking-wide text-[#7DD3FC]">
+                      Path Contrast &amp; Tier 10 Readiness
+                    </h5>
+                    <span className="text-[11px] font-mono tabular-nums text-[#8892A0]">
+                      9 Active Slots
+                    </span>
+                  </div>
+                  <dl className="space-y-2 text-xs leading-relaxed">
+                    <div>
+                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Sibling Ascension Contrast</dt>
+                      <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.siblingContrast}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-sky-300">Defense vs. Resistance &amp; Ward</dt>
+                      <dd className="text-[#CBD5E1]">{tierPrimer.defenseWardPriority}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-amber-300">Key Stat Highlights</dt>
+                      <dd className="text-[11px] font-mono text-[#CBD5E1]">
+                        {activeShowcaseAscDef.statHighlights.join(' · ')}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-white/10">
+                <div className="space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h5 className={`text-xs font-bold tracking-wide ${showcaseTheme.text}`}>
+                      Class Basics — {classPrimer.classTitle}
+                    </h5>
+                    <span className="text-[11px] font-mono text-[#8892A0]">Core Mechanics</span>
+                  </div>
+                  <dl className="space-y-2 text-xs leading-relaxed">
+                    <div>
+                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Weapon Pairing</dt>
+                      <dd className="text-[#CBD5E1]">{classPrimer.weaponPairing}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-[#7DD3FC]">Resource Flow</dt>
+                      <dd className="text-[#CBD5E1]">{classPrimer.resourceFlow}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-emerald-300">Synergies &amp; Scaling</dt>
+                      <dd className="text-[#CBD5E1]">{classPrimer.synergiesSummary}</dd>
+                      <dd className="text-[11px] font-mono text-[#9AA4B2] mt-0.5">{classPrimer.coreScalingNote}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="space-y-2.5 lg:border-l lg:border-white/10 lg:pl-6">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h5 className="text-xs font-bold tracking-wide text-[#7DD3FC]">
+                      Tier {clampedTier} Basics — {tierPrimer.title}
+                    </h5>
+                    <span className="text-[11px] font-mono tabular-nums text-[#8892A0]">
+                      {tierPrimer.slotCap} Active Slots
+                    </span>
+                  </div>
+                  <dl className="space-y-2 text-xs leading-relaxed">
+                    <div>
+                      <dt className="font-mono text-[11px] text-[#F6E2B3]">What to Expect at Tier {clampedTier}</dt>
+                      <dd className="text-[#CBD5E1]">{tierPrimer.expectationSummary}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-sky-300">Defense vs. Resistance &amp; Ward</dt>
+                      <dd className="text-[#CBD5E1]">{tierPrimer.defenseWardPriority}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[11px] text-amber-300">Buffs, Debuffs &amp; Boss Telegraphs</dt>
+                      <dd className="text-[#CBD5E1]">{tierPrimer.buffDebuffBossFocus}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            )}
+
+            {/* 4. Complementary Skill & Spell Bar Blueprint */}
+            <div className="pt-4 border-t border-white/10 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="text-xs font-bold text-[#F3F4F6]">
+                  {activeShowcaseAscDef
+                    ? `Recommended ${activeShowcaseAscDef.name} Bar (${recommendedSkillDefs.length}/${resolvedShowcase.slotCap} Slots · 0 Forbidden)`
+                    : `Recommended Tier ${clampedTier} Skill & Spell Bar (${recommendedSkillDefs.length}/${resolvedShowcase.slotCap} Slots)`}
+                </h5>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-[#9AA4B2]">
+                  <span>{coverage.magicSpellCount} Magic Spell{coverage.magicSpellCount === 1 ? '' : 's'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{coverage.physicalSkillCount} Physical Skill{coverage.physicalSkillCount === 1 ? '' : 's'}</span>
+                  {SHOWCASE_CATEGORY_ORDER.filter((cat) => coverage.counts[cat] > 0).map((cat) => {
+                    const meta = SHOWCASE_CATEGORY_META[cat];
+                    return (
+                      <span key={`cov-${cat}`} className="inline-flex items-center gap-1">
+                        <PixelShowcaseCategoryIcon category={cat} className="w-3.5 h-3.5" />
+                        <span className={meta.textClass}>
+                          {meta.label} {coverage.counts[cat]}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                {recommendedSkillDefs.map((skill, idx) => {
+                  const elVis = ELEMENT_VISUALS[skill.element];
+                  const skillInfo = getSkillClassification(skill);
+                  const slotGuide = analyzeShowcaseSlot(
+                    skill,
+                    idx,
+                    recommendedSkillDefs,
+                    activeShowcaseAscId
+                  );
+                  const isUnlockedSkill =
+                    unlockedSet.has(skill.milestoneId) && hero.level >= (skill.levelReq ?? 1);
+                  const isEquippedNow = equippedIdSet.has(skill.id);
+
+                  return (
+                    <button
+                      key={`showcase-skill-${activeShowcaseAscId ?? clampedTier}-${skill.id}`}
+                      type="button"
+                      onClick={() => openSkillCardModal(skill)}
+                      className={`rounded-xl border p-3 text-left flex flex-col gap-2 cursor-pointer transition-colors ${
+                        isEquippedNow
+                          ? 'bg-[#D4A24C]/10 border-[#D4A24C]/55 hover:bg-[#D4A24C]/15'
+                          : isUnlockedSkill
+                            ? 'bg-[#0D1017] hover:bg-[#131924] border-white/10'
+                            : 'bg-[#090B10]/85 hover:bg-[#10141D] border-white/5 opacity-80'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <SkillTypeGlyph skill={skill} size="sm" />
+                          <div className="min-w-0">
+                            <div className="text-[10.5px] font-mono tabular-nums text-[#9AA4B2] flex items-center gap-1.5">
+                              <span>Slot {slotGuide.slotNumber}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className={slotGuide.roleAccentClass}>{slotGuide.roleLabel}</span>
+                              {slotGuide.isFlexSlot && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#CBD5E1]">Flex</span>
+                                </>
+                              )}
+                            </div>
+                            <div className="text-xs sm:text-sm font-semibold text-[#F3F4F6] leading-snug break-words">
+                              {skill.name}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10.5px] font-mono tabular-nums shrink-0 text-right">
+                          {isEquippedNow ? (
+                            <span className="text-emerald-300 font-semibold">Equipped</span>
+                          ) : !isUnlockedSkill ? (
+                            <span className="text-amber-300">T{skill.tierUnlock} · Lv.{skill.levelReq ?? 1}</span>
+                          ) : (
+                            <span className="text-[#8892A0]">T{skill.tierUnlock}</span>
+                          )}
+                        </span>
+                      </div>
+
+                      {/* Canonical Type, Subtype & Scaling Stat Metadata (Zero Pills) */}
+                      <div className="text-[11px] font-mono text-[#9AA4B2] leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className={skillInfo.roleTextClass}>{skillInfo.supportGroupLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className={elVis.textClass}>{skillInfo.subtype}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#E2E8F0]">Scales: {skillInfo.scalingShortTag}</span>
+                        {skillInfo.linkedStatusDisplay && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#F6E2B3]">{skillInfo.linkedStatusDisplay}</span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Category Icons Row (Offensive / Ward / Buff / Debuff / Healing / Cleanse) */}
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-mono">
+                        {slotGuide.categories.map((cat) => {
+                          const meta = SHOWCASE_CATEGORY_META[cat];
+                          return (
+                            <span
+                              key={`${skill.id}-cat-${cat}`}
+                              className={`inline-flex items-center gap-1 ${meta.textClass}`}
+                            >
+                              <PixelShowcaseCategoryIcon category={cat} className="w-3.5 h-3.5" />
+                              <span>{meta.label}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      <p className="text-[11px] text-[#9AA4B2] leading-relaxed">
+                        {slotGuide.tacticalNote}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 5. Loadout Setup & Flex-Slot Guidance */}
+            <div className="pt-4 border-t border-white/10 grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs leading-relaxed">
+              <div className="space-y-1.5">
+                <h5 className="font-mono text-[11px] text-[#D4A24C]">
+                  How to Play &amp; Sequence This Bar
+                </h5>
+                <p className="text-[#CBD5E1]">{displayedRotation}</p>
+                <p className="text-[11px] text-[#9AA4B2]">
+                  {activeShowcaseAscPrimer?.loadoutBlueprint ?? classPrimer.loadoutBlueprint}
+                </p>
+              </div>
+              <div className="space-y-1.5 lg:border-l lg:border-white/10 lg:pl-6">
+                <h5 className="font-mono text-[11px] text-emerald-300">
+                  Customizing Flex Slots &amp; Upgrading Gear
+                </h5>
+                <p className="text-[#CBD5E1]">
+                  {activeShowcaseAscPrimer?.flexSwapAdvice ?? classPrimer.flexSwapAdvice}
+                </p>
+                <p className="text-[11px] font-mono text-[#8892A0]">
+                  Tip: Click any skill above to inspect its full combat card, or link Support Runes to your primary payoff slot on the Class Skills tab.
+                </p>
               </div>
             </div>
           </div>
@@ -1951,7 +2376,7 @@ export function SkillLoadoutView({
                   <option value="all">All Classes</option>
                   <option value="universal">Universal</option>
                   <option value="warrior">Warrior</option>
-                  <option value="mage">Mage</option>
+                  <option value="mage">Omnimancer</option>
                   <option value="rogue">Rogue</option>
                   <option value="warden">Warden</option>
                   <option value="shadowmancer">Shadowmancer</option>
@@ -1967,8 +2392,9 @@ export function SkillLoadoutView({
                   className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0D1017] border border-white/10 text-xs text-[#CBD5E1] focus:border-[#2FB573] focus:outline-none"
                 >
                   <option value="all">All Types</option>
-                  <option value="spell">Spells</option>
-                  <option value="skill">Skills</option>
+                  <option value="spell">Magic Spells</option>
+                  <option value="skill">Physical Skills</option>
+                  <option value="utility">Support (All)</option>
                   <option value="summon">Summons</option>
                 </select>
 
@@ -2074,10 +2500,11 @@ export function SkillLoadoutView({
                         <div className="min-w-0 flex-1">
                           <div className="text-xs sm:text-sm font-semibold truncate">{skill.name}</div>
                           <div className="text-[11px] font-mono text-[#8892A0] truncate tabular-nums mt-0.5">
-                            <span className={elVis.textClass}>
-                              {elVis.shortLabel}
-                              {skill.secondaryElement ? `+${ELEMENT_VISUALS[skill.secondaryElement].shortLabel}` : ''}
-                            </span>
+                            <span className={skillInfo.roleTextClass}>{skillInfo.supportGroupLabel}</span>
+                            <span> · </span>
+                            <span className={elVis.textClass}>{skillInfo.subtype}</span>
+                            <span> · </span>
+                            <span className="text-[#CBD5E1]">{skillInfo.scalingShortTag}</span>
                             <span> · </span>
                             <span className={hpCost > 0 ? 'text-red-300 font-semibold' : ''}>{costLabel}</span>
                             {lineageBadges.length > 0 && <span className={`font-semibold ${lineageTheme.text}`}> · ★</span>}
@@ -2116,6 +2543,125 @@ export function SkillLoadoutView({
                 })}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {pendingShowcaseApply && onApplySkillLoadout && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="showcase-apply-confirm-title"
+          onClick={() => setPendingShowcaseApply(null)}
+        >
+          <div
+            className="w-full max-w-xl bg-[#141822] border border-[#D4A24C]/55 rounded-2xl p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="space-y-0.5">
+                <p className="text-[11px] font-mono text-[#D4A24C]">
+                  {pendingShowcaseApply.isClassSwitch ? 'Switch Class & Equip Showcase Loadout' : 'Replace Current Skill Bar'}
+                </p>
+                <h4 id="showcase-apply-confirm-title" className="text-base font-bold text-[#F6E2B3]">
+                  Equip {CLASS_BASICS_PRIMERS[pendingShowcaseApply.archetype].classTitle} Tier {pendingShowcaseApply.tier} Preset?
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingShowcaseApply(null)}
+                aria-label="Cancel applying preset"
+                className="w-8 h-8 rounded-lg bg-[#0D1017] hover:bg-[#1E2636] border border-white/10 text-[#9AA4B2] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#CBD5E1] leading-relaxed">
+              {pendingShowcaseApply.isClassSwitch
+                ? `Switching to ${CLASS_BASICS_PRIMERS[pendingShowcaseApply.archetype].classTitle} keeps your current ${CLASS_BASICS_PRIMERS[hero.archetype].classTitle} skill bar and gear saved, and replaces the ${CLASS_BASICS_PRIMERS[pendingShowcaseApply.archetype].classTitle} bar with the "${pendingShowcaseApply.loadoutName}" preset.`
+                : `Applying "${pendingShowcaseApply.loadoutName}" will replace your active ${CLASS_BASICS_PRIMERS[pendingShowcaseApply.archetype].classTitle} skill bar. Review the skills below before confirming.`}
+            </p>
+
+            {pendingShowcaseApply.hasBackfilledLocks && (
+              <p className="text-[11px] font-mono text-amber-300 leading-relaxed">
+                Note: Some curated skills in this Tier require a higher Hero Level or Tier unlock—unlocked class skills have been safely slotted in their place.
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-white/10">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-mono text-[#8892A0]">
+                  Current Bar ({pendingShowcaseApply.existingIds.length})
+                </p>
+                {pendingShowcaseApply.existingIds.length === 0 ? (
+                  <p className="text-xs text-[#64748B] italic">Empty skill bar</p>
+                ) : (
+                  <ul className="space-y-1 text-xs text-[#9AA4B2]">
+                    {pendingShowcaseApply.existingIds.map((id) => {
+                      const s = skillLookup.get(id);
+                      if (!s) return null;
+                      const info = getSkillClassification(s);
+                      return (
+                        <li key={`prev-${id}`} className="flex items-center justify-between gap-2">
+                          <span className="truncate">{s.name}</span>
+                          <span className="text-[10px] font-mono text-[#64748B] shrink-0">
+                            {info.subtype} · {info.scalingShortTag}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-1.5 sm:border-l sm:border-white/10 sm:pl-4">
+                <p className="text-[11px] font-mono text-emerald-300">
+                  Incoming Showcase ({pendingShowcaseApply.incomingIds.length})
+                </p>
+                <ul className="space-y-1 text-xs text-[#F3F4F6]">
+                  {pendingShowcaseApply.incomingIds.map((id) => {
+                    const s = skillLookup.get(id);
+                    if (!s) return null;
+                    const info = getSkillClassification(s);
+                    return (
+                      <li key={`next-${id}`} className="flex items-center justify-between gap-2">
+                        <span className="truncate">{s.name}</span>
+                        <span className="text-[10px] font-mono text-[#7DD3FC] shrink-0">
+                          {info.subtype} · {info.scalingShortTag}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setPendingShowcaseApply(null)}
+                className="min-h-[38px] px-4 py-2 rounded-lg bg-[#0D1017] hover:bg-[#1E2636] border border-white/15 text-xs font-semibold text-[#CBD5E1] cursor-pointer whitespace-nowrap"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const req = pendingShowcaseApply;
+                  setPendingShowcaseApply(null);
+                  onApplySkillLoadout(
+                    req.incomingIds,
+                    req.isClassSwitch ? req.archetype : undefined
+                  );
+                }}
+                className="min-h-[38px] px-4 py-2 rounded-lg bg-[#D4A24C] hover:bg-[#E5B865] border border-[#F6E2B3]/60 text-xs font-bold text-[#0B0E14] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Confirm &amp; Equip Loadout</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -16,9 +16,9 @@ import {
 export type TrainingEncounterType = 'monster' | 'boss' | 'raid';
 
 const TRAINING_TARGET_ASSET_URLS: Record<TrainingEncounterType, string> = {
-  monster: '/src/assets/images/training_target_monster_1796598535752.jpg',
-  boss: '/src/assets/images/training_target_boss_1796598536451.jpg',
-  raid: '/src/assets/images/training_target_raid_1796598535911.jpg',
+  monster: '/src/assets/images/training_target_monster_1796598535752.webp',
+  boss: '/src/assets/images/training_target_boss_1796598536451.webp',
+  raid: '/src/assets/images/training_target_raid_1796598535911.webp',
 };
 
 const processedCanvasCache = new Map<TrainingEncounterType, HTMLCanvasElement>();

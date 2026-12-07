@@ -74,6 +74,7 @@ import { PlayerRadialMenu } from './PlayerRadialMenu';
 import { PremiumStoreView } from './PremiumStoreView';
 import { SkillLoadoutView } from './SkillLoadoutView';
 import { WorldAtlasView } from './WorldAtlasView';
+import { useResolvedUiLayout } from '../utils/uiLayoutSettings';
 
 export type PlayerMenuTab =
   | 'menu'
@@ -133,6 +134,9 @@ interface PlayerScreenModalProps {
   onSocketAstralGlyph?: (socketNodeId: string, glyphId: AstralGlyphId | null) => void;
   onUpgradeAstralGlyph?: (glyphId: AstralGlyphId) => void;
   onResetConstellationWeb?: () => void;
+  onToggleZodiacStar?: (starId: string) => void;
+  onResetZodiacConstellation?: () => void;
+  onOpenTaweretGuide?: () => void;
   onOpenDeathsLedger?: () => void;
   onOpenStygianRift?: () => void;
   onEquipSpriteSkin: (skinId: HeroSpriteSkinId) => void;
@@ -194,12 +198,12 @@ const TAB_TITLES: Record<Exclude<PlayerMenuTab, 'menu'>, string> = {
   pets: 'Companions & Pets',
   deck_builder: 'Deck Builder & Duelists',
   bounties: 'Achievements & Bounties',
-  event_shop: 'Pangaea Store · Treasury & Reliquary',
+  event_shop: 'Pangaea Store · Cosmetics & Supporter Shop',
   atlas: 'World Atlas',
   art: 'Art & Sprite Guide',
   combat: 'Combat Spec',
   encyclopaedia: 'Encyclopaedia',
-  astral_web: 'Astral Constellation Web',
+  astral_web: 'Zodiac Constellation Tree & Astral Web',
 };
 
 function renderTabHeaderBadge(tab: Exclude<PlayerMenuTab, 'menu'>, hero: HeroBuildState) {
@@ -278,6 +282,9 @@ export function PlayerScreenModal({
   onSocketAstralGlyph,
   onUpgradeAstralGlyph,
   onResetConstellationWeb,
+  onToggleZodiacStar,
+  onResetZodiacConstellation,
+  onOpenTaweretGuide,
   onOpenDeathsLedger,
   onOpenStygianRift,
   onEquipSpriteSkin,
@@ -324,6 +331,7 @@ export function PlayerScreenModal({
   onChallengeImmortal,
 }: PlayerScreenModalProps) {
   const [savedFlash, setSavedFlash] = useState(false);
+  const uiLayout = useResolvedUiLayout();
   const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
 
   useEffect(() => {
@@ -365,9 +373,20 @@ export function PlayerScreenModal({
   const isOverlayInspectActive =
     Boolean(encyclopaediaFocus?.returnTo?.closeToOverlay) && activeTab === 'encyclopaedia';
 
+  const modalOuterPadding = uiLayout.isMobile
+    ? 'p-1'
+    : uiLayout.isTablet
+      ? 'p-2.5'
+      : 'p-1.5 sm:p-5';
+  const modalBoxClass = uiLayout.isMobile
+    ? 'w-full max-w-full max-h-[96dvh] h-[95dvh] rpg-frame-bronze rounded-xl flex flex-col overflow-hidden'
+    : uiLayout.isTablet
+      ? 'w-full max-w-[920px] max-h-[92dvh] h-[88dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden'
+      : 'w-full max-w-[1100px] max-h-[94dvh] sm:h-[85dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden';
+
   return (
     <div
-      className={`fixed inset-0 ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center p-1.5 sm:p-5`}
+      className={`fixed inset-0 ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center ${modalOuterPadding}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -375,7 +394,14 @@ export function PlayerScreenModal({
       aria-modal="true"
       aria-label={sectionTitle}
     >
-      <div className="w-full max-w-[1100px] max-h-[94dvh] sm:h-[85dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden">
+      <div
+        className={modalBoxClass}
+        style={
+          uiLayout.panelScale !== 1
+            ? { fontSize: `${Math.round(uiLayout.panelScale * 100)}%` }
+            : undefined
+        }
+      >
         {/* Clean Minimalist Header + Balanced Currency Strip */}
         <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 bg-[#1E191B] border-b border-white/10">
           <div className="flex items-center justify-between gap-2">
@@ -462,20 +488,16 @@ export function PlayerScreenModal({
               </span>
             </span>
             <span className="text-white/20" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setActiveTab('event_shop')}
-              title="Open Aether Reliquary Event Currency Shop"
-              className={`inline-flex items-center gap-1.5 font-bold hover:underline cursor-pointer ${
-                activeTab === 'event_shop' ? 'text-rose-300 underline' : 'text-rose-200'
-              }`}
+            <span
+              title="Aether Marks — Spend at the Aether Reliquary in Wing of Famine (The Pale Bastion)"
+              className="inline-flex items-center gap-1.5 font-bold text-rose-200 cursor-help"
             >
               <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />
               <span>{(hero.eventCurrency ?? 0).toLocaleString()}</span>
               <span className="text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold">
                 {WORLD_EVENT_CURRENCY_NAME}
               </span>
-            </button>
+            </span>
             <span className="text-white/20" aria-hidden="true">·</span>
             <button
               type="button"
@@ -528,7 +550,11 @@ export function PlayerScreenModal({
         </div>
 
         {/* Focused Section Content Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 bg-[#141112]">
+        <div
+          className={`flex-1 min-h-0 overflow-y-auto bg-[#141112] ${
+            uiLayout.isMobile ? 'p-2.5' : uiLayout.isTablet ? 'p-3.5' : 'p-3 sm:p-5'
+          }`}
+        >
           {activeTab === 'status' && (
             <HeroStatusView
               hero={hero}
@@ -684,28 +710,16 @@ export function PlayerScreenModal({
               onRefreshBounties={onRefreshBounties}
               onPurchaseWorldEventReward={onPurchaseWorldEventReward}
               onOpenAppearance={() => setActiveTab('appearance')}
-              onOpenEventShop={() => setActiveTab('event_shop')}
             />
           )}
 
           {activeTab === 'event_shop' && (
             <PremiumStoreView
               hero={hero}
-              forgeEndgame={forgeEndgame}
-              onPurchaseWorldEventReward={onPurchaseWorldEventReward}
               onGrantStorePurchase={onGrantStorePurchase}
               onRestoreStorePurchases={onRestoreStorePurchases}
               onEquipSpriteSkin={onEquipSpriteSkin}
               onOpenWardrobe={() => setActiveTab('appearance')}
-              onOpenEncyclopaedia={
-                onOpenEncyclopaedia
-                  ? (focus) =>
-                      onOpenEncyclopaedia({
-                        ...focus,
-                        returnTo: { label: 'Store', playerTab: 'event_shop' },
-                      })
-                  : undefined
-              }
             />
           )}
 
@@ -822,6 +836,14 @@ export function PlayerScreenModal({
                     }
                   : undefined
               }
+              onOpenTaweretGuide={
+                onOpenTaweretGuide
+                  ? () => {
+                      onClose();
+                      onOpenTaweretGuide();
+                    }
+                  : undefined
+              }
             />
           )}
 
@@ -833,6 +855,9 @@ export function PlayerScreenModal({
               onSocketAstralGlyph={onSocketAstralGlyph}
               onUpgradeAstralGlyph={onUpgradeAstralGlyph}
               onResetConstellationWeb={onResetConstellationWeb}
+              onToggleZodiacStar={onToggleZodiacStar}
+              onResetZodiacConstellation={onResetZodiacConstellation}
+              onOpenEncyclopaedia={onOpenEncyclopaedia}
             />
           )}
         </div>

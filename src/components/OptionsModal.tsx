@@ -11,9 +11,12 @@ import {
   Grid,
   KeyRound,
   Keyboard,
+  Layout,
   LogOut,
   Monitor,
   RotateCcw,
+  Smartphone,
+  Tablet,
   Trash2,
   Upload,
   Wrench,
@@ -48,8 +51,15 @@ import {
   CHARACTER_NAME_MIN_LENGTH,
   validateCharacterName,
 } from '../utils/nameFilter';
+import {
+  UiHudDensity,
+  UiLayoutMode,
+  resetUiLayoutSettings,
+  updateUiLayoutSettings,
+  useResolvedUiLayout,
+} from '../utils/uiLayoutSettings';
 
-type OptionsTab = 'graphics' | 'audio' | 'gameplay' | 'controls';
+type OptionsTab = 'graphics' | 'ui' | 'audio' | 'gameplay' | 'controls';
 
 interface OptionsModalProps {
   isOpen: boolean;
@@ -115,6 +125,7 @@ export function OptionsModal({
   const { rumbleEnabled, setRumbleEnabled } = useConnectedGamepad();
   const perfSettings = usePerformanceSettings();
   const activePerfPreset = detectActivePerformancePreset(perfSettings);
+  const uiLayout = useResolvedUiLayout();
   const [activeTab, setActiveTab] = useState<OptionsTab>('graphics');
   const [nameInput, setNameInput] = useState(hero.name);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -221,6 +232,7 @@ export function OptionsModal({
 
   const tabItems: { id: OptionsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'graphics', label: 'Graphics', icon: <Monitor className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'ui', label: 'UI', icon: <Layout className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'audio', label: 'Audio', icon: <PixelSoundWaveIcon className="w-3.5 h-3.5" muted={muted} /> },
     { id: 'gameplay', label: 'Gameplay', icon: <Gamepad2 className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'controls', label: 'Controls', icon: <Keyboard className="w-3.5 h-3.5 shrink-0" /> },
@@ -371,8 +383,8 @@ export function OptionsModal({
           </div>
         )}
 
-        {/* Clean 4-Tab Bar (>=44px touch targets) */}
-        <div className="grid grid-cols-4 gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 bg-[#0C1018] border-b border-white/10 shrink-0">
+        {/* Clean 5-Tab Bar (>=44px touch targets) */}
+        <div className="grid grid-cols-5 gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 bg-[#0C1018] border-b border-white/10 shrink-0">
           {tabItems.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -380,7 +392,7 @@ export function OptionsModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[44px] min-w-0 px-1.5 sm:px-2 py-1.5 rounded-lg border text-[10px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 leading-tight text-center transition-colors cursor-pointer ${
+                className={`min-h-[44px] min-w-0 px-1 sm:px-2 py-1.5 rounded-lg border text-[10px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight text-center transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#261E14] border-[#D4A24C] text-[#FDE68A]'
                     : 'bg-[#141925] border-white/10 text-[#9AA4B2] hover:text-white'
@@ -394,30 +406,103 @@ export function OptionsModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
-          {activeTab === 'graphics' && (
+        <div className="p-3.5 sm:p-4 space-y-3.5 overflow-y-auto flex-1">
+          {activeTab === 'ui' && (
             <div className="space-y-3.5">
-              <section className="rpg-panel-recessed rounded-xl p-4 space-y-4">
-                <h3 className="text-xs font-mono font-bold text-[#F6E2B3] uppercase tracking-wider flex items-center gap-2">
-                  <Monitor className="w-3.5 h-3.5 text-[#D4A24C]" /> Display &amp; HUD Scale
-                </h3>
+              {/* Device Layout Profile */}
+              <section className="rpg-panel-recessed rounded-xl p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-mono font-bold text-[#F6E2B3] uppercase tracking-wider flex items-center gap-2">
+                    <Layout className="w-3.5 h-3.5 text-[#38BDF8]" /> Device Layout Profile
+                  </h3>
+                  <span className="text-[10px] font-mono text-[#94A3B8] tabular-nums">
+                    Detected: <span className="text-[#67E8F9] capitalize">{uiLayout.detectedProfile}</span> ({uiLayout.viewportWidth}px)
+                  </span>
+                </div>
 
+                <p className="text-[11px] text-[#9AA4B2] leading-snug">
+                  Adapts overworld HUD density, radial hub spacing, stat ledger layout, and combat controls for phone, tablet, or desktop screens.
+                </p>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'auto' as UiLayoutMode,
+                        label: 'Auto-Detect',
+                        sub: `Now ${uiLayout.detectedProfile}`,
+                        icon: <Layout className="w-3.5 h-3.5 shrink-0" />,
+                      },
+                      {
+                        id: 'mobile' as UiLayoutMode,
+                        label: 'Mobile',
+                        sub: 'Compact touch',
+                        icon: <Smartphone className="w-3.5 h-3.5 shrink-0" />,
+                      },
+                      {
+                        id: 'tablet' as UiLayoutMode,
+                        label: 'Tablet',
+                        sub: 'Balanced',
+                        icon: <Tablet className="w-3.5 h-3.5 shrink-0" />,
+                      },
+                      {
+                        id: 'desktop' as UiLayoutMode,
+                        label: 'Desktop',
+                        sub: 'Full HUD',
+                        icon: <Monitor className="w-3.5 h-3.5 shrink-0" />,
+                      },
+                    ]
+                  ).map((opt) => {
+                    const active = uiLayout.settings.layoutMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          soundFx.playUiConfirm();
+                          updateUiLayoutSettings({ layoutMode: opt.id });
+                          onSettingsChanged?.();
+                        }}
+                        className={`min-h-[54px] px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-center gap-0.5 ${
+                          active
+                            ? 'bg-[#38BDF8]/15 border-[#38BDF8]/75 text-[#E0F2FE]'
+                            : 'bg-[#161C28] border-white/10 text-[#9AA4B2] hover:text-white'
+                        }`}
+                      >
+                        <span className="text-xs font-bold flex items-center gap-1.5">
+                          {opt.icon}
+                          <span>{opt.label}</span>
+                        </span>
+                        <span className="text-[10px] font-mono opacity-80 capitalize">
+                          {opt.sub}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* HUD Scale & Density */}
+              <section className="rpg-panel-recessed rounded-xl p-4 space-y-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#CBD5E1] font-medium">UI Scale</span>
+                    <span className="text-[#CBD5E1] font-semibold">Overworld HUD Scale</span>
                     <span className="font-mono font-bold text-[#D4A24C] tabular-nums">
                       {Math.round(currentScale * 100)}%
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[0.85, 0.95, 1.0, 1.1].map((scaleOpt) => {
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0.75, 0.85, 0.95, 1.0, 1.1].map((scaleOpt) => {
                       const active = Math.abs(currentScale - scaleOpt) < 0.02;
                       return (
                         <button
                           key={scaleOpt}
                           type="button"
-                          onClick={() => onUpdateHudScale(scaleOpt)}
-                          className={`min-h-[44px] rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer ${
+                          onClick={() => {
+                            soundFx.playUiConfirm();
+                            onUpdateHudScale(scaleOpt);
+                          }}
+                          className={`min-h-[44px] rounded-lg border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer ${
                             active
                               ? 'bg-[#D4A24C]/25 border-[#D4A24C] text-[#FDE68A]'
                               : 'bg-[#161C28] border-white/10 text-[#9AA4B2] hover:text-white'
@@ -430,7 +515,107 @@ export function OptionsModal({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
+                <div className="space-y-2 pt-3 border-t border-white/10">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#CBD5E1] font-semibold">HUD Density</span>
+                    <span className="text-[10px] font-mono text-[#67E8F9] uppercase">
+                      {uiLayout.compactHud ? 'Compact Active' : 'Comfortable Active'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'auto' as UiHudDensity, label: 'Auto', sub: 'Compact on Phone' },
+                        { id: 'compact' as UiHudDensity, label: 'Compact', sub: 'Minimal chrome' },
+                        { id: 'comfortable' as UiHudDensity, label: 'Expanded', sub: 'Full badges' },
+                      ]
+                    ).map((opt) => {
+                      const active = uiLayout.settings.hudDensity === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playUiConfirm();
+                            updateUiLayoutSettings({ hudDensity: opt.id });
+                            onSettingsChanged?.();
+                          }}
+                          className={`min-h-[48px] px-2 py-1.5 rounded-lg border text-center transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#D4A24C]/20 border-[#D4A24C] text-[#FDE68A]'
+                              : 'bg-[#161C28] border-white/10 text-[#9AA4B2] hover:text-white'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold">{opt.label}</span>
+                          <span className="block text-[9px] font-mono opacity-80">{opt.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-3 border-t border-white/10">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#CBD5E1] font-semibold">Modal &amp; Panel Scale</span>
+                    <span className="font-mono font-bold text-[#38BDF8] tabular-nums">
+                      {Math.round(uiLayout.panelScale * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[0.85, 0.92, 1.0, 1.08].map((pScale) => {
+                      const active = Math.abs(uiLayout.panelScale - pScale) < 0.02;
+                      return (
+                        <button
+                          key={pScale}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playUiConfirm();
+                            updateUiLayoutSettings({ panelScale: pScale });
+                            onSettingsChanged?.();
+                          }}
+                          className={`min-h-[44px] rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#E0F2FE]'
+                              : 'bg-[#161C28] border-white/10 text-[#9AA4B2] hover:text-white'
+                          }`}
+                        >
+                          {Math.round(pScale * 100)}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-[#8892A0]">
+                    Restore Auto-Detect layout, 100% HUD scale, and default panel sizing.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playUiConfirm();
+                      resetUiLayoutSettings();
+                      onUpdateHudScale(1.0);
+                      onSettingsChanged?.();
+                    }}
+                    className="min-h-[40px] px-3 rounded-lg rpg-btn-stone text-[11px] font-semibold text-[#CBD5E1] hover:text-white flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset UI
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'graphics' && (
+            <div className="space-y-3.5">
+              <section className="rpg-panel-recessed rounded-xl p-4 space-y-3">
+                <h3 className="text-xs font-mono font-bold text-[#F6E2B3] uppercase tracking-wider flex items-center gap-2">
+                  <Monitor className="w-3.5 h-3.5 text-[#D4A24C]" /> Rendering &amp; Map Overlays
+                </h3>
+
+                <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#E6E8EE] flex items-center gap-1.5">
                       <Grid className="w-3.5 h-3.5 text-[#F87171] shrink-0" />

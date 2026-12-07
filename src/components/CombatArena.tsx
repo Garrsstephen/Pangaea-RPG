@@ -97,17 +97,27 @@ import {
   getSkillClassification,
 } from '../utils/elementVisuals';
 import {
+  computeCleanseResistanceWardBuffer,
+  computeGuardDefenseScaling,
+  computeHealScalingAmount,
+  computeWardResistanceMultiplier,
+  resolveSkillTaxonomy,
+} from '../data/combatTaxonomy';
+import {
   ActiveStatModifier,
   ActiveStatusEffect,
   ENEMY_BESTIARY,
   EnemySummonSpec,
   EnemyTemplate,
   HIPPOCAMPUS_ROTATION_SKILLS,
+  MAX_DAMAGE_MITIGATION_PCT,
   STATUS_EFFECT_CATALOG,
   SynergyReaction,
   WeatherDefinition,
   applyWeatherElementMultiplier,
   checkSynergyReaction,
+  computeAuthoritativeIncomingMitigation,
+  computeAuthoritativeOutgoingDamage,
   computeLevelGapModifiers,
   computeModifiedCombatStats,
   computeSlowEffectMetrics,
@@ -118,9 +128,12 @@ import {
   decrementTempStatModifiers,
   evaluateCrossbowBoltSynergy,
   formatStatModifierBadgeText,
+  getElementMitigationDomain,
   getEnemyAffinities,
   getEnemySummonerConfig,
+  getModifierTierDefinition,
   getSkillStatusMasteryBonus,
+  getStatusMitigationDomain,
   resolveEnemyElementMultiplier,
   rollBasicAttackStatuses,
   rollWeatherAccuracyHit,
@@ -158,8 +171,11 @@ import {
 import { computeAstralConstellationBonuses } from '../data/astralConstellationData';
 import { computeAscensionMasteryBonuses } from '../data/endgameMasteryData';
 import {
+  BASE_CRIT_MULTIPLIER_PCT,
   ConsumableDrops,
   RARITY_CONFIG,
+  computeBaseClassLevelCritMultBonusPct,
+  computeHeroStatBreakdown,
   computeHeroTotalStats,
   formatClassRestriction,
   getDualWieldStatInfo,
@@ -168,6 +184,7 @@ import {
   isBowWeapon,
   isCrossbowWeapon,
   isHeroUnarmed,
+  isMainOneHandedWeapon,
   isQuarterstaffWeapon,
   isQuiverOffHand,
   isShieldEquipment,
@@ -2050,6 +2067,10 @@ export function CombatArena({
   }, [hero.level, enemyTemplate.level, isAscendedHero, ascensionId]);
   const enemyAffinities = useMemo(() => getEnemyAffinities(enemyTemplate), [enemyTemplate]);
 
+  const heroStatBreakdown = useMemo(
+    () => computeHeroStatBreakdown(hero, forgeEndgame),
+    [hero, forgeEndgame]
+  );
   const heroStats = useMemo(() => computeHeroTotalStats(hero, forgeEndgame), [hero, forgeEndgame]);
   const ascensionDef = useMemo(() => getAscensionDef(ascensionId), [ascensionId]);
   const ascensionMasteryBonuses = useMemo(
@@ -2246,12 +2267,23 @@ export function CombatArena({
       (entry): entry is NonNullable<typeof entry> =>
         Boolean(entry?.template?.mythicMod)
     );
+    const sanitizeModForSlot = (entry: NonNullable<(typeof allEntries)[number]>): MythicCombatMod => {
+      const m = entry.template.mythicMod!;
+      if (!isMainOneHandedWeapon(entry.template)) return m;
+      const {
+        wardShieldPct: _ws,
+        wardRegenPct: _wr,
+        cheatDeathWardPct: _cdw,
+        ...rest
+      } = m;
+      return rest;
+    };
     const allMods = allEntries
-      .map((entry) => entry.template.mythicMod!)
+      .map((entry) => sanitizeModForSlot(entry))
       .filter(Boolean);
     const nonLegacyMods = allEntries
       .filter((entry) => !legacyNamedIds.has(entry.template.templateId))
-      .map((entry) => entry.template.mythicMod!)
+      .map((entry) => sanitizeModForSlot(entry))
       .filter(Boolean);
 
     const getRealmFactor = (_m: MythicCombatMod): number => 1;
@@ -2713,7 +2745,8 @@ export function CombatArena({
         0.3,
         0.2 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100
       );
-      const converted = Math.round(rawOverheal * overhealRate * suppMult);
+      const resWardMult = computeWardResistanceMultiplier(combatHeroStats.res).multiplier;
+      const converted = Math.round(rawOverheal * overhealRate * resWardMult * suppMult);
       const nextWard = clampHeroWardForCap(currentWard + converted, currentWard);
       return {
         nextHp,
@@ -3228,6 +3261,8 @@ export function CombatArena({
   const astralTriadFlashTimerRef = useRef<number | null>(null);
   const [shadowDecoys, setShadowDecoys] = useState<number>(0);
   const shadowDecoysRef = useRef<number>(0);
+  const [nightbladeDecoyDotPenTurns, setNightbladeDecoyDotPenTurns] = useState<number>(0);
+  const nightbladeDecoyDotPenTurnsRef = useRef<number>(0);
   const [reaveCharge, setReaveCharge] = useState<number>(0);
   const reaveChargeRef = useRef<number>(0);
   const [crimsonWardCharge, setCrimsonWardCharge] = useState<number>(0);
@@ -3248,6 +3283,12 @@ export function CombatArena({
     const clamped = Math.max(0, Math.min(3, Math.round(val)));
     shadowDecoysRef.current = clamped;
     setShadowDecoys(clamped);
+    return clamped;
+  };
+  const syncNightbladeDecoyDotPenTurns = (val: number) => {
+    const clamped = Math.max(0, Math.min(4, Math.round(val)));
+    nightbladeDecoyDotPenTurnsRef.current = clamped;
+    setNightbladeDecoyDotPenTurns(clamped);
     return clamped;
   };
   const syncReaveCharge = (val: number) => {
@@ -3389,6 +3430,7 @@ export function CombatArena({
   );
   const heroIsStunned =
     crimsonSelfStunActive ||
+    heroStatuses.includes('suspended') ||
     (ascensionId !== 'warrior_dreadnought' && heroStatuses.includes('stunned'));
 
   const heroHpRef = useRef(heroHp);
@@ -4062,6 +4104,8 @@ export function CombatArena({
         return 'curse';
       case 'drenched':
         return 'water';
+      case 'suspended':
+        return 'astral';
       case 'stunned':
         return 'storm';
       default:
@@ -4708,26 +4752,7 @@ export function CombatArena({
         pct: c.auraStat.pct,
         turnsLeft: 999,
       }));
-    if (equippedPet) {
-      const petValues = computePetCombatValues(
-        equippedPet,
-        { ...combatHeroStats, maxHp: hero.maxHp },
-        maxHeroWard,
-        hero.archetype
-      );
-      if (petValues.auraBuff) {
-        auraMods.push({
-          id: `pet_aura_${equippedPet.id}`,
-          label: `${equippedPetName} Aura${petValues.synergyActive ? ' (+50%)' : ''}`,
-          shortLabel: petValues.auraBuff.stat.toUpperCase(),
-          stat: petValues.auraBuff.stat,
-          direction: 'up',
-          durationType: 'temp',
-          pct: petValues.auraBuff.pct,
-          turnsLeft: 99,
-        });
-      }
-    }
+    // Active Companion Pet Aura is already included directly in computeHeroTotalStats (badge rendered below).
     if (hero.archetype === 'monk') {
       const stanceList =
         ascensionId === 'monk_eight_limb'
@@ -4958,14 +4983,15 @@ export function CombatArena({
     for (const mod of heroStatMods) {
       const isPerm = mod.durationType === 'permanent';
       const dur = isPerm ? '∞' : `${mod.turnsLeft}T`;
+      const tierDef = getModifierTierDefinition(mod.direction, mod.pct);
       const sign = mod.direction === 'up' ? '+' : '-';
       const entry: CombatModifierDisplayBadge = {
         id: `mod_${mod.id}`,
         polarity: mod.direction === 'up' ? 'buff' : 'debuff',
         isPermanent: isPerm,
         symbolText: statSym[mod.stat],
-        badgeText: `${statShort[mod.stat]} ${sign}${mod.pct}% · ${dur}`,
-        tooltip: `${mod.label}: ${statShort[mod.stat]} ${sign}${mod.pct}% (${isPerm ? 'Permanent this battle' : `${mod.turnsLeft} turn(s) left`})`,
+        badgeText: `${statShort[mod.stat]} ${tierDef.label} (${sign}${tierDef.pct}%) · ${dur}`,
+        tooltip: `${mod.label}: ${statShort[mod.stat]} ${tierDef.label} (${sign}${tierDef.pct}%, ${mod.direction === 'up' ? `×${tierDef.multiplier.toFixed(2)}` : `-${tierDef.pct}%`}) — ${isPerm ? 'Permanent this battle' : `${mod.turnsLeft} turn(s) left`}`,
       };
       if (entry.polarity === 'buff') buffs.push(entry);
       else debuffs.push(entry);
@@ -5115,14 +5141,20 @@ export function CombatArena({
     }
 
     if (heroGuardTurns > 0) {
-      const wardPctDisplay = Math.round(Math.min(0.85, 0.45 * lineageProf.wardPotencyMultiplier) * 100);
+      const guardDefScale = computeGuardDefenseScaling(
+        combatHeroStats.def,
+        hero.tier,
+        lineageProf.wardPotencyMultiplier,
+        MAX_DAMAGE_MITIGATION_PCT
+      );
+      const wardPctDisplay = guardDefScale.totalGuardMitPct;
       buffs.push({
         id: 'hero_guard_turns',
         polarity: 'buff',
         isPermanent: false,
         symbolText: 'GRD',
-        badgeText: `GUARD -${wardPctDisplay}% DMG · ${heroGuardTurns}T`,
-        tooltip: `Guard Stance: Incoming damage reduced by ${wardPctDisplay}% for ${heroGuardTurns} turn(s).`,
+        badgeText: `GUARD +${wardPctDisplay}% MIT · ${heroGuardTurns}T`,
+        tooltip: `Guard Stance (DEF-Scaled: ${guardDefScale.baseGuardPct}% Base + ${guardDefScale.defBonusPct}% DEF): Contributes +${wardPctDisplay}% damage mitigation (total DEF/RES/Passive/Guard mitigation hard-capped at ${MAX_DAMAGE_MITIGATION_PCT}%; Ward skills absorb up to 100%) for ${heroGuardTurns} turn(s).`,
         statusIcon: 'guard_stance',
       });
     }
@@ -5433,14 +5465,15 @@ export function CombatArena({
     for (const mod of enemyStatMods) {
       const isPerm = mod.durationType === 'permanent';
       const dur = isPerm ? '∞' : `${mod.turnsLeft}T`;
+      const tierDef = getModifierTierDefinition(mod.direction, mod.pct);
       const sign = mod.direction === 'up' ? '+' : '-';
       const entry: CombatModifierDisplayBadge = {
         id: `enemy_mod_${mod.id}`,
         polarity: mod.direction === 'up' ? 'buff' : 'debuff',
         isPermanent: isPerm,
         symbolText: statSym[mod.stat],
-        badgeText: `${statShort[mod.stat]} ${sign}${mod.pct}% · ${dur}`,
-        tooltip: `${mod.label}: ${statShort[mod.stat]} ${sign}${mod.pct}% (${isPerm ? 'Permanent this battle' : `${mod.turnsLeft} turn(s) left`})`,
+        badgeText: `${statShort[mod.stat]} ${tierDef.label} (${sign}${tierDef.pct}%) · ${dur}`,
+        tooltip: `${mod.label}: ${statShort[mod.stat]} ${tierDef.label} (${mod.direction === 'down' ? `×${tierDef.multiplier.toFixed(2)} DMG taken` : `+${tierDef.pct}%`}) — ${isPerm ? 'Permanent this battle' : `${mod.turnsLeft} turn(s) left`}`,
       };
       if (entry.polarity === 'buff') buffs.push(entry);
       else debuffs.push(entry);
@@ -6028,8 +6061,12 @@ export function CombatArena({
       (hasWardRegen ? 10 : 0) +
       (ascensionId === 'monk_astral' ? 6 : 0);
     if (applyTurnWardRegen && !isWardForbidden && maxHeroWard > 0 && turnWardRegenPct > 0) {
+      const turnWardResMult =
+        ascensionId === 'monk_astral'
+          ? computeWardResistanceMultiplier(combatHeroStats.res).multiplier
+          : 1;
       const regenAmt = scaleHeroWardGainBySuppression(
-        Math.max(2, Math.round(maxHeroWard * (turnWardRegenPct / 100)))
+        Math.max(2, Math.round(maxHeroWard * (turnWardRegenPct / 100) * turnWardResMult))
       );
       const nextW = clampHeroWardForCap(curWard + regenAmt, curWard);
       if (nextW > curWard) {
@@ -6235,6 +6272,9 @@ export function CombatArena({
     }
     if (reactiveTriggerCdRef.current > 0) {
       reactiveTriggerCdRef.current = Math.max(0, reactiveTriggerCdRef.current - 1);
+    }
+    if (nightbladeDecoyDotPenTurnsRef.current > 0) {
+      syncNightbladeDecoyDotPenTurns(nightbladeDecoyDotPenTurnsRef.current - 1);
     }
 
     defendedThisTurnRef.current = false;
@@ -6530,7 +6570,8 @@ export function CombatArena({
     }
 
     const bleedWardMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100;
-    const absorbAmt = Math.max(1, Math.round(args.bleedDamage * bleedWardMult));
+    const crimsonResWardMult = computeWardResistanceMultiplier(combatHeroStats.res).multiplier;
+    const absorbAmt = Math.max(1, Math.round(args.bleedDamage * bleedWardMult * crimsonResWardMult));
     const prevWard = Math.max(0, args.currentWard);
     const nextWardBeforeDet = prevWard + absorbAmt;
     const overExtendedAmt = Math.max(0, nextWardBeforeDet - Math.max(maxHeroWard, prevWard));
@@ -7217,20 +7258,41 @@ export function CombatArena({
           );
           const dotMod = computeStatusDotModifier(st.id, heroStatusIds, activeWeather);
           dmg = Math.max(2, Math.round(dmg * dotMod.multiplier));
-          const guardDotMitigation = Math.min(0.85, Math.max(0.15, 0.5 * lineageProf.wardPotencyMultiplier));
-          if (currentGuard > 0) dmg = Math.max(2, Math.round(dmg * (1 - guardDotMitigation)));
-          if (hasWardRegen) dmg = Math.max(1, Math.round(dmg * 0.8));
-          if (hero.archetype === 'blood_mage' && combatHeroStats.res > 0) {
-            const bmDotRes = Math.min(0.45, (combatHeroStats.res * 0.6) / 100);
-            dmg = Math.max(1, Math.round(dmg * (1 - bmDotRes)));
+          const dotMitDomain = getStatusMitigationDomain(st.id);
+          let dotMitFrac = 0;
+          if (dotMitDomain === 'defense' && combatHeroStats.def > 0) {
+            const defScaleDenom = Math.max(120, hero.tier * 240);
+            const defDotCap = hero.archetype === 'blood_mage' ? 0.5 : 0.4;
+            dotMitFrac += Math.min(
+              defDotCap,
+              (combatHeroStats.def / (combatHeroStats.def + defScaleDenom)) * defDotCap
+            );
+          } else if (dotMitDomain === 'resistance' && combatHeroStats.res > 0) {
+            dotMitFrac += Math.min(
+              hero.archetype === 'blood_mage' ? 0.55 : 0.45,
+              (combatHeroStats.res * (hero.archetype === 'blood_mage' ? 0.72 : 0.6)) / 100
+            );
           }
+          if (currentGuard > 0) {
+            dotMitFrac += Math.min(0.45, Math.max(0.15, 0.35 * lineageProf.wardPotencyMultiplier));
+          }
+          if (hasWardRegen) {
+            dotMitFrac += 0.15;
+          }
+          // Strict 65% hard cap on DoT damage mitigation; active Ward Skill can still absorb up to 100%
+          const cappedDotMit = Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, dotMitFrac);
+          dmg = Math.max(1, Math.round(dmg * (1 - cappedDotMit)));
+
           const infernalDotStacks = isInfiniteHpBoss ? (raidStateRef.current?.enrageStacks ?? 0) : 0;
           if (infernalDotStacks > 0) {
             dmg = Math.round(dmg * (1 + Math.min(2.6, infernalDotStacks * 0.065)));
           }
           const infernalDotWardScale =
             infernalDotStacks > 0 ? Math.max(0.15, 1 - infernalDotStacks * 0.032) : 1;
-          const effectiveDotWardAbsorb = Math.round(activeWardAbsorb * infernalDotWardScale);
+          const effectiveDotWardAbsorb = Math.min(
+            100,
+            Math.round(activeWardAbsorb * infernalDotWardScale)
+          );
           if (effectiveDotWardAbsorb >= 100) {
             dmg = 0;
           } else if (effectiveDotWardAbsorb > 0) {
@@ -7605,7 +7667,9 @@ export function CombatArena({
             st.id,
             st.potencyLevel,
             enemyTemplate.hp,
-            runningEnemyStatuses.length
+            runningEnemyStatuses.length,
+            false,
+            { atk: combatHeroStats.atk, mag: combatHeroStats.mag }
           );
           const dotMod = computeStatusDotModifier(st.id, enemyStatusIds, activeWeather);
           let dotLineageMult = 1.0;
@@ -7618,8 +7682,13 @@ export function CombatArena({
           if (st.id === 'bleeding' && (lineageProf.bloodMagicBonusPct ?? 0) > 0) {
             dotLineageMult *= 1 + (lineageProf.bloodMagicBonusPct ?? 0) / 100;
           }
+          let nightbladeArmorPenApplied = false;
           if (ascensionId === 'rogue_nightblade' && (st.id === 'bleeding' || st.id === 'venom')) {
             dotLineageMult *= 1.25;
+            if (nightbladeDecoyDotPenTurnsRef.current > 0) {
+              dotLineageMult *= 1.2;
+              nightbladeArmorPenApplied = true;
+            }
           }
           const specDotMult = hasDotDetonation ? 1.35 : 1.0;
           const affixConstDotBonusPct =
@@ -7638,8 +7707,11 @@ export function CombatArena({
           );
           if (tick > 0) {
             dotDamage += tick;
+            const extraNote = [dotMod.note, nightbladeArmorPenApplied ? '+20% Decoy Armor Pen' : '']
+              .filter(Boolean)
+              .join(' · ');
             dotParts.push(
-              `${STATUS_EFFECT_CATALOG[st.id].label} -${tick}${dotMod.note ? ` [${dotMod.note}]` : ''}`
+              `${STATUS_EFFECT_CATALOG[st.id].label} -${tick}${extraNote ? ` [${extraNote}]` : ''}`
             );
             dotTickItems.push({
               id: st.id,
@@ -8402,6 +8474,18 @@ export function CombatArena({
         triggerCritScreenShake(Math.max(highestCritVolleyDmg, totalVolleyDmg), true, leadColor, false);
       }
 
+      const isSpiritWardenPack = ascensionId === 'warden_spirit';
+      const hasSpiritStagActive = runningSummons.some((c) => c.specId === 'ancestral_spirit_stag');
+      const volleyActionTitle = isSpiritWardenPack
+        ? `Spirit Warden · Pack Volley (${runningSummons.length} Companions)`
+        : 'Companion Volley';
+      const volleyStatusTag =
+        appliedVolleyStatuses.length > 0
+          ? ` · Inflicted ${appliedVolleyStatuses.map((id) => STATUS_EFFECT_CATALOG[id].label).join(', ')}`
+          : '';
+      const spiritStagNote =
+        isSpiritWardenPack && hasSpiritStagActive ? ' · Ancestral Spirit Stag Resonates' : '';
+
       if (triggeredVolleyReaction) {
         setSynergiesTriggered((c) => c + 1);
         soundFx.playSynergy();
@@ -8412,27 +8496,27 @@ export function CombatArena({
         });
         appendLog({
           kind: 'synergy',
-          action: 'Companion Volley',
+          action: volleyActionTitle,
           synergyName: triggeredVolleyReaction.name,
           synergyAccent: triggeredVolleyReaction.accentHex,
           damage: totalVolleyDmg,
           damageType: triggeredVolleyReaction.triggerElement,
           isCrit: volleyHadCrit,
-          detail: `Companions detonate ${triggeredVolleyReaction.name} for ${totalVolleyDmg} dmg (${hitSummaries.join(' · ')})!`,
+          detail: `${runningSummons.length} companions detonate ${triggeredVolleyReaction.name} for ${totalVolleyDmg} dmg (${hitSummaries.join(' · ')})${volleyStatusTag}${spiritStagNote}!`,
         });
       } else {
         spawnCombatFx('enemy', 'physical', leadColor, runningSummons[0]?.element ?? 'physical', {
-          text: `PACK -${totalVolleyDmg}${volleyHadCrit ? ' CRIT!' : ''}`,
+          text: `${isSpiritWardenPack ? `PACK VOLLEY×${runningSummons.length}` : 'PACK'} -${totalVolleyDmg}${volleyHadCrit ? ' CRIT!' : ''}`,
           color: leadColor,
           popupKind: volleyHadCrit ? 'crit' : 'damage',
         });
         appendLog({
           kind: 'hero',
-          action: 'Companion Volley',
+          action: volleyActionTitle,
           damage: totalVolleyDmg,
           damageType: runningSummons[0]?.element ?? 'physical',
           isCrit: volleyHadCrit,
-          detail: `Active companions execute AI matrix for ${totalVolleyDmg} dmg (${hitSummaries.join(' · ')})!`,
+          detail: `${runningSummons.length} active companions execute coordinated Pack Volley for ${totalVolleyDmg} dmg (${hitSummaries.join(' · ')})${volleyStatusTag}${spiritStagNote}!`,
         });
       }
       if (appliedVolleyStatuses.length > 0) {
@@ -8890,20 +8974,33 @@ export function CombatArena({
           return;
         }
 
-        // 2. Check Stunned (guaranteed turn skip; multi-turn stuns decrement 1 turn per skipped action)
-        if (tickedEnemyStatuses.some((s) => s.id === 'stunned')) {
+        // 2. Check Stunned (Crush) or Suspended (Astral) (guaranteed turn skip; multi-turn control decrements 1 turn per skipped action)
+        const activeSkipControlId: 'stunned' | 'suspended' | null = tickedEnemyStatuses.some(
+          (s) => s.id === 'stunned'
+        )
+          ? 'stunned'
+          : tickedEnemyStatuses.some((s) => s.id === 'suspended')
+            ? 'suspended'
+            : null;
+        if (activeSkipControlId) {
+          const isSuspendedSkip = activeSkipControlId === 'suspended';
           const withoutStun = tickedEnemyStatuses
-            .map((s) => (s.id === 'stunned' ? { ...s, turnsLeft: s.turnsLeft - 1 } : s))
+            .map((s) =>
+              s.id === activeSkipControlId ? { ...s, turnsLeft: s.turnsLeft - 1 } : s
+            )
             .filter((s) => s.turnsLeft > 0);
           enemyStatusListRef.current = withoutStun;
           setEnemyStatusList(withoutStun);
-          triggerEnemyAnim('status-tick', '#FBBF24', 500);
-          spawnCombatFx('enemy', 'status', '#FBBF24');
-          spawnPopup('enemy', 'STUNNED!', '#FBBF24');
+          const skipColor = isSuspendedSkip ? '#C084FC' : '#FBBF24';
+          triggerEnemyAnim('status-tick', skipColor, 500);
+          spawnCombatFx('enemy', 'status', skipColor);
+          spawnPopup('enemy', isSuspendedSkip ? 'SUSPENDED!' : 'STUNNED!', skipColor);
           appendLog({
             kind: 'status',
-            action: 'Stunned',
-            detail: `${enemyTemplate.name} is Stunned and loses its turn completely!`,
+            action: isSuspendedSkip ? 'Suspend (Astral)' : 'Stun (Crush)',
+            detail: isSuspendedSkip
+              ? `${enemyTemplate.name} is Suspended in astral stasis and loses its turn completely!`
+              : `${enemyTemplate.name} is Stunned and loses its turn completely!`,
           });
           const heroTickRes = applyHeroStatusTick(
             runningHeroHpForTurn,
@@ -9144,52 +9241,58 @@ export function CombatArena({
               setEnemyPetVolleyActive(false);
             }, 440);
             const enemyOffense = Math.max(turnEnemyStats.atk, turnEnemyStats.mag);
-            const petDefEff = hero.archetype === 'blood_mage' ? 0.65 : 0.35;
-            const rawPetStrike =
+            const rawPetOffense =
               enemyPet.attackPowerPct > 0
-                ? Math.max(
-                    2,
-                    Math.round(enemyOffense * (enemyPet.attackPowerPct / 100) * 0.24 - turnHeroStats.def * petDefEff)
-                  )
+                ? Math.max(2, Math.round(enemyOffense * (enemyPet.attackPowerPct / 100) * 0.24))
                 : 0;
-            const cappedPetStrike =
-              rawPetStrike > 0
-                ? Math.min(Math.max(4, Math.round(Math.max(4, ownerHitReferenceDmg) * 0.32)), rawPetStrike)
+            const cappedPetRaw =
+              rawPetOffense > 0
+                ? Math.min(Math.max(4, Math.round(Math.max(4, ownerHitReferenceDmg) * 0.36)), rawPetOffense)
                 : 0;
-            let petHitDmg =
-              cappedPetStrike > 0
-                ? Math.max(1, applyWeatherElementMultiplier(cappedPetStrike, enemyPet.element, activeWeather))
-                : 0;
-            if (petHitDmg > 0 && hero.archetype === 'blood_mage' && turnHeroStats.res > 0) {
-              const bmRes = Math.min(0.6, (turnHeroStats.res * 0.75) / 100);
-              petHitDmg = Math.max(1, Math.round(petHitDmg * (1 - bmRes)));
-            }
-            if (petHitDmg > 0 && activeWardSpellAbsorbPct >= 100) {
-              petHitDmg = 0;
-            } else if (petHitDmg > 0 && activeWardSpellAbsorbPct > 0) {
-              petHitDmg = Math.max(1, Math.round(petHitDmg * (1 - activeWardSpellAbsorbPct / 100)));
-            }
-
+            const petWeatherMult =
+              cappedPetRaw > 0
+                ? applyWeatherElementMultiplier(100, enemyPet.element, activeWeather) / 100
+                : 1;
+            const petMitRes = computeAuthoritativeIncomingMitigation({
+              rawIncomingDamage: cappedPetRaw,
+              element: enemyPet.element,
+              heroDef: turnHeroStats.def,
+              heroResPct: turnHeroStats.res,
+              defEfficiency: hero.archetype === 'blood_mage' ? 0.65 : 0.35,
+              resScaleFactor: hero.archetype === 'blood_mage' ? 0.78 : 0.65,
+              armorFractureStacks: heroArmorFractureStacksRef.current,
+              incomingAmpMultiplier: petWeatherMult,
+              wardSkillAbsorbPct: activeWardSpellAbsorbPct,
+              currentWard: wardForPet,
+              wardPotencyMultiplier: lineageProf.wardPotencyMultiplier,
+              wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
+              minPostMitigationFloor: 1,
+            });
             let heroHpAfterPet = hpForPet;
             let wardAfterPet = wardForPet;
             let enemyHpAfterPet = enemyHpForPet;
             let petWardBlocked = 0;
             let petConvertedBleed = 0;
-            if (isCrimsonLord && wardAfterPet > 0 && petHitDmg > 0) {
-              petConvertedBleed = Math.max(1, Math.round(petHitDmg * (crimsonLordWardMitigationPct / 100)));
-              petHitDmg = Math.max(1, petHitDmg - petConvertedBleed);
+            let petPostWardDmg = petMitRes.hpDamage;
+            if (isCrimsonLord && wardForPet > 0 && petMitRes.postMitigationDamage > 0 && activeWardSpellAbsorbPct < 100) {
+              petConvertedBleed = Math.max(
+                1,
+                Math.round(petMitRes.postMitigationDamage * Math.min(0.65, crimsonLordWardMitigationPct / 100))
+              );
+              petPostWardDmg = Math.max(0, petPostWardDmg - petConvertedBleed);
             }
-            let petHpDmg = petHitDmg;
+            if (petMitRes.wardPoolAbsorbed > 0 || petMitRes.wardDepleted > 0) {
+              petWardBlocked = petMitRes.totalWardAbsorbed;
+              wardAfterPet = petMitRes.nextWard;
+              heroWardRef.current = wardAfterPet;
+              setHeroWard(wardAfterPet);
+            } else if (petMitRes.wardSkillAbsorbed > 0) {
+              petWardBlocked = petMitRes.wardSkillAbsorbed;
+            }
+            const petHpDmg = petPostWardDmg;
             const ePetNotes: string[] = [];
 
-            if (petHpDmg > 0) {
-              if (wardAfterPet > 0) {
-                petWardBlocked = Math.min(wardAfterPet, petHpDmg);
-                petHpDmg = Math.max(0, petHpDmg - petWardBlocked);
-                wardAfterPet = Math.max(0, wardAfterPet - petWardBlocked);
-                heroWardRef.current = wardAfterPet;
-                setHeroWard(wardAfterPet);
-              }
+            if (petHpDmg > 0 || petWardBlocked > 0) {
               heroHpAfterPet = Math.max(0, heroHpAfterPet - petHpDmg);
               setHeroHp(heroHpAfterPet);
               soundFx.playHit();
@@ -9330,8 +9433,8 @@ export function CombatArena({
               damage: petHpDmg > 0 ? petHpDmg : undefined,
               damageType: enemyPet.element,
               detail: `${enemyPet.name} [${PET_TYPE_META[enemyPet.petType].label}] ${
-                petHitDmg > 0
-                  ? `assists for ${petHpDmg} dmg${petWardBlocked > 0 ? ` (${petWardBlocked} Ward)` : ''}`
+                petHpDmg > 0 || petWardBlocked > 0
+                  ? `assists for ${petHpDmg} dmg${petWardBlocked > 0 ? ` (${petWardBlocked} Ward)` : ''} [${petMitRes.compactMitigationText}]`
                   : 'assists its owner'
               }${ePetNotes.length ? ` (${ePetNotes.join(' · ')})` : ''}.`,
             });
@@ -9388,44 +9491,48 @@ export function CombatArena({
           let totalSumWardBlocked = 0;
           const sumNotes: string[] = [];
           const enemyOffense = Math.max(turnEnemyStats.atk, turnEnemyStats.mag);
-          const wardReduction = Math.min(0.85, 0.45 * lineageProf.wardPotencyMultiplier);
+          const wardReduction = Math.min(
+            MAX_DAMAGE_MITIGATION_PCT / 100,
+            0.45 * lineageProf.wardPotencyMultiplier
+          );
 
           for (const eSum of currentESummons) {
-            const sumDefEff = hero.archetype === 'blood_mage' ? 0.68 : 0.36;
-            let rawSumDmg = Math.max(
+            const rawSumOffense = Math.max(
               3,
-              Math.round(
-                enemyOffense * eSum.powerMultiplier * levelGapMods.enemyIncomingMult -
-                  turnHeroStats.def * sumDefEff
-              )
+              Math.round(enemyOffense * eSum.powerMultiplier * levelGapMods.enemyIncomingMult)
             );
-            rawSumDmg = applyWeatherElementMultiplier(rawSumDmg, eSum.element, activeWeather);
-            if (hero.archetype === 'blood_mage' && turnHeroStats.res > 0) {
-              const bmRes = Math.min(0.6, (turnHeroStats.res * 0.75) / 100);
-              rawSumDmg = Math.max(1, Math.round(rawSumDmg * (1 - bmRes)));
-            }
-            if (guardForSummonHit > 0) {
-              rawSumDmg = Math.max(2, Math.round(rawSumDmg * (1 - wardReduction)));
-            }
-            if (activeWardSpellAbsorbPct >= 100) {
-              rawSumDmg = 0;
-            } else if (activeWardSpellAbsorbPct > 0) {
-              rawSumDmg = Math.max(1, Math.round(rawSumDmg * (1 - activeWardSpellAbsorbPct / 100)));
-            }
+            const sumWeatherMult =
+              applyWeatherElementMultiplier(100, eSum.element, activeWeather) / 100;
+            const sumMitRes = computeAuthoritativeIncomingMitigation({
+              rawIncomingDamage: rawSumOffense,
+              element: eSum.element,
+              heroDef: turnHeroStats.def,
+              heroResPct: turnHeroStats.res,
+              defEfficiency: hero.archetype === 'blood_mage' ? 0.68 : 0.36,
+              resScaleFactor: hero.archetype === 'blood_mage' ? 0.78 : 0.65,
+              armorFractureStacks: heroArmorFractureStacksRef.current,
+              activeMitigationDrFrac: guardForSummonHit > 0 ? wardReduction : 0,
+              incomingAmpMultiplier: sumWeatherMult,
+              wardSkillAbsorbPct: activeWardSpellAbsorbPct,
+              currentWard: wardAfterSums,
+              wardPotencyMultiplier: lineageProf.wardPotencyMultiplier,
+              wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
+              minPostMitigationFloor: 2,
+            });
             let sumConvertedBleed = 0;
-            if (isCrimsonLord && wardAfterSums > 0 && rawSumDmg > 0) {
-              sumConvertedBleed = Math.max(1, Math.round(rawSumDmg * (crimsonLordWardMitigationPct / 100)));
-              rawSumDmg = Math.max(1, rawSumDmg - sumConvertedBleed);
+            let dmgLeft = sumMitRes.hpDamage;
+            if (isCrimsonLord && wardAfterSums > 0 && sumMitRes.postMitigationDamage > 0 && activeWardSpellAbsorbPct < 100) {
+              sumConvertedBleed = Math.max(
+                1,
+                Math.round(sumMitRes.postMitigationDamage * Math.min(0.65, crimsonLordWardMitigationPct / 100))
+              );
+              dmgLeft = Math.max(0, dmgLeft - sumConvertedBleed);
             }
-            let dmgLeft = activeWardSpellAbsorbPct >= 100 ? 0 : Math.max(2, rawSumDmg);
-
-            if (wardAfterSums > 0 && dmgLeft > 0) {
-              const blocked = Math.min(wardAfterSums, dmgLeft);
-              dmgLeft -= blocked;
-              wardAfterSums = Math.max(0, wardAfterSums - blocked);
+            if (sumMitRes.wardPoolAbsorbed > 0 || sumMitRes.wardDepleted > 0) {
+              wardAfterSums = sumMitRes.nextWard;
               heroWardRef.current = wardAfterSums;
-              totalSumWardBlocked += blocked;
             }
+            totalSumWardBlocked += sumMitRes.totalWardAbsorbed;
             hpAfterSums = Math.max(0, hpAfterSums - dmgLeft);
             totalSumDmg += dmgLeft;
             sumNotes.push(`${eSum.name} (-${dmgLeft})`);
@@ -10481,7 +10588,11 @@ export function CombatArena({
         (isSpecial ? activeSigSkill.multiplier : 1.0) *
         enemyCritMult;
       const preMitigationEnemyDmg = rawDmg;
-      // Tier 7+ Mitigation Rebalance + Armor Fracture + Hard 65% Passive DR Cap
+      // Authoritative Incoming Mitigation Hierarchy:
+      // 1. Domain Routing: Physical/Bleed/Poison -> DEF; Magic/Elemental/Astral/Curse/Hex -> RES.
+      // 2. Combined Damage Mitigation (DEF/RES + Passives + Active Guard/Stances) HARD-CAPPED AT 65% (reduced by Armor Fracture).
+      // 3. Ward Absorption (Active Ward Skill 0–100% + Ward Pool Mitigation Strength) BEFORE HP spillover!
+      const incomingMitDomain = getElementMitigationDomain(incomingEl);
       const isBloodMageHero = hero.archetype === 'blood_mage';
       const isTier7PlusWardHero = !isBloodMageHero && hero.tier >= 7;
       const defEfficiency = isBloodMageHero
@@ -10496,25 +10607,13 @@ export function CombatArena({
             ? 0.22
             : 0.4;
       const defIgnoreFrac = immortalSkillSpec?.ignoreDefPct ? Math.min(1, immortalSkillSpec.ignoreDefPct / 100) : 0;
-      const fractureDefLossFrac = Math.min(
-        0.6,
-        (heroArmorFractureStacksRef.current * BOSS_ARMOR_FRACTURE_DEF_LOSS_PCT) / 100
+      const passiveDrCap = Math.max(
+        0.25,
+        MAX_DAMAGE_MITIGATION_PCT / 100 - heroArmorFractureStacksRef.current * 0.05
       );
-      const effectiveHeroDef = turnHeroStats.def * Math.max(0, 1 - defIgnoreFrac - fractureDefLossFrac);
-      const defFloorMult = isBloodMageHero ? 0.16 : isTier7PlusWardHero ? 0.52 : 0.34;
-      rawDmg = Math.max(rawDmg * defFloorMult, rawDmg - effectiveHeroDef * defEfficiency);
-      rawDmg = Math.max(8, rawDmg);
-
-      // Additive Passive / Buffed DR Pool capped strictly at 65% (reduced -5% per Armor Fracture stack, floor 25%)
-      // Dedicated active 1-turn defenses (Guard, Ward Spell, Blade Shield, Parry Stance) apply AFTER this cap.
-      const passiveDrCap = Math.max(0.25, 0.65 - heroArmorFractureStacksRef.current * 0.05);
-      const heroResPct = Math.max(0, Math.min(75, turnHeroStats.res));
       let passiveDrSum = 0;
       if (isBloodMageHero) {
-        passiveDrSum += Math.min(0.45, (heroResPct * (isMagicEnemyAttack ? 0.72 : 0.52)) / 100);
         passiveDrSum += Math.min(0.2, 0.08 + Math.min(0.12, hero.maxHp / Math.max(400, hero.tier * 2400)));
-      } else if (heroResPct > 0) {
-        passiveDrSum += Math.min(0.3, (heroResPct * (isMagicEnemyAttack ? 0.4 : 0.15)) / 100);
       }
 
       let crimsonConvertedAttackBleed = 0;
@@ -10551,46 +10650,58 @@ export function CombatArena({
       if (setBonuses.damageReductionPct > 0) {
         passiveDrSum += Math.min(0.35, setBonuses.damageReductionPct / 100);
       }
+      if (ascensionId === 'warrior_berserker' && effectiveHeroMaxHp > 0) {
+        const missingHpRatio = Math.max(0, Math.min(1, (effectiveHeroMaxHp - currentHeroHp) / effectiveHeroMaxHp));
+        const bloodGritDr = Math.min(0.2, missingHpRatio * 0.2);
+        if (bloodGritDr > 0) {
+          passiveDrSum += bloodGritDr;
+        }
+      }
 
       const appliedPassiveDr = Math.min(passiveDrCap, passiveDrSum);
-      rawDmg = Math.max(4, rawDmg * (1 - appliedPassiveDr));
 
-      // Dedicated Active Defenses (Applied AFTER the 65% passive DR cap — rewards active timing!)
-      const wardReductionFraction = Math.min(0.65, 0.45 * lineageProf.wardPotencyMultiplier);
+      // Active Guard / Stance mitigation scales with Defense (DEF) and contributes into the unified 65% Damage Mitigation Cap
+      const guardDefScaling = computeGuardDefenseScaling(
+        combatHeroStats.def,
+        hero.tier,
+        lineageProf.wardPotencyMultiplier,
+        MAX_DAMAGE_MITIGATION_PCT
+      );
+      const wardReductionFraction = guardDefScaling.guardFraction;
+      let activeGuardDrFrac = 0;
       if (effectiveGuardForHit > 0) {
-        rawDmg *= 1 - wardReductionFraction;
+        activeGuardDrFrac += wardReductionFraction;
       }
       let bladeShieldConsumedThisTurn = false;
       if (hero.archetype === 'sword_dancer') {
         if (sdDamageMitigationPctRef.current > 0) {
-          rawDmg *= 1 - Math.min(65, sdDamageMitigationPctRef.current) / 100;
+          activeGuardDrFrac += Math.min(MAX_DAMAGE_MITIGATION_PCT, sdDamageMitigationPctRef.current) / 100;
         }
         if (bladeShieldActiveRef.current) {
           bladeShieldConsumedThisTurn = true;
-          rawDmg *= 0.5;
+          activeGuardDrFrac += 0.5;
           bladeShieldActiveRef.current = false;
           setBladeShieldActive(false);
-          spawnPopup('hero', 'BLADE SHIELD -50%', '#38BDF8');
+          spawnPopup('hero', 'BLADE SHIELD ACTIVE', '#38BDF8');
         }
       }
 
-      // Telegraphed Tank-Buster Counter-Play: Requires ACTIVE Guard, Active Ward Spell, or Blade Shield!
-      // Passive Ward alone cannot negate a Tank-Buster — unguarded hits punish (+55% DMG) + shred Ward 2.25x + Fracture Armor.
+      // Incoming vulnerability / telegraph / status / weather multiplier
+      let incomingAmpMult = 1;
       const heroHasActiveTelegraphCounter =
         effectiveGuardForHit > 0 ||
         activeWardSpellAbsorbPct > 0 ||
         bladeShieldConsumedThisTurn;
       if (isTelegraphedHeavyTurn && !isImmortalEnrageWipeTurn) {
         if (heroHasActiveTelegraphCounter) {
-          rawDmg *= 0.5;
-          spawnPopup('hero', 'TANK-BUSTER GUARDED (-50%)', '#38BDF8');
+          spawnPopup('hero', 'TANK-BUSTER GUARDED!', '#38BDF8');
           appendLog({
             kind: 'hero',
             action: 'Tank-Buster Countered',
-            detail: `${hero.name}'s active Guard / Ward Spell halves ${enemyTemplate.name}'s telegraphed ${activeSigSkill.name} (-50% damage)!`,
+            detail: `${hero.name}'s active Guard / Ward Spell stabilizes against ${enemyTemplate.name}'s telegraphed ${activeSigSkill.name} (prevents +55% unguarded surge)!`,
           });
         } else {
-          rawDmg *= 1.55;
+          incomingAmpMult *= 1.55;
           spawnPopup('hero', 'UNGUARDED TANK-BUSTER (+55%)!', '#EF4444');
           appendLog({
             kind: 'enemy',
@@ -10601,25 +10712,24 @@ export function CombatArena({
       }
 
       if (currentHeroStatusList.some((s) => s.id === 'armor_break')) {
-        rawDmg *= 1.18;
+        incomingAmpMult *= 1.2; // Normalized 2 Down (+20% damage taken)
       }
       if (heroExposedTurnsRef.current > 0) {
-        rawDmg *= 1.2;
+        incomingAmpMult *= 1.2; // Normalized 2 Down (+20% damage taken)
       }
       if (ascensionId === 'warrior_berserker' && runningHeroHpForTurn < effectiveHeroMaxHp * 0.4) {
-        rawDmg *= 1.15;
+        incomingAmpMult *= 1.15;
       }
 
-      // Status × Element interactions on hero (e.g. Drenched hero takes -28% Fire, +30% Storm)
       const heroStatusIds = currentHeroStatusList.map((s) => s.id);
       const heroStatusElMod = computeStatusElementDamageModifier(heroStatusIds, incomingEl);
-      rawDmg *= heroStatusElMod.multiplier;
+      incomingAmpMult *= heroStatusElMod.multiplier;
 
       if (isRaidWeatherResonant && raidDef && incomingEl === raidDef.element) {
-        rawDmg *= 1.15;
+        incomingAmpMult *= 1.15;
       }
+      incomingAmpMult *= applyWeatherElementMultiplier(100, incomingEl, activeWeather) / 100;
 
-      const weatherScaledDmg = applyWeatherElementMultiplier(rawDmg, incomingEl, activeWeather);
       const infernalEnrageStacks = isInfiniteHpBoss ? (raidStateRef.current?.enrageStacks ?? 0) : 0;
       const infernalWardSpellScale =
         infernalEnrageStacks > 0 ? Math.max(0.15, 1 - infernalEnrageStacks * 0.032) : 1;
@@ -10629,13 +10739,29 @@ export function CombatArena({
       );
       const effectiveEnemyWardSpellAbsorbPct = isMythicRaid
         ? Math.min(70, rawScaledWardSpellAbsorb)
-        : rawScaledWardSpellAbsorb;
-      let postWardSpellDmg = weatherScaledDmg;
-      if (effectiveEnemyWardSpellAbsorbPct >= 100) {
-        postWardSpellDmg = 0;
-      } else if (effectiveEnemyWardSpellAbsorbPct > 0) {
-        postWardSpellDmg = weatherScaledDmg * (1 - effectiveEnemyWardSpellAbsorbPct / 100);
-      }
+        : Math.min(100, rawScaledWardSpellAbsorb);
+
+      // Step 1 + 2 + 3a via Authoritative Incoming Mitigation Engine (65% Damage Mitigation Cap, up to 100% Ward Skill Absorb!)
+      const enemyHitMitPreview = computeAuthoritativeIncomingMitigation({
+        rawIncomingDamage: preMitigationEnemyDmg,
+        element: incomingEl,
+        mitigationDomain: incomingMitDomain,
+        heroDef: turnHeroStats.def,
+        heroResPct: turnHeroStats.res,
+        defEfficiency,
+        defIgnoreFrac,
+        armorFractureStacks: heroArmorFractureStacksRef.current,
+        resScaleFactor: isBloodMageHero ? 0.78 : 0.68,
+        passiveDrFrac: appliedPassiveDr,
+        activeMitigationDrFrac: activeGuardDrFrac,
+        maxMitigationCapPct: MAX_DAMAGE_MITIGATION_PCT,
+        incomingAmpMultiplier: incomingAmpMult,
+        wardSkillAbsorbPct: effectiveEnemyWardSpellAbsorbPct,
+        currentWard: 0, // Ward Pool is applied after Co-op aggro split & Boss Ultimate check
+        minPostMitigationFloor: 4,
+      });
+
+      let postWardSpellDmg = enemyHitMitPreview.hpDamage;
       if (isInfiniteHpBoss && infernalEnrageStacks >= 3) {
         const infernalPierceFloorPct = Math.min(0.68, 0.06 + infernalEnrageStacks * 0.022);
         postWardSpellDmg = Math.max(postWardSpellDmg, preMitigationEnemyDmg * infernalPierceFloorPct);
@@ -11091,6 +11217,48 @@ export function CombatArena({
         }
       }
 
+      // Necro-Sovereign Soul-Link Guard: split up to 25% of incoming hits across all active undead servitors (up to 6)
+      if (ascensionId === 'shadowmancer_necro_sovereign' && runningSummons.length > 0 && finalDmg >= 6) {
+        const linkedServitors = runningSummons.slice(0, 6);
+        const totalLinkShare = Math.min(0.25, 0.08 + linkedServitors.length * 0.03);
+        const totalSplitBudget = Math.max(2, Math.round(finalDmg * totalLinkShare));
+        const perServitorRaw = Math.max(1, Math.round(totalSplitBudget / linkedServitors.length));
+        let totalAbsorbedByLink = 0;
+        let slainServitors = 0;
+        const survivingServitors: ActiveCompanion[] = [];
+        for (let idx = 0; idx < runningSummons.length; idx++) {
+          const comp = runningSummons[idx];
+          if (idx >= 6) {
+            survivingServitors.push(comp);
+            continue;
+          }
+          const absorbed = Math.min(comp.hp, perServitorRaw);
+          totalAbsorbedByLink += absorbed;
+          const selfMit =
+            comp.specId === 'abyssal_abomination'
+              ? Math.max(
+                  1,
+                  Math.round(
+                    absorbed * (1 - Math.min(0.65, turnHeroStats.def / Math.max(100, turnHeroStats.def + 180)))
+                  )
+                )
+              : absorbed;
+          const nextHpComp = comp.hp - selfMit;
+          if (nextHpComp <= 0) {
+            slainServitors++;
+          } else {
+            survivingServitors.push({ ...comp, hp: nextHpComp });
+          }
+        }
+        if (totalAbsorbedByLink > 0) {
+          finalDmg = Math.max(2, finalDmg - totalAbsorbedByLink);
+          runningSummons = survivingServitors;
+          setActiveSummons(runningSummons);
+          interceptNote += ` · Soul-Link Guard (-${totalAbsorbedByLink} across ${linkedServitors.length} servitors${slainServitors > 0 ? `, ${slainServitors} fell` : ''})`;
+          spawnPopup('hero', `SOUL-LINK GUARD -${totalAbsorbedByLink}`, '#A855F7');
+        }
+      }
+
       // Active Companion Guard Interception (Guardians & companions absorb a portion of incoming hits!)
       if (runningSummons.length > 0) {
         const totalShare = Math.min(
@@ -11186,14 +11354,17 @@ export function CombatArena({
         }
       }
 
-      // Nightblade Shadow Decoy hit sacrifice (-22% normal / -10% Tank-Buster + Bleed & Venom detonation)
+      // Nightblade Shadow Decoy hit sacrifice (-22% normal / -10% Tank-Buster + Bleed & Venom detonation + 3T +20% DoT Armor Pen)
       if (ascensionId === 'rogue_nightblade' && shadowDecoysRef.current > 0 && finalDmg > 0) {
         syncShadowDecoys(shadowDecoysRef.current - 1);
+        syncNightbladeDecoyDotPenTurns(3);
         const decoyMult = isTelegraphedHeavyTurn ? 0.9 : 0.78;
         finalDmg = Math.max(1, Math.round(finalDmg * decoyMult));
         runningEnemyStatuses = applyEnemyStatus(runningEnemyStatuses, 'bleeding');
         runningEnemyStatuses = applyEnemyStatus(runningEnemyStatuses, 'venom');
         setEnemyStatusList(runningEnemyStatuses);
+        interceptNote += ' · Decoy Detonated (+20% Bleed/Venom Armor Pen 3T)';
+        spawnPopup('hero', 'DECOY DETONATE · +20% DoT PEN (3T)', '#C084FC');
         if (hasUltraRogueNightblade && nextEnemyHp > 0) {
           const mirageVenom = computeStatusDotDamage(
             'venom',
@@ -11295,38 +11466,43 @@ export function CombatArena({
           ultMult *= 1 - Math.min(0.45, bossDebuffBluntFrac);
         }
 
-        // 2) Active Guard, Ward Spells, Blade Shield & Defensive Stances
+        // 2) Active Guard, Blade Shield & Defensive Stances (non-Ward mitigation capped strictly at 65%)
+        let nonWardUltMitFrac = bossDebuffBluntFrac;
         if (effectiveGuardForHit > 0) {
-          const guardUltMit = Math.min(0.62, 0.48 * lineageProf.wardPotencyMultiplier);
-          ultMult *= 1 - guardUltMit;
-          ultCounters.push(`Guard -${Math.round(guardUltMit * 100)}%`);
-        }
-        if (effectiveEnemyWardSpellAbsorbPct > 0) {
-          const wardSpellUltMit = Math.min(82, effectiveEnemyWardSpellAbsorbPct) / 100;
-          ultMult *= 1 - wardSpellUltMit;
-          ultCounters.push(`Ward Spell -${Math.round(wardSpellUltMit * 100)}%`);
+          const guardUltMit = Math.min(0.62, guardDefScaling.guardFraction);
+          nonWardUltMitFrac += guardUltMit;
+          ultCounters.push(`Guard (DEF) +${Math.round(guardUltMit * 100)}%`);
         }
         if (bladeShieldConsumedThisTurn) {
-          ultMult *= 0.55;
-          ultCounters.push('Blade Shield -45%');
+          nonWardUltMitFrac += 0.45;
+          ultCounters.push('Blade Shield +45%');
         }
         const sdActiveMitPct =
           hero.archetype === 'sword_dancer' && sdDamageMitigationPctRef.current > 0
             ? Math.min(45, sdDamageMitigationPctRef.current)
             : 0;
         if (sdActiveMitPct > 0) {
-          ultMult *= 1 - sdActiveMitPct / 100;
-          ultCounters.push(`Parry Stance -${Math.round(sdActiveMitPct)}%`);
+          nonWardUltMitFrac += sdActiveMitPct / 100;
+          ultCounters.push(`Parry Stance +${Math.round(sdActiveMitPct)}%`);
         }
 
-        // 3) Passive DR applies at 50% efficiency against Boss Ultimates (cannot passively face-tank high rolls)
+        // 3) Passive DR applies at 50% efficiency against Boss Ultimates; total non-Ward mitigation strictly capped at 65%
         const ultPassiveDr = Math.min(0.325, appliedPassiveDr * 0.5);
-        if (ultPassiveDr > 0) {
-          ultMult *= 1 - ultPassiveDr;
+        const cappedUltMitFrac = Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, nonWardUltMitFrac + ultPassiveDr);
+        ultMult *= 1 - cappedUltMitFrac;
+
+        // 4) Ward Skill Absorption bypasses the 65% mitigation cap and can absorb up to 100% depending on the skill!
+        if (effectiveEnemyWardSpellAbsorbPct > 0) {
+          const wardSpellUltMit = Math.min(100, effectiveEnemyWardSpellAbsorbPct) / 100;
+          ultMult *= 1 - wardSpellUltMit;
+          ultCounters.push(`Ward Spell ${Math.round(wardSpellUltMit * 100)}%`);
         }
 
         const hasActiveUltMitigation = ultCounters.length > 0;
-        const mitigatedUltDmg = Math.max(1, Math.round(rawUltMaxHpDmg * ultMult));
+        const mitigatedUltDmg =
+          effectiveEnemyWardSpellAbsorbPct >= 100
+            ? 0
+            : Math.max(1, Math.round(rawUltMaxHpDmg * ultMult));
 
         if (runningWardForTurn > 0) {
           if (hasActiveUltMitigation) {
@@ -11396,25 +11572,24 @@ export function CombatArena({
           const activeWardShredMult = isTelegraphedHeavyTurn
             ? Math.max(2.25, raidRotationSkill?.wardShredMult ?? immortalSkillSpec?.wardShredMult ?? 2.25)
             : Math.max(1, raidRotationSkill?.wardShredMult ?? immortalSkillSpec?.wardShredMult ?? 1);
-          const wardRetainFrac =
-            activeWardShredMult > 1
-              ? 0
-              : Math.min(0.45, (runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct) / 100);
-          const effectiveWardCapacity =
-            activeWardShredMult > 1
-              ? Math.max(1, Math.floor(runningWardForTurn / activeWardShredMult))
-              : runningWardForTurn;
-          const maxBlockByWard = Math.min(wardTargetDmg, effectiveWardCapacity);
-          wardAbsorbed = maxBlockByWard;
+          const wardPoolStep = computeAuthoritativeIncomingMitigation({
+            rawIncomingDamage: wardTargetDmg,
+            element: incomingEl,
+            mitigationDomain: incomingMitDomain,
+            heroDef: 0,
+            heroResPct: 0,
+            currentWard: runningWardForTurn,
+            wardPotencyMultiplier: lineageProf.wardPotencyMultiplier,
+            wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
+            wardShredMult: activeWardShredMult,
+            bypassWardHpDmg: 0,
+            minPostMitigationFloor: 0,
+          });
+          wardAbsorbed = wardPoolStep.wardPoolAbsorbed;
           const wardOverflow = Math.max(0, wardTargetDmg - wardAbsorbed);
           finalDmg = wardOverflow + bypassWardHpDmg;
-          const rawWardLoss =
-            activeWardShredMult > 1
-              ? Math.min(runningWardForTurn, Math.ceil(wardAbsorbed * activeWardShredMult))
-              : wardRetainFrac > 0
-                ? Math.max(1, Math.round(wardAbsorbed * (1 - wardRetainFrac)))
-                : wardAbsorbed;
-          runningWardForTurn = Math.max(0, runningWardForTurn - rawWardLoss);
+          const rawWardLoss = wardPoolStep.wardDepleted;
+          runningWardForTurn = wardPoolStep.nextWard;
           heroWardRef.current = runningWardForTurn;
           setHeroWard(runningWardForTurn);
           if (wardAbsorbed > 0) {
@@ -11532,7 +11707,7 @@ export function CombatArena({
         damageType: incomingEl,
         isCrit: isEnemyBossCrit || isBossUltimateStrikeTurn,
         isIntercept: Boolean(interceptNote),
-        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} dmg${crimsonConvertedAttackBleed > 0 ? ` (${crimsonLordWardMitigationPct}% Blood-Ward MIT → ${crimsonConvertedAttackBleed.toLocaleString()} Bleed)` : ''}${effectiveEnemyWardSpellAbsorbPct > 0 ? ` (${effectiveEnemyWardSpellAbsorbPct}% Ward Spell absorb)` : ''}${wardAbsorbed > 0 ? ` (${wardAbsorbed} blocked by Ward)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isBossUltimateStrikeTurn ? 'Ultimate' : isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
+        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} HP dmg [${enemyHitMitPreview.domainLabel} MIT ${enemyHitMitPreview.appliedMitigationPct}%/${enemyHitMitPreview.mitigationCapPct}% cap${effectiveEnemyWardSpellAbsorbPct > 0 ? ` → Ward Skill ${effectiveEnemyWardSpellAbsorbPct}%` : ''}${wardAbsorbed > 0 ? ` → Ward -${wardAbsorbed}` : ''} → HP -${finalDmg}]${crimsonConvertedAttackBleed > 0 ? ` (${crimsonLordWardMitigationPct}% Blood-Ward MIT → ${crimsonConvertedAttackBleed.toLocaleString()} Bleed)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isBossUltimateStrikeTurn ? 'Ultimate' : isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
       });
 
       // Boss Armor Fracture Stacking on Landed Boss Strikes (-12% DEF & -5% Passive DR cap per stack, max 5)
@@ -11594,28 +11769,37 @@ export function CombatArena({
         nextEnemyHp > 0
       ) {
         const minionOffense = Math.max(turnEnemyStats.atk, turnEnemyStats.mag);
-        const minionDefEff = hero.archetype === 'blood_mage' ? 0.68 : 0.36;
-        let minionHit = Math.max(
+        const rawMinionOffense = Math.max(
           4,
-          Math.round(
-            minionOffense * (isMythicRaid ? 0.36 : 0.2) * levelGapMods.enemyIncomingMult -
-              turnHeroStats.def * minionDefEff
-          )
+          Math.round(minionOffense * (isMythicRaid ? 0.36 : 0.2) * levelGapMods.enemyIncomingMult)
         );
-        if (effectiveGuardForHit > 0) {
-          minionHit = Math.max(2, Math.round(minionHit * (1 - wardReductionFraction)));
-        }
+        const minionMitRes = computeAuthoritativeIncomingMitigation({
+          rawIncomingDamage: rawMinionOffense,
+          element: raidDef.minion.element,
+          heroDef: turnHeroStats.def,
+          heroResPct: turnHeroStats.res,
+          defEfficiency: hero.archetype === 'blood_mage' ? 0.68 : 0.36,
+          resScaleFactor: hero.archetype === 'blood_mage' ? 0.72 : 0.62,
+          armorFractureStacks: heroArmorFractureStacksRef.current,
+          activeMitigationDrFrac: effectiveGuardForHit > 0 ? wardReductionFraction : 0,
+          wardSkillAbsorbPct: effectiveEnemyWardSpellAbsorbPct,
+          currentWard: runningWardForTurn,
+          wardPotencyMultiplier: lineageProf.wardPotencyMultiplier,
+          wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
+          minPostMitigationFloor: 2,
+        });
         let minionConvertedBleed = 0;
-        if (isCrimsonLord && runningWardForTurn > 0 && minionHit > 0) {
-          minionConvertedBleed = Math.max(1, Math.round(minionHit * (crimsonLordWardMitigationPct / 100)));
-          minionHit = Math.max(1, minionHit - minionConvertedBleed);
+        let minionHpDmg = minionMitRes.hpDamage;
+        const minionWardAbs = minionMitRes.totalWardAbsorbed;
+        if (isCrimsonLord && runningWardForTurn > 0 && minionMitRes.postMitigationDamage > 0 && effectiveEnemyWardSpellAbsorbPct < 100) {
+          minionConvertedBleed = Math.max(
+            1,
+            Math.round(minionMitRes.postMitigationDamage * Math.min(0.65, crimsonLordWardMitigationPct / 100))
+          );
+          minionHpDmg = Math.max(0, minionHpDmg - minionConvertedBleed);
         }
-        let minionHpDmg = minionHit;
-        let minionWardAbs = 0;
-        if (runningWardForTurn > 0 && minionHpDmg > 0) {
-          minionWardAbs = Math.min(runningWardForTurn, minionHpDmg);
-          minionHpDmg = Math.max(0, minionHpDmg - minionWardAbs);
-          runningWardForTurn = Math.max(0, runningWardForTurn - minionWardAbs);
+        if (minionMitRes.wardDepleted > 0) {
+          runningWardForTurn = minionMitRes.nextWard;
           heroWardRef.current = runningWardForTurn;
           setHeroWard(runningWardForTurn);
         }
@@ -11687,9 +11871,15 @@ export function CombatArena({
             : hippocampusRotationSkill?.id === 'riptide_stampede'
               ? 0.75
               : 0.65;
+      const sigStatusDomain = activeSigSkill.appliesStatus
+        ? getStatusMitigationDomain(activeSigSkill.appliesStatus)
+        : 'resistance';
+      const domainStatusMitPct =
+        sigStatusDomain === 'defense'
+          ? Math.min(45, Math.round((turnHeroStats.def / (turnHeroStats.def + Math.max(150, hero.tier * 280))) * 45) + realmShrineBonuses.statusPct)
+          : Math.min(72, Math.round(turnHeroStats.res * 0.85) + realmShrineBonuses.statusPct);
       const statusApplyRollChance =
-        rawStatusApplyChance *
-        Math.max(0.25, 1 - (affixBonuses.statusResistPct + astralBonuses.statusResistAdd) / 100);
+        rawStatusApplyChance * Math.max(0.25, 1 - domainStatusMitPct / 100);
       if (tickedHeroHp > 0 && isSpecial && activeSigSkill.appliesStatus && Math.random() < statusApplyRollChance) {
         const st = activeSigSkill.appliesStatus;
         if (statusImmuneTurnsRef.current > 0) {
@@ -12450,7 +12640,7 @@ export function CombatArena({
           popupKind: critCount > 0 ? 'crit' : 'damage',
         },
         ...(manaRestored > 0
-          ? [{ text: `+${manaRestored} MANA`, color: '#C084FC', popupKind: 'status' as const }]
+          ? [{ text: `+${manaRestored} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`, color: '#C084FC', popupKind: 'status' as const }]
           : []),
       ],
       180,
@@ -12872,24 +13062,55 @@ export function CombatArena({
       return;
     }
 
-    const stat =
+    // Authoritative Outgoing Damage Pipeline — Step 1 (Base Stat) + Step 2 (Flat Damage) using unbuffed stats
+    // so Player Buffs (1/2/3 Up) apply strictly once at Step 4 without double-counting.
+    const warriorArmorAtkFlat =
+      hero.archetype === 'warrior' && regionalMythicBonuses.warriorArmorToAtkPct > 0
+        ? Math.round(combatHeroStats.def * (regionalMythicBonuses.warriorArmorToAtkPct / 100))
+        : 0;
+    const unbuffedAtkTotal = combatHeroStats.atk + warriorArmorAtkFlat;
+    const unbuffedMagTotal = combatHeroStats.mag;
+    const unbuffedSpdTotal = combatHeroStats.spd;
+
+    const strikeUsesMagStat =
+      ascensionId === 'mage_shadow_weaver' ||
+      isAstralMonk ||
+      isAstralSd ||
+      (isSwordDancer && sdIsUnarmed) ||
+      useMag ||
+      (isWarden && Math.round(unbuffedMagTotal * 0.95) > unbuffedAtkTotal) ||
+      (hero.archetype === 'shadowmancer' && Math.round(unbuffedMagTotal * 0.9) > unbuffedAtkTotal);
+    const strikeOffensiveStatKey: 'atk' | 'mag' = strikeUsesMagStat ? 'mag' : 'atk';
+    const strikeBaseStat =
+      strikeOffensiveStatKey === 'mag'
+        ? heroStatBreakdown.rows.mag.base
+        : heroStatBreakdown.rows.atk.base;
+    const strikeUnbuffedTotal =
       ascensionId === 'mage_shadow_weaver'
-        ? effectiveHeroStats.mag + Math.round(effectiveHeroStats.spd * 0.65)
+        ? unbuffedMagTotal + Math.round(unbuffedSpdTotal * 0.65)
         : isAstralMonk
-          ? effectiveHeroStats.mag
+          ? unbuffedMagTotal
           : isAstralSd
-            ? effectiveHeroStats.mag + Math.round(heroResource * 0.55)
+            ? unbuffedMagTotal + Math.round(heroResource * 0.55)
             : isSwordDancer
               ? sdIsUnarmed
-                ? effectiveHeroStats.mag + effectiveHeroStats.spd
-                : effectiveHeroStats.atk
+                ? unbuffedMagTotal + unbuffedSpdTotal
+                : unbuffedAtkTotal
               : useMag
-                ? effectiveHeroStats.mag
+                ? unbuffedMagTotal
                 : isWarden
-                  ? Math.max(effectiveHeroStats.atk, Math.round(effectiveHeroStats.mag * 0.95))
+                  ? Math.max(unbuffedAtkTotal, Math.round(unbuffedMagTotal * 0.95))
                   : hero.archetype === 'shadowmancer'
-                    ? Math.max(effectiveHeroStats.atk, Math.round(effectiveHeroStats.mag * 0.9))
-                    : effectiveHeroStats.atk;
+                    ? Math.max(unbuffedAtkTotal, Math.round(unbuffedMagTotal * 0.9))
+                    : unbuffedAtkTotal;
+    const strikeFlatBonus = Math.max(0, strikeUnbuffedTotal - strikeBaseStat);
+    const activeHeroModsForStrike = buildHeroModsWithSummonAuras(
+      heroStatMods,
+      activeSummons,
+      monkStance,
+      activeMonkStances
+    );
+
     const bleedCritBonus = enemyStatuses.includes('bleeding') ? 10 : 0;
     const shadowComboCritBonus =
       hero.archetype === 'shadowmancer' ? shadowComboStacks * 6 : 0;
@@ -12950,7 +13171,8 @@ export function CombatArena({
           crimsonDuelistDoubleStrike ||
           berserkerUltraGuaranteedCrit ||
           Math.random() * 100 < totalStrikeCritChance;
-    const rawDefFactor = enemyDefShred ? effectiveEnemyStats.def * 0.25 : effectiveEnemyStats.def * 0.4;
+    // Use un-debuffed base enemy DEF for DEF deduction so Target Debuffs (Step 5: 1/2/3 Down) are not double-counted
+    const rawDefFactor = enemyTemplate.def * 0.35;
     const specDefBypassMult = hasArmorPierce ? 0.78 : 1;
     const defFactor =
       isReaverFull
@@ -12970,6 +13192,11 @@ export function CombatArena({
       ascensionId === 'blood_mage_crimson_lord'
         ? Math.max(0, Math.min(0.55, ((1 - heroHp / Math.max(1, hero.maxHp)) / 0.85) * 0.55))
         : 0;
+    const baseClassLevelCritFrac = Math.min(
+      0.1,
+      computeBaseClassLevelCritMultBonusPct(hero.archetype, hero.level).cappedPct / 100
+    );
+    const baseStrikeCritFrac = BASE_CRIT_MULTIPLIER_PCT / 100 + baseClassLevelCritFrac;
     const specCritDmgBonus =
       (hasBossBane ? 0.12 : 0) +
       (hasCritPackFrenzy ? 0.15 : 0) +
@@ -12978,42 +13205,27 @@ export function CombatArena({
       crimsonLowHpFrac * 0.5 +
       Math.min(1.2, (affixBonuses.critMultPct + astralBonuses.critMultPct) / 100);
     const basicCritMult = isCrit
-      ? (hasCritEcho ? 1.55 * 1.15 : 1.55) + tempestCritDmgBonus + specCritDmgBonus
+      ? (hasCritEcho ? baseStrikeCritFrac * 1.15 : baseStrikeCritFrac) +
+        tempestCritDmgBonus +
+        specCritDmgBonus
       : 1;
-    const initialStrikeDmg = Math.max(
-      levelGapMods.minChipFloor,
-      Math.round((stat * 1.15 - defFactor) * basicCritMult)
-    );
 
-    // Unified Additive Damage Bonus Pool (prevents runaway exponential compounding)
-    let strikeBonusPct = 0;
-    if (isMonkTigerMultiHit) {
-      strikeBonusPct += 25;
-    }
+    // Step 3: Weapon & Lineage Proficiency Bonus % (stacks onto default 25% Player Proficiency = ×1.25)
+    let strikeBonusProficiencyPct = 0;
     if (monkIsUnarmed) {
-      strikeBonusPct += 85;
+      strikeBonusProficiencyPct += 85;
     } else if (monkHasQuarterstaff) {
-      strikeBonusPct += 55;
+      strikeBonusProficiencyPct += 55;
     }
-    if (isSwordDancer) {
-      if (sdHasSword) strikeBonusPct += 20;
-      if (starEdgeTurnsRef.current > 0) strikeBonusPct += 20;
-      if (soulAwakeningTurnsRef.current > 0) strikeBonusPct += 25;
-    }
-    if (isRogueRangedProf) {
-      strikeBonusPct += 22;
-    }
+    if (isSwordDancer && sdHasSword) strikeBonusProficiencyPct += 20;
+    if (isRogueRangedProf) strikeBonusProficiencyPct += 22;
     if (hasBowEquipped && hasQuiverEquipped) {
-      strikeBonusPct += hero.archetype === 'rogue' ? 18 : 12;
+      strikeBonusProficiencyPct += hero.archetype === 'rogue' ? 18 : 12;
     }
     if (boltSynergy && boltSynergy.damageMultiplier > 1) {
-      strikeBonusPct += Math.round((boltSynergy.damageMultiplier - 1) * 100);
-    }
-    if (hasUltraAstralCrossbow) {
-      strikeBonusPct += 35;
+      strikeBonusProficiencyPct += Math.round((boltSynergy.damageMultiplier - 1) * 100);
     }
 
-    // Status-Element interactions & Lineage Element Mastery (additive)
     const basicElement = boltSynergy
       ? boltSynergy.element
       : isAstralMonk || isAstralSd || (isSwordDancer && sdIsUnarmed)
@@ -13023,11 +13235,23 @@ export function CombatArena({
           : isWarden
             ? 'earth'
             : 'physical';
+    const basicLineageElMod = getLineageElementDamageMultiplier(hero.archetype, basicElement);
+    if (basicLineageElMod.multiplier > 1) {
+      strikeBonusProficiencyPct += Math.round((basicLineageElMod.multiplier - 1) * 100);
+    }
+
+    // Step 6: Debuff Statuses & Conditional Damage Pool
+    let strikeBonusPct = 0;
+    if (isMonkTigerMultiHit) strikeBonusPct += 25;
+    if (isSwordDancer) {
+      if (starEdgeTurnsRef.current > 0) strikeBonusPct += 20;
+      if (soulAwakeningTurnsRef.current > 0) strikeBonusPct += 25;
+    }
+    if (hasUltraAstralCrossbow) strikeBonusPct += 35;
+
     const basicStatusElMod = computeStatusElementDamageModifier(enemyStatuses, basicElement);
     strikeBonusPct += Math.round((basicStatusElMod.multiplier - 1) * 100);
-
-    const basicLineageElMod = getLineageElementDamageMultiplier(hero.archetype, basicElement);
-    if (basicLineageElMod.multiplier !== 1) {
+    if (basicLineageElMod.multiplier < 1) {
       strikeBonusPct += Math.round((basicLineageElMod.multiplier - 1) * 100);
     }
 
@@ -13036,7 +13260,6 @@ export function CombatArena({
       (basicElement !== 'physical' ? affixBonuses.elementalPct + astralBonuses.elementalPct : 0);
     strikeBonusPct += basicMythicElPct;
 
-    // Sub-Class Universal Passives on Basic Attacks (additive)
     if (hasTacticianPoise && heroHp >= hero.maxHp * 0.6) strikeBonusPct += 10;
     if (hasFirstStrikeHaste && turnNumber === 1) strikeBonusPct += 15;
     if (hasDualWieldMastery) strikeBonusPct += 12;
@@ -13092,7 +13315,6 @@ export function CombatArena({
     if (astralBonuses.hasGlassAstralCannon) strikeBonusPct += 45;
     if (isReaverFull && astralBonuses.bleedTruePct > 0) strikeBonusPct += astralBonuses.bleedTruePct;
 
-    // Class Ascension Additive Bonuses on Basic Strikes
     if (shadowWeaverWieldsStaff) strikeBonusPct -= 15;
     if (ascensionId === 'warden_druid') {
       strikeBonusPct += 25;
@@ -13111,12 +13333,8 @@ export function CombatArena({
       const missingSteps = Math.min(3, Math.floor(((hero.maxHp - heroHp) / Math.max(1, hero.maxHp)) * 4));
       if (missingSteps > 0) strikeBonusPct += missingSteps * 15;
     }
-    if (crimsonLowHpFrac > 0) {
-      strikeBonusPct += Math.round(crimsonLowHpFrac * 100);
-    }
-    if (crimsonDuelistDoubleStrike) {
-      strikeBonusPct += hasUltraRogueCrimsonDuelist ? 95 : 55;
-    }
+    if (crimsonLowHpFrac > 0) strikeBonusPct += Math.round(crimsonLowHpFrac * 100);
+    if (crimsonDuelistDoubleStrike) strikeBonusPct += hasUltraRogueCrimsonDuelist ? 175 : 75;
     let hasBurstCapOverride = false;
     if (ascensionId === 'monk_eight_limb') {
       strikeBonusPct += 18;
@@ -13134,9 +13352,7 @@ export function CombatArena({
       const astralEnemyDebuffed = enemyStatuses.length > 0;
       strikeBonusPct += (astralEnemyDebuffed ? 22 : 10) + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
     }
-    if (ascensionId === 'sword_dancer_master_ansei') {
-      strikeBonusPct += 18;
-    }
+    if (ascensionId === 'sword_dancer_master_ansei') strikeBonusPct += 18;
     const isReaverOnePct =
       ascensionId === 'blood_mage_reaver' &&
       heroHp <= Math.max(1, Math.floor(effectiveHeroMaxHp * 0.01));
@@ -13154,8 +13370,6 @@ export function CombatArena({
       strikeBonusPct += 35;
       setUnbrokenFlowPrimed(false);
     }
-
-    // Mage Mana Surge & Blood Mage Blood Frenzy Mythic Niches (additive)
     if (
       (hero.archetype === 'mage' || ascensionId === 'sword_dancer_astral') &&
       regionalMythicBonuses.mageManaSurgeScalingPct > 0 &&
@@ -13164,15 +13378,10 @@ export function CombatArena({
       const manaFrac = Math.max(0, Math.min(1, heroResource / maxHeroResource));
       strikeBonusPct += Math.round(regionalMythicBonuses.mageManaSurgeScalingPct * manaFrac);
     }
-    if (
-      hero.archetype === 'blood_mage' &&
-      regionalMythicBonuses.revenantBloodFrenzyMaxPct > 0
-    ) {
+    if (hero.archetype === 'blood_mage' && regionalMythicBonuses.revenantBloodFrenzyMaxPct > 0) {
       const missingHpFrac = Math.max(0, Math.min(1, (hero.maxHp - heroHp) / Math.max(1, hero.maxHp)));
       strikeBonusPct += Math.round(regionalMythicBonuses.revenantBloodFrenzyMaxPct * missingHpFrac);
     }
-
-    let dmg = applyAdditiveDmgPool(initialStrikeDmg, strikeBonusPct, hasBurstCapOverride ? 450 : 350);
 
     const basicElAff = resolveEnemyElementMultiplier(
       enemyTemplate,
@@ -13180,24 +13389,38 @@ export function CombatArena({
       1.25,
       isAstralMonk
     );
-    if (basicElAff.outcome === 'immune') {
-      dmg = 0;
-    } else if (basicElAff.multiplier !== 1) {
-      dmg = Math.max(1, Math.round(dmg * basicElAff.multiplier));
-    }
+    const basicWeatherMult = applyWeatherElementMultiplier(100, basicElement, activeWeather) / 100;
+    const basicElemResistMult =
+      basicElement !== 'physical' && enemyElemResistRef.current > 0
+        ? isAstralMonk || isAstralSd
+          ? 0.825
+          : 0.65
+        : 1;
+    const basicExtraFinalMult =
+      levelGapMods.heroOutgoingMult * (astralBonuses.hasAvatarOfTheSwarm ? 0.5 : 1);
 
-    dmg = applyWeatherElementMultiplier(dmg, basicElement, activeWeather);
-    if (basicElement !== 'physical' && enemyElemResistRef.current > 0) {
-      dmg = Math.max(1, Math.round(dmg * (isAstralMonk || isAstralSd ? 0.825 : 0.65)));
-    }
-    if (astralBonuses.hasAvatarOfTheSwarm && dmg > 0) {
-      dmg = Math.max(1, Math.round(dmg * 0.5));
-    }
-
-    dmg =
-      basicElAff.outcome === 'immune'
-        ? 0
-        : Math.max(1, Math.round(dmg * levelGapMods.heroOutgoingMult));
+    const strikePipeline = computeAuthoritativeOutgoingDamage({
+      baseStat: strikeBaseStat,
+      flatStatBonus: strikeFlatBonus,
+      skillPowerMultiplier: 1.0,
+      bonusProficiencyPct: strikeBonusProficiencyPct,
+      heroMods: activeHeroModsForStrike,
+      offensiveStatKey: strikeOffensiveStatKey,
+      enemyMods: enemyStatMods,
+      enemyHasDefShred: enemyDefShred,
+      enemyHasArmorBreak: enemyStatuses.includes('armor_break'),
+      enemyDefDeduction: defFactor,
+      statusAndConditionalBonusPct: strikeBonusPct,
+      statusPoolCapPct: hasBurstCapOverride ? 450 : 350,
+      elementalMultiplier: basicElAff.multiplier,
+      isImmune: basicElAff.outcome === 'immune',
+      weatherMultiplier: basicWeatherMult,
+      enemyElemResistMultiplier: basicElemResistMult,
+      critMultiplier: basicCritMult,
+      extraFinalMultiplier: basicExtraFinalMult,
+      minChipFloor: levelGapMods.minChipFloor,
+    });
+    let dmg = strikePipeline.finalDamage;
 
     // Roll level-scaled Basic Attack Status Effects (high-level foes resist low-level stuns/afflictions)
     const rawInflicted = rollBasicAttackStatuses(
@@ -13302,7 +13525,9 @@ export function CombatArena({
           st.id,
           st.potencyLevel,
           enemyTemplate.hp,
-          enemyStatusList.length
+          enemyStatusList.length,
+          false,
+          { atk: combatHeroStats.atk, mag: combatHeroStats.mag }
         );
         const dotMod = computeStatusDotModifier(st.id, preDotStatusIds, activeWeather);
         let dotLineageMult = 1.0;
@@ -13929,7 +14154,7 @@ export function CombatArena({
       damage: dmg,
       damageType: basicElement,
       isCrit,
-      detail: `${hero.name} ${isReaverFull ? 'unleashes a 10000% REAVE SCYTHE execution (drops to 1 HP, forces Stun, +Status Immunity)' : hasCrossbowEquipped ? 'fires a Bolt' : hasBowEquipped ? 'looses an arrow' : 'strikes'} for ${dmg} damage${isSwordDancer && sdIsUnarmed ? ' (Pure Shehai · INT+DEX)' : isSwordDancer && sdHasSword ? ' (+25% Sword)' : ''}${rangedNotes.length ? ` (${rangedNotes.join(' · ')})` : ''}${isCrit ? ' (Critical!)' : ''}${statusLabels.length ? ` · Inflicted ${statusLabels.join(' & ')}` : ''}${procNotes.length ? ` · Proc ${procNotes.join(' & ')}` : ''}${hasFangsOfDuat ? ' (+Resource Siphon)' : ''}.`,
+      detail: `${hero.name} ${isReaverFull ? 'unleashes a 10000% REAVE SCYTHE execution (drops to 1 HP, forces Stun, +Status Immunity)' : hasCrossbowEquipped ? 'fires a Bolt' : hasBowEquipped ? 'looses an arrow' : 'strikes'} for ${dmg} damage [${strikePipeline.compactPipelineText}]${isSwordDancer && sdIsUnarmed ? ' (Pure Shehai · INT+DEX)' : isSwordDancer && sdHasSword ? ' (+20% Sword Prof)' : ''}${rangedNotes.length ? ` (${rangedNotes.join(' · ')})` : ''}${isCrit ? ' (Critical!)' : ''}${statusLabels.length ? ` · Inflicted ${statusLabels.join(' & ')}` : ''}${procNotes.length ? ` · Proc ${procNotes.join(' & ')}` : ''}${hasFangsOfDuat ? ' (+Resource Siphon)' : ''}.`,
     });
 
     addTurnResonanceCharge({
@@ -13992,8 +14217,9 @@ export function CombatArena({
       setHeroResource(workingResource);
       if (ascensionId === 'mage_astral_omnimancer' && !isWardForbidden && maxHeroWard > 0) {
         const manaLatticeMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0) / 100;
+        const astralResWardMult = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
         const manaWardGain = scaleHeroWardGainBySuppression(
-          Math.max(2, Math.round(cost * 0.45 * manaLatticeMult))
+          Math.max(2, Math.round(cost * 0.45 * manaLatticeMult * astralResWardMult))
         );
         const nextManaWard = clampHeroWardForCap(heroWardRef.current + manaWardGain);
         heroWardRef.current = nextManaWard;
@@ -14093,7 +14319,15 @@ export function CombatArena({
     let summonSummaryNote = '';
     let worldTreeSummonHeal = 0;
     if (isDruidPrimalAspectCast) {
-      const surgeWard = Math.max(6, Math.round(maxHeroWard * (combatDruidFormRef.current === 'bear' ? 0.28 : 0.18)));
+      const druidResWardMult = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
+      const surgeWard = scaleHeroWardGainBySuppression(
+        Math.max(
+          6,
+          Math.round(
+            maxHeroWard * (combatDruidFormRef.current === 'bear' ? 0.28 : 0.18) * druidResWardMult
+          )
+        )
+      );
       const nextW = clampHeroWardForCap(heroWardRef.current + surgeWard);
       heroWardRef.current = nextW;
       setHeroWard(nextW);
@@ -14104,9 +14338,9 @@ export function CombatArena({
         heroWardRef.current = aspectHealRes.nextWard;
         setHeroHp(aspectHealRes.nextHp);
         setHeroWard(aspectHealRes.nextWard);
-        spawnPopup('hero', `PRIMAL ASPECT +${aspectHeal} HP · +${surgeWard} WARD`, '#F59E0B');
+        spawnPopup('hero', `PRIMAL ASPECT +${aspectHeal} HP · +${surgeWard} WARD (RES)`, '#F59E0B');
       } else {
-        spawnPopup('hero', `PRIMAL ASPECT +${surgeWard} WARD`, '#F59E0B');
+        spawnPopup('hero', `PRIMAL ASPECT +${surgeWard} WARD (RES)`, '#F59E0B');
       }
     } else if (skill.summon) {
       const res = applySummonFromSpec(skill.summon, nextSummons);
@@ -14134,7 +14368,18 @@ export function CombatArena({
         skill.healPct ??
         (skill.selfBuff === 'ironwall' ? 0.14 : skill.selfBuff === 'eclipse_ward' ? 0.12 : 0);
       const isWardSkill = skill.selfBuff === 'ironwall' || skill.selfBuff === 'eclipse_ward';
-      const baseSkillHeal = pct > 0 ? Math.max(10, Math.round(hero.maxHp * pct * bloodEffectMult)) : 0;
+      // Explicit non-double-counted Heal scaling: MAG adds direct restorative output, RES applies bounded potency multiplier
+      const healScaled =
+        pct > 0
+          ? computeHealScalingAmount(
+              hero.maxHp,
+              pct,
+              effectiveHeroStats.mag,
+              effectiveHeroStats.res,
+              bloodEffectMult
+            )
+          : { totalHeal: 0, baseHpPortion: 0, magOutputBonus: 0, resPotencyBonusPct: 0 };
+      const baseSkillHeal = healScaled.totalHeal;
       const wardScaledHeal = isWardSkill
         ? Math.round(baseSkillHeal * lineageProf.wardPotencyMultiplier)
         : baseSkillHeal;
@@ -14162,11 +14407,14 @@ export function CombatArena({
       let nextWardAbsorbTurns = wardSpellTurns;
       let wardSpellNote = '';
       let resolvedHeroStatusList = [...heroStatusList];
+      // Ward barrier gains explicitly scale with Resistance (RES)
+      const wardResScale = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
       const skillWardGain =
         !isWardForbidden && maxHeroWard > 0 && skill.wardGainPct
           ? Math.round(
               maxHeroWard *
                 skill.wardGainPct *
+                wardResScale *
                 (hero.archetype === 'blood_mage' ? 1.25 : 1)
             )
           : 0;
@@ -14175,13 +14423,17 @@ export function CombatArena({
           ? Math.round(
               effectiveHeroStats.mag *
                 skill.wardOnIntScale *
+                wardResScale *
                 (skill.wardBonusIfSpiritBladePct && spiritBladesRef.current > 0
                   ? 1 + skill.wardBonusIfSpiritBladePct / 100
                   : 1) *
                 lineageProf.wardPotencyMultiplier
             )
           : 0;
-      const guardWardGain = !isWardForbidden && maxHeroWard > 0 && isWardSkill ? Math.round(maxHeroWard * 0.35) : 0;
+      const guardWardGain =
+        !isWardForbidden && maxHeroWard > 0 && isWardSkill
+          ? Math.round(maxHeroWard * 0.35 * wardResScale)
+          : 0;
       const specCastWardGain =
         !isWardForbidden && maxHeroWard > 0
           ? hasGuardianPact
@@ -14264,20 +14516,26 @@ export function CombatArena({
       const selfModNotes: string[] = [];
       const enemyModNotes: string[] = [];
 
+      let utilityCleansePurgedCount = 0;
       if (skill.cleanseDebuffs === 'all') {
+        utilityCleansePurgedCount += resolvedHeroStatusList.length;
+        utilityCleansePurgedCount += nextHeroMods.filter((m) => m.direction === 'down').length;
         resolvedHeroStatusList = [];
         setHeroStatusList([]);
         nextHeroMods = nextHeroMods.filter((m) => m.direction === 'up');
         setHeroEchoSilencedTurns(0);
         if (heroDoomHexTurnsRef.current > 0) {
+          utilityCleansePurgedCount++;
           syncHeroDoomHexTurns(0);
           spawnPopup('hero', 'DOOM HEX PURGED!', '#2DD4BF');
         }
         if (heroArmorFractureStacksRef.current > 0) {
+          utilityCleansePurgedCount++;
           syncHeroArmorFracture(0);
           spawnPopup('hero', 'ARMOR FRACTURE CLEARED!', '#38BDF8');
         }
         if (heroExposedTurnsRef.current > 0) {
+          utilityCleansePurgedCount++;
           syncHeroExposedTurns(0);
         }
         selfModNotes.push('All Debuffs, Doom Hex & Fracture Cleansed');
@@ -14286,33 +14544,56 @@ export function CombatArena({
         if (heroDoomHexTurnsRef.current > 0 && remainingCleanse > 0) {
           syncHeroDoomHexTurns(0);
           remainingCleanse--;
+          utilityCleansePurgedCount++;
           spawnPopup('hero', 'DOOM HEX CLEANSED!', '#2DD4BF');
         }
         if (heroArmorFractureStacksRef.current > 0 && remainingCleanse > 0) {
           syncHeroArmorFracture(Math.max(0, heroArmorFractureStacksRef.current - 2));
           remainingCleanse--;
+          utilityCleansePurgedCount++;
           spawnPopup('hero', 'FRACTURE CLEANSED!', '#38BDF8');
         }
         if (heroExposedTurnsRef.current > 0 && remainingCleanse > 0) {
           syncHeroExposedTurns(0);
           remainingCleanse--;
+          utilityCleansePurgedCount++;
         }
         if (resolvedHeroStatusList.length > 0 && remainingCleanse > 0) {
           const take = Math.min(remainingCleanse, resolvedHeroStatusList.length);
           resolvedHeroStatusList = resolvedHeroStatusList.slice(take);
           setHeroStatusList(resolvedHeroStatusList);
           remainingCleanse -= take;
+          utilityCleansePurgedCount += take;
         }
         if (remainingCleanse > 0) {
           nextHeroMods = nextHeroMods.filter((m) => {
             if (m.direction === 'down' && remainingCleanse > 0) {
               remainingCleanse--;
+              utilityCleansePurgedCount++;
               return false;
             }
             return true;
           });
         }
         selfModNotes.push(`Cleansed ${skill.cleanseDebuffs} Debuff`);
+      }
+      if (skill.cleanseDebuffs && !isWardForbidden && maxHeroWard > 0) {
+        const cleanseResBuf = computeCleanseResistanceWardBuffer(
+          maxHeroWard,
+          effectiveHeroStats.res,
+          utilityCleansePurgedCount
+        );
+        const purifyWard = scaleHeroWardGainBySuppression(cleanseResBuf.wardBuffer);
+        if (purifyWard > 0) {
+          const nextPurifyWard = clampHeroWardForCap(heroWardRef.current + purifyWard, heroWardRef.current);
+          const actualAdded = Math.max(0, nextPurifyWard - heroWardRef.current);
+          if (actualAdded > 0) {
+            heroWardRef.current = nextPurifyWard;
+            setHeroWard(nextPurifyWard);
+            spawnPopup('hero', `+${actualAdded} PURIFY WARD (RES)`, '#2DD4BF');
+            selfModNotes.push(`+${actualAdded} Purifying Ward (RES)`);
+          }
+        }
       }
 
       if (skill.spiritBladeGain && hero.archetype === 'sword_dancer') {
@@ -14502,11 +14783,11 @@ export function CombatArena({
         const heroPopupText = skill.summon
           ? `SUMMON ${skill.summon.name.toUpperCase()}`
           : utilityManaGain > 0 && selfModNotes.length === 0 && healAmt === 0 && totalWardGain === 0
-            ? `+${utilityManaGain} MANA`
+            ? `+${utilityManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`
             : totalWardGain > 0 && healAmt === 0 && selfModNotes.length === 0
               ? `+${totalWardGain} WARD`
               : selfModNotes.length > 0
-                ? `${healAmt > 0 ? `+${healAmt} HP · ` : ''}${utilityManaGain > 0 ? `+${utilityManaGain} MP · ` : ''}${selfModNotes[0]}`
+                ? `${healAmt > 0 ? `+${healAmt} HP · ` : ''}${utilityManaGain > 0 ? `+${utilityManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()} · ` : ''}${selfModNotes[0]}`
                 : skill.selfBuff === 'shadow_evade' || skill.selfBuff === 'wind_veil'
                   ? `+${healAmt} EVADE`
                   : skill.selfBuff
@@ -14553,7 +14834,9 @@ export function CombatArena({
         setShadowComboStacks((c) => Math.min(5, c + regionalMythicBonuses.shadowmancerBonusComboPerSkill));
         selfModNotes.push(`+${regionalMythicBonuses.shadowmancerBonusComboPerSkill} Combo`);
       }
-      const wardPctDisplay = Math.round(Math.min(0.85, 0.45 * lineageProf.wardPotencyMultiplier) * 100);
+      const wardPctDisplay = Math.round(
+        Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, 0.45 * lineageProf.wardPotencyMultiplier) * 100
+      );
       const detailParts: string[] = [];
       if (hpCost > 0) detailParts.push(`sacrifices ${hpCost} HP`);
       if (summonSummaryNote) detailParts.push(summonSummaryNote);
@@ -14561,7 +14844,7 @@ export function CombatArena({
       if (wardSpellNote) detailParts.push(wardSpellNote);
       if (totalWardGain > 0) detailParts.push(`fortifies +${totalWardGain} Ward`);
       if (utilityManaGain > 0) detailParts.push(`restores +${utilityManaGain} Mana`);
-      if (nextGuard > heroGuardTurns) detailParts.push(`activates Guard (-${wardPctDisplay}% DMG, 2T)`);
+      if (nextGuard > heroGuardTurns) detailParts.push(`activates Guard (-${wardPctDisplay}% DMG, 65% MIT cap, 2T)`);
       if (nextEvade > heroEvadeTurns) detailParts.push(skill.selfBuff === 'wind_veil' ? 'gains Wind Veil (+Dodge 2T)' : 'gains Shadow Evade (2T)');
       if (selfModNotes.length > 0) detailParts.push(`Hero gains ${selfModNotes.join(', ')}`);
       if (enemyModNotes.length > 0) detailParts.push(`inflicts ${enemyModNotes.join(', ')} on ${enemyTemplate.name}`);
@@ -14615,15 +14898,9 @@ export function CombatArena({
       return;
     }
 
-    const isMagicSkill =
-      skill.skillKind === 'spell' ||
-      skill.element === 'fire' ||
-      skill.element === 'water' ||
-      skill.element === 'storm' ||
-      skill.element === 'wind' ||
-      skill.element === 'blood' ||
-      skill.element === 'curse' ||
-      skill.element === 'astral';
+    const skillTaxonomy = resolveSkillTaxonomy(skill);
+    // Type Classification (Magic Spell vs Physical Skill) is decoupled from Stat Scaling (e.g. Earth is a Magic Spell scaling with ATK)
+    const isMagicSkill = skillTaxonomy.category === 'magic_spell';
     const skillElColor = ELEMENT_VISUALS[skill.element].accentHex;
     const isHexSkill =
       heroSkillVfx.variant === 'hex_malediction' ||
@@ -14720,41 +14997,68 @@ export function CombatArena({
       return;
     }
 
+    // Authoritative Stat Scaling Rule:
+    // - Magic Damage (MAG): Fire, Storm, Hex, Astral (+ Water/Wind/Blood spells)
+    // - Physical Damage (ATK): Earth (Magic Spell!), Stab, Crush, Slash, Poison
     const usesMagicStat =
-      skill.skillKind === 'spell' ||
-      (skill.skillKind !== 'skill' &&
-        (skill.element === 'fire' ||
-          skill.element === 'water' ||
-          skill.element === 'storm' ||
-          skill.element === 'wind' ||
-          skill.element === 'blood' ||
-          skill.element === 'curse' ||
-          skill.element === 'astral')) ||
-      skill.element === 'astral' ||
-      skill.element === 'blood' ||
-      skill.element === 'curse';
+      skillTaxonomy.scalingStat === 'mag' || skillTaxonomy.scalingStat === 'mag_res';
+    const isEarthPhysicalScaledSpell = skillTaxonomy.subtype === 'Earth';
     const isAstralMonk = ascensionId === 'monk_astral';
     const isAstralSd = ascensionId === 'sword_dancer_astral';
-    const offensiveStat =
-      ascensionId === 'mage_shadow_weaver'
-        ? effectiveHeroStats.mag + Math.round(effectiveHeroStats.spd * 0.65)
+    // Authoritative Outgoing Skill Damage Pipeline:
+    // Step 1 (Base Stat) + Step 2 (Flat Damage) use unbuffed combat stats so Step 4 Player Buffs apply cleanly once.
+    const skillWarriorArmorAtkFlat =
+      hero.archetype === 'warrior' && regionalMythicBonuses.warriorArmorToAtkPct > 0
+        ? Math.round(combatHeroStats.def * (regionalMythicBonuses.warriorArmorToAtkPct / 100))
+        : 0;
+    const skillUnbuffedAtk = combatHeroStats.atk + skillWarriorArmorAtkFlat;
+    const skillUnbuffedMag = combatHeroStats.mag;
+    const skillUnbuffedSpd = combatHeroStats.spd;
+    const skillOffensiveStatKey: 'atk' | 'mag' = isEarthPhysicalScaledSpell
+      ? 'atk'
+      : ascensionId === 'mage_shadow_weaver' ||
+          isAstralMonk ||
+          isAstralSd ||
+          skill.scalesOffDexPlusInt ||
+          skill.scalesOffDexPlusHalfInt ||
+          skill.scalesOffIntRanged ||
+          Boolean(skill.triggersSpiritBladeSlashCount) ||
+          (hero.archetype === 'sword_dancer' && sdIsUnarmed) ||
+          usesMagicStat
+        ? 'mag'
+        : 'atk';
+    const offensiveStat = isEarthPhysicalScaledSpell
+      ? skillUnbuffedAtk
+      : ascensionId === 'mage_shadow_weaver'
+        ? skillUnbuffedMag + Math.round(skillUnbuffedSpd * 0.65)
         : isAstralMonk
-          ? effectiveHeroStats.mag
+          ? skillUnbuffedMag
           : isAstralSd
-            ? effectiveHeroStats.mag + Math.round(workingResource * 0.55)
+            ? skillUnbuffedMag + Math.round(workingResource * 0.55)
             : skill.scalesOffDexPlusInt
-              ? effectiveHeroStats.spd + effectiveHeroStats.mag
+              ? skillUnbuffedSpd + skillUnbuffedMag
               : skill.scalesOffDexPlusHalfInt
                 ? sdIsUnarmed
-                  ? effectiveHeroStats.spd + effectiveHeroStats.mag
-                  : effectiveHeroStats.spd + Math.round(effectiveHeroStats.mag * 0.5)
+                  ? skillUnbuffedSpd + skillUnbuffedMag
+                  : skillUnbuffedSpd + Math.round(skillUnbuffedMag * 0.5)
                 : skill.scalesOffIntRanged || skill.triggersSpiritBladeSlashCount
-                  ? effectiveHeroStats.mag
+                  ? skillUnbuffedMag
                   : hero.archetype === 'sword_dancer' && sdIsUnarmed
-                    ? effectiveHeroStats.mag + effectiveHeroStats.spd
+                    ? skillUnbuffedMag + skillUnbuffedSpd
                     : usesMagicStat
-                      ? Math.max(effectiveHeroStats.mag, effectiveHeroStats.atk * 0.9)
-                      : effectiveHeroStats.atk;
+                      ? skillUnbuffedMag
+                      : skillUnbuffedAtk;
+    const skillBaseStat =
+      skillOffensiveStatKey === 'mag'
+        ? heroStatBreakdown.rows.mag.base
+        : heroStatBreakdown.rows.atk.base;
+    const skillFlatStatBonus = Math.max(0, Math.round(offensiveStat - skillBaseStat));
+    const activeHeroModsForSkill = buildHeroModsWithSummonAuras(
+      heroStatMods,
+      activeSummons,
+      monkStance,
+      activeMonkStances
+    );
 
     const baseSkillElements: ElementType[] = skill.secondaryElement
       ? [skill.element, skill.secondaryElement]
@@ -14775,16 +15079,30 @@ export function CombatArena({
       : null;
     const previewReaction = previewReactionPrimary ?? previewReactionSecondary;
 
+    const bladesBeforeSkill = spiritBladesRef.current;
+    const isMasterAnseiAtomSplit =
+      skill.id === 'sd_atom_split' &&
+      ascensionId === 'sword_dancer_master_ansei' &&
+      bladesBeforeSkill > 3;
+    const atomSplitConsumedBlades = Math.min(6, bladesBeforeSkill);
     const effectivePower = isDruidPrimalAspectCast
       ? skill.powerMultiplier > 0
         ? Math.max(1.85, skill.powerMultiplier * 1.45)
         : 1.95 + Math.min(10, skill.tierUnlock ?? 1) * 0.22
-      : skill.powerMultiplier;
+      : isMasterAnseiAtomSplit
+        ? Number((skill.powerMultiplier + Math.min(3, atomSplitConsumedBlades - 3) * 0.4).toFixed(2))
+        : skill.powerMultiplier;
+    if (isMasterAnseiAtomSplit) {
+      spawnPopup(
+        'hero',
+        `ATOM SPLIT (${atomSplitConsumedBlades} BLADES · ${effectivePower.toFixed(1)}×)!`,
+        '#FDE047'
+      );
+    }
     const combosUsed = shadowComboStacks;
     const enemyIsDebuffed =
       enemyStatuses.includes('cursed') || enemyStatMods.some((m) => m.direction === 'down');
 
-    const bladesBeforeSkill = spiritBladesRef.current;
     let activeBladesForSlashSkill = bladesBeforeSkill;
     if (skill.triggersSpiritBladeSlashCount && skill.spiritBladeGain && hero.archetype === 'sword_dancer') {
       activeBladesForSlashSkill = syncSpiritBlades(activeBladesForSlashSkill + skill.spiritBladeGain);
@@ -14851,118 +15169,14 @@ export function CombatArena({
       ascensionId === 'blood_mage_crimson_lord'
         ? Math.max(0, Math.min(1, (1 - hpAfterCost / Math.max(1, hero.maxHp)) / 0.85))
         : 0;
-    let crimsonDuelistDoubleStrike = false;
 
-    // Multi-hit / Single-hit strike execution loop
-    let dmg = 0;
-    let isCrit = false;
-    let prevHitCrit = false;
-    const perHitLogs: string[] = [];
-    let shredAppliedFromSkill = false;
-
-    for (let hitIdx = 0; hitIdx < totalHits; hitIdx++) {
-      const isTigerExtraHit = tigerBonusClawHit && hitIdx === totalHits - 1;
-      const cascadeCrit: number = hitIdx > 0 && prevHitCrit ? skill.critCascadeBonusPct ?? 0 : 0;
-      const totalHitCritChance =
-        effectiveHeroStats.crit +
-        ichorCritBonus +
-        bleedCritBonus +
-        stormWeatherCritBonus +
-        comboCritBonus +
-        tempestCritChance +
-        warriorSkillPoiseCrit +
-        crimsonDuelistBleedCrit +
-        (hasCritPackFrenzy ? 6 : 0) +
-        (skill.critChanceBonus ?? 0) +
-        usedNextCritBonus +
-        cascadeCrit +
-        regionalMythicBonuses.critBonus;
-      const isCrimsonDoubleHit =
-        ascensionId === 'rogue_crimson_duelist' && totalHitCritChance > 100;
-      if (isCrimsonDoubleHit) crimsonDuelistDoubleStrike = true;
-      const hitCrit: boolean =
-        trainingConfig?.allowCrits === false
-          ? false
-          : usedGuaranteedCrit ||
-            (hasShadowMomentum && turnNumber % 3 === 0) ||
-            skill.id === 'mirror_execution' ||
-            previewReaction?.id === 'shatter_execution' ||
-            isCrimsonDoubleHit ||
-            (hasUltraWarriorBerserker && hpAfterCost < hero.maxHp * 0.35) ||
-            Math.random() * 100 < totalHitCritChance;
-      if (hitCrit) isCrit = true;
-      prevHitCrit = hitCrit;
-
-      const cumulativeShredFraction = skill.shredDefPct
-        ? Math.min(0.85, ((hitIdx + 1) * skill.shredDefPct) / 100)
-        : 0;
-      if (cumulativeShredFraction > 0) {
-        shredAppliedFromSkill = true;
-      }
-      const baseDefFactor = enemyDefShred
-        ? effectiveEnemyStats.def * 0.2
-        : effectiveEnemyStats.def * 0.35;
-      const abyssalDefBypass =
-        skill.comboFinisher && combosUsed >= 5 && hero.archetype === 'shadowmancer' && hero.tier >= 9
-          ? 0.5
-          : 1;
-      const skillIgnoreDefMult = skill.ignoreDefPct ? Math.max(0, 1 - skill.ignoreDefPct / 100) : 1;
-      const specDefMult = hasArmorPierce ? 0.78 : 1;
-      const defFactor =
-        skill.isTrueDamage
-          ? 0
-          : baseDefFactor *
-            (1 - cumulativeShredFraction) *
-            abyssalDefBypass *
-            skillIgnoreDefMult *
-            specDefMult *
-            (isAstralMonk || isAstralSd ? 0.5 : 1) *
-            (hasRiftPiercingRune ? 0.65 : 1) *
-            Math.max(0.15, 1 - (regionalMythicBonuses.wardPiercePct + astralBonuses.armorPiercePct) / 100);
-
-      const finisherCritBonusPct = skill.comboFinisher
-        ? (combosUsed * skill.comboFinisher.critDamagePctPerStack) / 100 +
-          (hero.archetype === 'shadowmancer' && hero.tier >= 3 && enemyIsDebuffed ? 0.25 : 0)
-        : 0;
-      const sdCritBonus = (skill.critDamageBonusPct ?? 0) / 100;
-      const specSkillCritDmgBonus =
-        (hasBossBane ? 0.12 : 0) +
-        (hasCritPackFrenzy ? 0.15 : 0) +
-        (ascensionId === 'rogue_crimson_duelist' ? 0.2 : 0) +
-        (isAstralSd ? 0.25 : 0) +
-        Math.min(0.35, crimsonLowHpFrac * 0.5) +
-        Math.min(1.2, (affixBonuses.critMultPct + astralBonuses.critMultPct) / 100);
-      const hitCritMult = hitCrit
-        ? (hasCritEcho ? 1.5 * 1.15 : 1.5) +
-          finisherCritBonusPct +
-          tempestCritDmgBonus +
-          sdCritBonus +
-          specSkillCritDmgBonus
-        : 1;
-      const hitPower = isTigerExtraHit ? effectivePower * 0.65 : effectivePower;
-      const singleHit = Math.max(
-        levelGapMods.minChipFloor,
-        Math.round((offensiveStat * hitPower - defFactor) * hitCritMult)
-      );
-      dmg += singleHit;
-      if (totalHits > 1) {
-        perHitLogs.push(
-          `${isTigerExtraHit ? 'Tiger Claw' : `Hit ${hitIdx + 1}`}: ${singleHit}${hitCrit ? ' CRIT' : ''}`
-        );
-      }
-    }
-    if (shredAppliedFromSkill) {
-      setEnemyDefShred(true);
-    }
-
-    // Flat HP/Ward/Detonation scaling added to base damage before unified additive percentage pool
+    // Step 2b: Extra flat skill damage (HP/Ward scaling, Spirit Blade/Ward Detonation)
     let detonatedWardForTurn = false;
+    let skillExtraFlatDmg = 0;
     if (skill.detonatesWardsAndBlades && hero.archetype === 'sword_dancer') {
       const wardDetDmg = Math.round(heroWard * 1.1);
-      const bladeDetDmg = Math.round(bladesBeforeSkill * effectiveHeroStats.mag * 1.4);
-      if (wardDetDmg + bladeDetDmg > 0) {
-        dmg += wardDetDmg + bladeDetDmg;
-      }
+      const bladeDetDmg = Math.round(bladesBeforeSkill * skillUnbuffedMag * 1.4);
+      skillExtraFlatDmg += wardDetDmg + bladeDetDmg;
       detonatedWardForTurn = true;
       heroWardRef.current = 0;
       setHeroWard(0);
@@ -14970,35 +15184,49 @@ export function CombatArena({
     }
     const hpScaleDmg = skill.hpDamageScalePct ? Math.round(hero.maxHp * skill.hpDamageScalePct) : 0;
     const wardScaleDmg = skill.wardDamageScalePct ? Math.round(heroWard * skill.wardDamageScalePct) : 0;
-    if (hpScaleDmg > 0 || wardScaleDmg > 0) {
-      dmg += hpScaleDmg + wardScaleDmg;
+    skillExtraFlatDmg += hpScaleDmg + wardScaleDmg;
+
+    // Step 3: Weapon & Lineage Proficiency Bonus % (stacks onto default 25% Player Proficiency = ×1.25)
+    let skillBonusProficiencyPct = 0;
+    if (hero.archetype === 'sword_dancer' && sdHasSword && !skill.triggersSpiritBladeSlashCount && !skill.scalesOffIntRanged) {
+      skillBonusProficiencyPct += 20;
+    }
+    if (isMonkMartialSkill) {
+      if (monkIsUnarmed) skillBonusProficiencyPct += 85;
+      else if (monkHasQuarterstaff) skillBonusProficiencyPct += 55;
+    }
+    if (skill.skillKind === 'skill') {
+      if (isRogueRangedProf) skillBonusProficiencyPct += 22;
+      if (hasBowEquipped && hasQuiverEquipped) {
+        skillBonusProficiencyPct += hero.archetype === 'rogue' ? 15 : 10;
+      }
+    }
+    const lineageMods = skillElements.map((el) =>
+      getLineageElementDamageMultiplier(hero.archetype, el)
+    );
+    const skillLineageElMod = lineageMods.reduce((best, cur) =>
+      cur.multiplier > best.multiplier ? cur : best
+    );
+    if (skillLineageElMod.multiplier > 1) {
+      skillBonusProficiencyPct += Math.round((skillLineageElMod.multiplier - 1) * 100);
     }
 
-    // Unified Additive Skill Damage Pool (prevents multiplicative runaway)
+    // Step 6: Debuff Statuses & Conditional Skill Bonus Pool
     let skillBonusPct = 0;
     let skillBurstCapOverride = false;
-
+    if (skillLineageElMod.multiplier < 1) {
+      skillBonusPct += Math.round((skillLineageElMod.multiplier - 1) * 100);
+    }
     if (hero.archetype === 'sword_dancer') {
-      if (sdHasSword && !skill.triggersSpiritBladeSlashCount && !skill.scalesOffIntRanged) {
-        skillBonusPct += 20;
-      }
-      if (starEdgeTurnsRef.current > 0 && !skill.triggersSpiritBladeSlashCount) {
-        skillBonusPct += 20;
-      }
-      if (soulAwakeningTurnsRef.current > 0 && !skill.triggersSpiritBladeSlashCount) {
-        skillBonusPct += 25;
-      }
-      if (ascensionId === 'sword_dancer_master_ansei') {
-        skillBonusPct += 18;
-      }
+      if (starEdgeTurnsRef.current > 0 && !skill.triggersSpiritBladeSlashCount) skillBonusPct += 20;
+      if (soulAwakeningTurnsRef.current > 0 && !skill.triggersSpiritBladeSlashCount) skillBonusPct += 25;
+      if (ascensionId === 'sword_dancer_master_ansei') skillBonusPct += 18;
       if (sdMastery === 'shatter_edge_ascendant' && skill.id === 'sd_atom_split' && enemyTemplate.isBoss) {
         skillBonusPct += 30;
         skillBurstCapOverride = true;
       }
     }
-    if (skill.firstStrikeBonusPct && turnNumber === 1) {
-      skillBonusPct += skill.firstStrikeBonusPct;
-    }
+    if (skill.firstStrikeBonusPct && turnNumber === 1) skillBonusPct += skill.firstStrikeBonusPct;
     if (
       skill.bonusDmgVsCursedOrDarkPct &&
       (enemyStatuses.includes('cursed') ||
@@ -15007,16 +15235,13 @@ export function CombatArena({
     ) {
       skillBonusPct += skill.bonusDmgVsCursedOrDarkPct;
     }
-    if (skill.bonusDmgIfWardedPct && heroWard > 0) {
-      skillBonusPct += skill.bonusDmgIfWardedPct;
-    }
+    if (skill.bonusDmgIfWardedPct && heroWard > 0) skillBonusPct += skill.bonusDmgIfWardedPct;
     if (
       skill.executeBelowHpPct &&
       enemyHp <= enemyTemplate.hp * (skill.executeBelowHpPct.thresholdPct / 100)
     ) {
       skillBonusPct += skill.executeBelowHpPct.bonusPct;
     }
-
     if (
       skill.conditionalDebuffBonus &&
       skill.conditionalDebuffBonus.statuses.some((st) => enemyStatuses.includes(st))
@@ -15029,19 +15254,10 @@ export function CombatArena({
         { kind: 'synergy' }
       );
     }
-
-    // Monk Weapon Proficiency (Unarmed +85%, Quarterstaff +55%), Eight-Limb Ascension & Unbroken Flow
-    if (isMonkMartialSkill) {
-      if (monkIsUnarmed) {
-        skillBonusPct += 85;
-      } else if (monkHasQuarterstaff) {
-        skillBonusPct += 55;
-      }
-      if (ascensionId === 'monk_eight_limb') {
-        skillBonusPct += 18;
-        if (skill.consumesFlow && (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) > 0) {
-          skillBonusPct += ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0;
-        }
+    if (isMonkMartialSkill && ascensionId === 'monk_eight_limb') {
+      skillBonusPct += 18;
+      if (skill.consumesFlow && (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) > 0) {
+        skillBonusPct += ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0;
       }
     }
     if (ascensionId === 'monk_eight_limb' && eightLimbHyperPrimedRef.current) {
@@ -15053,12 +15269,6 @@ export function CombatArena({
       syncHeroExposedTurns(Math.max(heroExposedTurnsRef.current, 1));
       spawnPopup('hero', `EIGHT-LIMB HYPER +${hyperBurstBonusPct}% · EXPOSED 1T!`, '#FDE047');
     }
-    if (skill.skillKind === 'skill') {
-      if (isRogueRangedProf) skillBonusPct += 22;
-      if (hasBowEquipped && hasQuiverEquipped) {
-        skillBonusPct += hero.archetype === 'rogue' ? 15 : 10;
-      }
-    }
     let unbrokenTriggeredOnSkill = false;
     if (hero.archetype === 'monk' && unbrokenFlowPrimed) {
       unbrokenTriggeredOnSkill = true;
@@ -15066,7 +15276,6 @@ export function CombatArena({
       setUnbrokenFlowPrimed(false);
     }
 
-    // Shadowmancer Combo Finisher Scaling, Consumption & Mythic Finisher Retain / Bonus Combo
     if (skill.comboFinisher && combosUsed > 0) {
       skillBonusPct += combosUsed * skill.comboFinisher.damageBonusPctPerStack;
       if (hero.archetype === 'shadowmancer' && hero.tier >= 7 && equippedPet) {
@@ -15085,21 +15294,6 @@ export function CombatArena({
         refundStacks > 0 ? `FINISHER ×${combosUsed} (${refundStacks} RETAINED)` : `FINISHER ×${combosUsed}!`,
         '#A78BFA'
       );
-    } else if (skill.comboBuilder) {
-      const mythicComboBonus =
-        hero.archetype === 'shadowmancer' ? regionalMythicBonuses.shadowmancerBonusComboPerSkill : 0;
-      const gainedStacks =
-        skill.comboBuilder.stacks +
-        (isCrit ? (skill.comboBuilder.bonusOnCrit ?? 0) : 0) +
-        (isCrit && hero.archetype === 'shadowmancer' && hero.tier >= 6 ? 1 : 0) +
-        mythicComboBonus;
-      if (gainedStacks > 0) {
-        setShadowComboStacks((c) => Math.min(5, c + gainedStacks));
-        spawnPopup('hero', `+${gainedStacks} COMBO`, '#8B5CF6');
-      }
-    } else if (hero.archetype === 'shadowmancer' && regionalMythicBonuses.shadowmancerBonusComboPerSkill > 0) {
-      setShadowComboStacks((c) => Math.min(5, c + regionalMythicBonuses.shadowmancerBonusComboPerSkill));
-      spawnPopup('hero', `+${regionalMythicBonuses.shadowmancerBonusComboPerSkill} COMBO`, '#8B5CF6');
     }
 
     if (
@@ -15111,19 +15305,9 @@ export function CombatArena({
       setHeroResource((r) => Math.min(maxHeroResource, r + 15));
       spawnPopup('hero', '+15 FOCUS', '#C084FC');
     }
-
-    if (
-      hero.archetype === 'shadowmancer' &&
-      hero.tier >= 4 &&
-      enemyIsDebuffed &&
-      skillElements.includes('astral')
-    ) {
+    if (hero.archetype === 'shadowmancer' && hero.tier >= 4 && enemyIsDebuffed && skillElements.includes('astral')) {
       skillBonusPct += 20;
     }
-    if (hero.archetype === 'shadowmancer' && hero.tier >= 8 && isCrit && enemyIsDebuffed) {
-      skillBonusPct += 22;
-    }
-
     if (hasTacticianPoise && hpAfterCost >= hero.maxHp * 0.6) skillBonusPct += 10;
     if (hasFirstStrikeHaste && turnNumber === 1) skillBonusPct += 15;
     if (
@@ -15147,7 +15331,6 @@ export function CombatArena({
     }
     if (hasExecuteThreshold && enemyHp <= enemyTemplate.hp * 0.4) skillBonusPct += 20;
 
-    // Status × Element interactions & Lineage Proficiency (additive)
     const statusElMods = skillElements.map((el) =>
       computeStatusElementDamageModifier(enemyStatuses, el)
     );
@@ -15155,16 +15338,6 @@ export function CombatArena({
       cur.multiplier > best.multiplier ? cur : best
     );
     skillBonusPct += Math.round((statusElMod.multiplier - 1) * 100);
-
-    const lineageMods = skillElements.map((el) =>
-      getLineageElementDamageMultiplier(hero.archetype, el)
-    );
-    const skillLineageElMod = lineageMods.reduce((best, cur) =>
-      cur.multiplier > best.multiplier ? cur : best
-    );
-    if (skillLineageElMod.multiplier !== 1) {
-      skillBonusPct += Math.round((skillLineageElMod.multiplier - 1) * 100);
-    }
 
     const skillMythicElPct =
       Math.max(...skillElements.map((el) => regionalMythicBonuses.elementBonusPct[el] ?? 0)) +
@@ -15215,7 +15388,6 @@ export function CombatArena({
       skillBonusPct += Math.round(astralBonuses.bleedTruePct * trueScale);
     }
 
-    // Class Ascension Skill Bonuses (additive)
     if (shadowWeaverWieldsStaff) skillBonusPct -= 15;
     if (isAstralMonk) {
       skillBonusPct += 22 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
@@ -15240,9 +15412,7 @@ export function CombatArena({
       const missingSteps = Math.min(3, Math.floor(((hero.maxHp - hpAfterCost) / Math.max(1, hero.maxHp)) * 4));
       if (missingSteps > 0) skillBonusPct += missingSteps * 15;
     }
-    if (crimsonLowHpFrac > 0) {
-      skillBonusPct += Math.round(Math.min(0.55, crimsonLowHpFrac) * 100);
-    }
+    if (crimsonLowHpFrac > 0) skillBonusPct += Math.round(Math.min(0.55, crimsonLowHpFrac) * 100);
     if (
       ascensionId === 'blood_mage_reaver' &&
       (skill.element === 'blood' || skill.secondaryElement === 'blood')
@@ -15254,9 +15424,6 @@ export function CombatArena({
         skillBurstCapOverride = true;
       }
     }
-    if (crimsonDuelistDoubleStrike) {
-      skillBonusPct += hasUltraRogueCrimsonDuelist ? 95 : 55;
-    }
     if (
       (hero.archetype === 'mage' || ascensionId === 'sword_dancer_astral') &&
       regionalMythicBonuses.mageManaSurgeScalingPct > 0 &&
@@ -15265,10 +15432,7 @@ export function CombatArena({
       const manaFrac = Math.max(0, Math.min(1, workingResource / maxHeroResource));
       skillBonusPct += Math.round(regionalMythicBonuses.mageManaSurgeScalingPct * manaFrac);
     }
-    if (
-      hero.archetype === 'blood_mage' &&
-      regionalMythicBonuses.revenantBloodFrenzyMaxPct > 0
-    ) {
+    if (hero.archetype === 'blood_mage' && regionalMythicBonuses.revenantBloodFrenzyMaxPct > 0) {
       const missingHpFrac = Math.max(0, Math.min(1, (hero.maxHp - hpAfterCost) / Math.max(1, hero.maxHp)));
       skillBonusPct += Math.round(regionalMythicBonuses.revenantBloodFrenzyMaxPct * missingHpFrac);
     }
@@ -15280,42 +15444,26 @@ export function CombatArena({
       skillBonusPct += regionalMythicBonuses.bloodMageHpCastAmplifyPct;
     }
 
-    dmg = applyAdditiveDmgPool(dmg, skillBonusPct, skillBurstCapOverride ? 450 : 350);
-
-    // Enemy elemental weakness (+25%), resistance (-50%, halved by Astral Monk), and immunity (0% or 50% Astral Monk)
+    // Elemental affinity, weather, enemy elem resist, and Synergy Reaction multipliers (Step 6)
     const skillElAff = resolveEnemyElementMultiplier(
       enemyTemplate,
       skillElements,
       1.25,
       isAstralMonk
     );
-    if (skillElAff.outcome === 'immune') {
-      dmg = 0;
-    } else if (skillElAff.multiplier !== 1) {
-      dmg = Math.max(1, Math.round(dmg * skillElAff.multiplier));
-    }
-
-    // Regional weather elemental multiplier (Omni-skills benefit from best active element)
-    dmg = Math.max(
-      ...skillElements.map((el) => applyWeatherElementMultiplier(dmg, el, activeWeather))
-    );
-    if (
+    const skillWeatherMult =
+      Math.max(...skillElements.map((el) => applyWeatherElementMultiplier(100, el, activeWeather))) / 100;
+    const skillElemResistMult =
       !skill.isTrueDamage &&
       enemyElemResistRef.current > 0 &&
       skillElements.some((el) => el !== 'physical')
-    ) {
-      dmg = Math.max(1, Math.round(dmg * (isAstralMonk || isAstralSd || hasRiftPiercingRune ? 0.825 : 0.65)));
-    }
-    if (astralBonuses.hasAvatarOfTheSwarm && dmg > 0) {
-      dmg = Math.max(1, Math.round(dmg * 0.5));
-    }
+        ? isAstralMonk || isAstralSd || hasRiftPiercingRune
+          ? 0.825
+          : 0.65
+        : 1;
+    const skillExtraFinalMult =
+      levelGapMods.heroOutgoingMult * (astralBonuses.hasAvatarOfTheSwarm ? 0.5 : 1);
 
-    dmg =
-      skillElAff.outcome === 'immune'
-        ? 0
-        : Math.max(1, Math.round(dmg * levelGapMods.heroOutgoingMult));
-
-    // Check Elemental & Mythos Synergy (Omni-skills can trigger dual reactions!)
     const reaction = previewReaction;
     let nextEnemyStatusList = [...enemyStatusList];
     let reactionHealAmt = 0;
@@ -15324,14 +15472,14 @@ export function CombatArena({
     const triggeredReactions = [previewReactionPrimary, previewReactionSecondary].filter(
       (r): r is SynergyReaction => Boolean(r)
     );
-
+    let synergyReactionMult = 1;
     if (reaction) {
-      let reactionMult = reaction.bonusMultiplier;
+      synergyReactionMult = reaction.bonusMultiplier;
       if (triggeredReactions.length > 1) {
-        reactionMult += (triggeredReactions[1].bonusMultiplier - 1) * 0.65;
+        synergyReactionMult += (triggeredReactions[1].bonusMultiplier - 1) * 0.65;
       }
       if (hasSynergyAmp) {
-        reactionMult += hasParagonMastery ? 0.2 : 0.25;
+        synergyReactionMult += hasParagonMastery ? 0.2 : 0.25;
         if (!hasParagonMastery) {
           if (hero.archetype === 'blood_mage') {
             reactionWardGainPct += 0.08;
@@ -15346,25 +15494,167 @@ export function CombatArena({
           }
         }
       }
-      if (hasMirrorOfRa) {
-        reactionMult += 0.35;
+      if (hasMirrorOfRa) synergyReactionMult += 0.35;
+      if (hasDuatShroud) synergyReactionMult += 0.25;
+      if (hasIchorKris && reaction.id === 'miasmic_rupture') synergyReactionMult += 0.4;
+      if (hasAnkleSeal && reaction.id === 'greek_fire_detonation') synergyReactionMult += 0.45;
+      if (regionalMythicBonuses.synergyBonus > 0) synergyReactionMult += regionalMythicBonuses.synergyBonus;
+      if (ascensionId === 'mage_astral_omnimancer') synergyReactionMult += 0.25;
+    }
+
+    // Multi-hit / Single-hit execution loop through computeAuthoritativeOutgoingDamage
+    let dmg = 0;
+    let isCrit = false;
+    let prevHitCrit = false;
+    let crimsonDuelistDoubleStrike = false;
+    const perHitLogs: string[] = [];
+    let shredAppliedFromSkill = false;
+    let skillPipelineSummary = '';
+
+    for (let hitIdx = 0; hitIdx < totalHits; hitIdx++) {
+      const isTigerExtraHit = tigerBonusClawHit && hitIdx === totalHits - 1;
+      const cascadeCrit: number = hitIdx > 0 && prevHitCrit ? skill.critCascadeBonusPct ?? 0 : 0;
+      const totalHitCritChance =
+        effectiveHeroStats.crit +
+        ichorCritBonus +
+        bleedCritBonus +
+        stormWeatherCritBonus +
+        comboCritBonus +
+        tempestCritChance +
+        warriorSkillPoiseCrit +
+        crimsonDuelistBleedCrit +
+        (hasCritPackFrenzy ? 6 : 0) +
+        (skill.critChanceBonus ?? 0) +
+        usedNextCritBonus +
+        cascadeCrit +
+        regionalMythicBonuses.critBonus;
+      const isCrimsonDoubleHit =
+        ascensionId === 'rogue_crimson_duelist' && totalHitCritChance > 100;
+      if (isCrimsonDoubleHit) crimsonDuelistDoubleStrike = true;
+      const hitCrit: boolean =
+        trainingConfig?.allowCrits === false
+          ? false
+          : usedGuaranteedCrit ||
+            (hasShadowMomentum && turnNumber % 3 === 0) ||
+            skill.id === 'mirror_execution' ||
+            previewReaction?.id === 'shatter_execution' ||
+            isCrimsonDoubleHit ||
+            (hasUltraWarriorBerserker && hpAfterCost < hero.maxHp * 0.35) ||
+            Math.random() * 100 < totalHitCritChance;
+      if (hitCrit) isCrit = true;
+      prevHitCrit = hitCrit;
+
+      const cumulativeShredFraction = skill.shredDefPct
+        ? Math.min(0.85, ((hitIdx + 1) * skill.shredDefPct) / 100)
+        : 0;
+      if (cumulativeShredFraction > 0) shredAppliedFromSkill = true;
+
+      const baseDefFactor = enemyTemplate.def * 0.3;
+      const abyssalDefBypass =
+        skill.comboFinisher && combosUsed >= 5 && hero.archetype === 'shadowmancer' && hero.tier >= 9
+          ? 0.5
+          : 1;
+      const skillIgnoreDefMult = skill.ignoreDefPct ? Math.max(0, 1 - skill.ignoreDefPct / 100) : 1;
+      const specDefMult = hasArmorPierce ? 0.78 : 1;
+      const defFactor =
+        skill.isTrueDamage
+          ? 0
+          : baseDefFactor *
+            (1 - cumulativeShredFraction) *
+            abyssalDefBypass *
+            skillIgnoreDefMult *
+            specDefMult *
+            (isAstralMonk || isAstralSd ? 0.5 : 1) *
+            (hasRiftPiercingRune ? 0.65 : 1) *
+            Math.max(0.15, 1 - (regionalMythicBonuses.wardPiercePct + astralBonuses.armorPiercePct) / 100);
+
+      const finisherCritBonusPct = skill.comboFinisher
+        ? (combosUsed * skill.comboFinisher.critDamagePctPerStack) / 100 +
+          (hero.archetype === 'shadowmancer' && hero.tier >= 3 && enemyIsDebuffed ? 0.25 : 0)
+        : 0;
+      const sdCritBonus = (skill.critDamageBonusPct ?? 0) / 100;
+      const baseClassLevelSkillCritFrac = Math.min(
+        0.1,
+        computeBaseClassLevelCritMultBonusPct(hero.archetype, hero.level).cappedPct / 100
+      );
+      const baseSkillCritFrac = BASE_CRIT_MULTIPLIER_PCT / 100 + baseClassLevelSkillCritFrac;
+      const specSkillCritDmgBonus =
+        (hasBossBane ? 0.12 : 0) +
+        (hasCritPackFrenzy ? 0.15 : 0) +
+        (ascensionId === 'rogue_crimson_duelist' ? 0.2 : 0) +
+        (isAstralSd ? 0.25 : 0) +
+        Math.min(0.35, crimsonLowHpFrac * 0.5) +
+        Math.min(1.2, (affixBonuses.critMultPct + astralBonuses.critMultPct) / 100);
+      const hitCritMult = hitCrit
+        ? (hasCritEcho ? baseSkillCritFrac * 1.15 : baseSkillCritFrac) +
+          finisherCritBonusPct +
+          tempestCritDmgBonus +
+          sdCritBonus +
+          specSkillCritDmgBonus
+        : 1;
+
+      const hitConditionalBonusPct =
+        skillBonusPct +
+        (hero.archetype === 'shadowmancer' && hero.tier >= 8 && hitCrit && enemyIsDebuffed ? 22 : 0) +
+        (isCrimsonDoubleHit ? (hasUltraRogueCrimsonDuelist ? 115 : 75) : 0);
+
+      const hitPower = isTigerExtraHit ? effectivePower * 0.65 : effectivePower;
+      const hitPipeline = computeAuthoritativeOutgoingDamage({
+        baseStat: skillBaseStat,
+        flatStatBonus: skillFlatStatBonus,
+        skillPowerMultiplier: hitPower,
+        skillFlatDamage: hitIdx === 0 ? skillExtraFlatDmg : 0,
+        bonusProficiencyPct: skillBonusProficiencyPct,
+        heroMods: activeHeroModsForSkill,
+        offensiveStatKey: skillOffensiveStatKey,
+        enemyMods: enemyStatMods,
+        enemyHasDefShred: enemyDefShred || shredAppliedFromSkill,
+        enemyHasArmorBreak: enemyStatuses.includes('armor_break'),
+        enemyDefDeduction: defFactor,
+        statusAndConditionalBonusPct: hitConditionalBonusPct,
+        statusPoolCapPct: skillBurstCapOverride ? 450 : 350,
+        elementalMultiplier: skillElAff.multiplier,
+        isImmune: skillElAff.outcome === 'immune',
+        weatherMultiplier: skillWeatherMult,
+        synergyReactionMultiplier: synergyReactionMult,
+        enemyElemResistMultiplier: skillElemResistMult,
+        critMultiplier: hitCritMult,
+        extraFinalMultiplier: skillExtraFinalMult,
+        minChipFloor: levelGapMods.minChipFloor,
+      });
+      if (hitIdx === 0) {
+        skillPipelineSummary = hitPipeline.compactPipelineText;
       }
-      if (hasDuatShroud) {
-        reactionMult += 0.25;
+      dmg += hitPipeline.finalDamage;
+      if (totalHits > 1) {
+        perHitLogs.push(
+          `${isTigerExtraHit ? 'Tiger Claw' : `Hit ${hitIdx + 1}`}: ${hitPipeline.finalDamage}${hitCrit ? ' CRIT' : ''}`
+        );
       }
-      if (hasIchorKris && reaction.id === 'miasmic_rupture') {
-        reactionMult += 0.4;
+    }
+    if (shredAppliedFromSkill) {
+      setEnemyDefShred(true);
+    }
+
+    // Shadowmancer combo builder stacks (uses resolved isCrit)
+    if (!skill.comboFinisher && skill.comboBuilder) {
+      const mythicComboBonus =
+        hero.archetype === 'shadowmancer' ? regionalMythicBonuses.shadowmancerBonusComboPerSkill : 0;
+      const gainedStacks =
+        skill.comboBuilder.stacks +
+        (isCrit ? (skill.comboBuilder.bonusOnCrit ?? 0) : 0) +
+        (isCrit && hero.archetype === 'shadowmancer' && hero.tier >= 6 ? 1 : 0) +
+        mythicComboBonus;
+      if (gainedStacks > 0) {
+        setShadowComboStacks((c) => Math.min(5, c + gainedStacks));
+        spawnPopup('hero', `+${gainedStacks} COMBO`, '#8B5CF6');
       }
-      if (hasAnkleSeal && reaction.id === 'greek_fire_detonation') {
-        reactionMult += 0.45;
-      }
-      if (regionalMythicBonuses.synergyBonus > 0) {
-        reactionMult += regionalMythicBonuses.synergyBonus;
-      }
-      if (ascensionId === 'mage_astral_omnimancer') {
-        reactionMult += 0.25;
-      }
-      dmg = Math.max(1, Math.round(dmg * reactionMult));
+    } else if (!skill.comboFinisher && hero.archetype === 'shadowmancer' && regionalMythicBonuses.shadowmancerBonusComboPerSkill > 0) {
+      setShadowComboStacks((c) => Math.min(5, c + regionalMythicBonuses.shadowmancerBonusComboPerSkill));
+      spawnPopup('hero', `+${regionalMythicBonuses.shadowmancerBonusComboPerSkill} COMBO`, '#8B5CF6');
+    }
+
+    if (reaction) {
       const keepPrimer =
         (hero.archetype === 'mage' || ascensionId === 'sword_dancer_astral') &&
         regionalMythicBonuses.mageKeepSynergyPrimer;
@@ -15494,7 +15784,7 @@ export function CombatArena({
         damage: dmg,
         damageType: skill.element,
         isCrit,
-        detail: `${skill.name} (${skillElements.map((e) => e.toUpperCase()).join('+')}) triggers ${triggeredReactions.map((r) => r.name).join(' & ')} → ${reaction.secondaryEffect}${perHitLogs.length ? ` · [${perHitLogs.join(', ')}]` : ''}`,
+        detail: `${skill.name} (${skillElements.map((e) => e.toUpperCase()).join('+')}) triggers ${triggeredReactions.map((r) => r.name).join(' & ')} → ${reaction.secondaryEffect}${skillPipelineSummary ? ` [${skillPipelineSummary}]` : ''}${perHitLogs.length ? ` · [${perHitLogs.join(', ')}]` : ''}`,
       });
     } else {
       if (skill.isTrueDamage) {
@@ -15524,7 +15814,7 @@ export function CombatArena({
         damage: dmg,
         damageType: skill.element,
         isCrit,
-        detail: `${hero.name} casts ${skill.name} for ${dmg} ${skillElements.join('+')} damage${perHitLogs.length ? ` (${perHitLogs.join(' · ')})` : ''}${skill.combatStyle ? ` · Style: ${skill.combatStyle.upsideLabel} / ${skill.combatStyle.downsideLabel}` : ''}${skillLineageElMod.label ? ` (${skillLineageElMod.label})` : ''}.`,
+        detail: `${hero.name} casts ${skill.name} for ${dmg} ${skillElements.join('+')} damage${skillPipelineSummary ? ` [${skillPipelineSummary}]` : ''}${perHitLogs.length ? ` (${perHitLogs.join(' · ')})` : ''}${skill.combatStyle ? ` · Style: ${skill.combatStyle.upsideLabel} / ${skill.combatStyle.downsideLabel}` : ''}${skillLineageElMod.label ? ` (${skillLineageElMod.label})` : ''}.`,
       });
     }
 
@@ -15835,7 +16125,7 @@ export function CombatArena({
         (unbrokenTriggeredOnSkill ? 20 : 0) + (astralAsceticEligible ? 15 : 0);
       if (totalMonkManaGain > 0) {
         setHeroResource((r) => Math.min(maxHeroResource, r + totalMonkManaGain));
-        spawnPopup('hero', `+${totalMonkManaGain} CHI MANA`, '#FBBF24');
+        spawnPopup('hero', `+${totalMonkManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`, '#FBBF24');
       }
     }
 
@@ -15892,15 +16182,17 @@ export function CombatArena({
     const isWardSkill = !isWardForbidden && (skill.selfBuff === 'ironwall' || skill.selfBuff === 'eclipse_ward');
     let nextGuard = heroGuardTurns;
     let nextWard = isWardForbidden || detonatedWardForTurn ? 0 : heroWardRef.current;
+    const offWardResScale = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
     const skillWardGain =
       !isWardForbidden && maxHeroWard > 0 && skill.wardGainPct
-        ? Math.round(maxHeroWard * skill.wardGainPct * offensiveBloodMult)
+        ? Math.round(maxHeroWard * skill.wardGainPct * offWardResScale * offensiveBloodMult)
         : 0;
     const sdOffWardGain =
       !isWardForbidden && maxHeroWard > 0 && skill.wardOnIntScale
         ? Math.round(
             effectiveHeroStats.mag *
               skill.wardOnIntScale *
+              offWardResScale *
               (skill.wardBonusIfSpiritBladePct && bladesBeforeSkill > 0
                 ? 1 + skill.wardBonusIfSpiritBladePct / 100
                 : 1) *
@@ -15909,16 +16201,18 @@ export function CombatArena({
         : 0;
     const reactionWardGain =
       !isWardForbidden && maxHeroWard > 0 && reactionWardGainPct > 0
-        ? Math.round(maxHeroWard * reactionWardGainPct)
+        ? Math.round(maxHeroWard * reactionWardGainPct * offWardResScale)
         : 0;
     const guardWardGain =
-      !isWardForbidden && maxHeroWard > 0 && isWardSkill ? Math.round(maxHeroWard * 0.35) : 0;
+      !isWardForbidden && maxHeroWard > 0 && isWardSkill
+        ? Math.round(maxHeroWard * 0.35 * offWardResScale)
+        : 0;
     const specOffWardGain =
       !isWardForbidden && maxHeroWard > 0
         ? hasGuardianPact
-          ? Math.round(maxHeroWard * 0.1)
+          ? Math.round(maxHeroWard * 0.1 * offWardResScale)
           : hasParagonMastery
-            ? Math.round(maxHeroWard * 0.06)
+            ? Math.round(maxHeroWard * 0.06 * offWardResScale)
             : 0
         : 0;
     const totalOffensiveWardGain =
@@ -15939,8 +16233,17 @@ export function CombatArena({
 
     let nextHeroHp = hpAfterCost;
     const effectiveHealPct = skill.healPct ?? 0;
-    const baseSkillHeal =
-      effectiveHealPct > 0 ? Math.max(8, Math.round(hero.maxHp * effectiveHealPct * offensiveBloodMult)) : 0;
+    const offHealScaled =
+      effectiveHealPct > 0
+        ? computeHealScalingAmount(
+            hero.maxHp,
+            effectiveHealPct,
+            effectiveHeroStats.mag,
+            effectiveHeroStats.res,
+            offensiveBloodMult
+          )
+        : { totalHeal: 0, baseHpPortion: 0, magOutputBonus: 0, resPotencyBonusPct: 0 };
+    const baseSkillHeal = offHealScaled.totalHeal;
     const wardAdjustedSkillHeal = isWardSkill
       ? Math.round(baseSkillHeal * lineageProf.wardPotencyMultiplier)
       : baseSkillHeal;
@@ -15989,7 +16292,7 @@ export function CombatArena({
       workingResource = nextRes;
       heroResourceRef.current = nextRes;
       setHeroResource(nextRes);
-      spawnPopup('hero', `+${sdOffensiveManaGain} MANA`, '#38BDF8');
+      spawnPopup('hero', `+${sdOffensiveManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`, '#38BDF8');
     }
     if (skill.combatStyle?.recoilHpPct) {
       const recoilDmg = Math.min(
@@ -16015,45 +16318,79 @@ export function CombatArena({
     let resolvedOffHeroStatuses = [...heroStatusList];
     let nextHeroMods = [...heroStatMods];
     let nextEnemyMods = [...enemyStatMods];
+    let offensiveCleansePurgedCount = 0;
     if (skill.cleanseDebuffs === 'all') {
+      offensiveCleansePurgedCount += resolvedOffHeroStatuses.length;
+      offensiveCleansePurgedCount += nextHeroMods.filter((m) => m.direction === 'down').length;
       resolvedOffHeroStatuses = [];
       setHeroStatusList([]);
       nextHeroMods = nextHeroMods.filter((m) => m.direction === 'up');
       setHeroEchoSilencedTurns(0);
-      if (heroDoomHexTurnsRef.current > 0) syncHeroDoomHexTurns(0);
-      if (heroArmorFractureStacksRef.current > 0) syncHeroArmorFracture(0);
-      if (heroExposedTurnsRef.current > 0) syncHeroExposedTurns(0);
+      if (heroDoomHexTurnsRef.current > 0) {
+        offensiveCleansePurgedCount++;
+        syncHeroDoomHexTurns(0);
+      }
+      if (heroArmorFractureStacksRef.current > 0) {
+        offensiveCleansePurgedCount++;
+        syncHeroArmorFracture(0);
+      }
+      if (heroExposedTurnsRef.current > 0) {
+        offensiveCleansePurgedCount++;
+        syncHeroExposedTurns(0);
+      }
       spawnPopup('hero', 'ALL DEBUFFS CLEANSED!', '#2DD4BF');
     } else if (typeof skill.cleanseDebuffs === 'number' && skill.cleanseDebuffs > 0) {
       let rem = skill.cleanseDebuffs;
       if (heroDoomHexTurnsRef.current > 0 && rem > 0) {
         syncHeroDoomHexTurns(0);
         rem--;
+        offensiveCleansePurgedCount++;
         spawnPopup('hero', 'DOOM HEX CLEANSED!', '#2DD4BF');
       }
       if (heroArmorFractureStacksRef.current > 0 && rem > 0) {
         syncHeroArmorFracture(Math.max(0, heroArmorFractureStacksRef.current - 2));
         rem--;
+        offensiveCleansePurgedCount++;
         spawnPopup('hero', 'FRACTURE CLEANSED!', '#38BDF8');
       }
       if (heroExposedTurnsRef.current > 0 && rem > 0) {
         syncHeroExposedTurns(0);
         rem--;
+        offensiveCleansePurgedCount++;
       }
       if (resolvedOffHeroStatuses.length > 0 && rem > 0) {
         const take = Math.min(rem, resolvedOffHeroStatuses.length);
         resolvedOffHeroStatuses = resolvedOffHeroStatuses.slice(take);
         setHeroStatusList(resolvedOffHeroStatuses);
         rem -= take;
+        offensiveCleansePurgedCount += take;
       }
       if (rem > 0) {
         nextHeroMods = nextHeroMods.filter((m) => {
           if (m.direction === 'down' && rem > 0) {
             rem--;
+            offensiveCleansePurgedCount++;
             return false;
           }
           return true;
         });
+      }
+    }
+    if (skill.cleanseDebuffs && !isWardForbidden && maxHeroWard > 0) {
+      const offCleanseBuf = computeCleanseResistanceWardBuffer(
+        maxHeroWard,
+        effectiveHeroStats.res,
+        offensiveCleansePurgedCount
+      );
+      const purifyWard = scaleHeroWardGainBySuppression(offCleanseBuf.wardBuffer);
+      if (purifyWard > 0) {
+        const nextPurifyWard = clampHeroWardForCap(heroWardRef.current + purifyWard, heroWardRef.current);
+        const actualAdded = Math.max(0, nextPurifyWard - heroWardRef.current);
+        if (actualAdded > 0) {
+          heroWardRef.current = nextPurifyWard;
+          setHeroWard(nextPurifyWard);
+          spawnPopup('hero', `+${actualAdded} PURIFY WARD (RES)`, '#2DD4BF');
+        }
       }
     }
     if (skill.removeEnemyBuffs) {
@@ -16952,7 +17289,9 @@ export function CombatArena({
             st.id,
             st.potencyLevel,
             enemyTemplate.hp,
-            nextEnemyStatusList.length
+            nextEnemyStatusList.length,
+            false,
+            { atk: combatHeroStats.atk, mag: combatHeroStats.mag }
           );
           const dotMod = computeStatusDotModifier(st.id, enemyStatusIds, activeWeather);
           let dotLineageMult = 1.0;
@@ -17390,12 +17729,14 @@ export function CombatArena({
             : `DEFEND +${wardGain} WARD`,
       '#4BA3C7'
     );
-    const wardPctDisplay = Math.round(Math.min(0.85, 0.45 * lineageProf.wardPotencyMultiplier) * 100);
+    const wardPctDisplay = Math.round(
+      Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, 0.45 * lineageProf.wardPotencyMultiplier) * 100
+    );
     appendLog({
       kind: 'hero',
       action: 'Defend Stance',
       heal: bulwarkDefendHeal > 0 ? bulwarkDefendHeal : undefined,
-      detail: `${hero.name} braces for impact (-${wardPctDisplay}% damage taken · +${wardGain} Party Ward${bulwarkDefendHeal > 0 ? ` · +${bulwarkDefendHeal} HP (Bulwark)` : ''}${isWarriorDefend ? ` · +${warriorDefendPoiseGain} Poise` : isSwordDancerDefend ? ' · Riposte primed on dodge' : ''}).`,
+      detail: `${hero.name} braces for impact (-${wardPctDisplay}% damage taken, 65% MIT cap · +${wardGain} Party Ward${bulwarkDefendHeal > 0 ? ` · +${bulwarkDefendHeal} HP (Bulwark)` : ''}${isWarriorDefend ? ` · +${warriorDefendPoiseGain} Poise` : isSwordDancerDefend ? ' · Riposte primed on dodge' : ''}).`,
     });
     addTurnResonanceCharge({});
     resolveEnemyTurn(
@@ -20538,10 +20879,12 @@ export function CombatArena({
                   >
                     {visibleEnemyStatuses.map((st) => {
                       const meta = STATUS_EFFECT_CATALOG[st.id];
+                      const sourceName = meta.sourceTypeLabel ? `${meta.label} (${meta.sourceTypeLabel})` : meta.label;
+                      const domainLabel = meta.taxonomyCategory === 'magic_spell' ? 'Magic Spell Status' : 'Physical Skill Status';
                       return (
                         <span
                           key={st.id}
-                          title={`${meta.label} (${st.turnsLeft >= 90 ? 'Permanent' : `${st.turnsLeft}T`}): ${meta.shortRule}`}
+                          title={`${sourceName} · ${domainLabel} · Scales: ${meta.scalingStatLabel} (${st.turnsLeft >= 90 ? 'Permanent' : `${st.turnsLeft}T`}): ${meta.shortRule}`}
                           style={{
                             borderColor: `${meta.colorHex}99`,
                             color: meta.colorHex,
@@ -20614,10 +20957,12 @@ export function CombatArena({
                   if (eff.kind === 'status') {
                     const st = eff.item;
                     const meta = STATUS_EFFECT_CATALOG[st.id];
+                    const sourceName = meta.sourceTypeLabel ? `${meta.label} (${meta.sourceTypeLabel})` : meta.label;
+                    const domainLabel = meta.taxonomyCategory === 'magic_spell' ? 'Magic Spell Status' : 'Physical Skill Status';
                     return (
                       <span
                         key={st.id}
-                        title={`${meta.label} (${st.turnsLeft >= 90 ? 'Permanent' : `${st.turnsLeft}T`}): ${meta.shortRule}`}
+                        title={`${sourceName} · ${domainLabel} · Scales: ${meta.scalingStatLabel} (${st.turnsLeft >= 90 ? 'Permanent' : `${st.turnsLeft}T`}): ${meta.shortRule}`}
                         style={{
                           borderColor: `${meta.colorHex}99`,
                           color: meta.colorHex,
@@ -21645,12 +21990,16 @@ export function CombatArena({
               const displayedTriad = astralTriadChargedDisplay ?? astralTriadElements;
               const triadCount = Math.min(3, displayedTriad.length);
               const isTriadCharged = triadCount >= 3;
+              const isOverheatRisk =
+                triadCount === 2 && !hasUltraMageAstralOmni && wardSpellTurns <= 0;
               return (
                 <div
-                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border backdrop-blur-md transition-all duration-200 ${
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border backdrop-blur-md transition-all duration-200 flex-wrap ${
                     isTriadCharged
                       ? 'border-amber-300/95 bg-gradient-to-r from-[#26113D]/95 via-[#3B175E]/95 to-[#26113D]/95 shadow-[0_0_18px_rgba(250,204,21,0.45)]'
-                      : 'border-purple-400/50 bg-[#120B1C]/90 shadow-lg'
+                      : isOverheatRisk
+                        ? 'border-amber-400/70 bg-[#1C1018]/92 shadow-lg'
+                        : 'border-purple-400/50 bg-[#120B1C]/90 shadow-lg'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -21696,15 +22045,29 @@ export function CombatArena({
                       })}
                     </div>
                   </div>
-                  <span
-                    className={`text-[10px] font-mono font-extrabold shrink-0 uppercase tracking-wide ${
-                      isTriadCharged ? 'text-amber-300 animate-pulse' : 'text-fuchsia-200'
-                    }`}
-                  >
-                    {isTriadCharged
-                      ? `TRIAD SURGE ${hasUltraMageAstralOmni ? '225%' : '150%'}!`
-                      : `TRIAD ${hasUltraMageAstralOmni ? '225%' : '150%'}`}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isOverheatRisk ? (
+                      <span
+                        title="Cast a Ward spell before triggering the 3rd Triad element to prevent 1T Arcane Overheat (+20% damage taken)."
+                        className="text-[10px] font-mono font-extrabold text-amber-300 uppercase tracking-wide"
+                      >
+                        ⚠ Overheat Risk (Ward to Guard)
+                      </span>
+                    ) : triadCount === 2 && wardSpellTurns > 0 ? (
+                      <span className="text-[10px] font-mono font-bold text-cyan-300 uppercase tracking-wide">
+                        Ward Active · Overheat Guarded
+                      </span>
+                    ) : null}
+                    <span
+                      className={`text-[10px] font-mono font-extrabold shrink-0 uppercase tracking-wide ${
+                        isTriadCharged ? 'text-amber-300 animate-pulse' : 'text-fuchsia-200'
+                      }`}
+                    >
+                      {isTriadCharged
+                        ? `TRIAD SURGE ${hasUltraMageAstralOmni ? '225%' : '150%'}!`
+                        : `TRIAD ${hasUltraMageAstralOmni ? '225%' : '150%'}`}
+                    </span>
+                  </div>
                 </div>
               );
             })()}
@@ -21730,6 +22093,7 @@ export function CombatArena({
                 </div>
                 <span className="text-[10px] font-mono text-violet-200 font-bold">
                   {shadowDecoys > 0 ? `+${shadowDecoys * 28}% Mirror` : 'Dodge spawns Decoy'}
+                  {nightbladeDecoyDotPenTurns > 0 ? ` · +20% DoT Pen (${nightbladeDecoyDotPenTurns}T)` : ''}
                 </span>
               </div>
             )}
@@ -21787,14 +22151,19 @@ export function CombatArena({
                     />
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                   {statusImmuneTurns > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-300/60 text-amber-200 text-[10px] font-mono font-extrabold">
-                      IMMUNE {statusImmuneTurns}T
+                    <span
+                      title="1 HP Immunity Shield active: lethal retaliation is blocked at 1 HP and all debuffs/status effects are negated."
+                      className="text-[10px] font-mono font-extrabold text-amber-200 uppercase tracking-wide"
+                    >
+                      1 HP IMMUNITY SHIELD · {statusImmuneTurns}T STATUS IMMUNE
                     </span>
                   )}
                   <span className="text-[10px] font-mono font-bold text-rose-200">
-                    {reaveCharge >= 100 ? 'REAVE 10000% READY' : 'Basic / Bleed charges'}
+                    {reaveCharge >= 100
+                      ? '100% REAVE READY (+180% TRUE)'
+                      : 'Basic / Bleed charges'}
                   </span>
                 </div>
               </div>
@@ -21806,7 +22175,7 @@ export function CombatArena({
                   Eight-Limb Hyper-Burst Primed
                 </span>
                 <span className="text-[10px] font-mono font-bold text-amber-200">
-                  +{60 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0)}% Next Attack
+                  +{35 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0)}% Next Attack · 1T Exposed
                 </span>
               </div>
             )}
@@ -21817,6 +22186,9 @@ export function CombatArena({
                 activeStance={monkStance}
                 activeStances={ascensionId === 'monk_eight_limb' ? activeMonkStances : undefined}
                 multiStanceEnabled={ascensionId === 'monk_eight_limb'}
+                hyperBurstCooldown={ascensionId === 'monk_eight_limb' ? eightLimbMeditateCooldown : 0}
+                hyperBurstPrimed={ascensionId === 'monk_eight_limb' ? eightLimbHyperPrimed : false}
+                hyperBurstBonusPct={35 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0)}
                 flow={monkFlow}
                 unbrokenFlowPrimed={unbrokenFlowPrimed}
                 masteryBranch={monkMastery}
@@ -21860,13 +22232,20 @@ export function CombatArena({
                   (memSkill.secondaryElement
                     ? checkSynergyReaction(enemyStatuses, memSkill.secondaryElement)
                     : null);
+                const isDruidAspectQuickSkill =
+                  ascensionId === 'warden_druid' &&
+                  (Boolean(memSkill.summon) || Boolean(memSkill.packCommand) || Boolean(memSkill.pactSacrifice));
                 return (
                   <button
                     key={`qbar-skill-${memSkill.id}-${slotIndex}`}
                     type="button"
                     disabled={uiCommandLocked || heroIsStunned || !qAfford}
                     onClick={() => executeHeroSkill(memSkill)}
-                    title={`Cast [${slotIndex + 1}]: ${memSkill.name} (${qInfo.kindLabel} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})`}
+                    title={
+                      isDruidAspectQuickSkill
+                        ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel})`
+                        : `Cast [${slotIndex + 1}]: ${memSkill.name} (${qInfo.kindLabel} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})`
+                    }
                     className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] text-left flex items-center gap-1.5 disabled:opacity-40 cursor-pointer transition-all ${
                       qSynergy
                         ? 'animate-synergy-glow rpg-btn-bronze text-[#140E06]'
@@ -21891,6 +22270,11 @@ export function CombatArena({
                       }`}
                     >
                       {memSkill.name}
+                      {isDruidAspectQuickSkill && (
+                        <span className="block text-[9px] font-mono text-amber-300 font-bold">
+                          Primal Aspect Surge
+                        </span>
+                      )}
                     </span>
                     <span className={`hidden md:inline text-[9px] font-mono tabular-nums shrink-0 ${qSynergy ? 'text-[#2D1E0C] font-bold' : needsFlow || needsBlades ? 'text-amber-300' : 'text-[#CBD5E1]'}`}>
                       {needsFlow
@@ -22328,6 +22712,10 @@ export function CombatArena({
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill);
 
+                  const isDruidAspectSkill =
+                    ascensionId === 'warden_druid' &&
+                    (Boolean(skill.summon) || Boolean(skill.packCommand) || Boolean(skill.pactSacrifice));
+
                   return (
                     <div
                       key={skill.id}
@@ -22344,7 +22732,11 @@ export function CombatArena({
                           setActiveOverlay(null);
                           executeHeroSkill(skill);
                         }}
-                        title={`${skill.name} · ${skillInfo.kindLabel} (${skillInfo.roleLabel}) · ${elVis.label} (${skillInfo.basis}) · ${skillCostText}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`}
+                        title={
+                          isDruidAspectSkill
+                            ? `${skill.name} → Primal Aspect Surge (Druid Conversion)\nGrants RES-scaled Primal Aspect Ward + direct Aspect Strike (+25% DMG) instead of summoning.\n${skillCostText} · ${skillInfo.scalingLabel}`
+                            : `${skill.name} · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
+                        }
                         className={`flex-1 min-w-0 px-2.5 py-2 text-left transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                           primedSynergy ? 'hover:bg-[#382914]' : 'hover:bg-[#1E2636]'
                         }`}
@@ -22371,27 +22763,38 @@ export function CombatArena({
                           </span>
                           <span
                             className={`text-[10px] font-mono tabular-nums leading-snug break-words block ${
-                              (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
-                              (skill.minSpiritBladesRequired &&
-                                hero.archetype === 'sword_dancer' &&
-                                spiritBlades < skill.minSpiritBladesRequired)
+                              isDruidAspectSkill
                                 ? 'text-amber-300'
-                                : hpCost > 0
-                                  ? 'text-red-300'
-                                  : 'text-[#9AA4B2]'
+                                : (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
+                                    (skill.minSpiritBladesRequired &&
+                                      hero.archetype === 'sword_dancer' &&
+                                      spiritBlades < skill.minSpiritBladesRequired)
+                                  ? 'text-amber-300'
+                                  : hpCost > 0
+                                    ? 'text-red-300'
+                                    : 'text-[#9AA4B2]'
                             }`}
                           >
-                            {skillCostText}
-                            {skill.minFlowRequired
-                              ? ` · Req ${skill.minFlowRequired} Flow`
-                              : skill.minSpiritBladesRequired
-                                ? ` · Req ${skill.minSpiritBladesRequired} Blades`
-                                : skill.wardDamageAbsorbPct
-                                  ? skill.channeledWardTurns
-                                    ? ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.channeledWardTurns}T Ch)`
-                                    : ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.wardDurationTurns ?? 2}T)`
-                                  : ` · ${elVis.shortLabel} (${skillInfo.basis})`}
-                            {skill.ignoresStunResistance ? ' · Ignores Stun Res' : ''}
+                            {isDruidAspectSkill ? (
+                              <>
+                                {skillCostText} · Primal Aspect Surge (+25% DMG · RES Ward)
+                              </>
+                            ) : (
+                              <>
+                                {skillCostText}
+                                {skill.minFlowRequired
+                                  ? ` · Req ${skill.minFlowRequired} Flow`
+                                  : skill.minSpiritBladesRequired
+                                    ? ` · Req ${skill.minSpiritBladesRequired} Blades`
+                                    : skill.wardDamageAbsorbPct
+                                      ? skill.channeledWardTurns
+                                        ? ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.channeledWardTurns}T Ch) · ${skillInfo.scalingShortTag}`
+                                        : ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.wardDurationTurns ?? 2}T) · ${skillInfo.scalingShortTag}`
+                                      : ` · ${skillInfo.subtype} · ${skillInfo.scalingShortTag}`}
+                                {skillInfo.linkedStatusDisplay ? ` · ${skillInfo.linkedStatusDisplay}` : ''}
+                                {skill.ignoresStunResistance ? ' · Ignores Stun Res' : ''}
+                              </>
+                            )}
                           </span>
                         </div>
                       </button>

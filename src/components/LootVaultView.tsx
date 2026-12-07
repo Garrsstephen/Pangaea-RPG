@@ -12,6 +12,7 @@ import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
 import {
   EQUIPMENT_LOOT_POOL,
   EQUIPMENT_SLOTS,
+  MYTHIC_HYBRID_DAMAGE_CAP_PCT,
   RARITY_ORDER,
   canEquipTemplateInSlot,
   canPairOffHandWithWeapon,
@@ -22,8 +23,10 @@ import {
   getDualWieldStatInfo,
   getEquippedSlotItems,
   getItemEquipBlockReason,
+  getItemWeaponStatPolicy,
   getLootRarityDisplay,
   getWeaponHandedness,
+  getWeaponSubtypeLabel,
   isBowWeapon,
   isCrossbowWeapon,
   isHeroUnarmed,
@@ -619,7 +622,7 @@ export function LootVaultView({
                       <span className="uppercase tracking-wider text-[#9AA4B2] font-semibold truncate">
                         {slot}
                         {equipped && equipped.template.slot === 'Weapon'
-                          ? ` · ${getWeaponHandedness(equipped.template) === 'two_handed' ? '2H' : '1H'}`
+                          ? ` · ${getWeaponSubtypeLabel(equipped.template)}`
                           : equippedArmourProfile
                             ? ` · ${equippedArmourProfile.sizeLabel}`
                             : ''}
@@ -1103,13 +1106,17 @@ export function LootVaultView({
                             : null;
                   const topDelta = keyDeltas[0];
 
+                  const weaponStatPolicy = getItemWeaponStatPolicy(tpl);
                   const descriptorParts = [
                     `${style.label} (${scaled.rollPct}%)`,
                     isWeapon
-                      ? `${isTwoHander ? '2H' : '1H'} Weapon`
+                      ? getWeaponSubtypeLabel(tpl)
                       : armourProfile
                         ? `${armourProfile.slotLabel} · ${armourProfile.sizeLabel}`
                         : tpl.slot,
+                    weaponStatPolicy?.isHybridCapped
+                      ? `Hybrid ${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% Cap`
+                      : null,
                     quickPrimaryStat,
                     topDelta ? `${topDelta.v > 0 ? '▲' : '▼'} ${topDelta.k} ${topDelta.v > 0 ? `+${topDelta.v}` : topDelta.v}${topDelta.suf ?? ''}` : null,
                   ].filter(Boolean);
@@ -1654,6 +1661,8 @@ export function LootVaultView({
         const isTwoHander = isTwoHandedWeapon(tpl);
         const isOneHandWeapon = isWeapon && !isTwoHander && !isBowWeapon(tpl);
         const modalArmourProfile = getArmourPieceProfile(tpl);
+        const modalWeaponPolicy = getItemWeaponStatPolicy(tpl);
+        const modalSubtypeLabel = isWeapon ? getWeaponSubtypeLabel(tpl) : tpl.slot;
         const canEquipClass = isItemUsableByClass(tpl, hero.archetype, effectiveAscId);
         const classLabel = formatClassRestriction(tpl);
         const socketedRune =
@@ -1689,7 +1698,7 @@ export function LootVaultView({
                     <p className={`text-xs font-mono ${style.textClass}`}>
                       {style.label} ({scaled.rollPct}%) ·{' '}
                       {isWeapon
-                        ? `${isTwoHander ? '2H' : '1H'} Weapon`
+                        ? modalSubtypeLabel
                         : modalArmourProfile
                           ? `${modalArmourProfile.slotLabel} · ${modalArmourProfile.sizeLabel}`
                           : tpl.slot}{' '}
@@ -1802,6 +1811,17 @@ export function LootVaultView({
                     </div>
                   );
                 })()}
+                {modalWeaponPolicy && (
+                  <p
+                    className={`text-[11px] font-mono pt-1.5 border-t border-white/10 leading-relaxed ${
+                      modalWeaponPolicy.isHybridCapped ? 'text-amber-300' : 'text-[#7DD3FC]'
+                    }`}
+                  >
+                    {modalWeaponPolicy.isHybridCapped
+                      ? `Hybrid Cap (${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% Max): Combined Attack & Magic each capped at ${MYTHIC_HYBRID_DAMAGE_CAP_PCT}% per item (Base ATK ${modalWeaponPolicy.rawAtkBeforeCap} → ${modalWeaponPolicy.cappedAtk} · Base MAG ${modalWeaponPolicy.rawMagBeforeCap} → ${modalWeaponPolicy.cappedMag}).`
+                      : `${modalWeaponPolicy.subtypeLabel} Stat Isolation: ${modalWeaponPolicy.ruleSummary}`}
+                  </p>
+                )}
                 {socketedRune && (
                   <p className="text-xs font-mono text-[#7DD3FC] pt-1 border-t border-white/10">
                     Socketed Rune: {socketedRune.name} ({socketedRune.effectSummary})

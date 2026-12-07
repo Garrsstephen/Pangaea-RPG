@@ -20,6 +20,9 @@ import { computeHeroTotalStats } from '../data/lootData';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import type { AstralGlyphId, HeroBuildState } from '../types/game';
 import { PixelLockPadlockIcon, PixelStygianRiftIcon } from './PixelUiIcons';
+import { ZodiacConstellationTreeView } from './ZodiacConstellationTreeView';
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+import { computeAvailableZodiacStarPoints } from '../data/zodiacConstellationData';
 
 interface AstralConstellationViewProps {
   hero: HeroBuildState;
@@ -28,6 +31,9 @@ interface AstralConstellationViewProps {
   onSocketAstralGlyph?: (socketNodeId: string, glyphId: AstralGlyphId | null) => void;
   onUpgradeAstralGlyph?: (glyphId: AstralGlyphId) => void;
   onResetConstellationWeb?: () => void;
+  onToggleZodiacStar?: (starId: string) => void;
+  onResetZodiacConstellation?: () => void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 export function AstralConstellationView({
@@ -37,10 +43,15 @@ export function AstralConstellationView({
   onSocketAstralGlyph,
   onUpgradeAstralGlyph,
   onResetConstellationWeb,
+  onToggleZodiacStar,
+  onResetZodiacConstellation,
+  onOpenEncyclopaedia,
 }: AstralConstellationViewProps) {
+  const [constellationMode, setConstellationMode] = useState<'zodiac' | 'astral'>('zodiac');
   const [selectedNodeId, setSelectedNodeId] = useState<string>('core_origin');
   const [inspectorTab, setInspectorTab] = useState<'star' | 'glyphs'>('star');
 
+  const zodiacPoints = useMemo(() => computeAvailableZodiacStarPoints(hero), [hero]);
   const isUnlocked = isAstralConstellationUnlocked(hero, forgeEndgame);
   const state = useMemo(
     () => sanitizeAstralConstellationState(hero.astralConstellation),
@@ -77,26 +88,79 @@ export function AstralConstellationView({
   const selectedGlyph = selectedGlyphId ? ASTRAL_GLYPH_BY_ID[selectedGlyphId] : null;
   const selectedAmpMult = bonuses.amplifiedNodeIds[selectedNode.id] ?? 1;
 
+  const modeSwitcher = (
+    <div className="flex flex-wrap items-center gap-2 bg-[#0C101A] border border-white/10 rounded-2xl p-1.5">
+      <button
+        type="button"
+        onClick={() => setConstellationMode('zodiac')}
+        className={`flex-1 min-w-[160px] min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+          constellationMode === 'zodiac'
+            ? 'bg-[#1D2436] border border-[#D4A24C]/70 text-[#FDE68A]'
+            : 'text-[#9AA4B2] hover:text-white hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+        <span className="truncate">Zodiac Constellation Tree (12 Signs)</span>
+        {zodiacPoints.available > 0 && (
+          <span className="px-1.5 py-0.5 rounded bg-[#D4A24C]/25 border border-[#D4A24C]/60 text-[10px] font-mono text-[#FDE68A] tabular-nums shrink-0">
+            {zodiacPoints.available} Pt
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={() => setConstellationMode('astral')}
+        className={`flex-1 min-w-[160px] min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+          constellationMode === 'astral'
+            ? 'bg-[#1E1630] border border-purple-400/70 text-purple-100'
+            : 'text-[#9AA4B2] hover:text-white hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
+        <span className="truncate">Astral Keystones Web (Tier 10)</span>
+        {!isUnlocked && <PixelLockPadlockIcon className="w-3.5 h-3.5 text-purple-300 shrink-0" />}
+      </button>
+    </div>
+  );
+
+  if (constellationMode === 'zodiac') {
+    return (
+      <div className="space-y-4">
+        {modeSwitcher}
+        <ZodiacConstellationTreeView
+          hero={hero}
+          onToggleZodiacStar={onToggleZodiacStar}
+          onResetZodiacConstellation={onResetZodiacConstellation}
+          onOpenEncyclopaedia={onOpenEncyclopaedia}
+        />
+      </div>
+    );
+  }
+
   if (!isUnlocked) {
     return (
-      <div className="bg-[#141822] border border-white/10 rounded-2xl p-6 text-center space-y-3">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-[#0D1017] border border-purple-400/40 flex items-center justify-center">
-          <PixelLockPadlockIcon className="w-7 h-7 text-purple-300" />
+      <div className="space-y-4">
+        {modeSwitcher}
+        <div className="bg-[#141822] border border-white/10 rounded-2xl p-6 text-center space-y-3">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#0D1017] border border-purple-400/40 flex items-center justify-center">
+            <PixelLockPadlockIcon className="w-7 h-7 text-purple-300" />
+          </div>
+          <h3 className="text-lg font-display font-bold text-[#F6E2B3]">
+            Tier 10 Astral Constellation Web Sealed
+          </h3>
+          <p className="text-xs text-[#9AA4B2] max-w-md mx-auto leading-relaxed">
+            Reach <strong className="text-amber-300">Tier 10</strong> to attune the
+            Astral Constellation Web, socket Astral Glyphs earned from Stygian Soul-Rifts, and bend the
+            rules of combat with Endgame Keystones.
+          </p>
         </div>
-        <h3 className="text-lg font-display font-bold text-[#F6E2B3]">
-          Tier 10 Astral Constellation Web Sealed
-        </h3>
-        <p className="text-xs text-[#9AA4B2] max-w-md mx-auto leading-relaxed">
-          Reach <strong className="text-amber-300">Tier 10</strong> to attune the
-          Astral Constellation Web, socket Astral Glyphs earned from Stygian Soul-Rifts, and bend the
-          rules of combat with Endgame Keystones.
-        </p>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {modeSwitcher}
       {/* Header Summary Bar */}
       <div className="bg-[#141822] border border-purple-400/35 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">

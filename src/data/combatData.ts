@@ -12,6 +12,38 @@ import { EXPANDED_ENEMY_TEMPLATES } from './expandedBestiary';
 import { EnemyHabitat } from '../types/game';
 import type { SpriteKey } from '../utils/pixelSprites';
 
+export type MitigationDomain = 'defense' | 'resistance';
+
+/**
+ * Canonical defensive mitigation split:
+ * - DEFENSE (DEF): Physical, Bleed, and Poison
+ * - RESISTANCE (RES): Magic, Elemental (Fire, Water, Storm, Earth, Wind), Astral, and Curse / Hex
+ */
+export function getElementMitigationDomain(element?: ElementType | null): MitigationDomain {
+  return element === 'physical' || !element ? 'defense' : 'resistance';
+}
+
+export function getStatusMitigationDomain(statusId: StatusEffectId): MitigationDomain {
+  switch (statusId) {
+    case 'bleeding':
+    case 'maimed':
+    case 'venom':
+      return 'defense';
+    case 'burning':
+    case 'cursed':
+    case 'suspended':
+    case 'drenched':
+    case 'oiled':
+    case 'stunned':
+    case 'slowed':
+    case 'blind':
+    case 'armor_break':
+    case 'shielded':
+    default:
+      return 'resistance';
+  }
+}
+
 export function getRegionalFaction(biome: BiomeId): FactionId {
   switch (biome) {
     case 'uk':
@@ -5171,6 +5203,21 @@ export function computeStatusElementDamageModifier(
     notes.push('+18% vs Stunned');
   }
 
+  if (targetStatuses.includes('suspended')) {
+    const suspAdd =
+      attackElement === 'astral' ||
+      attackElement === 'fire' ||
+      attackElement === 'storm' ||
+      attackElement === 'curse' ||
+      attackElement === 'water' ||
+      attackElement === 'wind' ||
+      attackElement === 'blood'
+        ? 15
+        : 8;
+    bonusPct += suspAdd;
+    notes.push(`+${suspAdd}% vs Suspended`);
+  }
+
   const clampedBonusPct = Math.max(-35, Math.min(65, bonusPct));
   return { multiplier: 1 + clampedBonusPct / 100, notes };
 }
@@ -5225,6 +5272,9 @@ export interface ActiveStatusEffect {
 export interface StatusEffectMeta {
   id: StatusEffectId;
   label: string;
+  sourceTypeLabel?: string;
+  taxonomyCategory: 'magic_spell' | 'physical_skill';
+  scalingStatLabel: string;
   defaultDuration: number;
   isDot: boolean;
   isControl: boolean;
@@ -5237,56 +5287,87 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
   bleeding: {
     id: 'bleeding',
     label: 'Bleed',
+    sourceTypeLabel: 'Stab',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Physical Damage (ATK)',
     defaultDuration: 3,
     isDot: true,
     isControl: false,
     colorHex: '#EF4444',
     badgeClass: 'bg-[#EF4444]/15 border-[#EF4444]/45 text-[#FCA5A5]',
-    shortRule: 'Hemorrhage DoT each turn; +15% Physical & +12% Storm DMG taken. Primes Miasmic Rupture & Galvanic Hemorrhage.',
+    shortRule: 'Bleed (Stab) DoT scaling with Physical Damage (ATK); +15% Physical & +12% Storm DMG taken. Primes Miasmic Rupture & Galvanic Hemorrhage.',
   },
   maimed: {
     id: 'maimed',
     label: 'Maimed',
+    sourceTypeLabel: 'Slash',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Physical Damage (ATK)',
     defaultDuration: 99,
     isDot: true,
     isControl: false,
     colorHex: '#DC2626',
     badgeClass: 'bg-[#991B1B]/25 border-[#EF4444]/65 text-[#FECACA]',
-    shortRule: 'Deep arterial laceration DoT; +22% Physical & +10% All DMG taken until purged with a Cleansing Potion.',
+    shortRule: 'Maimed (Slash) arterial DoT scaling with Physical Damage (ATK); +22% Physical & +10% All DMG taken until purged.',
   },
   burning: {
     id: 'burning',
     label: 'Burn',
+    sourceTypeLabel: 'Fire',
+    taxonomyCategory: 'magic_spell',
+    scalingStatLabel: 'Magic Damage (MAG)',
     defaultDuration: 3,
     isDot: true,
     isControl: false,
     colorHex: '#F59E0B',
     badgeClass: 'bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FCD34D]',
-    shortRule: 'Thermal DoT each turn (-40% while Drenched; +25% while Oiled). Primes Thermal Steam-Burst with Water.',
+    shortRule: 'Burn (Fire) thermal DoT scaling with Magic Damage (MAG) (-40% while Drenched; +25% while Oiled). Primes Thermal Steam-Burst.',
   },
   venom: {
     id: 'venom',
     label: 'Venom',
+    sourceTypeLabel: 'Poison',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Physical Damage (ATK)',
     defaultDuration: 3,
     isDot: true,
     isControl: false,
     colorHex: '#10B981',
     badgeClass: 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]',
-    shortRule: 'Toxin DoT (+20% per active affliction). Primes Blightfire (Fire) & Plague Anathema (Curse).',
+    shortRule: 'Venom (Poison) toxin DoT scaling with Physical Damage (ATK) (+20% per active affliction). Primes Blightfire & Plague Anathema.',
   },
   stunned: {
     id: 'stunned',
     label: 'Stun',
+    sourceTypeLabel: 'Crush',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Control (Crush)',
     defaultDuration: 1,
     isDot: false,
     isControl: true,
     colorHex: '#FBBF24',
     badgeClass: 'bg-[#FBBF24]/20 border-[#FBBF24]/60 text-[#FDE68A]',
-    shortRule: 'Skips next turn, prevents dodging, +20% all DMG taken. Primes Thunderous Shatter (Physical).',
+    shortRule: 'Stun (Crush): Skips next turn, prevents dodging, +20% all DMG taken. Primes Thunderous Shatter.',
+  },
+  suspended: {
+    id: 'suspended',
+    label: 'Suspend',
+    sourceTypeLabel: 'Astral',
+    taxonomyCategory: 'magic_spell',
+    scalingStatLabel: 'Control (Astral)',
+    defaultDuration: 1,
+    isDot: false,
+    isControl: true,
+    colorHex: '#C084FC',
+    badgeClass: 'bg-[#A855F7]/20 border-[#C084FC]/60 text-[#F3E8FF]',
+    shortRule: 'Suspend (Astral): Lifts target in astral stasis—skips next turn, prevents dodging, and inflicts +15% Magic/Astral DMG taken.',
   },
   slowed: {
     id: 'slowed',
     label: 'Slow',
+    sourceTypeLabel: 'Water',
+    taxonomyCategory: 'magic_spell',
+    scalingStatLabel: 'Control',
     defaultDuration: 3,
     isDot: false,
     isControl: true,
@@ -5297,46 +5378,61 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
   drenched: {
     id: 'drenched',
     label: 'Drenched',
+    sourceTypeLabel: 'Water',
+    taxonomyCategory: 'magic_spell',
+    scalingStatLabel: 'Elemental Primer',
     defaultDuration: 3,
     isDot: false,
     isControl: false,
     colorHex: '#0EA5E9',
     badgeClass: 'bg-[#0EA5E9]/15 border-[#0EA5E9]/45 text-[#BAE6FD]',
-    shortRule: '-15% SPD · +30% Storm DMG taken · -28% Fire DMG & -40% Burn DoT. Primes Deluge Surge & Mudslide Entombment.',
+    shortRule: 'Drenched (Water): -15% SPD · +30% Storm DMG taken · -28% Fire DMG & -40% Burn DoT. Primes Deluge Surge & Mudslide Entombment.',
   },
   oiled: {
     id: 'oiled',
     label: 'Oiled',
+    sourceTypeLabel: undefined,
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Physical Primer',
     defaultDuration: 3,
     isDot: false,
     isControl: false,
     colorHex: '#D97706',
     badgeClass: 'bg-[#D97706]/15 border-[#D97706]/45 text-[#FDBA74]',
-    shortRule: '+28% Fire DMG & +25% Burn DoT taken. Primes Aegean Pitch Detonation (2.0× Fire).',
+    shortRule: 'Oiled (Physical Primer): +28% Fire DMG & +25% Burn DoT taken. Primes Aegean Pitch Detonation (2.0× Fire).',
   },
   cursed: {
     id: 'cursed',
     label: 'Cursed',
+    sourceTypeLabel: 'Hex',
+    taxonomyCategory: 'magic_spell',
+    scalingStatLabel: 'Hex Affliction',
     defaultDuration: 3,
     isDot: false,
     isControl: false,
     colorHex: '#A78BFA',
     badgeClass: 'bg-[#A78BFA]/15 border-[#A78BFA]/45 text-[#DDD6FE]',
-    shortRule: '-12% outgoing offense · +15% Astral/Curse DMG taken. Primes Judgment of Ash & Stygian Eclipse.',
+    shortRule: 'Cursed (Hex): -12% outgoing offense · +15% Astral/Hex DMG taken. Primes Judgment of Ash & Stygian Eclipse.',
   },
   shielded: {
     id: 'shielded',
     label: 'Shielded',
+    sourceTypeLabel: 'Shielded',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Defense (DEF)',
     defaultDuration: 2,
     isDot: false,
     isControl: false,
     colorHex: '#4BA3C7',
     badgeClass: 'bg-[#4BA3C7]/15 border-[#4BA3C7]/45 text-[#BAE6FD]',
-    shortRule: '-45% incoming hit damage and halves DoT attrition.',
+    shortRule: 'Shielded (Physical Support): -45% incoming hit damage and halves DoT attrition.',
   },
   blind: {
     id: 'blind',
     label: 'Blind',
+    sourceTypeLabel: 'Poison',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Control',
     defaultDuration: 2,
     isDot: false,
     isControl: true,
@@ -5347,6 +5443,9 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
   armor_break: {
     id: 'armor_break',
     label: 'Armor Break',
+    sourceTypeLabel: 'Crush',
+    taxonomyCategory: 'physical_skill',
+    scalingStatLabel: 'Debuff (Crush)',
     defaultDuration: 3,
     isDot: false,
     isControl: false,
@@ -5356,27 +5455,37 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
   },
 };
 
+/** Authoritative Combat Rule: Periodic Damage-over-Time (DoT) ticks can NEVER critically hit. */
+export const DOT_CAN_CRIT = false as const;
+
 export function computeStatusDotDamage(
   statusId: StatusEffectId,
   casterLevel: number,
   targetMaxHp: number,
   activeStatusCount: number,
-  isTargetHero = false
+  isTargetHero = false,
+  casterStats?: { atk?: number; mag?: number }
 ): number {
   const lvl = Math.max(1, casterLevel);
   const tierFactor = 1 + Math.floor(lvl / 30) * 0.1;
   const hpShareCap = 16 + lvl * 4.2;
+  const casterAtk = Math.max(0, casterStats?.atk ?? 0);
+  const casterMag = Math.max(0, casterStats?.mag ?? 0);
 
   let raw = 0;
   if (statusId === 'bleeding') {
-    raw = (12 + lvl * 2.15) * tierFactor + Math.min(targetMaxHp * 0.025, hpShareCap);
+    // Bleed (Stab) scales with Physical Damage (ATK)
+    raw = (12 + lvl * 2.15) * tierFactor + casterAtk * 0.16 + Math.min(targetMaxHp * 0.025, hpShareCap);
   } else if (statusId === 'maimed') {
-    raw = (15 + lvl * 2.4) * tierFactor + Math.min(targetMaxHp * 0.032, hpShareCap * 1.2);
+    // Maimed (Slash) scales with Physical Damage (ATK)
+    raw = (15 + lvl * 2.4) * tierFactor + casterAtk * 0.18 + Math.min(targetMaxHp * 0.032, hpShareCap * 1.2);
   } else if (statusId === 'burning') {
-    raw = (14 + lvl * 2.35) * tierFactor + Math.min(targetMaxHp * 0.03, hpShareCap * 1.15);
+    // Burn (Fire) scales with Magic Damage (MAG)
+    raw = (14 + lvl * 2.35) * tierFactor + casterMag * 0.18 + Math.min(targetMaxHp * 0.03, hpShareCap * 1.15);
   } else if (statusId === 'venom') {
+    // Venom (Poison) scales with Physical Damage (ATK)
     const stackMult = 1 + Math.max(0, activeStatusCount - 1) * 0.2;
-    raw = (10 + lvl * 1.95) * stackMult + Math.min(targetMaxHp * 0.026, hpShareCap);
+    raw = (10 + lvl * 1.95 + casterAtk * 0.14) * stackMult + Math.min(targetMaxHp * 0.026, hpShareCap);
   }
 
   if (raw <= 0) return 0;
@@ -6070,23 +6179,15 @@ function makeStatModifierEntry(
   const typicalRange =
     stat === 'crit'
       ? isUp
-        ? '+14% to +20% Crit'
-        : '-15% to -20% Crit'
-      : stat === 'all'
-      ? isUp
-        ? '+16% to +22% All Stats'
-        : '-16% to -22% All Stats'
-      : isPerm
-      ? isUp
-        ? '+14% to +24%'
-        : '-16% to -26%'
+        ? '1 Up (+15%) · 2 Up (+30%) · 3 Up (+50%)'
+        : '1 Down (-10%) · 2 Down (-20%) · 3 Down (-35%)'
       : isUp
-      ? '+20% to +35%'
-      : '-20% to -35%';
+      ? '1 Up (+15% / ×1.15) · 2 Up (+30% / ×1.30) · 3 Up (+50% / ×1.50)'
+      : '1 Down (-10% / ×1.10 taken) · 2 Down (-20% / ×1.20 taken) · 3 Down (-35% / ×1.35 taken)';
 
   const stackingRule = isPerm
-    ? `Persists for the entire battle (∞). Stacks additively with ${isUp ? 'Temporary Buffs' : 'Temporary Debuffs'} of the same stat; recasting upgrades potency.`
-    : `Lasts 3 turns (ticks down at turn end). Stacks additively with ${isUp ? 'Permanent Buffs' : 'Permanent Debuffs'} of the same stat; recasting refreshes duration.`;
+    ? `Persists for the entire battle (∞). Multiplies cleanly with ${isUp ? 'Temporary Buffs (1/2/3 Up)' : 'Temporary Debuffs (1/2/3 Down)'} in the Damage Order of Operations; recasting upgrades tier.`
+    : `Lasts 3 turns (ticks down at turn end). Multiplies cleanly with ${isUp ? 'Permanent Buffs (1/2/3 Up)' : 'Permanent Debuffs (1/2/3 Down)'} in the Damage Order of Operations; recasting refreshes duration.`;
 
   const cleanseRule = isUp
     ? isPerm
@@ -6099,27 +6200,27 @@ function makeStatModifierEntry(
   const statMechanics =
     stat === 'atk'
       ? isUp
-        ? 'Increases physical attack, Warrior/Rogue skill damage, and martial Strike output.'
-        : 'Reduces physical attack and Warrior/Rogue martial strike damage.'
+        ? 'Multiplies physical attack and Warrior/Rogue/Monk/Sword-Dancer martial output (1 Up ×1.15, 2 Up ×1.30, 3 Up ×1.50).'
+        : 'Reduces physical attack and martial strike output (1 Down -10%, 2 Down -20%, 3 Down -35%).'
       : stat === 'mag'
       ? isUp
-        ? 'Increases spell damage, elemental skill scaling, and Mage astral Strike output.'
-        : 'Reduces spell damage and elemental magic output.'
+        ? 'Multiplies spell damage and elemental/astral magic output (1 Up ×1.15, 2 Up ×1.30, 3 Up ×1.50).'
+        : 'Reduces spell damage and elemental magic output (1 Down -10%, 2 Down -20%, 3 Down -35%).'
       : stat === 'def'
       ? isUp
-        ? 'Increases incoming damage mitigation across physical and elemental hits.'
-        : 'Pierces armor defense, causing the target to take substantially heavier damage from every hit.'
+        ? 'Increases Defense (DEF) for Physical, Bleed, and Poison mitigation (total mitigation capped at 65%; Ward absorbs up to 100%).'
+        : 'Amplifies damage taken by the debuffed target multiplicatively (1 Down ×1.10, 2 Down ×1.20, 3 Down ×1.35) and weakens DEF.'
       : stat === 'spd'
       ? isUp
         ? 'Accelerates Turn Initiative order, letting the buffed unit act sooner and more frequently.'
         : 'Delays Turn Initiative order in the timeline queue, granting the opposing side extra turns.'
       : stat === 'crit'
       ? isUp
-        ? 'Adds flat percentage points to Critical Hit chance (1.5×–1.55× strike multiplier).'
-        : 'Suppresses Critical Hit chance by flat percentage points, blunting burst spikes.'
+        ? 'Adds normalized tier bonus to Critical Hit chance (+15% / +30% / +50% Crit).'
+        : 'Suppresses Critical Hit chance (-10% / -20% / -35% Crit), blunting burst spikes.'
       : isUp
-      ? 'Simultaneously empowers ATK, MAG, DEF, SPD (by full %) and CRIT (half-scaled flat bonus) for total battlefield supremacy.'
-      : 'Simultaneously degrades ATK, MAG, DEF, SPD (by full %) and CRIT (half-scaled flat penalty) across the entire fight.';
+      ? 'Simultaneously empowers ATK, MAG, DEF, SPD (1/2/3 Up: ×1.15 / ×1.30 / ×1.50) and CRIT across the battlefield.'
+      : 'Simultaneously weakens ATK, MAG, DEF, SPD and amplifies damage taken (1/2/3 Down: ×1.10 / ×1.20 / ×1.35).';
 
   const description = `${statMechanics} ${isPerm ? 'Locks in permanently (∞) for the rest of the encounter.' : 'Provides a high-potency 3-turn spike.'}`;
 
@@ -6156,6 +6257,74 @@ function makeStatModifierEntry(
   };
 }
 
+// =====================================================================
+// AUTHORITATIVE DAMAGE & MITIGATION HIERARCHY CONSTANTS & TIER TABLES
+// =====================================================================
+
+export type ModifierTierLevel = 1 | 2 | 3;
+
+export interface ModifierTierDefinition {
+  tier: ModifierTierLevel;
+  pct: number;
+  multiplier: number;
+  label: string;
+}
+
+/** Default player proficiency multiplier: +25% (×1.25) before weapon/lineage/mastery proficiency bonuses. */
+export const DEFAULT_PLAYER_PROFICIENCY_PCT = 25;
+
+/** Hard ceiling for combined Defense / Resistance / Passive / Guard damage mitigation (65%). */
+export const MAX_DAMAGE_MITIGATION_PCT = 65;
+
+/** Ward skills bypass the 65% mitigation cap and can absorb up to 100% of incoming damage depending on the skill. */
+export const MAX_WARD_SKILL_ABSORB_PCT = 100;
+
+/** Canonical Player Buff Tiers (Step 4 of Outgoing Damage Pipeline). */
+export const BUFF_TIER_TABLE: Record<ModifierTierLevel, ModifierTierDefinition> = {
+  1: { tier: 1, pct: 15, multiplier: 1.15, label: '1 Up' },
+  2: { tier: 2, pct: 30, multiplier: 1.3, label: '2 Up' },
+  3: { tier: 3, pct: 50, multiplier: 1.5, label: '3 Up' },
+};
+
+/** Canonical Target Debuff Tiers (Step 5 of Outgoing Damage Pipeline). */
+export const DEBUFF_TIER_TABLE: Record<ModifierTierLevel, ModifierTierDefinition> = {
+  1: { tier: 1, pct: 10, multiplier: 1.1, label: '1 Down' },
+  2: { tier: 2, pct: 20, multiplier: 1.2, label: '2 Down' },
+  3: { tier: 3, pct: 35, multiplier: 1.35, label: '3 Down' },
+};
+
+export function getBuffTierFromPct(rawPct: number): ModifierTierDefinition {
+  const abs = Math.abs(Math.round(rawPct));
+  if (abs >= 36) return BUFF_TIER_TABLE[3];
+  if (abs >= 23) return BUFF_TIER_TABLE[2];
+  return BUFF_TIER_TABLE[1];
+}
+
+export function getDebuffTierFromPct(rawPct: number): ModifierTierDefinition {
+  const abs = Math.abs(Math.round(rawPct));
+  if (abs >= 30) return DEBUFF_TIER_TABLE[3];
+  if (abs >= 19) return DEBUFF_TIER_TABLE[2];
+  return DEBUFF_TIER_TABLE[1];
+}
+
+export function normalizeStatModifierPct(
+  direction: 'up' | 'down',
+  rawPct: number,
+  options?: { preserveSmallUtilityPct?: boolean }
+): number {
+  const abs = Math.abs(Math.round(rawPct));
+  if (abs <= 0) return 0;
+  if (options?.preserveSmallUtilityPct && abs <= 8) return abs;
+  return direction === 'up' ? getBuffTierFromPct(abs).pct : getDebuffTierFromPct(abs).pct;
+}
+
+export function getModifierTierDefinition(
+  direction: 'up' | 'down',
+  rawPct: number
+): ModifierTierDefinition {
+  return direction === 'up' ? getBuffTierFromPct(rawPct) : getDebuffTierFromPct(rawPct);
+}
+
 const STAT_KEYS_WITH_ALL: (CombatStatKey | 'all')[] = ['atk', 'mag', 'def', 'spd', 'crit', 'all'];
 const DIRECTIONS: ('up' | 'down')[] = ['up', 'down'];
 const DURATION_TYPES: ModifierDurationType[] = ['temp', 'permanent'];
@@ -6175,6 +6344,7 @@ export function upsertStatModifier(
   list: ActiveStatModifier[],
   spec: StatModifierSpec
 ): ActiveStatModifier[] {
+  const normalizedPct = normalizeStatModifierPct(spec.direction, spec.pct);
   const catalogEntry = STAT_MODIFIER_CATALOG[spec.id];
   const shortLabel = STAT_SHORT_LABELS[spec.stat];
   const label = catalogEntry?.title ?? `${spec.durationType === 'permanent' ? 'Perm' : 'Temp'} ${shortLabel} ${spec.direction === 'up' ? 'Up' : 'Down'}`;
@@ -6191,7 +6361,7 @@ export function upsertStatModifier(
         stat: spec.stat,
         direction: spec.direction,
         durationType: spec.durationType,
-        pct: spec.pct,
+        pct: normalizedPct,
         turnsLeft: turns,
       },
     ];
@@ -6201,7 +6371,7 @@ export function upsertStatModifier(
   const existing = next[idx];
   next[idx] = {
     ...existing,
-    pct: Math.max(existing.pct, spec.pct),
+    pct: Math.max(normalizeStatModifierPct(existing.direction, existing.pct), normalizedPct),
     turnsLeft: spec.durationType === 'permanent' ? 999 : Math.max(existing.turnsLeft, turns),
   };
   return next;
@@ -6244,47 +6414,502 @@ export function computeModifiedCombatStats(
   base: { atk: number; mag: number; def: number; spd: number; crit: number; res?: number },
   mods: ActiveStatModifier[]
 ): ModifiedCombatStats {
-  const deltasPct: Record<CombatStatKey, number> = {
-    atk: 0,
-    mag: 0,
-    def: 0,
-    spd: 0,
-    crit: 0,
+  const mults: Record<Exclude<CombatStatKey, 'crit'>, number> = {
+    atk: 1,
+    mag: 1,
+    def: 1,
+    spd: 1,
+  };
+  let critDelta = 0;
+
+  const applyToKey = (
+    key: Exclude<CombatStatKey, 'crit'>,
+    direction: 'up' | 'down',
+    pct: number
+  ) => {
+    const factor = direction === 'up' ? 1 + pct / 100 : Math.max(0.5, 1 - pct / 100);
+    mults[key] *= factor;
   };
 
   for (const mod of mods) {
-    const signed = mod.direction === 'up' ? mod.pct : -mod.pct;
+    const isSmallUtility = mod.id.startsWith('secret_') || mod.id.startsWith('summon_aura_');
+    const normPct = normalizeStatModifierPct(mod.direction, mod.pct, {
+      preserveSmallUtilityPct: isSmallUtility,
+    });
+    const signedCrit = mod.direction === 'up' ? normPct : -normPct;
     if (mod.stat === 'all') {
-      deltasPct.atk += signed;
-      deltasPct.mag += signed;
-      deltasPct.def += signed;
-      deltasPct.spd += signed;
-      deltasPct.crit += Math.round(signed * 0.5);
+      applyToKey('atk', mod.direction, normPct);
+      applyToKey('mag', mod.direction, normPct);
+      applyToKey('def', mod.direction, normPct);
+      applyToKey('spd', mod.direction, normPct);
+      critDelta += Math.round(signedCrit * 0.5);
+    } else if (mod.stat === 'crit') {
+      critDelta += signedCrit;
     } else {
-      deltasPct[mod.stat] += signed;
+      applyToKey(mod.stat, mod.direction, normPct);
     }
   }
 
-  const scaleStat = (value: number, delta: number, floorVal = 1) =>
-    Math.max(floorVal, Math.round(value * Math.max(0.35, 1 + delta / 100)));
+  const deltasPct: Record<CombatStatKey, number> = {
+    atk: Math.round((mults.atk - 1) * 100),
+    mag: Math.round((mults.mag - 1) * 100),
+    def: Math.round((mults.def - 1) * 100),
+    spd: Math.round((mults.spd - 1) * 100),
+    crit: critDelta,
+  };
+
+  const scaleStat = (value: number, mult: number, floorVal = 1) =>
+    Math.max(floorVal, Math.round(value * Math.max(0.35, mult)));
 
   return {
-    atk: scaleStat(base.atk, deltasPct.atk, 4),
-    mag: scaleStat(base.mag, deltasPct.mag, 4),
-    def: scaleStat(base.def, deltasPct.def, 2),
-    spd: scaleStat(base.spd, deltasPct.spd, 6),
-    crit: Math.max(2, Math.min(95, Math.round(base.crit + deltasPct.crit))),
-    res: Math.max(0, Math.min(85, Math.round(base.res ?? 0))),
+    atk: scaleStat(base.atk, mults.atk, 4),
+    mag: scaleStat(base.mag, mults.mag, 4),
+    def: scaleStat(base.def, mults.def, 2),
+    spd: scaleStat(base.spd, mults.spd, 6),
+    crit: Math.max(2, Math.min(95, Math.round(base.crit + critDelta))),
+    res: Math.max(0, Math.min(MAX_DAMAGE_MITIGATION_PCT, Math.round(base.res ?? 0))),
     deltasPct,
   };
 }
 
 export function formatStatModifierBadgeText(spec: StatModifierSpec): string {
   const statLabel = STAT_SHORT_LABELS[spec.stat];
+  const tierDef = getModifierTierDefinition(spec.direction, spec.pct);
   const arrow = spec.direction === 'up' ? '▲' : '▼';
   const sign = spec.direction === 'up' ? '+' : '-';
   const dur = spec.durationType === 'permanent' ? '∞' : `${spec.turns ?? 3}T`;
-  return `${arrow} ${statLabel} ${sign}${spec.pct}% · ${dur}`;
+  return `${arrow} ${statLabel} ${tierDef.label} (${sign}${tierDef.pct}%) · ${dur}`;
+}
+
+// =====================================================================
+// AUTHORITATIVE OUTGOING DAMAGE PIPELINE (6-STEP ORDER OF OPERATIONS)
+// =====================================================================
+
+export interface ResolvedModifierMultiplier {
+  multiplier: number;
+  activeLabels: string[];
+  summaryText: string;
+}
+
+/**
+ * Step 4: Multiplicative Player Buffs (1 Up ×1.15, 2 Up ×1.30, 3 Up ×1.50).
+ * Also reflects any offensive debuffs on the player cleanly (1/2/3 Down: -10% / -20% / -35%).
+ */
+export function resolvePlayerBuffMultiplier(
+  heroMods: ActiveStatModifier[],
+  offensiveStatKey: 'atk' | 'mag'
+): ResolvedModifierMultiplier {
+  let multiplier = 1;
+  const activeLabels: string[] = [];
+
+  for (const mod of heroMods) {
+    if (mod.stat !== offensiveStatKey && mod.stat !== 'all') continue;
+    const isSmallUtility = mod.id.startsWith('secret_') || mod.id.startsWith('summon_aura_');
+    if (mod.direction === 'up') {
+      if (isSmallUtility && mod.pct <= 8) {
+        const f = 1 + mod.pct / 100;
+        multiplier *= f;
+        activeLabels.push(`+${mod.pct}%`);
+      } else {
+        const tier = getBuffTierFromPct(mod.pct);
+        multiplier *= tier.multiplier;
+        activeLabels.push(`${tier.label} (×${tier.multiplier.toFixed(2)})`);
+      }
+    } else {
+      const tier = getDebuffTierFromPct(mod.pct);
+      const downFactor = Math.max(0.5, 1 - tier.pct / 100);
+      multiplier *= downFactor;
+      activeLabels.push(`${tier.label} (-${tier.pct}%)`);
+    }
+  }
+
+  return {
+    multiplier: Math.max(0.35, multiplier),
+    activeLabels,
+    summaryText:
+      activeLabels.length > 0
+        ? `${activeLabels.join(' × ')} = ×${multiplier.toFixed(2)}`
+        : '×1.00',
+  };
+}
+
+/**
+ * Step 5: Multiplicative Target Debuffs (1 Down ×1.10, 2 Down ×1.20, 3 Down ×1.35).
+ */
+export function resolveTargetDebuffMultiplier(
+  enemyMods: ActiveStatModifier[],
+  options?: {
+    hasDefShred?: boolean;
+    hasArmorBreak?: boolean;
+  }
+): ResolvedModifierMultiplier {
+  let multiplier = 1;
+  const activeLabels: string[] = [];
+  let hasDefDownMod = false;
+
+  for (const mod of enemyMods) {
+    if (mod.direction !== 'down') continue;
+    if (mod.stat !== 'def' && mod.stat !== 'all') continue;
+    hasDefDownMod = true;
+    const tier = getDebuffTierFromPct(mod.pct);
+    multiplier *= tier.multiplier;
+    activeLabels.push(`${tier.label} (×${tier.multiplier.toFixed(2)})`);
+  }
+
+  // Normalize standalone Armor Break / DEF Shred into canonical Debuff Tiers without double-stacking
+  if (options?.hasArmorBreak && !hasDefDownMod) {
+    const tier = DEBUFF_TIER_TABLE[2]; // 2 Down (+20% damage taken)
+    multiplier *= tier.multiplier;
+    activeLabels.push(`Armor Break ${tier.label} (×${tier.multiplier.toFixed(2)})`);
+  } else if (options?.hasDefShred && !hasDefDownMod) {
+    const tier = DEBUFF_TIER_TABLE[1]; // 1 Down (+10% damage taken)
+    multiplier *= tier.multiplier;
+    activeLabels.push(`DEF Shred ${tier.label} (×${tier.multiplier.toFixed(2)})`);
+  }
+
+  return {
+    multiplier,
+    activeLabels,
+    summaryText:
+      activeLabels.length > 0
+        ? `${activeLabels.join(' × ')} = ×${multiplier.toFixed(2)}`
+        : '×1.00',
+  };
+}
+
+export interface AuthoritativeOutgoingDamageInput {
+  /** Step 1: Unbuffed character base scaling stat (ATK or MAG). */
+  baseStat: number;
+  /** Step 2a: Flat stat bonus from weapons, gear, affixes, runes, pets, lineages, shrines. */
+  flatStatBonus: number;
+  /** Scaling multiplier for the basic strike or skill (e.g. 1.15 basic strike, skill.powerMultiplier). */
+  skillPowerMultiplier: number;
+  /** Step 2b: Extra flat skill damage (HP/Ward scaling, detonation flat values, etc.). */
+  skillFlatDamage?: number;
+  /** Step 3: Additional weapon/lineage/mastery proficiency % added onto DEFAULT_PLAYER_PROFICIENCY_PCT (25%). */
+  bonusProficiencyPct?: number;
+  /** Step 4: Active player modifiers and which offensive stat ('atk' | 'mag') this action scales with. */
+  heroMods: ActiveStatModifier[];
+  offensiveStatKey: 'atk' | 'mag';
+  /** Step 5: Active enemy modifiers & shred/armor_break flags. */
+  enemyMods: ActiveStatModifier[];
+  enemyHasDefShred?: boolean;
+  enemyHasArmorBreak?: boolean;
+  /** Enemy base DEF deduction applied cleanly before Step 6 final multipliers (0 for True Damage). */
+  enemyDefDeduction?: number;
+  /** Step 6: Debuff statuses, conditional passives, gear/ascension additive pool %, plus cap. */
+  statusAndConditionalBonusPct?: number;
+  statusPoolCapPct?: number;
+  /** Step 6: Elemental/Triad weakness, resistance, or immunity multiplier. */
+  elementalMultiplier?: number;
+  isImmune?: boolean;
+  /** Step 6: Weather multiplier. */
+  weatherMultiplier?: number;
+  /** Step 6: Elemental / Mythos Synergy Reaction multiplier. */
+  synergyReactionMultiplier?: number;
+  /** Step 6: Enemy elemental barrier multiplier (e.g. 0.65 or 0.825 when enemy has elem resist). */
+  enemyElemResistMultiplier?: number;
+  /** Step 6: Critical Hit multiplier (1 when non-crit). */
+  critMultiplier?: number;
+  /** Step 6: Level-gap & keystone final scaling (e.g. heroOutgoingMult, Avatar of the Swarm 0.5x). */
+  extraFinalMultiplier?: number;
+  minChipFloor?: number;
+}
+
+export interface AuthoritativeOutgoingDamageResult {
+  finalDamage: number;
+  step1BaseStat: number;
+  step2FlatDamageTotal: number;
+  step3ProficiencyPct: number;
+  step3ProficiencyMult: number;
+  step3Damage: number;
+  step4PlayerBuffMult: number;
+  step4PlayerBuffSummary: string;
+  step4Damage: number;
+  step5TargetDebuffMult: number;
+  step5TargetDebuffSummary: string;
+  step5Damage: number;
+  step6StatusPoolMult: number;
+  step6FinalMultiplier: number;
+  compactPipelineText: string;
+}
+
+/**
+ * Authoritative 6-Step Outgoing Damage Pipeline:
+ * 1. Base Stat (ATK or MAG)
+ * 2. + Flat Damage (gear, affixes, runes, pets, skill flat values)
+ * 3. × Proficiency (default 25% = ×1.25 + bonus proficiency %)
+ * 4. × Player Buffs (1 Up ×1.15, 2 Up ×1.30, 3 Up ×1.50)
+ * 5. × Target Debuffs (1 Down ×1.10, 2 Down ×1.20, 3 Down ×1.35)
+ * 6. × Debuff Statuses, Element/Triad/Weakness, Synergy & Crit Multipliers
+ */
+export function computeAuthoritativeOutgoingDamage(
+  input: AuthoritativeOutgoingDamageInput
+): AuthoritativeOutgoingDamageResult {
+  const minChipFloor = Math.max(1, Math.round(input.minChipFloor ?? 1));
+  const step1BaseStat = Math.max(0, Math.round(input.baseStat));
+  const flatStatBonus = Math.max(0, Math.round(input.flatStatBonus));
+  const skillFlatDamage = Math.max(0, Math.round(input.skillFlatDamage ?? 0));
+  const skillPower = Math.max(0, input.skillPowerMultiplier);
+
+  // Step 1 + Step 2: Base Stat + Flat Damage (scaled cleanly by strike/skill power)
+  const step2Damage = Math.max(0, (step1BaseStat + flatStatBonus) * skillPower + skillFlatDamage);
+
+  // Step 3: Proficiency Multiplier (Default 25% = ×1.25 + bonus proficiency %)
+  const step3ProficiencyPct =
+    DEFAULT_PLAYER_PROFICIENCY_PCT + Math.max(0, Math.round(input.bonusProficiencyPct ?? 0));
+  const step3ProficiencyMult = 1 + step3ProficiencyPct / 100;
+  const step3Damage = step2Damage * step3ProficiencyMult;
+
+  // Step 4: Player Buffs (Multiplicative: 1 Up ×1.15, 2 Up ×1.30, 3 Up ×1.50)
+  const playerBuff = resolvePlayerBuffMultiplier(input.heroMods, input.offensiveStatKey);
+  const step4Damage = step3Damage * playerBuff.multiplier;
+
+  // Step 5: Target Debuffs (Multiplicative: 1 Down ×1.10, 2 Down ×1.20, 3 Down ×1.35)
+  const targetDebuff = resolveTargetDebuffMultiplier(input.enemyMods, {
+    hasDefShred: input.enemyHasDefShred,
+    hasArmorBreak: input.enemyHasArmorBreak,
+  });
+  const step5Damage = step4Damage * targetDebuff.multiplier;
+
+  // Step 6: Enemy DEF Deduction, Debuff Statuses / Conditional Pool, Element/Triad/Weather/Synergy & Crit
+  const defDeduct = Math.max(0, input.enemyDefDeduction ?? 0);
+  const postDefDamage = Math.max(minChipFloor, step5Damage - defDeduct);
+
+  const poolCap = input.statusPoolCapPct ?? 350;
+  const clampedStatusPoolPct = Math.max(-50, Math.min(poolCap, input.statusAndConditionalBonusPct ?? 0));
+  const step6StatusPoolMult = Math.max(0.5, 1 + clampedStatusPoolPct / 100);
+
+  const elMult = input.isImmune ? 0 : Math.max(0, input.elementalMultiplier ?? 1);
+  const weatherMult = Math.max(0.25, input.weatherMultiplier ?? 1);
+  const synergyMult = Math.max(1, input.synergyReactionMultiplier ?? 1);
+  const elemResistMult = Math.max(0.1, input.enemyElemResistMultiplier ?? 1);
+  const critMult = Math.max(1, input.critMultiplier ?? 1);
+  const extraFinalMult = Math.max(0.1, input.extraFinalMultiplier ?? 1);
+
+  const step6FinalMultiplier =
+    step6StatusPoolMult * elMult * weatherMult * synergyMult * elemResistMult * critMult * extraFinalMult;
+
+  const finalDamage = input.isImmune
+    ? 0
+    : Math.max(minChipFloor, Math.round(postDefDamage * step6FinalMultiplier));
+
+  const parts: string[] = [
+    `Base ${step1BaseStat}+Flat ${flatStatBonus}${skillFlatDamage > 0 ? `+${skillFlatDamage}` : ''}`,
+    `Prof ×${step3ProficiencyMult.toFixed(2)}`,
+  ];
+  if (playerBuff.multiplier !== 1) {
+    parts.push(`Buff ×${playerBuff.multiplier.toFixed(2)}`);
+  }
+  if (targetDebuff.multiplier !== 1) {
+    parts.push(`Debuff ×${targetDebuff.multiplier.toFixed(2)}`);
+  }
+  if (critMult > 1) {
+    parts.push(`Crit ×${critMult.toFixed(2)}`);
+  }
+
+  return {
+    finalDamage,
+    step1BaseStat,
+    step2FlatDamageTotal: flatStatBonus + skillFlatDamage,
+    step3ProficiencyPct,
+    step3ProficiencyMult,
+    step3Damage: Math.round(step3Damage),
+    step4PlayerBuffMult: playerBuff.multiplier,
+    step4PlayerBuffSummary: playerBuff.summaryText,
+    step4Damage: Math.round(step4Damage),
+    step5TargetDebuffMult: targetDebuff.multiplier,
+    step5TargetDebuffSummary: targetDebuff.summaryText,
+    step5Damage: Math.round(step5Damage),
+    step6StatusPoolMult,
+    step6FinalMultiplier,
+    compactPipelineText: parts.join(' → '),
+  };
+}
+
+// =====================================================================
+// AUTHORITATIVE INCOMING MITIGATION & WARD PIPELINE (65% CAP / 100% WARD)
+// =====================================================================
+
+export interface AuthoritativeIncomingMitigationInput {
+  rawIncomingDamage: number;
+  element: ElementType;
+  /** Override domain explicitly (e.g. for Bleed/Poison DoTs routed to 'defense'). */
+  mitigationDomain?: MitigationDomain;
+  heroDef: number;
+  heroResPct: number;
+  /** Effective DEF deduction coefficient (converted cleanly into mitigation fraction within the 65% cap). */
+  defEfficiency?: number;
+  defIgnoreFrac?: number;
+  armorFractureStacks?: number;
+  resScaleFactor?: number;
+  /** Passive DR sum (Blood Mage vitality, T7+ Ward DR, Spirit Blades, Mythic/Set DR, etc.) before 65% cap. */
+  passiveDrFrac?: number;
+  /** Active Guard / Blade Shield / Parry Stance DR fraction (also subject to the 65% Damage Mitigation cap). */
+  activeMitigationDrFrac?: number;
+  /** Optional lower cap override (never exceeds MAX_DAMAGE_MITIGATION_PCT = 65%). */
+  maxMitigationCapPct?: number;
+  /** Incoming vulnerability / weather / status / tank-buster multiplier applied to post-mitigation damage. */
+  incomingAmpMultiplier?: number;
+  /** Active Ward Skill absorption % (0–100%). Bypasses the 65% mitigation cap depending on the skill! */
+  wardSkillAbsorbPct?: number;
+  /** Current Hero Ward pool. */
+  currentWard: number;
+  /** Lineage Ward Mitigation Strength multiplier (e.g. Warrior/Mage 1.25×). */
+  wardPotencyMultiplier?: number;
+  /** Rune/Set Ward retention % (increases Ward absorption strength). */
+  wardRetentionPct?: number;
+  /** Enemy Ward-Shred multiplier (e.g. 2.25× on Tank-Busters). */
+  wardShredMult?: number;
+  /** Explicit Mythic / Infernal Enrage / Ultimate damage that pierces directly to HP. */
+  bypassWardHpDmg?: number;
+  /** Minimum post-mitigation floor when not 100%-absorbed by Ward. */
+  minPostMitigationFloor?: number;
+}
+
+export interface AuthoritativeIncomingMitigationResult {
+  domain: MitigationDomain;
+  domainLabel: 'DEF' | 'RES';
+  rawIncomingDamage: number;
+  domainMitPct: number;
+  appliedMitigationPct: number;
+  mitigationCapPct: number;
+  postMitigationDamage: number;
+  wardSkillAbsorbPct: number;
+  wardSkillAbsorbed: number;
+  wardEfficiencyPct: number;
+  wardPoolAbsorbed: number;
+  totalWardAbsorbed: number;
+  wardDepleted: number;
+  nextWard: number;
+  hpDamage: number;
+  compactMitigationText: string;
+}
+
+/**
+ * Authoritative Incoming Damage Mitigation Pipeline:
+ * 1. Domain Routing: Physical / Bleed / Poison -> DEFENSE (DEF); Magic / Elemental / Astral / Curse / Hex -> RESISTANCE (RES).
+ * 2. Damage Mitigation (DEF or RES + Passives + Active Guard/Stances) — STRICTLY HARD-CAPPED AT 65%.
+ * 3. Ward Absorption (Active Ward Skill up to 100% + Ward Pool Mitigation Strength) BEFORE remaining damage spills into HP.
+ */
+export function computeAuthoritativeIncomingMitigation(
+  input: AuthoritativeIncomingMitigationInput
+): AuthoritativeIncomingMitigationResult {
+  const rawDmg = Math.max(0, input.rawIncomingDamage);
+  const domain: MitigationDomain = input.mitigationDomain ?? getElementMitigationDomain(input.element);
+  const domainLabel: 'DEF' | 'RES' = domain === 'defense' ? 'DEF' : 'RES';
+  const fractureStacks = Math.max(0, input.armorFractureStacks ?? 0);
+
+  // Hard ceiling: Damage Mitigation NEVER exceeds 65% (reduced -5% per Armor Fracture stack, floor 25%)
+  const requestedCapPct = Math.min(
+    MAX_DAMAGE_MITIGATION_PCT,
+    Math.max(25, input.maxMitigationCapPct ?? MAX_DAMAGE_MITIGATION_PCT)
+  );
+  const mitigationCapPct = Math.max(25, requestedCapPct - fractureStacks * 5);
+  const mitigationCapFrac = mitigationCapPct / 100;
+
+  // Step 1: Domain-Specific Mitigation (DEF for Physical/Bleed/Poison; RES for Magic/Elemental/Astral/Curse/Hex)
+  let domainMitFrac = 0;
+  if (domain === 'defense' && rawDmg > 0) {
+    const defIgnoreFrac = Math.max(0, Math.min(1, input.defIgnoreFrac ?? 0));
+    const fractureDefLossFrac = Math.min(0.6, fractureStacks * 0.12);
+    const effectiveDef = Math.max(0, input.heroDef * Math.max(0, 1 - defIgnoreFrac - fractureDefLossFrac));
+    const defEff = Math.max(0.1, input.defEfficiency ?? 0.4);
+    const defReductionAmount = effectiveDef * defEff;
+    // Express DEF reduction cleanly as a fraction of incoming raw damage, bounded by the 65% mitigation cap
+    domainMitFrac = Math.min(mitigationCapFrac, defReductionAmount / Math.max(1, rawDmg));
+  } else if (domain === 'resistance' && input.heroResPct > 0) {
+    const resScale = input.resScaleFactor ?? 0.72;
+    const clampedResPct = Math.max(0, Math.min(75, input.heroResPct));
+    domainMitFrac = Math.min(mitigationCapFrac, (clampedResPct * resScale) / 100);
+  }
+
+  // Step 2: Combine Domain Mitigation + Passive DR + Active Guard/Stance DR, HARD-CAPPED AT 65%
+  const passiveDrFrac = Math.max(0, input.passiveDrFrac ?? 0);
+  const activeDrFrac = Math.max(0, input.activeMitigationDrFrac ?? 0);
+  const appliedMitFrac = Math.min(mitigationCapFrac, domainMitFrac + passiveDrFrac + activeDrFrac);
+  const appliedMitigationPct = Math.round(appliedMitFrac * 100);
+  const domainMitPct = Math.round(domainMitFrac * 100);
+
+  const incomingAmp = Math.max(0.1, input.incomingAmpMultiplier ?? 1);
+  const minFloor = Math.max(0, input.minPostMitigationFloor ?? 1);
+  const postMitigationDamage =
+    rawDmg <= 0 ? 0 : Math.max(minFloor, Math.round(rawDmg * (1 - appliedMitFrac) * incomingAmp));
+
+  // Step 3a: Active Ward Skill Absorption (0%–100%, bypasses the 65% mitigation cap!)
+  const wardSkillAbsorbPct = Math.max(
+    0,
+    Math.min(MAX_WARD_SKILL_ABSORB_PCT, Math.round(input.wardSkillAbsorbPct ?? 0))
+  );
+  const wardSkillAbsorbed =
+    postMitigationDamage <= 0
+      ? 0
+      : wardSkillAbsorbPct >= 100
+        ? postMitigationDamage
+        : Math.round(postMitigationDamage * (wardSkillAbsorbPct / 100));
+  const afterWardSkillDmg =
+    wardSkillAbsorbPct >= 100
+      ? 0
+      : Math.max(0, postMitigationDamage - wardSkillAbsorbed);
+
+  // Step 3b: Ward Pool Barrier (with Ward Mitigation Strength before HP spillover)
+  const currentWard = Math.max(0, Math.round(input.currentWard));
+  const wardShredMult = Math.max(1, input.wardShredMult ?? 1);
+  const wardPotency = Math.max(0.75, input.wardPotencyMultiplier ?? 1);
+  const wardRetentionFrac =
+    wardShredMult > 1 ? 0 : Math.min(0.45, Math.max(0, (input.wardRetentionPct ?? 0) / 100));
+  const wardEfficiency =
+    wardShredMult > 1 ? 1 / wardShredMult : wardPotency * (1 + wardRetentionFrac);
+  const wardEfficiencyPct = Math.round(wardEfficiency * 100);
+
+  const bypassWardHpDmg = Math.max(0, Math.min(afterWardSkillDmg, Math.round(input.bypassWardHpDmg ?? 0)));
+  const wardTargetDmg = Math.max(0, afterWardSkillDmg - bypassWardHpDmg);
+  let wardPoolAbsorbed = 0;
+  let wardDepleted = 0;
+  let nextWard = currentWard;
+
+  if (currentWard > 0 && wardTargetDmg > 0) {
+    const effectiveWardCapacity = Math.max(1, Math.floor(currentWard * wardEfficiency));
+    wardPoolAbsorbed = Math.min(wardTargetDmg, effectiveWardCapacity);
+    wardDepleted =
+      wardPoolAbsorbed > 0
+        ? Math.min(currentWard, Math.max(1, Math.ceil(wardPoolAbsorbed / wardEfficiency)))
+        : 0;
+    nextWard = Math.max(0, currentWard - wardDepleted);
+  }
+
+  const totalWardAbsorbed = wardSkillAbsorbed + wardPoolAbsorbed;
+  const hpDamage = Math.max(0, wardTargetDmg - wardPoolAbsorbed) + bypassWardHpDmg;
+
+  const summaryParts: string[] = [
+    `${domainLabel} MIT ${appliedMitigationPct}%${appliedMitigationPct >= mitigationCapPct ? ' (Cap)' : ''}`,
+  ];
+  if (wardSkillAbsorbPct > 0) {
+    summaryParts.push(`Ward Skill ${wardSkillAbsorbPct}%`);
+  }
+  if (wardPoolAbsorbed > 0) {
+    summaryParts.push(`Ward -${wardPoolAbsorbed}`);
+  }
+  summaryParts.push(`HP -${hpDamage}`);
+
+  return {
+    domain,
+    domainLabel,
+    rawIncomingDamage: Math.round(rawDmg),
+    domainMitPct,
+    appliedMitigationPct,
+    mitigationCapPct,
+    postMitigationDamage,
+    wardSkillAbsorbPct,
+    wardSkillAbsorbed,
+    wardEfficiencyPct,
+    wardPoolAbsorbed,
+    totalWardAbsorbed,
+    wardDepleted,
+    nextWard,
+    hpDamage,
+    compactMitigationText: summaryParts.join(' → '),
+  };
 }
 
 export const ENEMY_SUMMONER_CONFIGS: Record<string, EnemySummonerSpec> = {

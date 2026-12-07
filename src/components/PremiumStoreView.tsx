@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, RefreshCw, ShieldCheck, Sparkles, X } from 'lucide-react';
-import type { LocalForgeEndgameSave } from '../data/forgeEndgameData';
 import {
   isProductOwned,
   PLAY_STORE_PACKAGE_NAME,
@@ -8,7 +7,6 @@ import {
   type PremiumStoreCategory,
   type PremiumStoreProduct,
 } from '../data/premiumStoreData';
-import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
 import type { HeroBuildState, HeroSpriteSkinId } from '../types/game';
 import {
   getBillingEnvironment,
@@ -20,48 +18,38 @@ import {
 } from '../utils/playBillingBridge';
 import type { SpriteKey } from '../utils/pixelSprites';
 import { soundFx } from '../utils/soundFx';
-import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
-import { EventShopView } from './EventShopView';
+import { useResolvedUiLayout } from '../utils/uiLayoutSettings';
 import { PixelSprite } from './PixelSprite';
 import {
-  PixelAetherMarkIcon,
   PixelBackpackIcon,
   PixelDeckCardsIcon,
   PixelStoreStallIcon,
   PixelWardrobeArmorIcon,
 } from './PixelUiIcons';
 
-type StoreTabId = PremiumStoreCategory | 'aether_reliquary';
-
 interface PremiumStoreViewProps {
   hero: HeroBuildState;
-  forgeEndgame?: LocalForgeEndgameSave;
-  onPurchaseWorldEventReward?: (offerId: string) => void;
   onGrantStorePurchase?: (product: PremiumStoreProduct, receipt: PurchaseProductResult) => void;
   onRestoreStorePurchases?: (restoredSkus: string[], message: string) => void;
   onEquipSpriteSkin?: (skinId: HeroSpriteSkinId) => void;
   onOpenWardrobe?: () => void;
-  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
-const STORE_TABS: { id: StoreTabId; label: string }[] = [
-  { id: 'featured', label: 'Featured & Bundles' },
-  { id: 'currency_boosts', label: 'Currency & QoL' },
+const STORE_TABS: { id: PremiumStoreCategory; label: string }[] = [
+  { id: 'featured', label: 'Featured Bundles' },
+  { id: 'convenience_qol', label: 'Convenience & QoL' },
   { id: 'exclusive_skins', label: 'Exclusive Skins' },
-  { id: 'aether_reliquary', label: 'Aether Reliquary' },
 ];
 
 export function PremiumStoreView({
   hero,
-  forgeEndgame,
-  onPurchaseWorldEventReward,
   onGrantStorePurchase,
   onRestoreStorePurchases,
   onEquipSpriteSkin,
   onOpenWardrobe,
-  onOpenEncyclopaedia,
 }: PremiumStoreViewProps) {
-  const [activeTab, setActiveTab] = useState<StoreTabId>('featured');
+  const uiLayout = useResolvedUiLayout();
+  const [activeTab, setActiveTab] = useState<PremiumStoreCategory>('featured');
   const [quotes, setQuotes] = useState<Record<string, LocalizedProductQuote>>({});
   const [pendingProduct, setPendingProduct] = useState<PremiumStoreProduct | null>(null);
   const [busySku, setBusySku] = useState<string | null>(null);
@@ -73,8 +61,11 @@ export function PremiumStoreView({
 
   const billingEnv = useMemo(() => getBillingEnvironment(), []);
   const entitlements = hero.premiumStore;
-  const eventMarks = hero.eventCurrency ?? 0;
-  const astralDust = forgeEndgame?.salvageMaterials?.astral_dust ?? 0;
+  const totalExclusiveSkins = useMemo(
+    () => PREMIUM_STORE_CATALOG.filter((p) => p.category === 'exclusive_skins').length,
+    []
+  );
+  const ownedSkinsCount = entitlements?.unlockedStoreSkinIds.length ?? 0;
 
   useEffect(() => {
     let mounted = true;
@@ -86,10 +77,10 @@ export function PremiumStoreView({
     };
   }, []);
 
-  const visibleProducts = useMemo(() => {
-    if (activeTab === 'aether_reliquary') return [];
-    return PREMIUM_STORE_CATALOG.filter((p) => p.category === activeTab);
-  }, [activeTab]);
+  const visibleProducts = useMemo(
+    () => PREMIUM_STORE_CATALOG.filter((p) => p.category === activeTab),
+    [activeTab]
+  );
 
   const getPriceForProduct = (product: PremiumStoreProduct): string =>
     quotes[product.sku]?.formattedPrice ?? product.defaultPriceGbp;
@@ -170,24 +161,25 @@ export function PremiumStoreView({
         </div>
       );
     }
-    if (product.rewards.supporterPerks) {
-      return (
-        <div className="w-16 h-16 rounded-xl bg-[#070A12] border border-amber-400/50 flex items-center justify-center shrink-0">
-          <PixelStoreStallIcon className="w-10 h-10" />
-        </div>
-      );
-    }
     return (
-      <div className="w-16 h-16 rounded-xl bg-[#070A12] border border-purple-400/45 flex items-center justify-center shrink-0">
-        <PixelAetherMarkIcon className="w-10 h-10" />
+      <div className="w-16 h-16 rounded-xl bg-[#070A12] border border-amber-400/50 flex items-center justify-center shrink-0">
+        <PixelStoreStallIcon className="w-10 h-10" />
       </div>
     );
   };
 
+  const gridColsClass = uiLayout.isMobile
+    ? 'grid-cols-1'
+    : uiLayout.isTablet
+      ? 'grid-cols-2'
+      : activeTab === 'exclusive_skins'
+        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+        : 'grid-cols-1 md:grid-cols-2';
+
   return (
     <div className="space-y-4">
       {/* Header Banner */}
-      <div className="rounded-xl bg-[#111624] border border-[#D4A24C]/45 p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div className="rounded-xl bg-[#111624] border border-[#D4A24C]/45 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-12 h-12 rounded-xl bg-[#080B13] border border-[#D4A24C]/55 flex items-center justify-center shrink-0">
             <PixelStoreStallIcon className="w-9 h-9" />
@@ -201,12 +193,12 @@ export function PremiumStoreView({
               </span>
             </div>
             <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3]">
-              Pangaea Royal Treasury &amp; Premium Shop
+              Pangaea Cosmetics &amp; Supporter Store
             </h3>
-            <p className="text-xs text-slate-300 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <p className="text-xs text-slate-300 flex items-start gap-1.5 leading-snug">
+              <ShieldCheck className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" />
               <span>
-                Fair Play Guarantee: cosmetics, vault slots &amp; craft reserves only — zero pay-to-win combat stats.
+                Strictly Non-Pay-to-Win: 64-bit skins, Supporter Crest, and Vault/Deck slot convenience only — zero gear, currencies, or combat stats.
               </span>
             </p>
           </div>
@@ -214,15 +206,13 @@ export function PremiumStoreView({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="text-[11px] font-mono text-slate-200 tabular-nums px-2.5 py-1.5 rounded-lg bg-[#090D16] border border-white/10">
-            <span className="text-rose-300 font-bold">{eventMarks.toLocaleString()}</span> Marks
-            <span className="text-slate-500 mx-1.5">·</span>
-            <span className="text-cyan-300 font-bold">{astralDust.toLocaleString()}</span> Dust
+            <span className="text-amber-300 font-bold">{ownedSkinsCount}/{totalExclusiveSkins}</span> Skins
           </div>
           <button
             type="button"
             onClick={handleRestore}
             disabled={isRestoring}
-            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A2234] hover:bg-[#232E47] border border-white/15 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1A2234] hover:bg-[#232E47] border border-white/15 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRestoring ? 'animate-spin' : ''}`} />
             <span>{isRestoring ? 'Restoring…' : 'Restore Purchases'}</span>
@@ -286,136 +276,121 @@ export function PremiumStoreView({
         </div>
       )}
 
-      {/* Category Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-white/10 pb-2.5">
-        {STORE_TABS.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                active
-                  ? 'bg-[#D4A24C]/22 border-[#D4A24C] text-[#FDE68A]'
-                  : 'bg-[#0C1018] border-white/10 text-slate-400 hover:text-slate-100 hover:border-white/25'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Tab Body */}
-      {activeTab === 'aether_reliquary' ? (
-        <div className="space-y-2">
-          <p className="text-xs text-slate-300">
-            Spend earned <strong className="text-rose-300">{WORLD_EVENT_CURRENCY_NAME}</strong> from
-            Raids, World Events, and Store packs on Ornate gear, runes, and supplies.
-          </p>
-          <EventShopView
-            hero={hero}
-            compactHeader
-            onPurchaseWorldEventReward={onPurchaseWorldEventReward}
-            onOpenEncyclopaedia={onOpenEncyclopaedia}
-          />
-        </div>
-      ) : (
-        <div
-          className={`grid gap-3 ${
-            activeTab === 'exclusive_skins'
-              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-              : 'grid-cols-1 md:grid-cols-2'
-          }`}
-        >
-          {visibleProducts.map((product) => {
-            const owned = isProductOwned(product, entitlements);
-            const priceLabel = getPriceForProduct(product);
-            const skinId = product.previewSkinId;
-            const isEquippedSkin = Boolean(skinId && hero.equippedSpriteSkin === skinId);
-
+      {/* Category Tabs — Microtransactions Only (Aether Reliquary lives in Wing of Famine) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {STORE_TABS.map((tab) => {
+            const active = activeTab === tab.id;
             return (
-              <div
-                key={product.sku}
-                className="rounded-xl bg-[#111622] border border-white/12 hover:border-[#D4A24C]/45 transition-colors p-3.5 flex flex-col justify-between gap-3"
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#D4A24C]/22 border-[#D4A24C] text-[#FDE68A]'
+                    : 'bg-[#0C1018] border-white/10 text-slate-400 hover:text-slate-100 hover:border-white/25'
+                }`}
               >
-                <div className="flex items-start gap-3">
-                  {renderProductVisual(product)}
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono uppercase tracking-wider">
-                      <span style={{ color: product.accentHex }} className="font-bold">
-                        {product.badgeLabel ?? (product.purchaseType === 'consumable' ? 'Consumable' : 'One-Time')}
-                      </span>
-                      <span className="text-slate-500">·</span>
-                      <span className="text-slate-400 truncate">{product.sku.split('.').pop()}</span>
-                    </div>
-                    <h4 className="text-sm font-display font-bold text-[#F8FAFC] leading-snug">
-                      {product.title}
-                    </h4>
-                    <p className="text-[11px] text-slate-300 leading-relaxed">
-                      {product.subtitle}
-                    </p>
-                  </div>
-                </div>
-
-                <ul className="space-y-1 text-[11px] text-slate-200 border-t border-white/8 pt-2.5">
-                  {product.contentsSummary.map((line) => (
-                    <li key={line} className="flex items-start gap-1.5">
-                      <Sparkles
-                        className="w-3 h-3 mt-0.5 shrink-0"
-                        style={{ color: product.accentHex }}
-                      />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="text-sm font-mono font-extrabold text-[#FDE68A] tabular-nums">
-                    {owned ? 'Owned' : priceLabel}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {owned && skinId && onEquipSpriteSkin && (
-                      <button
-                        type="button"
-                        onClick={() => onEquipSpriteSkin(skinId)}
-                        disabled={isEquippedSkin}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
-                          isEquippedSkin
-                            ? 'bg-emerald-950/55 border-emerald-400/50 text-emerald-200 cursor-default'
-                            : 'bg-[#1D273B] hover:bg-[#273552] border-sky-400/55 text-sky-100'
-                        }`}
-                      >
-                        <PixelWardrobeArmorIcon className="w-4 h-4" />
-                        <span>{isEquippedSkin ? 'Equipped' : 'Equip Skin'}</span>
-                      </button>
-                    )}
-
-                    {owned && !skinId && (
-                      <span className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-950/45 border border-emerald-400/40 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Active</span>
-                      </span>
-                    )}
-
-                    {!owned && (
-                      <button
-                        type="button"
-                        onClick={() => setPendingProduct(product)}
-                        disabled={busySku !== null}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#C88E32] to-[#E5B356] hover:from-[#D79B3D] hover:to-[#F3C56B] text-[#0B0E16] text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                      >
-                        Buy · {priceLabel}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
+                {tab.label}
+              </button>
             );
           })}
         </div>
-      )}
+
+        <p className="text-[11px] font-mono text-slate-400">
+          Spend earned Aether Marks at the <span className="text-amber-300">Aether Reliquary</span> in Wing of Famine (Pale Bastion).
+        </p>
+      </div>
+
+      {/* Product Grid */}
+      <div className={`grid gap-3 ${gridColsClass}`}>
+        {visibleProducts.map((product) => {
+          const owned = isProductOwned(product, entitlements);
+          const priceLabel = getPriceForProduct(product);
+          const skinId = product.previewSkinId;
+          const isEquippedSkin = Boolean(skinId && hero.equippedSpriteSkin === skinId);
+
+          return (
+            <div
+              key={product.sku}
+              className="rounded-xl bg-[#111622] border border-white/12 hover:border-[#D4A24C]/45 transition-colors p-3.5 flex flex-col justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                {renderProductVisual(product)}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono uppercase tracking-wider">
+                    <span style={{ color: product.accentHex }} className="font-bold">
+                      {product.badgeLabel ?? 'One-Time'}
+                    </span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-slate-400 truncate">{product.sku.split('.').pop()}</span>
+                  </div>
+                  <h4 className="text-sm font-display font-bold text-[#F8FAFC] leading-snug">
+                    {product.title}
+                  </h4>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {product.subtitle}
+                  </p>
+                </div>
+              </div>
+
+              <ul className="space-y-1 text-[11px] text-slate-200 border-t border-white/8 pt-2.5">
+                {product.contentsSummary.map((line) => (
+                  <li key={line} className="flex items-start gap-1.5">
+                    <Sparkles
+                      className="w-3 h-3 mt-0.5 shrink-0"
+                      style={{ color: product.accentHex }}
+                    />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-sm font-mono font-extrabold text-[#FDE68A] tabular-nums">
+                  {owned ? 'Owned' : priceLabel}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {owned && skinId && onEquipSpriteSkin && (
+                    <button
+                      type="button"
+                      onClick={() => onEquipSpriteSkin(skinId)}
+                      disabled={isEquippedSkin}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+                        isEquippedSkin
+                          ? 'bg-emerald-950/55 border-emerald-400/50 text-emerald-200 cursor-default'
+                          : 'bg-[#1D273B] hover:bg-[#273552] border-sky-400/55 text-sky-100'
+                      }`}
+                    >
+                      <PixelWardrobeArmorIcon className="w-4 h-4" />
+                      <span>{isEquippedSkin ? 'Equipped' : 'Equip Skin'}</span>
+                    </button>
+                  )}
+
+                  {owned && !skinId && (
+                    <span className="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-950/45 border border-emerald-400/40 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Active</span>
+                    </span>
+                  )}
+
+                  {!owned && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingProduct(product)}
+                      disabled={busySku !== null}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#C88E32] to-[#E5B356] hover:from-[#D79B3D] hover:to-[#F3C56B] text-[#0B0E16] text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      Buy · {priceLabel}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       {/* Purchase Confirmation Modal */}
       {pendingProduct && (
@@ -439,7 +414,7 @@ export function PremiumStoreView({
                 type="button"
                 onClick={() => !busySku && setPendingProduct(null)}
                 aria-label="Close confirmation"
-                className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 cursor-pointer"
+                className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -463,7 +438,7 @@ export function PremiumStoreView({
 
               <div className="rounded-lg bg-[#090D16] border border-white/10 p-3 space-y-1.5">
                 <p className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                  Included Entitlements
+                  Included Non-Pay-to-Win Entitlements
                 </p>
                 {pendingProduct.contentsSummary.map((line) => (
                   <p key={line} className="text-[11px] text-slate-200 flex items-center gap-1.5">
@@ -486,7 +461,7 @@ export function PremiumStoreView({
                   type="button"
                   onClick={() => setPendingProduct(null)}
                   disabled={busySku !== null}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -494,7 +469,7 @@ export function PremiumStoreView({
                   type="button"
                   onClick={handleConfirmPurchase}
                   disabled={busySku !== null}
-                  className="min-h-[38px] px-4 py-1.5 rounded-lg bg-gradient-to-r from-[#C88E32] to-[#E5B356] hover:from-[#D79B3D] hover:to-[#F3C56B] text-[#0B0E16] font-extrabold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="min-h-[40px] px-4 py-1.5 rounded-lg bg-gradient-to-r from-[#C88E32] to-[#E5B356] hover:from-[#D79B3D] hover:to-[#F3C56B] text-[#0B0E16] font-extrabold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   {busySku
                     ? 'Processing…'

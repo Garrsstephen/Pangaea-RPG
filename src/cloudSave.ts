@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, serverTimestamp } from "./firestoreRest";
 import { db } from "./firebase";
 
 export interface PlayerSavePayload {

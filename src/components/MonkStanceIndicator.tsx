@@ -90,6 +90,9 @@ export interface MonkStanceIndicatorProps {
   activeStance: MonkStanceId;
   activeStances?: MonkStanceId[];
   multiStanceEnabled?: boolean;
+  hyperBurstCooldown?: number;
+  hyperBurstPrimed?: boolean;
+  hyperBurstBonusPct?: number;
   flow: number;
   unbrokenFlowPrimed: boolean;
   masteryBranch?: MonkMasteryBranchId;
@@ -105,6 +108,9 @@ export const MonkStanceIndicator: React.FC<MonkStanceIndicatorProps> = ({
   activeStance,
   activeStances,
   multiStanceEnabled = false,
+  hyperBurstCooldown = 0,
+  hyperBurstPrimed = false,
+  hyperBurstBonusPct = 35,
   flow,
   unbrokenFlowPrimed,
   isBusy,
@@ -114,14 +120,19 @@ export const MonkStanceIndicator: React.FC<MonkStanceIndicatorProps> = ({
 }) => {
   const activeDef = MONK_STANCES[activeStance];
   const clampedFlow = Math.max(0, Math.min(3, Math.floor(flow)));
+  const activeCount = multiStanceEnabled ? (activeStances?.length ?? 1) : 1;
+  const activeNamesLabel =
+    multiStanceEnabled && activeStances && activeStances.length > 0
+      ? activeStances.map((s) => MONK_STANCES[s].shortName).join(' · ')
+      : activeDef.shortName;
 
   return (
     <section
       aria-label="Monk Stance and Flow Indicator"
-      className="rpg-frame-stone rounded-[6px] px-2 py-1 flex items-center justify-between gap-2 min-w-0"
+      className="rpg-frame-stone rounded-[6px] px-2 py-1 flex items-center justify-between gap-2 min-w-0 flex-wrap"
     >
       {/* Left: Compact Single-Row Stance Switcher */}
-      <div className="flex items-center gap-1 min-w-0">
+      <div className="flex items-center gap-1 min-w-0 flex-wrap">
         {STANCE_ORDER.map((sId) => {
           const st = MONK_STANCES[sId];
           const isPrimary = activeStance === sId;
@@ -133,7 +144,7 @@ export const MonkStanceIndicator: React.FC<MonkStanceIndicatorProps> = ({
               aria-pressed={isActive}
               disabled={isBusy || isStunned || isPrimary}
               onClick={() => onShiftStance(sId)}
-              title={`${st.name}: ${st.summary}${isActive ? (multiStanceEnabled && !isPrimary ? ' (Active · Shift for +Flow)' : ' (Active)') : ' (+1 Flow · Ends Turn)'}`}
+              title={`${st.name}: ${st.summary}${isActive ? (multiStanceEnabled && !isPrimary ? ' (Active @ 60% Multi-Stance · Shift for +Flow)' : ' (Active)') : ' (+1 Flow · Ends Turn)'}`}
               style={{
                 borderColor: '#090708',
                 outline: `1px solid ${isActive ? st.accentHex : 'rgba(108,95,99,0.65)'}`,
@@ -150,8 +161,31 @@ export const MonkStanceIndicator: React.FC<MonkStanceIndicatorProps> = ({
           );
         })}
         {multiStanceEnabled && (
-          <span className="hidden sm:inline text-[9px] font-mono font-bold text-amber-300 uppercase tracking-wider ml-0.5 whitespace-nowrap">
-            {activeStances?.length ?? 1}/3 Active
+          <span
+            title={`Eight-Limb Multi-Stance (${activeNamesLabel}): all ${activeCount} active stances operate simultaneously at 60% effectiveness.`}
+            className="hidden sm:inline text-[9.5px] font-mono font-bold text-amber-300 uppercase tracking-wider ml-1 whitespace-nowrap"
+          >
+            {activeCount}/3 @ 60%
+          </span>
+        )}
+        {multiStanceEnabled && (
+          <span
+            title={
+              hyperBurstPrimed
+                ? `Hyper-Burst Primed: next strike deals +${hyperBurstBonusPct}% damage and leaves Hero Exposed (1T).`
+                : hyperBurstCooldown > 0
+                  ? `Hyper-Burst Meditate on cooldown (${hyperBurstCooldown} turns remaining).`
+                  : 'Hyper-Burst Meditate Ready: 1T 40% HP/Ward + 60% Chi + 3 Flow + next-hit Hyper-Burst (3T CD).'
+            }
+            className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wide ml-1 whitespace-nowrap ${
+              hyperBurstPrimed
+                ? 'text-[#FEF08A]'
+                : hyperBurstCooldown > 0
+                  ? 'text-slate-400'
+                  : 'text-emerald-300'
+            }`}
+          >
+            · {hyperBurstPrimed ? `Burst +${hyperBurstBonusPct}%` : hyperBurstCooldown > 0 ? `Meditate CD ${hyperBurstCooldown}T` : 'Hyper-Meditate Ready'}
           </span>
         )}
       </div>

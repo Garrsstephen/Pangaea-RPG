@@ -41,7 +41,7 @@ export const CLASS_CODEX_LORE: Record<ArchetypeId, ClassCodexLore> = {
   },
   mage: {
     archetype: 'mage',
-    className: 'Mage',
+    className: 'Omnimancer',
     lineageName: 'Omnimancer Lineage',
     origin:
       'Heirs to sunken Alexandrian libraries and Alpine ley-line observatories.',

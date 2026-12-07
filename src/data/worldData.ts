@@ -97,6 +97,7 @@ export type TownNpcRole =
   | 'bastion_war_pinnacle'
   | 'bastion_conquest_wing'
   | 'bastion_famine_wing'
+  | 'bastion_aether_reliquary'
   | 'astral_aquarius'
   | 'astral_gauntlet'
   | 'astral_constellation'
@@ -1223,6 +1224,19 @@ export function getXpProgressPct(level: number, xp: number): number {
   const req = getXpRequiredForNextLevel(level);
   if (req <= 0) return 100;
   return Math.max(0, Math.min(100, Math.round((Math.max(0, xp) / req) * 100)));
+}
+
+export function getCumulativeXpForLevel(level: number): number {
+  const clamped = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level)));
+  let total = 0;
+  for (let lv = 1; lv < clamped; lv++) {
+    total += getXpRequiredForNextLevel(lv);
+  }
+  return total;
+}
+
+export function getHeroTotalCumulativeXp(level: number, xp: number): number {
+  return getCumulativeXpForLevel(level) + Math.max(0, Math.round(xp));
 }
 
 export function isZoneAboveHeroTier(biomeId: BiomeId, heroTier: number): boolean {

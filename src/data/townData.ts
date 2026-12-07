@@ -385,50 +385,61 @@ function buildPaleBastionRealmArea(): TownAreaData {
       townId: realmId,
       npcSprite: 'obsidian_pale_altar',
     },
-    // 4. North-West Room — Wing of Conquest (Opulent pale-gold & crimson serpent throne wing)
+    // 4. North-West Room — Wing of Conquest (Conquest · Horse Rider)
     {
       id: `${realmId}_conquest_wing`,
       x: 5,
       y: 4,
       kind: 'npc',
       biome,
-      label: 'Wing of Conquest',
+      label: 'Conquest · Horse Rider',
       townNpcRole: 'bastion_conquest_wing',
       townId: realmId,
-      npcSprite: 'warrior_t4_centurion',
+      npcSprite: 'conquest_horse_rider',
     },
-    // 5. Mid-West Room — Wing of War (Crimson-bannered war chamber with crossed blades)
+    // 5. Mid-West Room — Wing of War (War · 1st Horseman)
     {
       id: `${realmId}_war_pinnacle`,
       x: 5,
       y: 9,
       kind: 'npc',
       biome,
-      label: 'Wing of War',
+      label: 'War · 1st Horseman',
       townNpcRole: 'bastion_war_pinnacle',
       townId: realmId,
-      npcSprite: 'warrior_t10_deicide',
+      npcSprite: 'war_horse_rider',
     },
-    // 6. North-East Room — Wing of Famine (Blighted bone-white roots & crimson overgrowth)
+    // 6. North-East Room — Wing of Famine (Blighted bone-white roots, Famine Horse Rider & Aether Reliquary)
     {
       id: `${realmId}_famine_wing`,
       x: 18,
       y: 4,
       kind: 'npc',
       biome,
-      label: 'Wing of Famine',
+      label: 'Famine · Horse Rider',
       townNpcRole: 'bastion_famine_wing',
       townId: realmId,
-      npcSprite: 'shadowmancer_t6_necrolord',
+      npcSprite: 'famine_horse_rider',
     },
-    // 7. Mid-East Room — Wing of Death (Ossuary wing with bone-spires & necrotic braziers)
+    {
+      id: `${realmId}_aether_reliquary`,
+      x: 20,
+      y: 5,
+      kind: 'npc',
+      biome,
+      label: 'Aether Reliquary',
+      townNpcRole: 'bastion_aether_reliquary',
+      townId: realmId,
+      npcSprite: 'npc_stronghold_steward',
+    },
+    // 7. Mid-East Room — Wing of Death (Death · 4th Horseman)
     {
       id: `${realmId}_death_throne`,
       x: 18,
       y: 9,
       kind: 'npc',
       biome,
-      label: 'Wing of Death',
+      label: 'Death · 4th Horseman',
       townNpcRole: 'bastion_death_throne',
       townId: realmId,
       npcSprite: 'death_fourth_horseman',

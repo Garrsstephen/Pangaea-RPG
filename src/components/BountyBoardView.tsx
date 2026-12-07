@@ -48,7 +48,6 @@ interface BountyBoardViewProps {
   onRefreshBounties: () => void;
   onPurchaseWorldEventReward?: (offerId: string) => void;
   onOpenAppearance?: () => void;
-  onOpenEventShop?: () => void;
 }
 
 interface BountyCardModalState {
@@ -65,7 +64,6 @@ export function BountyBoardView({
   onClaimBounty,
   onRefreshBounties,
   onOpenAppearance,
-  onOpenEventShop,
 }: BountyBoardViewProps) {
   const [subTab, setSubTab] = useState<AchievementsSubTab>(defaultSubTab ?? 'passive');
   const [inspectedModal, setInspectedModal] = useState<BountyCardModalState | null>(null);
@@ -487,16 +485,10 @@ export function BountyBoardView({
                 Defeat weather-spawned World Event bosses to earn {WORLD_EVENT_CURRENCY_NAME}.
               </p>
             </div>
-            {onOpenEventShop && (
-              <button
-                type="button"
-                onClick={onOpenEventShop}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg rpg-btn-bronze text-[#120D05] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <PixelAetherMarkIcon className="w-4 h-4" />
-                <span>Open Event Shop</span>
-              </button>
-            )}
+            <div className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#221420] border border-rose-500/40 text-rose-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />
+              <span>Redeem at Aether Reliquary · Wing of Famine</span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

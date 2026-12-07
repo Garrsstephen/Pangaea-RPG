@@ -4,6 +4,7 @@ import { getActiveShrineRemainingSec } from '../../data/explorationGauntletData'
 import { BiomeDefinition, getBiomeThreatInfo } from '../../data/worldData';
 import { computeHeroViewDistanceBreakdown } from '../../data/lootData';
 import { HeroBuildState } from '../../types/game';
+import { useResolvedUiLayout } from '../../utils/uiLayoutSettings';
 import { PixelSprite } from '../PixelSprite';
 import {
   PixelBuffAuraIcon,
@@ -38,6 +39,8 @@ export function TopVitalsPanel({
   dayNightRemainingSec,
   hero,
 }: TopVitalsPanelProps) {
+  const uiLayout = useResolvedUiLayout();
+  const compact = uiLayout.compactHud || uiLayout.isMobile;
   const threatInfo = getBiomeThreatInfo(currentBiome, hero.tier);
   const isNight = timeOfDay === 'night';
   const isSafeZone = Boolean(subLocationLabel?.startsWith('Safe Zone'));
@@ -45,14 +48,22 @@ export function TopVitalsPanel({
   return (
     <section
       aria-label="Hero Vitals and Region"
-      className="inline-flex flex-wrap w-fit max-w-full items-center gap-1.5 rpg-frame-stone rounded-[6px] px-2.5 py-1.5 pointer-events-auto"
+      className={`inline-flex flex-wrap w-fit max-w-full items-center rpg-frame-stone rounded-[6px] pointer-events-auto ${
+        compact ? 'gap-1 px-2 py-1' : 'gap-1.5 px-2.5 py-1.5'
+      }`}
     >
-      <p className="font-display text-xs sm:text-sm font-bold text-[#F6E2B3] tracking-wide leading-tight break-words min-w-0 drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
+      <p
+        className={`font-display font-bold text-[#F6E2B3] tracking-wide leading-tight break-words min-w-0 drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)] ${
+          compact ? 'text-[11px]' : 'text-xs sm:text-sm'
+        }`}
+      >
         {currentBiome.countryLabel}
       </p>
       {subLocationLabel && (
         <span
-          className={`rpg-chip-stone text-[9.5px] font-mono px-1.5 py-0.5 shrink-0 whitespace-nowrap ${
+          className={`rpg-chip-stone font-mono shrink-0 whitespace-nowrap ${
+            compact ? 'text-[8.5px] px-1 py-0.5' : 'text-[9.5px] px-1.5 py-0.5'
+          } ${
             isSafeZone
               ? 'border-emerald-400/75 text-emerald-200 font-bold'
               : 'border-teal-400/60 text-teal-200'
@@ -61,29 +72,31 @@ export function TopVitalsPanel({
           {subLocationLabel}
         </span>
       )}
-      <span
-        title={`Biome Threat: ${threatInfo.label} — ${threatInfo.description}`}
-        className={`rpg-chip-stone text-[9.5px] font-mono px-1.5 py-0.5 ${threatInfo.badgeClass} shrink-0 whitespace-nowrap cursor-help`}
-      >
-        {threatInfo.label}
-      </span>
+      {!compact && (
+        <span
+          title={`Biome Threat: ${threatInfo.label} — ${threatInfo.description}`}
+          className={`rpg-chip-stone text-[9.5px] font-mono px-1.5 py-0.5 ${threatInfo.badgeClass} shrink-0 whitespace-nowrap cursor-help`}
+        >
+          {threatInfo.label}
+        </span>
+      )}
       <span
         title={
           isNight
             ? 'Nighttime (30m Day/Night Cycle) — Nocturnal beasts & night bosses prowl across the map'
             : 'Daytime (30m Day/Night Cycle) — Diurnal monsters roam safely in sunlight'
         }
-        className={`rpg-chip-stone inline-flex items-center gap-1 text-[9.5px] font-mono px-1.5 py-0.5 shrink-0 whitespace-nowrap tabular-nums cursor-help ${
-          isNight ? 'text-indigo-200' : 'text-amber-200'
-        }`}
+        className={`rpg-chip-stone inline-flex items-center gap-1 font-mono shrink-0 whitespace-nowrap tabular-nums cursor-help ${
+          compact ? 'text-[8.5px] px-1 py-0.5' : 'text-[9.5px] px-1.5 py-0.5'
+        } ${isNight ? 'text-indigo-200' : 'text-amber-200'}`}
       >
         {isNight ? (
-          <PixelMoonIcon className="w-3.5 h-3.5 shrink-0" />
+          <PixelMoonIcon className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
         ) : (
-          <PixelSunIcon className="w-3.5 h-3.5 shrink-0" />
+          <PixelSunIcon className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
         )}
         <span>{isNight ? 'Night' : 'Day'}</span>
-        {typeof dayNightRemainingSec === 'number' && (
+        {!compact && typeof dayNightRemainingSec === 'number' && (
           <span className="opacity-85">· {formatBuffCountdown(dayNightRemainingSec)}</span>
         )}
       </span>

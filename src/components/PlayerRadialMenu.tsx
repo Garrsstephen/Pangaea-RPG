@@ -6,6 +6,7 @@ import { HeroBuildState } from '../types/game';
 import { SpriteManager } from '../utils/SpriteManager';
 import { SpriteKey } from '../utils/pixelSprites';
 import { preloadHdUiIconSheets } from '../utils/sprites/hdUiIcons';
+import { useResolvedUiLayout } from '../utils/uiLayoutSettings';
 import { PixelSprite } from './PixelSprite';
 import {
   PixelAetherMarkIcon,
@@ -72,7 +73,7 @@ const ORBITAL_NODES: OrbitalNodeDef[] = [
   { id: 'pets', tab: 'pets', label: 'Pets', iconKind: 'pets', angleDeg: 18 },
   { id: 'deck_builder', tab: 'deck_builder', label: 'Deck Builder', iconKind: 'deck_builder', angleDeg: 54 },
   { id: 'wardrobe', tab: 'appearance', label: 'Wardrobe', iconKind: 'wardrobe', angleDeg: 90 },
-  { id: 'astral_web', tab: 'astral_web', label: 'Astral Web', iconKind: 'astral_web', angleDeg: 126 },
+  { id: 'astral_web', tab: 'astral_web', label: 'Zodiac Tree', iconKind: 'astral_web', angleDeg: 126 },
   { id: 'store', tab: 'event_shop', label: 'Store', iconKind: 'store', angleDeg: 162 },
   { id: 'class', tab: 'loadout', label: 'Classes', iconKind: 'lineages', angleDeg: 198 },
   { id: 'encyclopedia', tab: 'encyclopaedia', label: 'Encyclopedia', iconKind: 'encyclopedia', angleDeg: 234 },
@@ -118,6 +119,7 @@ export function PlayerRadialMenu({
   onOpenStygianRift,
 }: PlayerRadialMenuProps) {
   const [savedFlash, setSavedFlash] = useState(false);
+  const uiLayout = useResolvedUiLayout();
   const [viewport, setViewport] = useState(() =>
     typeof window !== 'undefined'
       ? { w: window.innerWidth, h: window.innerHeight }
@@ -159,37 +161,48 @@ export function PlayerRadialMenu({
     isTier10Endgame && activeStygianRift && !activeStygianRift.completed
   );
 
-  // Orbital geometry computed independently per axis so portraits maximize vertical orbit
-  // while leaving generous outer edge clearance for all 10 evenly-spaced horizontal labels
-  const isNarrowWidth = viewport.w < 640;
+  // Orbital geometry computed from both viewport dimensions and the active UI Device Profile
+  const isNarrowWidth = uiLayout.isMobile || viewport.w < 640;
+  const isTabletProfile = !isNarrowWidth && (uiLayout.isTablet || viewport.w < 1024);
   const isShortHeight = viewport.h < 620;
   const isCompactRadius = isNarrowWidth || isShortHeight;
 
-  const horizontalMargin = isNarrowWidth ? 102 : 148;
+  const horizontalMargin = isNarrowWidth ? 98 : isTabletProfile ? 128 : 148;
   const orbitRadiusX = isNarrowWidth
-    ? Math.max(114, Math.min(168, Math.floor((viewport.w - horizontalMargin) / 2)))
-    : Math.max(152, Math.min(212, Math.floor((viewport.w - horizontalMargin) / 2)));
+    ? Math.max(108, Math.min(162, Math.floor((viewport.w - horizontalMargin) / 2)))
+    : isTabletProfile
+      ? Math.max(142, Math.min(188, Math.floor((viewport.w - horizontalMargin) / 2)))
+      : Math.max(156, Math.min(216, Math.floor((viewport.w - horizontalMargin) / 2)));
 
-  const reservedTopH = viewport.w < 640 ? 118 : 78;
+  const reservedTopH = isNarrowWidth ? 116 : 78;
   const reservedBottomH = 16;
-  const stageVerticalOverhang = isNarrowWidth ? 116 : 140;
+  const stageVerticalOverhang = isNarrowWidth ? 112 : 140;
   const maxOrbitYFromViewport = Math.floor(
     (viewport.h - reservedTopH - reservedBottomH - stageVerticalOverhang) / 2
   );
   const orbitRadiusY = isNarrowWidth
-    ? Math.max(122, Math.min(188, maxOrbitYFromViewport))
-    : Math.max(142, Math.min(212, maxOrbitYFromViewport));
+    ? Math.max(114, Math.min(176, maxOrbitYFromViewport))
+    : isTabletProfile
+      ? Math.max(134, Math.min(192, maxOrbitYFromViewport))
+      : Math.max(146, Math.min(212, maxOrbitYFromViewport));
 
   const stageWidth = Math.min(
     viewport.w - 8,
-    orbitRadiusX * 2 + (isNarrowWidth ? 96 : 136)
+    orbitRadiusX * 2 + (isNarrowWidth ? 92 : 136)
   );
   const stageHeight = orbitRadiusY * 2 + stageVerticalOverhang;
 
   const centerHubDiameter = isCompactRadius
-    ? (orbitRadiusY < 142 ? 92 : 108)
-    : (orbitRadiusY < 176 ? 138 : 164);
+    ? (orbitRadiusY < 138 ? 88 : 104)
+    : isTabletProfile
+      ? 136
+      : (orbitRadiusY < 176 ? 142 : 164);
   const centerSpriteSize = Math.round(centerHubDiameter * 0.72);
+  const orbitalNodeSizeCls = isNarrowWidth
+    ? 'w-[48px] h-[48px]'
+    : isTabletProfile
+      ? 'w-[60px] h-[60px]'
+      : 'w-[54px] h-[54px] sm:w-[70px] sm:h-[70px]';
 
   return (
     <div
@@ -223,18 +236,16 @@ export function PlayerRadialMenu({
             </span>
           </span>
           <span className="text-white/20" aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={() => onSelectTab('event_shop')}
-            title="Open Aether Reliquary Store"
-            className="inline-flex items-center gap-1.5 text-rose-200 hover:text-white font-bold cursor-pointer hover:underline"
+          <span
+            title="Aether Marks — Spend at the Aether Reliquary inside Wing of Famine (The Pale Bastion)"
+            className="inline-flex items-center gap-1.5 text-rose-200 font-bold cursor-help"
           >
             <PixelAetherMarkIcon className="w-4 h-4 shrink-0 pixelated" />
             <span>{(hero.eventCurrency ?? 0).toLocaleString()}</span>
             <span className="text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold">
               {WORLD_EVENT_CURRENCY_NAME}
             </span>
-          </button>
+          </span>
           <span className="text-white/20" aria-hidden="true">·</span>
           <button
             type="button"
@@ -432,7 +443,8 @@ export function PlayerRadialMenu({
             <button
               type="button"
               onClick={() => onSelectTab('status')}
-              aria-label="Open Hero Status"
+              aria-label="Open Character Status & Stat Ledger"
+              title="View Character Status & Stat Ledger"
               style={{
                 width: centerHubDiameter,
                 height: centerHubDiameter,
@@ -440,8 +452,12 @@ export function PlayerRadialMenu({
                   'radial-gradient(circle at 36% 24%, #4B3D30 0%, #241D18 64%, #110E0C 100%)',
                 imageRendering: 'pixelated',
               }}
-              className="group rounded-full border-[3px] border-[#D4A24C] hover:border-[#FEF08A] ring-2 ring-[#090708] shadow-[0_0_42px_rgba(212,162,76,0.28),0_18px_38px_rgba(0,0,0,0.92),inset_0_2px_4px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none pixelated"
+              className="group relative rounded-full border-[3px] border-[#D4A24C] hover:border-[#FEF08A] ring-2 ring-[#38BDF8]/30 hover:ring-[#FEF08A]/70 shadow-[0_0_42px_rgba(212,162,76,0.3),0_18px_38px_rgba(0,0,0,0.92),inset_0_2px_4px_rgba(255,255,255,0.22)] hover:shadow-[0_0_54px_rgba(212,162,76,0.48),0_18px_38px_rgba(0,0,0,0.92)] flex items-center justify-center transition-all duration-150 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none pixelated"
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[5px] rounded-full border border-[#38BDF8]/25 group-hover:border-[#FEF08A]/45 transition-colors"
+              />
               <div style={{ imageRendering: 'pixelated' }} className="pixelated">
                 <PixelSprite
                   sprite={activeHeroSprite}
@@ -457,10 +473,10 @@ export function PlayerRadialMenu({
               onClick={() => onSelectTab('status')}
               className="mt-1.5 flex flex-col items-center cursor-pointer focus:outline-none group"
             >
-              <span className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] tracking-wide group-hover:text-[#FEF08A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.98)] whitespace-nowrap uppercase">
+              <span className="px-2.5 py-[1px] rounded-[4px] border border-[#D4A24C]/55 bg-[#121620]/90 text-xs sm:text-sm font-display font-bold text-[#F6E2B3] tracking-[0.16em] group-hover:text-[#FEF08A] group-hover:border-[#FEF08A]/75 drop-shadow-[0_2px_4px_rgba(0,0,0,0.98)] whitespace-nowrap uppercase transition-colors">
                 Status
               </span>
-              <span className="rpg-chip-bronze px-2 py-[1px] mt-0.5 text-[10.5px] font-mono tabular-nums text-[#F6E2B3] whitespace-nowrap">
+              <span className="mt-0.5 text-[10.5px] font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
                 Lv.{hero.level} · Tier {hero.tier}
               </span>
             </button>
@@ -485,7 +501,7 @@ export function PlayerRadialMenu({
                   isAstralWebNode
                     ? `Astral Web (${unlockedAstralNodeCount} Unlocked Nodes)`
                     : isStoreNode
-                      ? `Store (${(hero.eventCurrency ?? 0).toLocaleString()} ${WORLD_EVENT_CURRENCY_NAME})`
+                      ? 'Pangaea Store · Cosmetics & Supporter QoL (Non-Pay-to-Win)'
                       : node.label
                 }
                 style={{
@@ -493,7 +509,7 @@ export function PlayerRadialMenu({
                   top: `calc(50% + ${y}px)`,
                   transform: 'translate(-50%, -50%)',
                 }}
-                className="group absolute z-10 w-[50px] h-[50px] sm:w-[70px] sm:h-[70px] flex items-center justify-center cursor-pointer focus:outline-none"
+                className={`group absolute z-10 ${orbitalNodeSizeCls} flex items-center justify-center cursor-pointer focus:outline-none`}
               >
                 <div
                   style={{

@@ -6,7 +6,7 @@ import {
   signOut,
   onAuthStateChanged,
   type User,
-} from "firebase/auth";
+} from "@firebase/auth";
 import { auth, googleProvider } from "./firebase";
 
 export type AuthUser = User;

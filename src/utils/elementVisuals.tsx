@@ -1,5 +1,10 @@
 import { ElementType, SkillDefinition } from '../data/classData';
 import {
+  ResolvedSkillTaxonomy,
+  resolveSkillTaxonomy,
+} from '../data/combatTaxonomy';
+import {
+  PixelCanonicalSubtypeIcon,
   PixelElementIcon,
   PixelSkillRoleIcon,
 } from '../components/PixelUiIcons';
@@ -61,13 +66,13 @@ export const ELEMENT_VISUALS: Record<ElementType, ElementVisualConfig> = {
   },
   earth: {
     id: 'earth',
-    label: 'Earth / Venom',
+    label: 'Earth',
     shortLabel: 'EARTH',
-    accentHex: '#10B981',
-    textClass: 'text-[#6EE7B7]',
-    socketClass: 'bg-[#10B981]/20 border-[#10B981]/50 text-[#34D399]',
-    badgeClass: 'bg-[#10B981]/15 border-[#10B981]/40 text-[#6EE7B7]',
-    buttonAccentClass: 'border-[#10B981]/25 hover:border-[#10B981]/60',
+    accentHex: '#84CC16',
+    textClass: 'text-[#BEF264]',
+    socketClass: 'bg-[#84CC16]/20 border-[#84CC16]/50 text-[#A3E635]',
+    badgeClass: 'bg-[#84CC16]/15 border-[#84CC16]/40 text-[#BEF264]',
+    buttonAccentClass: 'border-[#84CC16]/25 hover:border-[#84CC16]/60',
   },
   wind: {
     id: 'wind',
@@ -91,8 +96,8 @@ export const ELEMENT_VISUALS: Record<ElementType, ElementVisualConfig> = {
   },
   curse: {
     id: 'curse',
-    label: 'Curse',
-    shortLabel: 'CURSE',
+    label: 'Hex',
+    shortLabel: 'HEX',
     accentHex: '#A855F7',
     textClass: 'text-[#D8B4FE]',
     socketClass: 'bg-[#A855F7]/20 border-[#A855F7]/50 text-[#C084FC]',
@@ -123,142 +128,134 @@ export function ElementIcon({
 
 export function getSkillDamageBasisLabel(
   skill: SkillDefinition
-): 'SUMMON' | 'BUFF' | 'DEBUFF' | 'GUARD' | 'HEAL' | 'MAG' | 'ATK' {
+): 'SUMMON' | 'BUFF' | 'DEBUFF' | 'GUARD' | 'HEAL' | 'WARD' | 'DEF' | 'RES' | 'MAG + RES' | 'MAG' | 'ATK' {
   if (skill.summon) return 'SUMMON';
-  if (skill.powerMultiplier <= 0) {
-    if (skill.statModifiers && skill.statModifiers.length > 0) {
-      return skill.statModifiers.some((m) => m.direction === 'down') ? 'DEBUFF' : 'BUFF';
-    }
-    return skill.healPct && !skill.selfBuff ? 'HEAL' : 'GUARD';
+  const tax = resolveSkillTaxonomy(skill);
+  if (tax.isSupport) {
+    if (tax.subtype === 'Heal') return 'MAG + RES';
+    if (tax.subtype === 'Ward') return 'RES';
+    if (tax.subtype === 'Guard' || tax.subtype === 'Shielded') return 'DEF';
+    if (skill.statModifiers?.some((m) => m.direction === 'down')) return 'DEBUFF';
+    return 'BUFF';
   }
-  if (skill.skillKind === 'spell') return 'MAG';
-  if (skill.skillKind === 'skill') {
-    return skill.element === 'astral' || skill.element === 'curse' || skill.element === 'blood'
-      ? 'MAG'
-      : 'ATK';
-  }
-  if (
-    skill.element === 'fire' ||
-    skill.element === 'water' ||
-    skill.element === 'storm' ||
-    skill.element === 'wind' ||
-    skill.element === 'blood' ||
-    skill.element === 'curse' ||
-    skill.element === 'astral'
-  ) {
-    return 'MAG';
-  }
-  return 'ATK';
+  if (tax.scalingStat === 'atk') return 'ATK';
+  if (tax.scalingStat === 'mag') return 'MAG';
+  if (tax.scalingStat === 'def') return 'DEF';
+  if (tax.scalingStat === 'res') return 'RES';
+  if (tax.scalingStat === 'mag_res') return 'MAG + RES';
+  return 'MAG';
 }
 
 export type SkillActionRole = 'spell' | 'skill' | 'summon' | 'heal' | 'guard' | 'buff' | 'debuff';
 
 export interface SkillClassification {
   kind: 'spell' | 'skill';
-  kindLabel: 'Spell' | 'Skill';
+  kindLabel: 'Magic Spell' | 'Physical Skill';
+  isSupport: boolean;
+  supportGroupLabel: ResolvedSkillTaxonomy['supportGroupLabel'];
+  subtype: ResolvedSkillTaxonomy['subtype'];
+  scalingShortTag: ResolvedSkillTaxonomy['scalingShortTag'];
+  scalingLabel: string;
+  scalingFormulaNote: string;
+  linkedStatusDisplay?: string;
+  taxonomy: ResolvedSkillTaxonomy;
   actionRole: SkillActionRole;
   roleLabel: string;
-  basis: 'SUMMON' | 'BUFF' | 'DEBUFF' | 'GUARD' | 'HEAL' | 'MAG' | 'ATK';
+  basis: ReturnType<typeof getSkillDamageBasisLabel>;
   roleAccentHex: string;
   roleTextClass: string;
   roleBgClass: string;
 }
 
 export function getSkillClassification(skill: SkillDefinition): SkillClassification {
+  const taxonomy = resolveSkillTaxonomy(skill);
   const basis = getSkillDamageBasisLabel(skill);
-  const inferredKind: 'spell' | 'skill' =
-    skill.skillKind ??
-    (skill.element === 'fire' ||
-    skill.element === 'water' ||
-    skill.element === 'storm' ||
-    skill.element === 'wind' ||
-    skill.element === 'blood' ||
-    skill.element === 'curse' ||
-    skill.element === 'astral'
-      ? 'spell'
-      : 'skill');
-  const kindLabel: 'Spell' | 'Skill' = inferredKind === 'spell' ? 'Spell' : 'Skill';
+  const kind: 'spell' | 'skill' = taxonomy.category === 'magic_spell' ? 'spell' : 'skill';
+  const kindLabel = taxonomy.categoryLabel;
+
+  const baseFields = {
+    kind,
+    kindLabel,
+    isSupport: taxonomy.isSupport,
+    supportGroupLabel: taxonomy.supportGroupLabel,
+    subtype: taxonomy.subtype,
+    scalingShortTag: taxonomy.scalingShortTag,
+    scalingLabel: taxonomy.scalingLabel,
+    scalingFormulaNote: taxonomy.scalingFormulaNote,
+    linkedStatusDisplay: taxonomy.linkedStatusDisplay,
+    taxonomy,
+    basis,
+  };
 
   if (skill.summon) {
     return {
-      kind: inferredKind,
-      kindLabel,
+      ...baseFields,
       actionRole: 'summon',
       roleLabel: 'Summon',
-      basis,
       roleAccentHex: '#2DD4BF',
       roleTextClass: 'text-teal-300',
       roleBgClass: 'bg-teal-950/90 border-teal-400/75 text-teal-300',
     };
   }
-  if (basis === 'HEAL') {
+  if (taxonomy.isSupport) {
+    if (taxonomy.subtype === 'Heal') {
+      return {
+        ...baseFields,
+        actionRole: 'heal',
+        roleLabel: 'Support · Heal',
+        roleAccentHex: '#34D399',
+        roleTextClass: 'text-emerald-300',
+        roleBgClass: 'bg-emerald-950/90 border-emerald-400/75 text-emerald-300',
+      };
+    }
+    if (taxonomy.subtype === 'Ward' || taxonomy.subtype === 'Guard' || taxonomy.subtype === 'Shielded') {
+      return {
+        ...baseFields,
+        actionRole: 'guard',
+        roleLabel: `Support · ${taxonomy.subtype}`,
+        roleAccentHex: taxonomy.subtype === 'Guard' ? '#D4A24C' : '#38BDF8',
+        roleTextClass: taxonomy.subtype === 'Guard' ? 'text-amber-300' : 'text-sky-300',
+        roleBgClass:
+          taxonomy.subtype === 'Guard'
+            ? 'bg-[#291F12]/95 border-[#D4A24C]/75 text-[#F6D58E]'
+            : 'bg-sky-950/90 border-sky-400/75 text-sky-300',
+      };
+    }
     return {
-      kind: inferredKind,
-      kindLabel,
-      actionRole: 'heal',
-      roleLabel: 'Heal',
-      basis,
+      ...baseFields,
+      actionRole: 'buff',
+      roleLabel: `Support · ${taxonomy.subtype}`,
       roleAccentHex: '#34D399',
       roleTextClass: 'text-emerald-300',
       roleBgClass: 'bg-emerald-950/90 border-emerald-400/75 text-emerald-300',
     };
   }
-  if (basis === 'GUARD') {
+  if (taxonomy.subtype === 'Hex' && skill.powerMultiplier <= 0) {
     return {
-      kind: inferredKind,
-      kindLabel,
-      actionRole: 'guard',
-      roleLabel: 'Guard',
-      basis,
-      roleAccentHex: '#38BDF8',
-      roleTextClass: 'text-sky-300',
-      roleBgClass: 'bg-sky-950/90 border-sky-400/75 text-sky-300',
-    };
-  }
-  if (basis === 'DEBUFF') {
-    return {
-      kind: inferredKind,
-      kindLabel,
+      ...baseFields,
       actionRole: 'debuff',
-      roleLabel: 'Debuff',
-      basis,
+      roleLabel: 'Magic Spell · Hex',
       roleAccentHex: '#C084FC',
       roleTextClass: 'text-purple-300',
       roleBgClass: 'bg-purple-950/90 border-purple-400/75 text-purple-300',
     };
   }
-  if (basis === 'BUFF') {
+  if (taxonomy.category === 'magic_spell') {
     return {
-      kind: inferredKind,
-      kindLabel,
-      actionRole: 'buff',
-      roleLabel: 'Buff',
-      basis,
-      roleAccentHex: '#FBBF24',
-      roleTextClass: 'text-amber-300',
-      roleBgClass: 'bg-amber-950/90 border-amber-400/75 text-amber-300',
-    };
-  }
-  if (inferredKind === 'spell' || basis === 'MAG') {
-    return {
-      kind: inferredKind,
-      kindLabel,
+      ...baseFields,
       actionRole: 'spell',
-      roleLabel: 'Magic Spell',
-      basis,
-      roleAccentHex: '#7DD3FC',
-      roleTextClass: 'text-sky-300',
+      roleLabel: `Magic Spell · ${taxonomy.subtype}`,
+      roleAccentHex: taxonomy.subtypeAccentHex,
+      roleTextClass: taxonomy.subtype === 'Earth' ? 'text-lime-300' : 'text-sky-300',
       roleBgClass: 'bg-sky-950/90 border-sky-400/70 text-sky-200',
     };
   }
   return {
-    kind: inferredKind,
-    kindLabel,
+    ...baseFields,
     actionRole: 'skill',
-    roleLabel: 'Martial Skill',
-    basis,
-    roleAccentHex: '#F6D58E',
-    roleTextClass: 'text-amber-200',
+    roleLabel: `Physical Skill · ${taxonomy.subtype}`,
+    roleAccentHex: taxonomy.subtypeAccentHex,
+    roleTextClass: taxonomy.subtype === 'Poison' ? 'text-emerald-300' : 'text-amber-200',
     roleBgClass: 'bg-[#291F12]/95 border-[#D4A24C]/75 text-[#F6D58E]',
   };
 }
@@ -304,9 +301,12 @@ export function SkillTypeGlyph({
         ? 'rounded-full'
         : 'rounded-lg';
 
+  const statusSuffix = info.linkedStatusDisplay ? ` · Status: ${info.linkedStatusDisplay}` : '';
+
   return (
     <div
-      title={`${info.kindLabel} (${info.roleLabel}) · ${elVis.label}${secVis ? ` + ${secVis.label}` : ''} · ${info.basis}`}
+      title={`${info.supportGroupLabel} · ${info.subtype}${secVis ? ` + ${secVis.label}` : ''} · Scales: ${info.scalingShortTag}${statusSuffix}`}
+      style={{ imageRendering: 'pixelated' }}
       className={`relative ${dims.box} ${socketShape} border flex items-center justify-center shrink-0 shadow-inner ${
         isSynergyPrimed
           ? 'bg-[#3D2B10] border-[#FBBF24] text-[#FDE68A]'
@@ -331,7 +331,7 @@ export function SkillTypeGlyph({
         <span
           aria-hidden="true"
           style={{ backgroundColor: secVis.accentHex, boxShadow: `0 0 6px ${secVis.accentHex}` }}
-          className={`absolute ${dims.secPip} rounded-full border border-[#0B0D13]`}
+          className={`absolute ${dims.secPip} rounded-full border border-[#090D16]`}
         />
       )}
 
@@ -339,9 +339,8 @@ export function SkillTypeGlyph({
         aria-hidden="true"
         className={`absolute ${dims.corner} rounded-full border flex items-center justify-center shadow-sm ${info.roleBgClass}`}
       >
-        <SkillActionCornerIcon role={info.actionRole} className={dims.cornerIcon} />
+        <PixelCanonicalSubtypeIcon subtype={info.subtype} className={dims.cornerIcon} />
       </span>
     </div>
   );
 }
-

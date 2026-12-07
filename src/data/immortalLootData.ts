@@ -23,7 +23,7 @@ interface ImmortalLootSeed {
     slot: EquipmentSlot;
     icon: SpriteKey;
     weaponHandedness?: WeaponHandedness;
-    weaponType?: 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
+    weaponType?: 'wand' | 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
     stats: { atk: number; mag: number; def: number; spd: number; crit: number; hpBonus: number; wardBonus: number; resBonus: number };
     perk: string;
     lore: string;
@@ -33,7 +33,7 @@ interface ImmortalLootSeed {
     slot: EquipmentSlot;
     icon: SpriteKey;
     weaponHandedness?: WeaponHandedness;
-    weaponType?: 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
+    weaponType?: 'wand' | 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
     stats: { atk: number; mag: number; def: number; spd: number; crit: number; hpBonus: number; wardBonus: number; resBonus: number };
     perk: string;
     lore: string;
@@ -44,7 +44,7 @@ interface ImmortalLootSeed {
     rarity: LootRarity;
     icon: SpriteKey;
     weaponHandedness?: WeaponHandedness;
-    weaponType?: 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
+    weaponType?: 'wand' | 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
     stats: { atk: number; mag: number; def: number; spd: number; crit: number; hpBonus: number; wardBonus: number };
     lore: string;
   }>;

@@ -924,9 +924,132 @@ export function PixelSkillRoleIcon({
     case 'skill':
     default:
       return (
-        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M18.5 3.5L6.5 15.5M5 13.5l5.5 5.5M4.5 19.5L7 17" stroke="#F8FAFC" strokeWidth="2.4" strokeLinecap="round" />
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M18.5 3.5L6.5 15.5M5 13.5l5.5 5.5M4.5 19.5L7 17" stroke={INK} strokeWidth="4.2" strokeLinecap="round" />
+          <path d="M18.5 3.5L6.5 15.5M4.5 19.5L7 17" stroke="#F8FAFC" strokeWidth="2.1" strokeLinecap="round" />
           <line x1="5" y1="13.5" x2="10.5" y2="19" stroke="#D4A24C" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
+
+export function PixelCanonicalSubtypeIcon({
+  subtype,
+  className = 'w-4 h-4',
+}: PixelIconProps & {
+  subtype:
+    | 'Fire'
+    | 'Earth'
+    | 'Storm'
+    | 'Hex'
+    | 'Astral'
+    | 'Water'
+    | 'Wind'
+    | 'Blood'
+    | 'Evade'
+    | 'Heal'
+    | 'Ward'
+    | 'Cleanse'
+    | 'Stab'
+    | 'Crush'
+    | 'Slash'
+    | 'Poison'
+    | 'Shielded'
+    | 'Guard';
+}) {
+  switch (subtype) {
+    case 'Fire':
+      return <PixelElementIcon element="fire" className={className} />;
+    case 'Earth':
+      return <PixelElementIcon element="earth" className={className} />;
+    case 'Storm':
+      return <PixelElementIcon element="storm" className={className} />;
+    case 'Hex':
+      return <PixelElementIcon element="curse" className={className} />;
+    case 'Astral':
+      return <PixelElementIcon element="astral" className={className} />;
+    case 'Water':
+      return <PixelElementIcon element="water" className={className} />;
+    case 'Wind':
+      return <PixelElementIcon element="wind" className={className} />;
+    case 'Blood':
+      return <PixelElementIcon element="blood" className={className} />;
+    case 'Heal':
+      return <PixelHeartVitalIcon className={className} />;
+    case 'Ward':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="12,2.2 20,6.5 19,15 12,21.8 5,15 4,6.5" fill="#0EA5E9" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <polygon points="12,5.6 16.6,8.4 16,14 12,18.2 8,14 7.4,8.4" fill="#7DD3FC" stroke={INK} strokeWidth="1.1" />
+          <rect x="10.8" y="9.2" width="2.4" height="5.6" fill="#F0F9FF" />
+        </svg>
+      );
+    case 'Evade':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M3 8.5H15A2.5 2.5 0 1 0 12.5 6" fill="none" stroke={INK} strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M3 8.5H15A2.5 2.5 0 1 0 12.5 6" fill="none" stroke="#6EE7B7" strokeWidth="2" strokeLinecap="round" />
+          <path d="M2 13H19A2.4 2.4 0 1 1 16.5 15.5" fill="none" stroke={INK} strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M2 13H19A2.4 2.4 0 1 1 16.5 15.5" fill="none" stroke="#34D399" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Cleanse':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5" fill="#67E8F9" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="2.6" fill="#ECFEFF" stroke={INK} strokeWidth="1" />
+        </svg>
+      );
+    case 'Stab':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="4" y1="20" x2="15" y2="9" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
+          <line x1="4" y1="20" x2="15" y2="9" stroke="#B45309" strokeWidth="2.2" strokeLinecap="round" />
+          <polygon points="21,3 12,8 16,12" fill="#F87171" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="19,5 13.8,8.5 15.5,10.2" fill="#FEE2E2" />
+        </svg>
+      );
+    case 'Crush':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="5" y1="19" x2="15" y2="9" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
+          <line x1="5" y1="19" x2="15" y2="9" stroke="#92400E" strokeWidth="2.2" strokeLinecap="round" />
+          <polygon points="10.5,5.5 16.5,2.8 21.2,7.5 18.5,13.5 13.2,11.2 12.8,10.8" fill="#F59E0B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <polygon points="12.6,6.4 16.2,4.8 18.8,7.4 16.8,10.8" fill="#FEF08A" />
+        </svg>
+      );
+    case 'Slash':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M5 17C8 8.5 15.5 4 21 4.5C18 8.8 12.5 13.5 8 19Z" fill="#E2E8F0" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M4 20.5L8.2 16.2" stroke="#D4A24C" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M6.2 14.5L9.8 18.1" stroke={INK} strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M6.2 14.5L9.8 18.1" stroke="#F59E0B" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Poison':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M9 3H15V6.5L18.6 13.5C19.6 15.4 19 20.5 15.8 20.5H8.2C5 20.5 4.4 15.4 5.4 13.5L9 6.5V3Z" fill="#065F46" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M6.6 14.2H17.4C17.8 16.6 17.1 19 15.2 19H8.8C6.9 19 6.2 16.6 6.6 14.2Z" fill="#22C55E" />
+          <circle cx="10.2" cy="16.8" r="1.1" fill="#BBF7D0" />
+          <circle cx="14" cy="15.8" r="1.2" fill="#BBF7D0" />
+        </svg>
+      );
+    case 'Guard':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4.5 3.5H19.5V11.8C19.5 16.6 12 20.8 12 20.8C12 20.8 4.5 16.6 4.5 11.8V3.5Z" fill="#D4A24C" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M7.2 6H16.8V11.4C16.8 14.6 12 17.6 12 17.6C12 17.6 7.2 14.6 7.2 11.4V6Z" fill="#334155" stroke={INK} strokeWidth="1.1" />
+          <rect x="11" y="7.5" width="2" height="7.5" fill="#FDE68A" />
+        </svg>
+      );
+    case 'Shielded':
+    default:
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M5 4H19V11.5C19 16.2 12 20.5 12 20.5C12 20.5 5 16.2 5 11.5V4Z" fill="#0284C7" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M12 7V16M8.5 11.5H15.5" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
   }
@@ -1497,3 +1620,128 @@ export function PixelWindGustIcon({ className = 'w-4 h-4' }: PixelIconProps) {
     </svg>
   );
 }
+
+export type ShowcaseCategoryIconKind =
+  | 'offensive'
+  | 'ward'
+  | 'buff'
+  | 'debuff'
+  | 'healing'
+  | 'cleanse';
+
+export function PixelShowcaseCategoryIcon({
+  category,
+  className = 'w-3.5 h-3.5',
+}: {
+  category: ShowcaseCategoryIconKind;
+  className?: string;
+}) {
+  const svgProps = {
+    viewBox: '0 0 16 16',
+    shapeRendering: 'crispEdges' as const,
+    style: { imageRendering: 'pixelated' as const },
+    className: `${className} pixelated shrink-0`,
+    'aria-hidden': true as const,
+  };
+
+  switch (category) {
+    case 'offensive':
+      // Pixel crimson/ivory crossed strike blade
+      return (
+        <svg {...svgProps}>
+          <rect x="10" y="2" width="4" height="4" fill="#090D16" />
+          <rect x="8" y="4" width="4" height="4" fill="#090D16" />
+          <rect x="6" y="6" width="4" height="4" fill="#090D16" />
+          <rect x="4" y="8" width="4" height="4" fill="#090D16" />
+          <rect x="2" y="10" width="4" height="4" fill="#090D16" />
+          <rect x="11" y="3" width="2" height="2" fill="#FCA5A5" />
+          <rect x="9" y="5" width="2" height="2" fill="#F87171" />
+          <rect x="7" y="7" width="2" height="2" fill="#EF4444" />
+          <rect x="5" y="9" width="2" height="2" fill="#F59E0B" />
+          <rect x="3" y="11" width="2" height="2" fill="#92400E" />
+          <rect x="3" y="8" width="2" height="2" fill="#FBBF24" />
+          <rect x="6" y="11" width="2" height="2" fill="#FBBF24" />
+        </svg>
+      );
+    case 'ward':
+      // Pixel hexagonal arcane Ward barrier
+      return (
+        <svg {...svgProps}>
+          <rect x="5" y="1" width="6" height="2" fill="#090D16" />
+          <rect x="2" y="3" width="12" height="7" fill="#090D16" />
+          <rect x="4" y="10" width="8" height="3" fill="#090D16" />
+          <rect x="6" y="13" width="4" height="2" fill="#090D16" />
+          <rect x="5" y="2" width="6" height="1" fill="#BAE6FD" />
+          <rect x="3" y="3" width="10" height="6" fill="#0284C7" />
+          <rect x="5" y="4" width="6" height="4" fill="#38BDF8" />
+          <rect x="7" y="5" width="2" height="2" fill="#E0F2FE" />
+          <rect x="5" y="9" width="6" height="3" fill="#0369A1" />
+          <rect x="7" y="12" width="2" height="2" fill="#38BDF8" />
+        </svg>
+      );
+    case 'buff':
+      // Pixel ascending gold/emerald empowerment chevrons
+      return (
+        <svg {...svgProps}>
+          <rect x="6" y="2" width="4" height="2" fill="#090D16" />
+          <rect x="4" y="4" width="8" height="3" fill="#090D16" />
+          <rect x="2" y="7" width="12" height="3" fill="#090D16" />
+          <rect x="4" y="10" width="8" height="4" fill="#090D16" />
+          <rect x="7" y="3" width="2" height="2" fill="#FEF08A" />
+          <rect x="5" y="5" width="2" height="2" fill="#FBBF24" />
+          <rect x="9" y="5" width="2" height="2" fill="#FBBF24" />
+          <rect x="3" y="7" width="2" height="2" fill="#D97706" />
+          <rect x="11" y="7" width="2" height="2" fill="#D97706" />
+          <rect x="7" y="8" width="2" height="2" fill="#FEF08A" />
+          <rect x="5" y="10" width="2" height="3" fill="#F59E0B" />
+          <rect x="9" y="10" width="2" height="3" fill="#F59E0B" />
+        </svg>
+      );
+    case 'debuff':
+      // Pixel descending violet/crimson hex chevron
+      return (
+        <svg {...svgProps}>
+          <rect x="4" y="2" width="8" height="4" fill="#090D16" />
+          <rect x="2" y="6" width="12" height="3" fill="#090D16" />
+          <rect x="4" y="9" width="8" height="3" fill="#090D16" />
+          <rect x="6" y="12" width="4" height="2" fill="#090D16" />
+          <rect x="5" y="3" width="2" height="3" fill="#9333EA" />
+          <rect x="9" y="3" width="2" height="3" fill="#9333EA" />
+          <rect x="3" y="7" width="2" height="2" fill="#A855F7" />
+          <rect x="11" y="7" width="2" height="2" fill="#A855F7" />
+          <rect x="7" y="6" width="2" height="2" fill="#F0ABFC" />
+          <rect x="5" y="9" width="2" height="2" fill="#C084FC" />
+          <rect x="9" y="9" width="2" height="2" fill="#C084FC" />
+          <rect x="7" y="11" width="2" height="2" fill="#F43F5E" />
+        </svg>
+      );
+    case 'healing':
+      // Pixel emerald/ivory restorative cross
+      return (
+        <svg {...svgProps}>
+          <rect x="5" y="1" width="6" height="14" fill="#090D16" />
+          <rect x="1" y="5" width="14" height="6" fill="#090D16" />
+          <rect x="6" y="2" width="4" height="12" fill="#10B981" />
+          <rect x="2" y="6" width="12" height="4" fill="#10B981" />
+          <rect x="7" y="3" width="2" height="10" fill="#6EE7B7" />
+          <rect x="3" y="7" width="10" height="2" fill="#6EE7B7" />
+          <rect x="7" y="7" width="2" height="2" fill="#ECFDF5" />
+        </svg>
+      );
+    case 'cleanse':
+      // Pixel aqua/white purifying star-spark
+      return (
+        <svg {...svgProps}>
+          <rect x="6" y="1" width="4" height="14" fill="#090D16" />
+          <rect x="1" y="6" width="14" height="4" fill="#090D16" />
+          <rect x="4" y="4" width="8" height="8" fill="#090D16" />
+          <rect x="7" y="2" width="2" height="12" fill="#22D3EE" />
+          <rect x="2" y="7" width="12" height="2" fill="#22D3EE" />
+          <rect x="5" y="5" width="6" height="6" fill="#67E8F9" />
+          <rect x="7" y="6" width="2" height="4" fill="#FFFFFF" />
+          <rect x="6" y="7" width="4" height="2" fill="#FFFFFF" />
+        </svg>
+      );
+  }
+}
+

@@ -5,6 +5,7 @@ import type {
   MonkStanceId,
   SwordDancerMasteryBranchId,
 } from '../types/game';
+import { isSkillForbiddenByAscension } from './ascensionData';
 
 export type ArchetypeId =
   | 'warrior'
@@ -15,6 +16,48 @@ export type ArchetypeId =
   | 'monk'
   | 'sword_dancer'
   | 'blood_mage';
+
+export const ARCHETYPE_DISPLAY_NAMES: Record<ArchetypeId, string> = {
+  warrior: 'Warrior',
+  mage: 'Omnimancer',
+  rogue: 'Rogue',
+  warden: 'Warden',
+  shadowmancer: 'Shadowmancer',
+  monk: 'Monk',
+  sword_dancer: 'Sword-Dancer',
+  blood_mage: 'Blood Mage',
+};
+
+export function getArchetypeDisplayName(archetype: ArchetypeId): string {
+  return ARCHETYPE_DISPLAY_NAMES[archetype] ?? 'Warrior';
+}
+
+/**
+ * Normalizes legacy or display class strings (including `"Mage"`, `"Omnimancer"`,
+ * `"Blood Mage"`, `"Sword-Dancer"`) to canonical internal `ArchetypeId` keys
+ * without breaking existing saves, gear restrictions, or Firestore records.
+ */
+export function normalizeArchetypeId(
+  raw: unknown,
+  fallback: ArchetypeId = 'warrior'
+): ArchetypeId {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!cleaned) return fallback;
+  if (cleaned === 'mage' || cleaned === 'omnimancer') return 'mage';
+  if (cleaned === 'blood_mage' || cleaned === 'bloodmage') return 'blood_mage';
+  if (cleaned === 'sword_dancer' || cleaned === 'sworddancer') return 'sword_dancer';
+  if (
+    cleaned === 'warrior' ||
+    cleaned === 'rogue' ||
+    cleaned === 'warden' ||
+    cleaned === 'shadowmancer' ||
+    cleaned === 'monk'
+  ) {
+    return cleaned;
+  }
+  return fallback;
+}
 export type ElementType = 'physical' | 'fire' | 'water' | 'storm' | 'earth' | 'wind' | 'blood' | 'curse' | 'astral';
 export type StatusEffectId =
   | 'cursed'
@@ -25,6 +68,7 @@ export type StatusEffectId =
   | 'maimed'
   | 'venom'
   | 'stunned'
+  | 'suspended'
   | 'slowed'
   | 'shielded'
   | 'blind'
@@ -387,7 +431,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceMax: 80,
     resourceGainRule: 'Scales with Tier, DEF, ATK & Gear; builds from damage taken (+12 Poise, +30 Guarded) & Strike (~20% Max).',
     accentHex: '#F97316',
-    baseStats: { hp: 265, atk: 36, mag: 14, def: 34, spd: 20, crit: 16 },
+    baseStats: { hp: 265, atk: 36, mag: 14, def: 34, spd: 20, crit: 3 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -518,7 +562,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceMax: 110,
     resourceGainRule: 'Scales with Tier, MAG & Arcane Gear/Runes; regenerates on Basic Focus & elemental synergy detonations.',
     accentHex: '#3B82F6',
-    baseStats: { hp: 195, atk: 14, mag: 44, def: 18, spd: 26, crit: 22 },
+    baseStats: { hp: 195, atk: 14, mag: 44, def: 18, spd: 26, crit: 3 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -649,7 +693,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceMax: 5,
     resourceGainRule: 'Base 5 Charges expanded by Tier, Gear Resource & 1H Bow + Quiver (+1 to +3); +1 Charge on crit, dodge, or Quiver Volley.',
     accentHex: '#84CC16',
-    baseStats: { hp: 205, atk: 34, mag: 16, def: 18, spd: 32, crit: 26 },
+    baseStats: { hp: 205, atk: 34, mag: 16, def: 18, spd: 32, crit: 7 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -678,7 +722,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
         levelReq: 50,
         soulCost: 800,
         milestoneId: 'rogue_3',
-        name: 'Archer',
+        name: 'Shadow Archer',
         branchFocus: 'Evasion Feints & Alchemical Arrow-Flasks',
         statFocus: '+35% SPD, +20% Evasion',
         signaturePassive: 'Smoke & Pitch: Dodging an attack grants 1 Shadow Charge.',
@@ -700,7 +744,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
         levelReq: 100,
         soulCost: 25000,
         milestoneId: 'rogue_5',
-        name: 'Bowmaster',
+        name: 'Shadow Bowmaster',
         branchFocus: 'Rupture Volleys & Stealth Cloak',
         statFocus: '+55% ATK, +35% Crit Rate',
         signaturePassive: 'Mirror-Step: Spending 3+ Shadow Charges grants 45% Dodge for 1 turn.',
@@ -780,7 +824,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceMax: 90,
     resourceGainRule: 'Scales with Tier, MAG, HP & Gear; +18% Max Bond on Strike & +7 per Companion hit each turn.',
     accentHex: '#14B8A6',
-    baseStats: { hp: 245, atk: 28, mag: 30, def: 26, spd: 22, crit: 16 },
+    baseStats: { hp: 245, atk: 28, mag: 30, def: 26, spd: 22, crit: 3 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -913,7 +957,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceGainRule:
       'Every Blood Mage art pays % Max HP instead of Mana/Energy; stacking Max HP & Ward exponentially amplifies damage, absorption, and vampiric healing.',
     accentHex: '#EF4444',
-    baseStats: { hp: 260, atk: 16, mag: 38, def: 28, spd: 20, crit: 16 },
+    baseStats: { hp: 260, atk: 16, mag: 38, def: 28, spd: 20, crit: 3 },
     milestonesT1toT5: [],
     milestonesT6toT10: [
       {
@@ -925,7 +969,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
         branchFocus: 'Blood-for-Power Casting & DEF/RES/HP Mitigation',
         statFocus: '+32% Max HP, +28% DEF, +18% MAG & RES Mastery',
         signaturePassive:
-          'Hemomantic Covenant: Skills spend Max HP instead of Mana; from Tier 7+, DEF, Elemental Resistance (RES), and Max Vitality become your primary damage mitigation. (Unlocked via Van Helsing in Eastern Europe)',
+          'Hemomantic Covenant: Skills spend Max HP instead of Mana; from Tier 7+, DEF, Resistance (RES), and Max Vitality become your primary damage mitigation. (Unlocked via Van Helsing in Eastern Europe)',
         unlockedSkillName: 'Crimson Lancet / Sanguine Aegis',
       },
       {
@@ -981,7 +1025,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceMax: 90,
     resourceGainRule: 'Scales with Tier, MAG/ATK & Gear; regenerates Focus & builds Shadow Combos on Strike (+2 on Crit) and Ghost Pets.',
     accentHex: '#737880',
-    baseStats: { hp: 215, atk: 30, mag: 32, def: 20, spd: 24, crit: 20 },
+    baseStats: { hp: 215, atk: 30, mag: 32, def: 20, spd: 24, crit: 3 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -1124,7 +1168,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceGainRule:
       'Scales with Tier, SPD/MAG & Gear · Unbroken Flow (3 Flow) & Turtle Stance shift restore Chi Mana; Elixirs restore 65% Max.',
     accentHex: '#F59E0B',
-    baseStats: { hp: 210, atk: 34, mag: 22, def: 20, spd: 30, crit: 20 },
+    baseStats: { hp: 210, atk: 34, mag: 22, def: 20, spd: 30, crit: 5 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -1267,7 +1311,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     resourceGainRule:
       'Scales with Tier, MAG/SPD & Gear · Soul-Forged Edge manifests orbiting Spirit Blades (+15% INT slash & +8% mitigation each); Meditate restores 80% Ward/HP/Mana.',
     accentHex: '#38BDF8',
-    baseStats: { hp: 200, atk: 30, mag: 30, def: 20, spd: 28, crit: 18 },
+    baseStats: { hp: 200, atk: 30, mag: 30, def: 20, spd: 28, crit: 5 },
     milestonesT1toT5: [
       {
         tier: 1,
@@ -3102,13 +3146,15 @@ export const SKILL_CATALOG: SkillDefinition[] = [
     resourceLabel: 'Mana',
     element: 'astral',
     powerMultiplier: 1.65,
+    appliesStatus: 'suspended',
+    statusChance: 0.7,
     statModifiers: [
       { id: 'temp_atk_down', target: 'enemy', stat: 'atk', direction: 'down', durationType: 'temp', pct: 32, turns: 3 },
       { id: 'temp_mag_down', target: 'enemy', stat: 'mag', direction: 'down', durationType: 'temp', pct: 32, turns: 3 },
     ],
     skillKind: 'spell',
     inheritable: true,
-    description: 'Deal 165% Astral damage and inflict Temp Debuff (3T): -32% ATK & -32% MAG (Req Lv.93).',
+    description: 'Deal 165% Astral damage (70% Suspend) and inflict Temp Debuff (3T): -32% ATK & -32% MAG (Req Lv.93).',
   },
 
   // --- Tier 5: Sage (Omni-Skills Unlocked) ---
@@ -3214,10 +3260,11 @@ export const SKILL_CATALOG: SkillDefinition[] = [
     powerMultiplier: 2.7,
     appliesStatus: 'cursed',
     statusChance: 0.9,
+    secondaryStatus: { id: 'suspended', chance: 0.55 },
     healPct: 0.15,
     skillKind: 'spell',
     inheritable: false,
-    description: 'Ultimate Sage convergence dealing 270% MAG Astral damage, Cursed & +15% HP Heal (Req Lv.120).',
+    description: 'Ultimate Sage convergence dealing 270% MAG Astral damage, Cursed, 55% Suspend & +15% HP Heal (Req Lv.120).',
   },
   {
     id: 'celestial_apotheosis',
@@ -8882,8 +8929,8 @@ export const SKILL_CATALOG: SkillDefinition[] = [
     description: '2.2x shadow-astral slash; inflicts Armor Break (-25% DEF) for 3 turns (Req Lv.128).',
   },
   {
-    id: 'sd_shadow_step',
-    name: 'Shadow Step',
+    id: 'sd_eclipse_shadow_step',
+    name: 'Eclipse Shadow Step',
     archetype: 'sword_dancer',
     tierUnlock: 6,
     levelReq: 132,
@@ -9395,7 +9442,8 @@ export const SKILL_CATALOG: SkillDefinition[] = [
     skillTag: 'shehai',
     skillKind: 'skill',
     inheritable: false,
-    description: 'Requires 3 Spirit Blades: Consumes all 3 Spirit Blades for a 4.2x (DEX + INT) True Damage cleave that bypasses defenses/wards and inflicts Armor Break (Req Lv.225).',
+    description:
+      'Requires 3+ Spirit Blades: Consumes all orbiting Spirit Blades for a 4.2x (at 3 blades, scaling up to 5.4x at 6 blades for Master Ansei) (DEX + INT) True Damage cleave that bypasses defenses/wards and inflicts Armor Break (Req Lv.225).',
   },
   {
     id: 'sd_soul_awakening',
@@ -9512,6 +9560,14 @@ export const SKILL_CATALOG: SkillDefinition[] = [
     description: '3.8x astral finisher that detonates active Wards and Spirit Blades for massive bonus cosmic damage (Req Lv.240).',
   },
 ];
+
+export const LEGACY_SKILL_ID_ALIASES: Record<string, string> = {
+  sd_shadow_step: 'sd_eclipse_shadow_step',
+};
+
+export function normalizeLegacySkillId(id: string): string {
+  return LEGACY_SKILL_ID_ALIASES[id] ?? id;
+}
 
 export function getAllArchetypeMilestones(archId: ArchetypeId): ClassTierMilestone[] {
   const tree = ARCHETYPE_TREES[archId];
@@ -9899,89 +9955,89 @@ export const CLASS_SHOWCASE_LOADOUTS: Record<ArchetypeId, ClassShowcaseLoadoutSp
   warrior: {
     archetype: 'warrior',
     loadoutName: 'Ironbreaker Vanguard',
-    playstyleTag: 'Armor Sundering · Guard Bastion · Execute',
+    playstyleTag: 'Armor Sundering · DEF Guard Bastion · Execute',
     summary:
-      'Showcases the Warrior loop: stack Iron Guard & Ward while shredding enemy Armor, soaking boss bursts, and punishing with heavy Titan executions.',
+      'Showcases the Warrior loop: anchor mitigation with DEF-scaled Guard & Fortress Cleanse, shatter armor with Physical/Earth skills (both ATK-scaled), and close with Titan finishers.',
     rotationGuide:
-      'Open with Guard/Sunder to lock mitigation and crack DEF, weave elemental strikes for Synergy bursts, and close with Titan finishers.',
+      'Open with Guard/Rally to lock DEF mitigation, apply Armor Break / Oiled / Stun primers, and punish with high-multiplier Physical & Earth executions.',
     minTier: 1,
     tierLoadouts: {
-      1: ['bronze_cleave', 'hearthfire_edge', 'battlefield_mend'],
-      2: ['ironwall_stance', 'pike_impale', 'thunder_pommel'],
+      1: ['bronze_cleave', 'shield_bash', 'battlefield_mend'],
+      2: ['ironwall_stance', 'pike_impale', 'battlefield_mend'],
       3: ['solar_sundering', 'oil_soaked_blade', 'cinder_sweep', 'ironwall_stance', 'whirlwind', 'battlefield_mend'],
-      4: ['earthshaker_slam', 'valkyrie_aegis', 'solar_sundering', 'oil_soaked_blade', 'whirlwind', 'ironwall_stance'],
-      5: ['mandate_cleave', 'aegis_sovereign', 'colossus_breaker', 'earthshaker_slam', 'valkyrie_aegis', 'solar_sundering', 'oil_soaked_blade'],
-      6: ['vanguard_shockwave', 'mandate_cleave', 'aegis_sovereign', 'colossus_breaker', 'earthshaker_slam', 'valkyrie_aegis', 'solar_sundering'],
-      7: ['cataphract_lance_drive', 'vanguard_shockwave', 'mandate_cleave', 'aegis_sovereign', 'colossus_breaker', 'earthshaker_slam', 'valkyrie_aegis', 'solar_sundering'],
-      8: ['titan_seismic_crusher', 'cataphract_lance_drive', 'vanguard_shockwave', 'mandate_cleave', 'aegis_sovereign', 'colossus_breaker', 'earthshaker_slam', 'valkyrie_aegis'],
-      9: ['conqueror_heaven_halberd', 'titan_seismic_crusher', 'cataphract_lance_drive', 'vanguard_shockwave', 'mandate_cleave', 'aegis_sovereign', 'colossus_breaker', 'valkyrie_aegis'],
-      10: ['deicide_sky_splitter', 'conqueror_heaven_halberd', 'titan_seismic_crusher', 'cataphract_lance_drive', 'vanguard_shockwave', 'mandate_cleave', 'aegis_sovereign', 'colossus_breaker', 'valkyrie_aegis'],
+      4: ['earthshaker_slam', 'valkyrie_aegis', 'oil_soaked_blade', 'whirlwind', 'ironwall_stance', 'titans_resolve'],
+      5: ['colossus_breaker', 'earthshaker_slam', 'aegis_sovereign', 'oil_soaked_blade', 'valkyrie_aegis', 'ironwall_stance', 'warlords_sovereignty'],
+      6: ['vanguard_shockwave', 'colossus_breaker', 'earthshaker_slam', 'aegis_sovereign', 'oil_soaked_blade', 'brass_bastion_roar', 'warlords_sovereignty'],
+      7: ['cataphract_lance_drive', 'vanguard_shockwave', 'colossus_breaker', 'earthshaker_slam', 'aegis_sovereign', 'oil_soaked_blade', 'brass_bastion_roar', 'imperial_barding_stance'],
+      8: ['titan_seismic_crusher', 'cataphract_lance_drive', 'vanguard_shockwave', 'colossus_breaker', 'earthshaker_slam', 'atlas_plate_fortress', 'brass_bastion_roar', 'imperial_barding_stance'],
+      9: ['conqueror_heaven_halberd', 'titan_seismic_crusher', 'cataphract_lance_drive', 'vanguard_shockwave', 'colossus_breaker', 'atlas_plate_fortress', 'brass_bastion_roar', 'imperial_barding_stance'],
+      10: ['deicide_sky_splitter', 'conqueror_heaven_halberd', 'titan_seismic_crusher', 'cataphract_lance_drive', 'vanguard_shockwave', 'colossus_breaker', 'atlas_plate_fortress', 'pantheon_unbreakable_oath', 'imperial_barding_stance'],
     },
   },
   mage: {
     archetype: 'mage',
-    loadoutName: 'Omnimancer Convergence Catalyzer',
-    playstyleTag: 'Elemental Priming · Synergy Detonation · Omnimancer Convergence',
+    loadoutName: 'Omnimancer Triad Catalyzer',
+    playstyleTag: '3-Slot Elemental Triad · Synergy Detonation · RES Ward & Heal',
     summary:
-      'Showcases the Mage ➔ Omnimancer engine: prime Oiled, Drenched, or Cursed statuses early, then ascend through T6–T10 Omnimancer convergence arts and dual-elemental Synergies.',
+      'Showcases the Omnimancer engine for 1-Handed Wands & Staffs: cycle Fire, Water/Storm, and Astral/Hex spells to charge the 3-slot Elemental Triad while staying protected with RES-scaled Wards and Heals.',
     rotationGuide:
-      'Apply Drenched/Oiled/Hex first, detonate with Storm/Fire/Astral nukes for 2× Synergy multipliers, and unleash Omnimancer Prime Convergence at high tiers.',
+      'Raise Mana Shield / Sanctuary Ward early, prime Drenched (Water) or Cursed (Hex), detonate with Storm/Fire/Astral nukes, and unleash Omnimancer Convergence at 3/3 Triad.',
     minTier: 1,
     tierLoadouts: {
       1: ['solar_spark', 'tide_cantrip', 'mana_shield'],
       2: ['abzu_deluge', 'searing_ray', 'mana_shield'],
-      3: ['hex_of_duat', 'pyre_vortex', 'abzu_deluge', 'searing_ray', 'mana_shield', 'spark_jolt'],
-      4: ['vajra_bolt', 'hex_of_duat', 'abzu_deluge', 'pyre_vortex', 'mana_shield', 'searing_ray'],
-      5: ['astral_eclipse', 'vajra_bolt', 'hex_of_duat', 'abzu_deluge', 'pyre_vortex', 'mana_shield', 'searing_ray'],
-      6: ['omnimancer_astral_catalyst', 'aegis_qi_flare', 'astral_eclipse', 'vajra_bolt', 'hex_of_duat', 'abzu_deluge', 'mana_shield'],
-      7: ['omnimancer_rift_convergence', 'chronal_torrent', 'omnimancer_astral_catalyst', 'aegis_qi_flare', 'astral_eclipse', 'vajra_bolt', 'hex_of_duat', 'mana_shield'],
-      8: ['omnimancer_pan_element_tempest', 'supernova_astral_beam', 'omnimancer_rift_convergence', 'chronal_torrent', 'omnimancer_astral_catalyst', 'astral_eclipse', 'vajra_bolt', 'mana_shield'],
-      9: ['omnimancer_cosmos_strike', 'planetary_seal_collapse', 'omnimancer_pan_element_tempest', 'supernova_astral_beam', 'omnimancer_rift_convergence', 'chronal_torrent', 'omnimancer_astral_catalyst', 'astral_eclipse'],
-      10: ['omnimancer_prime_convergence', 'pangaean_origin_cataclysm', 'omnimancer_cosmos_strike', 'planetary_seal_collapse', 'omnimancer_pan_element_tempest', 'supernova_astral_beam', 'omnimancer_rift_convergence', 'chronal_torrent', 'omnimancer_astral_catalyst'],
+      3: ['hex_of_duat', 'pyre_vortex', 'abzu_deluge', 'spark_jolt', 'searing_ray', 'mana_shield'],
+      4: ['vajra_bolt', 'hex_of_duat', 'abzu_deluge', 'pyre_vortex', 'archmage_mandate', 'celestial_barrier'],
+      5: ['astral_eclipse', 'vajra_bolt', 'hex_of_duat', 'abzu_deluge', 'pyre_vortex', 'celestial_barrier', 'celestial_apotheosis'],
+      6: ['omnimancer_astral_catalyst', 'aegis_qi_flare', 'astral_eclipse', 'vajra_bolt', 'hex_of_duat', 'abzu_deluge', 'qi_transmutation_seal'],
+      7: ['omnimancer_rift_convergence', 'chronal_torrent', 'omnimancer_astral_catalyst', 'aegis_qi_flare', 'vajra_bolt', 'hex_of_duat', 'loom_of_foresight', 'qi_transmutation_seal'],
+      8: ['omnimancer_pan_element_tempest', 'supernova_astral_beam', 'omnimancer_rift_convergence', 'chronal_torrent', 'omnimancer_astral_catalyst', 'hex_of_duat', 'celestial_barrier', 'qi_transmutation_seal'],
+      9: ['omnimancer_cosmos_strike', 'planetary_seal_collapse', 'omnimancer_pan_element_tempest', 'supernova_astral_beam', 'omnimancer_rift_convergence', 'chronal_torrent', 'celestial_barrier', 'qi_transmutation_seal'],
+      10: ['omnimancer_prime_convergence', 'pangaean_origin_cataclysm', 'omnimancer_cosmos_strike', 'planetary_seal_collapse', 'omnimancer_pan_element_tempest', 'supernova_astral_beam', 'omnimancer_rift_convergence', 'primordial_sage_sanctuary', 'qi_transmutation_seal'],
     },
   },
   rogue: {
     archetype: 'rogue',
-    loadoutName: 'Eclipse Bow & Bolt Marksman',
-    playstyleTag: '1H Bow + Quiver · 2H Crossbow Bolt DoTs · Smoke Evasion',
+    loadoutName: 'Eclipse Bow & Blade Marksman',
+    playstyleTag: '7% Base Crit · Bleed & Venom DoTs · Shadow Evade',
     summary:
-      'Showcases the Rogue ranged burst cycle: loose Bleeding, Venom & Pitch arrows with a 1H Bow + Quiver (or 2H Crossbow Bolts), dodge with Shadow Evade, and execute.',
+      'Showcases the Rogue burst cycle for 1H Bow + Quiver, 2H Crossbow, or Daggers: stack ATK-scaled Bleed, Venom & Oiled primers, sidestep danger with Shadow Evade, and cash out with direct Crit finishers.',
     rotationGuide:
-      'Open with Poison/Pitch arrow primers and Evasion, build Shadow & Blood charges with multi-arrow volleys, then cash out with high-crit Rupture Finishers.',
+      'Open with Quicksilver / Focus buffs and Shadow Evade, apply Venom, Bleed, and Oiled primers, then execute with high-crit Rupture Finishers.',
     minTier: 1,
     tierLoadouts: {
       1: ['obsidian_lacerate', 'serpent_dart', 'quicksilver_step'],
-      2: ['venomous_fang', 'arterial_shiv', 'quicksilver_step'],
-      3: ['naphtha_flask', 'cinder_garrote', 'venomous_fang', 'arterial_shiv', 'quicksilver_step', 'obsidian_lacerate'],
-      4: ['shadow_eviscerate', 'naphtha_flask', 'cinder_garrote', 'venomous_fang', 'arterial_shiv', 'quicksilver_step'],
-      5: ['mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'cinder_garrote', 'venomous_fang', 'arterial_shiv', 'quicksilver_step'],
-      6: ['shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'cinder_garrote', 'venomous_fang', 'quicksilver_step'],
-      7: ['gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'cinder_garrote', 'venomous_fang', 'quicksilver_step'],
-      8: ['tempest_lotus_waltz', 'gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'venomous_fang', 'quicksilver_step'],
-      9: ['phantom_void_severance', 'tempest_lotus_waltz', 'gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'quicksilver_step'],
-      10: ['eclipse_shadow_clone_finisher', 'phantom_void_severance', 'tempest_lotus_waltz', 'gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'quicksilver_step'],
+      2: ['venomous_fang', 'arterial_shiv', 'shadow_step'],
+      3: ['naphtha_flask', 'cinder_garrote', 'venomous_fang', 'arterial_shiv', 'quicksilver_step', 'shadow_step'],
+      4: ['shadow_eviscerate', 'naphtha_flask', 'venomous_fang', 'arterial_shiv', 'smoke_bomb', 'shadow_step'],
+      5: ['mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'venomous_fang', 'arterial_shiv', 'astral_mirage', 'quicksilver_step'],
+      6: ['shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'venomous_fang', 'smoke_blossom_ward', 'quicksilver_step'],
+      7: ['gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'venomous_fang', 'toxic_lotus_elixir', 'smoke_blossom_ward'],
+      8: ['tempest_lotus_waltz', 'gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'naphtha_flask', 'toxic_lotus_elixir', 'smoke_blossom_ward'],
+      9: ['phantom_void_severance', 'tempest_lotus_waltz', 'gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'shadow_eviscerate', 'umbral_veil_ascension', 'toxic_lotus_elixir'],
+      10: ['eclipse_shadow_clone_finisher', 'phantom_void_severance', 'tempest_lotus_waltz', 'gorgon_neuro_sting', 'shinobi_kunai_barrage', 'mirror_execution', 'naphtha_flask', 'umbral_veil_ascension', 'shadow_lord_sovereign_stance'],
     },
   },
   warden: {
     archetype: 'warden',
     loadoutName: 'Menagerie Pack Sovereign',
-    playstyleTag: 'Multi-Companion Army · Pack Volley · Spirit Mend',
+    playstyleTag: '3-Companion Army · Pack Volley · Grove Guard & Heal',
     summary:
-      'Showcases the Spirit Warden pack loop: deploy frontline Beasts & Guardians that soak hits for you, then trigger synchronized Pack Volleys every turn.',
+      'Showcases the Warden pack loop: deploy frontline Beasts & Guardians that intercept incoming blows, sustain your team with Grove Guard & Heals, and unleash synchronized Pack Volleys.',
     rotationGuide:
-      'Summon your frontline beasts early to intercept incoming hits, sustain HP/Ward with Grove totems, and unleash Pack Command multipliers.',
+      'Summon your frontline intercept beasts first, stabilize HP & mitigation with Grove/Gaia Covenant heals, and command overlapping Pack Volleys.',
     minTier: 1,
     tierLoadouts: {
       1: ['call_bog_hound', 'awaken_cairn_sentinel', 'thorn_lash_command'],
       2: ['summon_frost_wolf', 'call_twin_lynx_pack', 'grove_mending_sap'],
       3: ['invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'summon_frost_wolf', 'thorn_lash_command', 'grove_mending_sap'],
-      4: ['beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'summon_frost_wolf', 'grove_mending_sap'],
-      5: ['manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'thorn_lash_command', 'grove_mending_sap'],
-      6: ['summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'grove_mending_sap'],
-      7: ['call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'grove_mending_sap'],
-      8: ['invoke_astral_jormungandr', 'call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'grove_mending_sap'],
-      9: ['manifest_elder_tiamat', 'invoke_astral_jormungandr', 'call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'grove_mending_sap'],
-      10: ['awaken_baiame_world_avatar', 'manifest_elder_tiamat', 'invoke_astral_jormungandr', 'call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'grove_mending_sap'],
+      4: ['beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'thorn_lash_command', 'totem_of_undying_pack'],
+      5: ['manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'call_storm_falcon', 'thorn_lash_command', 'world_tree_ascension'],
+      6: ['summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'invoke_saraswati_naga', 'raise_terracotta_ward', 'grove_sanctum_ward', 'world_tree_ascension'],
+      7: ['call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'beckon_solar_garuda', 'spirit_totem_bastion', 'raise_terracotta_ward', 'grove_sanctum_ward', 'totem_of_undying_pack'],
+      8: ['invoke_astral_jormungandr', 'call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'spirit_totem_bastion', 'raise_terracotta_ward', 'star_shepherd_aegis', 'grove_sanctum_ward'],
+      9: ['manifest_elder_tiamat', 'invoke_astral_jormungandr', 'call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'spirit_totem_bastion', 'star_shepherd_aegis', 'grove_sanctum_ward'],
+      10: ['awaken_baiame_world_avatar', 'manifest_elder_tiamat', 'invoke_astral_jormungandr', 'call_twin_storm_valkyries', 'summon_chimera_vanguard', 'manifest_rainbow_wyrm', 'spirit_totem_bastion', 'star_shepherd_aegis', 'gaia_eternal_covenant'],
     },
   },
   shadowmancer: {
@@ -9989,75 +10045,75 @@ export const CLASS_SHOWCASE_LOADOUTS: Record<ArchetypeId, ClassShowcaseLoadoutSp
     loadoutName: 'Spectral Combo Sovereign',
     playstyleTag: 'Shadow Combos · Ghost-Pact Ward · Astral Sever',
     summary:
-      'Showcases the Shadowmancer kit: raise Shadow Combo stacks with ghostly spells & curses, fortify with Spectral Bulwark, then sever foes with Combo Finishers.',
+      'Showcases the Shadowmancer kit: raise Shadow Combo stacks with ghostly Hexes & Builders, fortify with RES-scaled Spectral Wards and Cleanse, then sever foes with Combo Finishers.',
     rotationGuide:
-      'Open with Combo Builders & Shadow Hexes to stack 3–5 Shadow Combos + Cursed, raise Ward with Bulwark, and detonate with Reap/Sever Finishers.',
+      'Open with Combo Builders & Cursed Hexes to stack 3–5 Shadow Combos, keep Spectral Ward & Heal active, and detonate with Reap/Sever Finishers.',
     minTier: 1,
     tierLoadouts: {
       1: ['shadowmancer_umbral_slash', 'shadowmancer_lantern_flare', 'shadowmancer_phantom_rend'],
       2: ['shadowmancer_twin_wraithstrike', 'shadowmancer_spectral_bulwark', 'shadowmancer_phantom_rend'],
-      3: ['shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_twin_wraithstrike', 'shadowmancer_spectral_bulwark', 'shadowmancer_shadow_veil_hex', 'shadowmancer_umbral_slash'],
-      4: ['shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_twin_wraithstrike', 'shadowmancer_spectral_bulwark', 'shadowmancer_shadow_veil_hex'],
+      3: ['shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_twin_wraithstrike', 'shadowmancer_spectral_bulwark', 'shadowmancer_ectoplasmic_surge', 'shadowmancer_shadow_veil_hex'],
+      4: ['shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_dusk_step_riposte', 'shadowmancer_spectral_bulwark', 'shadowmancer_shadow_veil_hex'],
       5: ['shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_twin_wraithstrike', 'shadowmancer_spectral_bulwark', 'shadowmancer_shadow_veil_hex'],
       6: ['shadowmancer_mist_fang_ambush', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_spectral_bulwark', 'shadowmancer_shadow_veil_hex'],
       7: ['shadowmancer_eclipse_benediction', 'shadowmancer_mist_fang_ambush', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_spectral_bulwark', 'shadowmancer_shadow_veil_hex'],
       8: ['shadowmancer_astral_sovereign_edict', 'shadowmancer_eclipse_benediction', 'shadowmancer_mist_fang_ambush', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_scythe_reap_execution', 'shadowmancer_spectral_bulwark'],
-      9: ['shadowmancer_abyssal_soul_sever', 'shadowmancer_astral_sovereign_edict', 'shadowmancer_eclipse_benediction', 'shadowmancer_mist_fang_ambush', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_banshee_dirge', 'shadowmancer_spectral_bulwark'],
-      10: ['shadowmancer_eternal_night_curse', 'shadowmancer_astral_wraith_barrage', 'shadowmancer_abyssal_soul_sever', 'shadowmancer_astral_sovereign_edict', 'shadowmancer_eclipse_benediction', 'shadowmancer_mist_fang_ambush', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_spectral_bulwark'],
+      9: ['shadowmancer_abyssal_soul_sever', 'shadowmancer_phantom_wyrm_breath', 'shadowmancer_astral_sovereign_edict', 'shadowmancer_eclipse_benediction', 'shadowmancer_mist_fang_ambush', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_spectral_bulwark'],
+      10: ['shadowmancer_eternal_night_curse', 'shadowmancer_astral_wraith_barrage', 'shadowmancer_abyssal_soul_sever', 'shadowmancer_astral_sovereign_edict', 'shadowmancer_eclipse_benediction', 'shadowmancer_void_foresight', 'shadowmancer_umbral_scythe_dance', 'shadowmancer_sovereign_spectral_bastion', 'shadowmancer_spectral_bulwark'],
     },
   },
   monk: {
     archetype: 'monk',
     loadoutName: 'Unbroken Flow Tempest',
-    playstyleTag: '3-Flow Finishers · Chi Wards · Unarmed/Staff Arts',
+    playstyleTag: '5% Base Crit · 3-Flow Finishers · Chi Wards & Cleanse',
     summary:
-      'Showcases the Monk martial mastery: weave Flow builders, defensive Chi Wards, and Crane Evasion into devastating True-Damage 3-Flow Extinction finishers.',
+      'Showcases Monk martial mastery: weave Flow builders, DEF-scaled Lotus Guards, and RES-scaled Chi Ward/Cleanse mudras into True-Damage 3-Flow Extinction finishers.',
     rotationGuide:
-      'Shift stances & strike with Flow builders to reach 3/3 Unbroken Flow, sustain with Iron/Astral Lotus Chi Wards, and unleash True-Damage finishers.',
+      'Build 3/3 Unbroken Flow with fast Palm/Staff strikes, sustain and cleanse with Lotus/Vajra Mudras, then cash out with 3-Flow Finishers.',
     minTier: 1,
     tierLoadouts: {
       1: ['monk_twin_palm_flurry', 'monk_spirit_palm', 'monk_thousand_flow_finisher'],
       2: ['monk_thunder_knuckle', 'monk_iron_lotus_breathing', 'monk_thousand_flow_finisher'],
       3: ['monk_sky_splitter_staff', 'monk_crane_feather_evasion', 'monk_iron_lotus_breathing', 'monk_thunder_knuckle', 'monk_twin_palm_flurry', 'monk_thousand_flow_finisher'],
       4: ['monk_whirlwind_flurry', 'monk_mountain_stance_pillar', 'monk_sky_splitter_staff', 'monk_crane_feather_evasion', 'monk_iron_lotus_breathing', 'monk_thousand_flow_finisher'],
-      5: ['monk_storm_arhat_mantra', 'monk_dragon_whirl_staff', 'monk_whirlwind_flurry', 'monk_mountain_stance_pillar', 'monk_crane_feather_evasion', 'monk_iron_lotus_breathing', 'monk_thousand_flow_finisher'],
-      6: ['monk_thunder_dragon_fist', 'monk_gale_cyclone_sweep', 'monk_storm_arhat_mantra', 'monk_dragon_whirl_staff', 'monk_whirlwind_flurry', 'monk_mountain_stance_pillar', 'monk_thousand_flow_finisher'],
-      7: ['monk_vajra_gale_annihilation', 'monk_vajra_guardian_mudra', 'monk_thunder_dragon_fist', 'monk_gale_cyclone_sweep', 'monk_storm_arhat_mantra', 'monk_dragon_whirl_staff', 'monk_whirlwind_flurry', 'monk_thousand_flow_finisher'],
-      8: ['monk_celestial_staff_convergence', 'monk_immortal_qi_radiance', 'monk_vajra_gale_annihilation', 'monk_vajra_guardian_mudra', 'monk_thunder_dragon_fist', 'monk_gale_cyclone_sweep', 'monk_storm_arhat_mantra', 'monk_thousand_flow_finisher'],
-      9: ['monk_bodhisattva_lightning_lotus', 'monk_sky_monarch_staff_tempest', 'monk_celestial_staff_convergence', 'monk_immortal_qi_radiance', 'monk_vajra_gale_annihilation', 'monk_vajra_guardian_mudra', 'monk_thunder_dragon_fist', 'monk_thousand_flow_finisher'],
-      10: ['monk_nirvana_thousand_arms', 'monk_eternal_karma_cyclone', 'monk_bodhisattva_lightning_lotus', 'monk_sky_monarch_staff_tempest', 'monk_celestial_staff_convergence', 'monk_immortal_qi_radiance', 'monk_vajra_gale_annihilation', 'monk_vajra_guardian_mudra', 'monk_thunder_dragon_fist'],
+      5: ['monk_storm_arhat_mantra', 'monk_dragon_whirl_staff', 'monk_whirlwind_flurry', 'monk_mountain_stance_pillar', 'monk_crane_feather_evasion', 'monk_astral_lotus_sanctuary', 'monk_thousand_flow_finisher'],
+      6: ['monk_thunder_dragon_fist', 'monk_gale_cyclone_sweep', 'monk_storm_arhat_mantra', 'monk_dragon_whirl_staff', 'monk_mountain_stance_pillar', 'monk_astral_lotus_sanctuary', 'monk_thousand_flow_finisher'],
+      7: ['monk_vajra_gale_annihilation', 'monk_vajra_guardian_mudra', 'monk_thunder_dragon_fist', 'monk_gale_cyclone_sweep', 'monk_storm_arhat_mantra', 'monk_dragon_whirl_staff', 'monk_astral_lotus_sanctuary', 'monk_thousand_flow_finisher'],
+      8: ['monk_celestial_staff_convergence', 'monk_immortal_qi_radiance', 'monk_vajra_gale_annihilation', 'monk_vajra_guardian_mudra', 'monk_thunder_dragon_fist', 'monk_gale_cyclone_sweep', 'monk_astral_lotus_sanctuary', 'monk_thousand_flow_finisher'],
+      9: ['monk_bodhisattva_lightning_lotus', 'monk_sky_monarch_staff_tempest', 'monk_celestial_staff_convergence', 'monk_immortal_qi_radiance', 'monk_vajra_gale_annihilation', 'monk_lotus_dharma_mandala', 'monk_thunder_dragon_fist', 'monk_thousand_flow_finisher'],
+      10: ['monk_nirvana_thousand_arms', 'monk_eternal_karma_cyclone', 'monk_bodhisattva_lightning_lotus', 'monk_sky_monarch_staff_tempest', 'monk_celestial_staff_convergence', 'monk_immortal_qi_radiance', 'monk_vajra_gale_annihilation', 'monk_zenith_bodhi_sanctum', 'monk_thunder_dragon_fist'],
     },
   },
   sword_dancer: {
     archetype: 'sword_dancer',
     loadoutName: 'Shehai Saint of the Sword',
-    playstyleTag: 'Orbiting Spirit Blades · Counter/Riposte · True-Damage Finisher',
+    playstyleTag: '5% Base Crit · 3 Spirit Blades · Parry/Cleanse & Atom Split',
     summary:
-      'Showcases the Sword-Dancer -> Ansei loop: manifest up to 3 orbiting Spirit Blades for astral follow-ups & mitigation, parry or dodge to trigger Counter/Riposte, and unleash Atom Split.',
+      'Showcases the Sword-Dancer loop: manifest up to 3 orbiting Spirit Blades for astral follow-ups & mitigation, cleanse & counter via Parry/Mirror, and unleash Atom Split.',
     rotationGuide:
-      'Manifest 3 orbiting Spirit Blades via Soul Awakening or Sword-Forms, weave Astral Reign & Star-Forged buffs, trigger Counter turns by dodging, and detonate with Atom Split.',
+      'Manifest 3 orbiting Spirit Blades early, cleanse afflictions with Calm Breath / Clear Mind / Star Haven, trigger Counter turns with Parry or First Mirror, and execute with Atom Split.',
     minTier: 1,
     tierLoadouts: {
-      1: ['sd_star_cut', 'sd_sand_feint', 'sd_dawn_ward'],
-      2: ['sd_mirage_step', 'sd_twin_slash', 'sd_sun_parry'],
-      3: ['sd_sun_slash', 'sd_zenith_guard', 'sd_solar_parry', 'sd_battle_song', 'sd_light_arc', 'sd_mirage_step'],
-      4: ['sd_summon_blade', 'sd_ghost_jab', 'sd_blade_orbit', 'sd_soul_ward', 'sd_blade_hymn', 'sd_sun_slash'],
+      1: ['sd_star_cut', 'sd_calm_breath', 'sd_dawn_ward'],
+      2: ['sd_twin_slash', 'sd_sun_parry', 'sd_oasis_rest'],
+      3: ['sd_sun_slash', 'sd_zenith_guard', 'sd_solar_parry', 'sd_battle_song', 'sd_oasis_rest', 'sd_calm_breath'],
+      4: ['sd_summon_blade', 'sd_ghost_jab', 'sd_blade_orbit', 'sd_soul_ward', 'sd_oasis_rest', 'sd_sun_slash'],
       5: ['sd_star_arc', 'sd_sky_mirror', 'sd_star_edge', 'sd_meteor_flurry', 'sd_summon_blade', 'sd_soul_ward', 'sd_clear_mind'],
-      6: ['sd_dark_corona', 'sd_new_moon', 'sd_eclipse_ward', 'sd_twin_eclipse', 'sd_void_pierce', 'sd_sky_mirror', 'sd_star_edge'],
-      7: ['sd_twin_blades', 'sd_blade_shield', 'sd_blade_waltz', 'sd_blade_volley', 'sd_true_focus', 'sd_eclipse_ward', 'sd_star_edge', 'sd_new_moon'],
-      8: ['sd_astral_aegis', 'sd_star_crown', 'sd_nova_cleave', 'sd_sky_pierce', 'sd_corona_spin', 'sd_twin_blades', 'sd_true_focus', 'sd_star_haven'],
-      9: ['sd_star_flurry', 'sd_blade_storm', 'sd_grand_parry', 'sd_galaxy_cut', 'sd_astral_form', 'sd_star_crown', 'sd_sky_pierce', 'sd_nova_cleave'],
-      10: ['sd_atom_split', 'sd_soul_awakening', 'sd_thousand_cuts', 'sd_first_mirror', 'sd_soul_slash', 'sd_astral_reign', 'sd_sword_requiem', 'sd_galaxy_cut', 'sd_blade_storm'],
+      6: ['sd_dark_corona', 'sd_new_moon', 'sd_eclipse_ward', 'sd_twin_eclipse', 'sd_eclipse_shadow_step', 'sd_summon_blade', 'sd_clear_mind'],
+      7: ['sd_twin_blades', 'sd_blade_shield', 'sd_blade_waltz', 'sd_blade_volley', 'sd_true_focus', 'sd_eclipse_ward', 'sd_clear_mind', 'sd_new_moon'],
+      8: ['sd_astral_aegis', 'sd_star_crown', 'sd_nova_cleave', 'sd_sky_pierce', 'sd_twin_blades', 'sd_blade_shield', 'sd_true_focus', 'sd_star_haven'],
+      9: ['sd_star_flurry', 'sd_blade_storm', 'sd_grand_parry', 'sd_galaxy_cut', 'sd_astral_form', 'sd_star_crown', 'sd_twin_blades', 'sd_star_haven'],
+      10: ['sd_atom_split', 'sd_soul_awakening', 'sd_thousand_cuts', 'sd_first_mirror', 'sd_soul_slash', 'sd_astral_reign', 'sd_grand_parry', 'sd_star_haven', 'sd_blade_storm'],
     },
   },
   blood_mage: {
     archetype: 'blood_mage',
     loadoutName: 'Crimson Blood-Archon',
-    playstyleTag: 'HP/Ward Scaling · Blood Summons · Lifesteal Sustain',
+    playstyleTag: 'HP-Tithe Casting · RES Crimson Wards · Siphon & Summons',
     summary:
-      'Showcases the Blood Mage kit: trade small HP tithes to forge towering Crimson Wards, raise Strigoi & Blood-Fiends, and drain massive Blood bursts.',
+      'Showcases the Tier 7+ Blood Mage kit: trade small HP tithes to forge towering RES-scaled Crimson Wards, raise Strigoi & Blood-Fiends, purge debuffs, and drain massive Blood bursts.',
     rotationGuide:
-      'Raise Blood Ward & Summons first so your Max HP + Active Ward fuel huge Hemorrhage/Lancet multipliers, then siphon HP back to full.',
+      'Raise Sanguine Aegis / Crimson Citadel & Blood Summons first so active Ward protects your HP-casting pool, inflict Hex/Bleed, then siphon HP back to full.',
     minTier: 7,
     tierLoadouts: {
       7: [
@@ -10077,31 +10133,380 @@ export const CLASS_SHOWCASE_LOADOUTS: Record<ArchetypeId, ClassShowcaseLoadoutSp
         'revenant_blood_eclipse_hex',
         'revenant_siphon_hemorrhage',
         'revenant_sanguine_aegis',
-        'revenant_summon_blood_fiend',
         'revenant_crimson_ritual_surge',
+        'revenant_summon_blood_fiend',
       ],
       9: [
         'revenant_carpathian_tide',
-        'revenant_vein_shatter_ward',
+        'revenant_voivode_ward_burst',
+        'revenant_lordly_covenant',
         'revenant_crimson_lancet',
         'revenant_hemorrhage_lance',
         'revenant_blood_eclipse_hex',
         'revenant_siphon_hemorrhage',
-        'revenant_sanguine_aegis',
-        'revenant_summon_blood_fiend',
+        'revenant_summon_strigoi_knight',
       ],
       10: [
         'revenant_blood_moon_eclipse',
         'revenant_carpathian_tide',
-        'revenant_vein_shatter_ward',
+        'revenant_crimson_citadel',
+        'revenant_lordly_covenant',
         'revenant_crimson_lancet',
         'revenant_hemorrhage_lance',
         'revenant_blood_eclipse_hex',
         'revenant_siphon_hemorrhage',
-        'revenant_sanguine_aegis',
-        'revenant_summon_blood_fiend',
+        'revenant_summon_nosferatu_coven',
       ],
     },
+  },
+};
+
+export interface AscensionShowcaseLoadoutSpec {
+  ascensionId: ClassAscensionId;
+  archetype: ArchetypeId;
+  loadoutName: string;
+  playstyleTag: string;
+  summary: string;
+  rotationGuide: string;
+  tier10Loadout: string[];
+}
+
+export const ASCENSION_SHOWCASE_LOADOUTS: Record<ClassAscensionId, AscensionShowcaseLoadoutSpec> = {
+  warrior_dreadnought: {
+    ascensionId: 'warrior_dreadnought',
+    archetype: 'warrior',
+    loadoutName: 'Dreadnought Shield-Bastion',
+    playstyleTag: 'Shield-Locked DEF & +20% RES · Shield RES→Ward · Guard Counter',
+    summary:
+      'Built for Sword + Shield Dreadnoughts: pairs DEF-scaled Guard & Fortress Cleanse with Shield-converted Ward strength and 25% Reflect retaliation against Tier 10 raid bosses.',
+    rotationGuide:
+      'Open with Fortress of Atlas & Unbreakable God-Slayer Oath to lock DEF/RES/Ward layers, apply Stun/Bleed pressure, and execute with Deicide Sky-Splitter during counter windows.',
+    tier10Loadout: [
+      'atlas_plate_fortress',
+      'pantheon_unbreakable_oath',
+      'imperial_barding_stance',
+      'brass_bastion_roar',
+      'titan_seismic_crusher',
+      'vanguard_shockwave',
+      'conqueror_heaven_halberd',
+      'cataphract_lance_drive',
+      'deicide_sky_splitter',
+    ],
+  },
+  warrior_berserker: {
+    ascensionId: 'warrior_berserker',
+    archetype: 'warrior',
+    loadoutName: 'Blood-Grit Twin-Cleave',
+    playstyleTag: '150% Dual-Wield Off-Hand · Blood-Grit Missing-HP DR · Zero Guard/Ward',
+    summary:
+      'Strictly omits all forbidden Guard/Ward/Shield skills: leans into dual-wield Combat Styles whose HP recoil activates up to +20% Blood-Grit DR (inside the 65% cap) and escalating Frenzy ATK.',
+    rotationGuide:
+      'Lead with Sovereign Breaker Cry (-24% All Enemy Stats) and Imperial Arsenal Surge, chain Molten Colossus Cleave & Sun-Chariot Trample into Deicide Sky-Splitter, and recover with Warlord’s Sovereignty when needed.',
+    tier10Loadout: [
+      'deicide_sky_splitter',
+      'apocalypse_armageddon_slam',
+      'conqueror_heaven_halberd',
+      'imperial_arsenal_surge',
+      'molten_colossus_cleave',
+      'titan_seismic_crusher',
+      'sun_chariot_trample',
+      'sovereign_breaker_shout',
+      'warlords_sovereignty',
+    ],
+  },
+  mage_astral_omnimancer: {
+    ascensionId: 'mage_astral_omnimancer',
+    archetype: 'mage',
+    loadoutName: 'Triad Convergence Architect',
+    playstyleTag: '3-Slot Elemental Triad (150% Surge) · RES Mana→Ward · Overheat Guard',
+    summary:
+      'Cycles 5 distinct elements (Astral, Storm, Water, Fire, Curse) for seamless 0/3 → 3/3 Triad Surges while keeping Primordial Sage Sanctuary ready to guard Arcane Overheat.',
+    rotationGuide:
+      'Charge Slots 1 & 2 with Water/Curse or Fire/Storm primers, ensure Ward is active before the 3rd Triad cast to prevent Arcane Overheat, and detonate with Prime Convergence or Origin Cataclysm.',
+    tier10Loadout: [
+      'omnimancer_prime_convergence',
+      'pangaean_origin_cataclysm',
+      'tri_elemental_singularity',
+      'omnimancer_cosmos_strike',
+      'abyssal_maelstrom_orb',
+      'omnimancer_pan_element_tempest',
+      'planetary_seal_collapse',
+      'primordial_sage_sanctuary',
+      'qi_transmutation_seal',
+    ],
+  },
+  mage_shadow_weaver: {
+    ascensionId: 'mage_shadow_weaver',
+    archetype: 'mage',
+    loadoutName: 'Umbral Spellblade Duelist',
+    playstyleTag: 'Melee Blade/Dagger Spellblade · +15% Crit · Avoid Staffs/1H Wands',
+    summary:
+      'Designed around Swords or Daggers (avoiding the -15% Staff/1H Wand penalty): weaves high-crit Astral/Curse/Fire spells with Wind Veil evasion and rapid melee follow-ups.',
+    rotationGuide:
+      'Open with Loom of Foresight or Astral Hurricane for dodge tempo, prime Cursed & Drenched/Burn, then punish with high-crit Cosmos Strike and Prime Convergence bursts.',
+    tier10Loadout: [
+      'omnimancer_prime_convergence',
+      'omnimancer_cosmos_strike',
+      'planetary_seal_collapse',
+      'supernova_astral_beam',
+      'solstice_flame_vortex',
+      'celestial_monsoon_rite',
+      'mage_astral_hurricane',
+      'loom_of_foresight',
+      'primordial_sage_sanctuary',
+    ],
+  },
+  rogue_nightblade: {
+    ascensionId: 'rogue_nightblade',
+    archetype: 'rogue',
+    loadoutName: 'Mirage Decoy & Venom Reaper',
+    playstyleTag: 'Shadow Decoys (+28% Mirror) · +20% DoT Armor Pen · Bleed/Venom',
+    summary:
+      'Layers Shadow Evade & Wind Veil to spawn up to 3 Shadow Decoys whose detonation grants 3 turns of +20% Bleed/Venom Armor Pen against high-DEF Tier 10 bosses.',
+    rotationGuide:
+      'Raise Sovereign Stance or Typhoon Mirage to bank Shadow Decoys, apply Venom & Bleed with Wraith Siphon Ambush and Gorgon Neuro-Sting, then execute with Eclipse Shadow Clone Finisher.',
+    tier10Loadout: [
+      'eclipse_shadow_clone_finisher',
+      'shadow_lord_sovereign_stance',
+      'umbral_veil_ascension',
+      'wraith_siphon_ambush',
+      'gorgon_neuro_sting',
+      'rogue_typhoon_mirage',
+      'gale_mirage_flourish',
+      'toxic_lotus_elixir',
+      'crimson_artery_sever',
+    ],
+  },
+  rogue_crimson_duelist: {
+    ascensionId: 'rogue_crimson_duelist',
+    archetype: 'rogue',
+    loadoutName: 'Overcrit Crimson Lunge',
+    playstyleTag: 'Zero Evade · +15% Crit/Bleed >100% → +75% Double-Strike · 25% Lifesteal',
+    summary:
+      'Strictly omits all forbidden Shadow Evade skills: stacks relentless Bleed and Crit buffs to shatter the 100% Crit threshold for guaranteed +75% Double-Strike lunges and 25% direct lifesteal.',
+    rotationGuide:
+      'Buff with Shadow Lord’s Edge, open with Crimson Artery Sever & Kunai Barrage to lock Bleed stacks, sustain via Umbral Veil Ascension, and chain Double-Strike Finishers.',
+    tier10Loadout: [
+      'eclipse_shadow_clone_finisher',
+      'oblivion_rupture_rain',
+      'phantom_void_severance',
+      'wraith_siphon_ambush',
+      'tempest_lotus_waltz',
+      'crimson_artery_sever',
+      'shinobi_kunai_barrage',
+      'shadow_lords_edge',
+      'umbral_veil_ascension',
+    ],
+  },
+  warden_spirit: {
+    ascensionId: 'warden_spirit',
+    archetype: 'warden',
+    loadoutName: 'Six-Spirit Menagerie Vanguard',
+    playstyleTag: '6 Companion Slots · Batched Pack Volley · Ancestral Spirit Stag',
+    summary:
+      'Commands a full 6-companion spirit army led by the permanent Ancestral Spirit Stag, coordinating elemental Pack Volleys and full-army Grove Covenants.',
+    rotationGuide:
+      'Deploy Baiame, Elder Tiamat, Jormungandr, Storm Valkyries, and Chimera Vanguard to fill all 6 slots, sustain the pack with Gaia Covenant & Star Shepherd Aegis, and trigger Pangaea Menagerie Apocalypse.',
+    tier10Loadout: [
+      'awaken_baiame_world_avatar',
+      'manifest_elder_tiamat',
+      'invoke_astral_jormungandr',
+      'call_twin_storm_valkyries',
+      'summon_chimera_vanguard',
+      'pangaea_menagerie_apocalypse',
+      'triple_mythic_volley',
+      'star_shepherd_aegis',
+      'gaia_eternal_covenant',
+    ],
+  },
+  warden_druid: {
+    ascensionId: 'warden_druid',
+    archetype: 'warden',
+    loadoutName: 'Tri-Aspect Primal Shapeshifter',
+    playstyleTag: 'Bear/Wolf/Eagle Forms · Primal Aspect Surge (+25% DMG & RES Ward)',
+    summary:
+      'Built for solo shapeshifting: channels Summon/Pack abilities into RES-scaled Primal Aspect Surges (+25% DMG & Ward/Heal) while shifting freely between Bear, Wolf, and Eagle.',
+    rotationGuide:
+      'Open in Bear Form with Spirit Totem Bastion or Gaia Covenant for huge RES-scaled Ward, swap to Dire Wolf or Storm Eagle to unleash Primal Aspect Surge bursts and Chimera Binder Curse.',
+    tier10Loadout: [
+      'pangaea_menagerie_apocalypse',
+      'triple_mythic_volley',
+      'constellation_flock_surge',
+      'chimera_binder_curse',
+      'warden_sky_zephyr',
+      'spirit_totem_bastion',
+      'star_shepherd_aegis',
+      'gaia_eternal_covenant',
+      'awaken_baiame_world_avatar',
+    ],
+  },
+  shadowmancer_necro_sovereign: {
+    ascensionId: 'shadowmancer_necro_sovereign',
+    archetype: 'shadowmancer',
+    loadoutName: 'Soul-Link Ossuary Sovereign',
+    playstyleTag: '6 Undead Slots · Abyssal Abomination · Soul-Link Guard (25% Split)',
+    summary:
+      'Pairs the permanent Abyssal Abomination with Soul-Link Guard (splitting up to 25% of incoming hits across active servitors), layered Curses, and RES-scaled Spectral Cleanse.',
+    rotationGuide:
+      'Maintain Sovereign Ghost-Pact Veil & Eclipse Benediction for Ward/Cleanse, blanket bosses with Eternal Night Curse & Nether Anathema, and rain Astral Wraith Barrages alongside your legion.',
+    tier10Loadout: [
+      'shadowmancer_sovereign_spectral_bastion',
+      'shadowmancer_eternal_night_curse',
+      'shadowmancer_astral_wraith_barrage',
+      'shadowmancer_phantom_wyrm_breath',
+      'shadowmancer_abyssal_soul_tempest',
+      'shadowmancer_astral_sovereign_edict',
+      'shadowmancer_eclipse_benediction',
+      'shadowmancer_nether_anathema',
+      'shadowmancer_void_foresight',
+    ],
+  },
+  shadowmancer_void_channeler: {
+    ascensionId: 'shadowmancer_void_channeler',
+    archetype: 'shadowmancer',
+    loadoutName: 'Abyssal Void-Surge Executioner',
+    playstyleTag: 'Solo +50% MAG & +25% Crit · 4% HP Void Recoil (Min 1 HP) · Siphon',
+    summary:
+      'Trades all undead summons for raw +50% Magic and +25% Crit velocity, pairing lethal Shadow Combo finishers with lifesteal/heal anchors to offset 4% Max HP Void Recoil.',
+    rotationGuide:
+      'Open with Eternal Night Curse & Astral Wraith Barrage to stack combos, offset Void Recoil with Phantom Wyrm Breath & Eclipse Benediction, and close with Astral Shadow-Apotheosis.',
+    tier10Loadout: [
+      'shadowmancer_astral_shadow_apotheosis',
+      'shadowmancer_eternal_night_curse',
+      'shadowmancer_phantom_wyrm_breath',
+      'shadowmancer_abyssal_soul_sever',
+      'shadowmancer_abyssal_soul_tempest',
+      'shadowmancer_astral_wraith_barrage',
+      'shadowmancer_astral_sovereign_edict',
+      'shadowmancer_eclipse_benediction',
+      'shadowmancer_sovereign_spectral_bastion',
+    ],
+  },
+  monk_eight_limb: {
+    ascensionId: 'monk_eight_limb',
+    archetype: 'monk',
+    loadoutName: 'Tri-Stance Asura Hyper-Burst',
+    playstyleTag: 'Tiger/Crane/Turtle @ 60% · 1T Hyper-Burst Meditate (3T CD) · +35% Next Hit',
+    summary:
+      'Runs all three martial stances simultaneously while cycling multi-hit Flow builders, 3T Hyper-Burst Meditate bursts, and Cleanse/Heal Dharma Sanctums.',
+    rotationGuide:
+      'Build 3/3 Flow with Eternal Karma Cyclone & Asura Thousand-Fists, press Hyper-Burst Meditate on cooldown for instant 3 Flow + 40% HP/Ward + +35% burst, and finish with Nirvana Thousand-Arms.',
+    tier10Loadout: [
+      'monk_nirvana_thousand_arms',
+      'monk_eternal_karma_cyclone',
+      'monk_sky_monarch_staff_tempest',
+      'monk_bodhisattva_lightning_lotus',
+      'monk_asura_thousand_fists',
+      'monk_sovereign_fist_overdrive',
+      'monk_thunder_dragon_fist',
+      'monk_lotus_dharma_mandala',
+      'monk_zenith_bodhi_sanctum',
+    ],
+  },
+  monk_astral: {
+    ascensionId: 'monk_astral',
+    archetype: 'monk',
+    loadoutName: 'Celestial Lotus Pierce-Sage',
+    playstyleTag: '50% DEF & RES Pierce · RES-Scaled Chi Ward & Heal · No Meditate',
+    summary:
+      'Exchanges Meditate for permanent 50% DEF/RES pierce and passive RES-scaled Ward regen, stacking Astral Chi nukes and triple Cleanse/Heal/Ward mudras.',
+    rotationGuide:
+      'Keep Chi Ward high with Zenith Bodhi Sanctum & Vajra Guardian Mudra, stack Flow with Immortal Qi-Radiance, and punch straight through 50% boss mitigation with Nirvana Thousand-Arms.',
+    tier10Loadout: [
+      'monk_nirvana_thousand_arms',
+      'monk_celestial_staff_convergence',
+      'monk_immortal_qi_radiance',
+      'monk_eightfold_chi_extinction',
+      'monk_zenith_bodhi_sanctum',
+      'monk_lotus_dharma_mandala',
+      'monk_vajra_guardian_mudra',
+      'monk_astral_lotus_sanctuary',
+      'monk_eternal_karma_cyclone',
+    ],
+  },
+  sword_dancer_master_ansei: {
+    ascensionId: 'sword_dancer_master_ansei',
+    archetype: 'sword_dancer',
+    loadoutName: 'Six-Blade Atom-Split Grandmaster',
+    playstyleTag: '6 Orbiting Spirit Blades · 5.4× 6-Blade Atom Split · Parry & Counter',
+    summary:
+      'Maximizes the 6-Spirit-Blade Shehai ceiling (up to 6 autonomous astral strikes per turn) and scales Atom Split all the way from 4.2× to 5.4× at 6 blades.',
+    rotationGuide:
+      'Open with Soul Awakening & Blade Storm to reach 6/6 Spirit Blades quickly, protect your tempo with Grand Parry, First Mirror & Star Haven, then unleash a 6-Blade Atom Split.',
+    tier10Loadout: [
+      'sd_atom_split',
+      'sd_soul_awakening',
+      'sd_blade_storm',
+      'sd_thousand_cuts',
+      'sd_sword_requiem',
+      'sd_soul_slash',
+      'sd_grand_parry',
+      'sd_first_mirror',
+      'sd_star_haven',
+    ],
+  },
+  sword_dancer_astral: {
+    ascensionId: 'sword_dancer_astral',
+    archetype: 'sword_dancer',
+    loadoutName: 'Astral Wand-Saint Conductor',
+    playstyleTag: '1H Wands & Staffs Unlocked · Pure MAG Shehai · +25% Crit DMG',
+    summary:
+      'Converts Sword-Dancer into a pure Magic/Astral Duelist wielding 1-Handed Wands (+ Focus/Shield) or Staffs, combining RES-scaled Astral Aegis with +25% Crit DMG Shehai finishers.',
+    rotationGuide:
+      'Activate Astral Form & Astral Reign, safeguard HP with Astral Aegis & Star Haven Cleanse, and chain Galaxy Cut, Star Collapse, Soul Slash, and Sword Requiem.',
+    tier10Loadout: [
+      'sd_sword_requiem',
+      'sd_soul_slash',
+      'sd_astral_reign',
+      'sd_galaxy_cut',
+      'sd_star_collapse',
+      'sd_star_execute',
+      'sd_astral_form',
+      'sd_astral_aegis',
+      'sd_star_haven',
+    ],
+  },
+  blood_mage_crimson_lord: {
+    ascensionId: 'blood_mage_crimson_lord',
+    archetype: 'blood_mage',
+    loadoutName: 'Crimson Blood-Ward Detonator',
+    playstyleTag: '45k Base Blood-Ward · RES-Scaled Bleed→Ward · 100k×Turns Detonation',
+    summary:
+      'Built around RES-amplified Blood-Ward regeneration and over-extension: converts incoming blows and Bleed ticks into massive Ward Charge before unleashing a 2T-stun detonation.',
+    rotationGuide:
+      'Keep Crimson Citadel, Sanguine Aegis, and Nosferatu Coven active to harvest Bleed ticks into Blood-Ward Charge, purge debuffs with Vein-Shatter Ward, and detonate at 100% Charge.',
+    tier10Loadout: [
+      'revenant_crimson_citadel',
+      'revenant_voivode_ward_burst',
+      'revenant_lordly_covenant',
+      'revenant_sanguine_aegis',
+      'revenant_vein_shatter_ward',
+      'revenant_summon_nosferatu_coven',
+      'revenant_carpathian_tide',
+      'revenant_blood_moon_eclipse',
+      'revenant_nosferatu_apocalypse',
+    ],
+  },
+  blood_mage_reaver: {
+    ascensionId: 'blood_mage_reaver',
+    archetype: 'blood_mage',
+    loadoutName: 'Unbound True-Reave Executioner',
+    playstyleTag: 'Zero Summons & Zero Ward · +180% True Reave · 1 HP Immunity Shield',
+    summary:
+      'Strictly omits all forbidden Blood Summons and Ward-only rituals: stacks relentless Bleed ticks to siphon Reave to 100% and detonate +180% True Blood strikes behind a 1 HP Immunity Shield.',
+    rotationGuide:
+      'Layer Blood Moon Eclipse, Carpathian Tide & Exsanguinate to trigger Bleed siphons every turn, drain HP back with Siphon Hemorrhage & Vampiric Exsanguination, and fire 100% Reave finishers.',
+    tier10Loadout: [
+      'revenant_nosferatu_apocalypse',
+      'revenant_vampiric_exsanguination',
+      'revenant_blood_moon_eclipse',
+      'revenant_carpathian_tide',
+      'revenant_exsanguinate',
+      'revenant_hemorrhage_lance',
+      'revenant_siphon_hemorrhage',
+      'revenant_crimson_lancet',
+      'revenant_blood_eclipse_hex',
+    ],
   },
 };
 
@@ -10109,9 +10514,11 @@ export function resolveClassShowcaseSkills(
   archetype: ArchetypeId,
   tier: number,
   unlockedSubClasses: string[],
-  heroLevel: number
+  heroLevel: number,
+  ascensionId?: ClassAscensionId | null
 ): {
   spec: ClassShowcaseLoadoutSpec;
+  ascensionSpec: AscensionShowcaseLoadoutSpec | null;
   targetTier: number;
   slotCap: number;
   recommendedIds: string[];
@@ -10119,17 +10526,28 @@ export function resolveClassShowcaseSkills(
   lockedIds: string[];
 } {
   const spec = CLASS_SHOWCASE_LOADOUTS[archetype];
-  const minT = spec.minTier;
-  const targetTier = Math.max(minT, Math.min(10, Math.round(tier)));
+  const ascSpec =
+    ascensionId && ASCENSION_SHOWCASE_LOADOUTS[ascensionId]?.archetype === archetype
+      ? ASCENSION_SHOWCASE_LOADOUTS[ascensionId]
+      : null;
+  const minT = ascSpec ? 10 : spec.minTier;
+  const targetTier = ascSpec ? 10 : Math.max(minT, Math.min(10, Math.round(tier)));
   const slotCap = getActiveSkillSlotCap(targetTier);
-  const rawList = (spec.tierLoadouts[targetTier] ?? []).slice(0, slotCap);
+  const rawSource = ascSpec ? ascSpec.tier10Loadout : (spec.tierLoadouts[targetTier] ?? []);
+  const rawList = rawSource.slice(0, slotCap);
   const unlockedSet = new Set(unlockedSubClasses);
   const skillById = new Map(SKILL_CATALOG.map((s) => [s.id, s]));
 
-  const isUnlockedForHero = (s: SkillDefinition) =>
-    unlockedSet.has(s.milestoneId) && heroLevel >= (s.levelReq ?? 1);
+  const isAllowedByAscension = (s: SkillDefinition) =>
+    !ascensionId || !isSkillForbiddenByAscension(s, ascensionId).forbidden;
 
-  const validRaw = rawList.filter((id) => skillById.has(id));
+  const isUnlockedForHero = (s: SkillDefinition) =>
+    unlockedSet.has(s.milestoneId) && heroLevel >= (s.levelReq ?? 1) && isAllowedByAscension(s);
+
+  const validRaw = rawList.filter((id) => {
+    const def = skillById.get(id);
+    return Boolean(def && isAllowedByAscension(def));
+  });
   const equippableIds: string[] = [];
   const lockedIds: string[] = [];
 
@@ -10142,7 +10560,7 @@ export function resolveClassShowcaseSkills(
     }
   }
 
-  // If any curated pick requires a slightly higher level inside the tier, backfill from unlocked class skills up to slotCap
+  // If any curated pick requires a slightly higher level inside the tier, backfill from unlocked, ascension-legal class skills up to slotCap
   if (equippableIds.length < slotCap) {
     const classPool = SKILL_CATALOG.filter(
       (s) => s.archetype === archetype && isUnlockedForHero(s) && !equippableIds.includes(s.id)
@@ -10155,6 +10573,7 @@ export function resolveClassShowcaseSkills(
 
   return {
     spec,
+    ascensionSpec: ascSpec,
     targetTier,
     slotCap,
     recommendedIds: validRaw,

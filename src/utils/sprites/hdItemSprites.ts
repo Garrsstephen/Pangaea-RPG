@@ -230,6 +230,11 @@ export const HD_ITEM_KEY_MAP: Record<string, ItemSpriteMapping> = {
   // Weapons
   item_basic_copper_khopesh: { base: 'base_khopesh' },
   item_basic_cedar_wand: { base: 'base_wand' },
+  item_std_lapis_wand: { base: 'base_wand' },
+  item_adv_astral_wand: { base: 'base_wand' },
+  item_leg_amethyst_wand: { base: 'base_wand' },
+  item_orn_solar_wand: { base: 'base_wand' },
+  item_mythic_omnimancer_wand: { base: 'base_wand' },
   item_basic_flint_dirk: { base: 'base_kukri', shift: RARITY_SHIFTS.basic },
   item_weapon_firepike: { base: 'base_spear', shift: RARITY_SHIFTS.fire },
   item_std_bronze_cleaver: { base: 'base_cleaver' },
@@ -597,8 +602,184 @@ function buildProceduralScytheCanvas(key: string): HTMLCanvasElement | null {
   return canvas;
 }
 
+interface WandPaletteSpec {
+  shaftDark: string;
+  shaftMid: string;
+  shaftHighlight: string;
+  metalDark: string;
+  metalLight: string;
+  gemDark: string;
+  gemMid: string;
+  gemCore: string;
+  sparkAccent: string;
+  triadSecondary?: string;
+}
+
+const proceduralWandCache = new Map<string, HTMLCanvasElement>();
+
+const WAND_PALETTES: Record<string, WandPaletteSpec> = {
+  item_basic_cedar_wand: {
+    shaftDark: '#4A2B16',
+    shaftMid: '#8A5A36',
+    shaftHighlight: '#C48A5A',
+    metalDark: '#7C4D25',
+    metalLight: '#D4A24C',
+    gemDark: '#B45309',
+    gemMid: '#F59E0B',
+    gemCore: '#FEF08A',
+    sparkAccent: '#FDE047',
+  },
+  item_std_lapis_wand: {
+    shaftDark: '#162A45',
+    shaftMid: '#254E7A',
+    shaftHighlight: '#5A8CC2',
+    metalDark: '#856024',
+    metalLight: '#EAB308',
+    gemDark: '#047857',
+    gemMid: '#10B981',
+    gemCore: '#A7F3D0',
+    sparkAccent: '#6EE7B7',
+  },
+  item_adv_astral_wand: {
+    shaftDark: '#172033',
+    shaftMid: '#2D4166',
+    shaftHighlight: '#64748B',
+    metalDark: '#64748B',
+    metalLight: '#E2E8F0',
+    gemDark: '#0369A1',
+    gemMid: '#38BDF8',
+    gemCore: '#E0F2FE',
+    sparkAccent: '#7DD3FC',
+  },
+  item_leg_amethyst_wand: {
+    shaftDark: '#260A42',
+    shaftMid: '#581C87',
+    shaftHighlight: '#9333EA',
+    metalDark: '#A16207',
+    metalLight: '#FACC15',
+    gemDark: '#7E22CE',
+    gemMid: '#C084FC',
+    gemCore: '#FAF5FF',
+    sparkAccent: '#E879F9',
+  },
+  item_orn_solar_wand: {
+    shaftDark: '#3B0812',
+    shaftMid: '#7F1D1D',
+    shaftHighlight: '#DC2626',
+    metalDark: '#B45309',
+    metalLight: '#FDE047',
+    gemDark: '#BE123C',
+    gemMid: '#FB7185',
+    gemCore: '#FFF1F2',
+    sparkAccent: '#FDBA74',
+  },
+  item_mythic_omnimancer_wand: {
+    shaftDark: '#120E24',
+    shaftMid: '#2B2250',
+    shaftHighlight: '#5B4B99',
+    metalDark: '#A16207',
+    metalLight: '#FEF08A',
+    gemDark: '#0284C7',
+    gemMid: '#38BDF8',
+    gemCore: '#FEF9C3',
+    sparkAccent: '#34D399',
+    triadSecondary: '#F97316',
+  },
+};
+
+function buildProceduralWandCanvas(key: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = proceduralWandCache.get(key);
+  if (cached) return cached;
+  const spec = WAND_PALETTES[key];
+  if (!spec) return null;
+
+  // Render on a crisp 32x32 pixel-art grid then nearest-neighbor upscale 2x to 64x64 with #090d16 dark ink outlines
+  const grid = 32;
+  const mini = document.createElement('canvas');
+  mini.width = grid;
+  mini.height = grid;
+  const mctx = mini.getContext('2d', { willReadFrequently: true });
+  if (!mctx) return null;
+  mctx.imageSmoothingEnabled = false;
+
+  const px = (x: number, y: number, color: string, w = 1, h = 1) => {
+    mctx.fillStyle = color;
+    mctx.fillRect(Math.round(x), Math.round(y), w, h);
+  };
+
+  // Diagonal 1-Handed Wand shaft (bottom-left grip (5,26) -> upper-right focus cradle (20,11))
+  for (let i = 0; i <= 15; i++) {
+    const x = 5 + i;
+    const y = 26 - i;
+    px(x, y + 1, spec.shaftDark);
+    px(x, y, spec.shaftMid);
+    px(x - 1, y, spec.shaftHighlight);
+  }
+
+  // Pommel cap & grip wrap rings
+  px(4, 26, spec.metalLight, 2, 2);
+  px(5, 27, spec.metalDark, 2, 1);
+  px(8, 22, spec.metalLight, 2, 2);
+  px(9, 23, spec.metalDark, 1, 1);
+  px(14, 16, spec.metalLight, 2, 2);
+  px(15, 17, spec.metalDark, 1, 1);
+
+  // Ornate upper focus collar & gothic twin prongs cradling the crystal
+  px(18, 11, spec.metalDark, 3, 3);
+  px(18, 11, spec.metalLight, 2, 2);
+  // Upper-left prong
+  px(17, 9, spec.metalLight, 2, 2);
+  px(18, 7, spec.metalLight, 2, 2);
+  px(19, 6, spec.metalDark, 1, 1);
+  // Lower-right prong
+  px(21, 12, spec.metalLight, 2, 2);
+  px(23, 11, spec.metalLight, 2, 2);
+  px(25, 10, spec.metalDark, 1, 1);
+
+  // Faceted arcane crystal head centered at (22, 8)
+  px(20, 6, spec.gemDark, 5, 5);
+  px(21, 5, spec.gemDark, 3, 7);
+  px(20, 7, spec.gemMid, 5, 3);
+  px(21, 6, spec.gemMid, 3, 5);
+  px(22, 7, spec.gemCore, 2, 2);
+  px(21, 6, spec.gemCore, 1, 1);
+
+  // Subtle pixel-art elemental sparkles (sharp 1px motes, zero white halo blur)
+  px(26, 4, spec.sparkAccent, 1, 1);
+  px(16, 6, spec.sparkAccent, 1, 1);
+  if (spec.triadSecondary) {
+    px(26, 8, spec.triadSecondary, 1, 1);
+    px(22, 3, spec.sparkAccent, 1, 1);
+  }
+
+  // Enforce crisp 1-bit alpha & #090d16 dark ink outline directly on the 32x32 pixel grid
+  enforceHardAlphaAndCrispOutline(mini, {
+    alphaThreshold: 128,
+    outlineHex: '#090d16',
+    reinforceDarkOutline: true,
+    pruneStrayDust: false,
+  });
+
+  // Nearest-neighbor 2x scale to 64x64 for sharp 64-bit pixel-art display
+  const out = document.createElement('canvas');
+  out.width = 64;
+  out.height = 64;
+  const octx = out.getContext('2d');
+  if (!octx) {
+    disposeCanvas(mini);
+    return null;
+  }
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(mini, 0, 0, 64, 64);
+  disposeCanvas(mini);
+
+  proceduralWandCache.set(key, out);
+  return out;
+}
+
 export function isHdItemSpriteKey(key: string): boolean {
-  return key in HD_ITEM_KEY_MAP || key in SCYTHE_PALETTES;
+  return key in HD_ITEM_KEY_MAP || key in SCYTHE_PALETTES || key in WAND_PALETTES;
 }
 
 export function subscribeHdItemSpriteLoad(cb: () => void): () => void {
@@ -1201,6 +1382,9 @@ function getBaseItemCanvas(baseKey: HdItemBaseKey): HTMLCanvasElement | null {
 }
 
 export function getHdItemSpriteCanvas(key: string): HTMLCanvasElement | null {
+  if (key in WAND_PALETTES) {
+    return buildProceduralWandCanvas(key);
+  }
   if (key in SCYTHE_PALETTES) {
     return buildProceduralScytheCanvas(key);
   }

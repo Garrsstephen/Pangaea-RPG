@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, Sparkles, Trophy, Wrench, X } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal, Sparkles, Trophy, Wrench, X } from 'lucide-react';
 import { ALL_THRONE_REALM_IDS } from '../../data/realmShrinesData';
 import {
   BiomeDefinition,
@@ -12,6 +12,7 @@ import type { LocalForgeEndgameSave, StygianRiftState } from '../../data/forgeEn
 import { WeatherDefinition, rollWeatherForBiome } from '../../data/combatData';
 import { Direction4 } from '../../data/artSpecData';
 import { HeroBuildState, RoamingEntity } from '../../types/game';
+import { useResolvedUiLayout } from '../../utils/uiLayoutSettings';
 import {
   PixelBossSkullIcon,
   PixelBuffAuraIcon,
@@ -84,6 +85,7 @@ interface GameHudProps {
   onOpenDevMode?: () => void;
   onOpenLeaderboards?: () => void;
   onOpenRealmShrines?: () => void;
+  onOpenEncyclopaedia?: () => void;
   multiplayerHudSlot?: React.ReactNode;
 }
 
@@ -142,10 +144,14 @@ export function GameHud({
   onOpenDevMode,
   onOpenLeaderboards,
   onOpenRealmShrines,
+  onOpenEncyclopaedia,
   multiplayerHudSlot,
 }: GameHudProps) {
   const [endgameMenuOpen, setEndgameMenuOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const uiLayout = useResolvedUiLayout();
   const hudScale = hero.hudScale ?? 1.0;
+  const useCompactChrome = uiLayout.compactHud || uiLayout.isMobile;
 
   const activeWeather = propWeather ?? rollWeatherForBiome(currentBiome.id);
   const isTier10EndgameUnlocked = hero.tier >= 10;
@@ -175,11 +181,21 @@ export function GameHud({
             }
           : undefined
       }
-      className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 overflow-hidden"
+      className={`fixed inset-0 z-10 pointer-events-none flex flex-col justify-between overflow-hidden ${
+        useCompactChrome ? 'p-1.5 sm:p-2.5' : uiLayout.isTablet ? 'p-2.5 sm:p-3' : 'p-2.5 sm:p-4'
+      }`}
     >
       {/* TOP BAR: Compact 2-Row Region & Utility Strip + Right Weather Circle & Actions */}
       <header className="relative flex items-start justify-between gap-2 sm:gap-4 w-full min-w-0">
-        <div className="flex flex-col items-start gap-1.5 min-w-0 max-w-[calc(100%-134px)] sm:max-w-md">
+        <div
+          className={`flex flex-col items-start min-w-0 ${
+            useCompactChrome
+              ? 'gap-1 max-w-[calc(100%-122px)]'
+              : uiLayout.isTablet
+                ? 'gap-1.5 max-w-[calc(100%-136px)] sm:max-w-sm'
+                : 'gap-1.5 max-w-[calc(100%-134px)] sm:max-w-md'
+          }`}
+        >
           <TopVitalsPanel
             currentBiome={currentBiome}
             subLocationLabel={subLocationLabel}
@@ -190,22 +206,47 @@ export function GameHud({
             hero={hero}
           />
 
-          {/* Single slim utility row: Event status + Consolidated Buffs pill + Tier 10 Endgame drawer */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ActiveEventsWidget
-              currentBiome={currentBiome}
-              activeWeather={activeWeather}
-              weatherCycleSecLeft={weatherCycleSecLeft}
-              entities={entities ?? []}
-              heroPos={heroPos}
-              eventMarks={hero.eventCurrency ?? 0}
-              onOpenWorldEvents={
-                onOpenWorldEvents ?? (() => onOpenPlayerTab('bounties'))
-              }
-              onOpenEventShop={() => onOpenPlayerTab('event_shop')}
-            />
+          {/* Single slim utility row: collapses secondary chips behind a compact toggle on mobile/compact HUD */}
+          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+            {useCompactChrome && (
+              <button
+                type="button"
+                onClick={() => setMobileToolsOpen((v) => !v)}
+                aria-expanded={mobileToolsOpen}
+                title="Toggle Events, Buffs, Shrines & Leaderboards"
+                className={`pointer-events-auto inline-flex items-center gap-1 min-h-[32px] px-2 py-1 rounded-[5px] rpg-btn-stone border text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                  mobileToolsOpen
+                    ? 'border-[#D4A24C] text-[#FDE68A]'
+                    : 'border-white/20 text-[#CBD5E1]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3 shrink-0 text-[#D4A24C]" />
+                <span>{mobileToolsOpen ? 'Hide' : 'HUD'}</span>
+                <ChevronDown
+                  className={`w-3 h-3 transition-transform shrink-0 ${
+                    mobileToolsOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            )}
 
-            <CompactBuffsPill hero={hero} />
+            {(!useCompactChrome || mobileToolsOpen) && (
+              <>
+                <ActiveEventsWidget
+                  currentBiome={currentBiome}
+                  activeWeather={activeWeather}
+                  weatherCycleSecLeft={weatherCycleSecLeft}
+                  entities={entities ?? []}
+                  heroPos={heroPos}
+                  eventMarks={hero.eventCurrency ?? 0}
+                  onOpenWorldEvents={
+                    onOpenWorldEvents ?? (() => onOpenPlayerTab('bounties'))
+                  }
+                />
+
+                <CompactBuffsPill hero={hero} />
+              </>
+            )}
 
             {activeTownName && onExitTown && (
               <>
@@ -254,7 +295,7 @@ export function GameHud({
               </button>
             )}
 
-            {isTier10EndgameUnlocked && (onOpenDeathsLedger || hasLiveRift) && (
+            {(!useCompactChrome || mobileToolsOpen) && isTier10EndgameUnlocked && (onOpenDeathsLedger || hasLiveRift) && (
               <div className="relative pointer-events-auto">
                 <button
                   type="button"
@@ -326,7 +367,7 @@ export function GameHud({
                 </div>
               )}
 
-            {onOpenLeaderboards && (
+            {(!useCompactChrome || mobileToolsOpen) && onOpenLeaderboards && (
               <button
                 type="button"
                 onClick={onOpenLeaderboards}
@@ -334,11 +375,11 @@ export function GameHud({
                 className="pointer-events-auto inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-[5px] rpg-btn-stone border border-amber-400/55 hover:border-amber-300 text-[10px] font-mono font-bold text-[#FDE68A] transition-colors cursor-pointer"
               >
                 <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span>Leaderboards</span>
+                <span>{uiLayout.isMobile ? 'Ranks' : 'Leaderboards'}</span>
               </button>
             )}
 
-            {onOpenRealmShrines && (() => {
+            {(!useCompactChrome || mobileToolsOpen) && onOpenRealmShrines && (() => {
               const claimed = hero.claimedRealmBlessings ?? [];
               const defeated = hero.defeatedStandardRealms ?? [];
               const unclaimedReady = defeated.filter((r) => !claimed.includes(r)).length;
@@ -362,7 +403,7 @@ export function GameHud({
               );
             })()}
 
-            {multiplayerHudSlot}
+            {(!useCompactChrome || mobileToolsOpen) && multiplayerHudSlot}
           </div>
         </div>
 
@@ -390,6 +431,7 @@ export function GameHud({
           onChangeZoom={onChangeZoom}
           onReturnToPlayer={onReturnToPlayer}
           onOpenAtlas={() => onOpenPlayerTab('atlas')}
+          onOpenEncyclopaedia={onOpenEncyclopaedia ?? (() => onOpenPlayerTab('encyclopaedia'))}
           onPortAction={handlePortAction}
           onToggleCollision={onToggleCollision}
           onToggleMute={onToggleMute}

@@ -259,7 +259,7 @@ export interface LootItemTemplate {
   name: string;
   slot: EquipmentSlot;
   weaponHandedness?: WeaponHandedness;
-  weaponType?: 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
+  weaponType?: 'wand' | 'quarterstaff' | 'bow' | 'crossbow' | 'quiver';
   rarity: LootRarity;
   minTier?: number;
   allowedClasses?: ArchetypeId[];
@@ -613,7 +613,48 @@ export interface HeroBuildState {
   claimedRealmBlessings?: string[];
   icelandRealmRoomUnlocked?: boolean;
   premiumStore?: PremiumStoreEntitlements;
+  taweretTutorial?: TaweretTutorialState;
+  zodiacConstellation?: ZodiacConstellationState;
+  classZodiacLoadouts?: Partial<Record<ArchetypeId, ZodiacConstellationState>>;
   grind: GrindStats;
+}
+
+export type ZodiacSignId =
+  | 'aries'
+  | 'taurus'
+  | 'gemini'
+  | 'cancer'
+  | 'leo'
+  | 'virgo'
+  | 'libra'
+  | 'scorpio'
+  | 'sagittarius'
+  | 'capricorn'
+  | 'aquarius'
+  | 'pisces';
+
+export interface ZodiacConstellationState {
+  unlockedStarIds: string[];
+  focusedSignId?: ZodiacSignId;
+}
+
+export interface TaweretTutorialState {
+  // Phase 1: Welcome & Loadout Basics
+  openedStatusPage?: boolean;
+  inspectedGearOrSkills?: boolean;
+  // Phase 2: Controlled Combat & Mechanics Drill
+  drillBasicAttack?: boolean;
+  drillClassSkillOrStatus?: boolean;
+  drillCompanionOrFinisher?: boolean;
+  drillCompleted?: boolean;
+  // Phase 3: Stronghold & Realm Progression
+  inspectedStrongholdWings?: boolean;
+  openedEncyclopaedia?: boolean;
+  almanacRewardClaimed?: boolean;
+  openedRealmPortal?: boolean;
+  // Completion / Replay
+  completed?: boolean;
+  completedAt?: number;
 }
 
 export interface PremiumStorePurchaseRecord {

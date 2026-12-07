@@ -319,7 +319,7 @@ export function ArtSpecView() {
             {(
               [
                 { id: 'warrior', label: 'Warrior' },
-                { id: 'mage', label: 'Mage' },
+                { id: 'mage', label: 'Omnimancer' },
                 { id: 'rogue', label: 'Rogue' },
                 { id: 'warden', label: 'Warden' },
                 { id: 'shadowmancer', label: 'Shadowmancer' },

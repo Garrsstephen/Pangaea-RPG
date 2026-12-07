@@ -2500,7 +2500,7 @@ function renderArchitecturalStructure(
             ctx.arc(cx, cy - K(4), K(42), 0, Math.PI * 2);
             ctx.fill();
 
-            const altarSz = Math.round(K(92));
+            const altarSz = Math.round(K(100));
             if (
               !drawHdEnvSprite(
                 ctx,
@@ -2567,7 +2567,7 @@ function renderArchitecturalStructure(
             ctx.arc(cx, cy - K(4), K(34), 0, Math.PI * 2);
             ctx.fill();
 
-            const hallSz = Math.round(K(82));
+            const hallSz = Math.round(K(94));
             if (
               !drawHdEnvSprite(
                 ctx,
@@ -2635,7 +2635,7 @@ function renderArchitecturalStructure(
             ctx.arc(cx, cy - K(4), K(34), 0, Math.PI * 2);
             ctx.fill();
 
-            const forgeSz = Math.round(K(82));
+            const forgeSz = Math.round(K(92));
             if (
               !drawHdEnvSprite(
                 ctx,
@@ -5168,7 +5168,7 @@ export function OverworldCanvas({
                 hdPropKey: 'bastion_death_throne' as HdEnvPropKey,
                 hdPropSize: 48,
                 badgeIcon: (questDone ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
-                label: 'Wing of Death',
+                label: 'Death · 4th Horseman',
                 textColor: '#A7F3D0',
                 borderColor: 'rgba(45, 212, 191, 0.96)',
                 auraColor: 'rgba(16, 185, 129, 0.34)',
@@ -5178,34 +5178,54 @@ export function OverworldCanvas({
               return {
                 x: n.x,
                 y: n.y,
-                sprite: (n.npcSprite ?? 'warrior_t9_conqueror') as SpriteKey,
+                sprite: 'conquest_horse_rider' as SpriteKey,
                 isWaystone: false,
+                hdMobKey: 'conquest_horse_rider',
+                hdMobSize: 58,
                 badgeIcon: 'sword' as CanvasPixelBadgeKind,
-                label: 'Wing of Conquest',
+                label: 'Conquest · Horse Rider',
                 textColor: '#FDE68A',
                 borderColor: 'rgba(212, 162, 76, 0.96)',
-                auraColor: 'rgba(245, 158, 11, 0.3)',
+                auraColor: 'rgba(45, 212, 191, 0.32)',
               };
             }
             if (n.townNpcRole === 'bastion_famine_wing') {
               return {
                 x: n.x,
                 y: n.y,
-                sprite: (n.npcSprite ?? 'mage_t9_celestial') as SpriteKey,
+                sprite: 'famine_horse_rider' as SpriteKey,
                 isWaystone: false,
-                badgeIcon: 'diamond' as CanvasPixelBadgeKind,
-                label: 'Wing of Famine',
+                hdMobKey: 'famine_horse_rider',
+                hdMobSize: 58,
+                badgeIcon: 'sword' as CanvasPixelBadgeKind,
+                label: 'Famine · Horse Rider',
                 textColor: '#86EFAC',
-                borderColor: 'rgba(74, 222, 128, 0.94)',
-                auraColor: 'rgba(74, 222, 128, 0.3)',
+                borderColor: 'rgba(74, 222, 128, 0.96)',
+                auraColor: 'rgba(74, 222, 128, 0.34)',
+              };
+            }
+            if (n.townNpcRole === 'bastion_aether_reliquary') {
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'npc_stronghold_steward') as SpriteKey,
+                isWaystone: false,
+                hdPropKey: 'bastion_crystal_spire' as HdEnvPropKey,
+                hdPropSize: 38,
+                badgeIcon: 'diamond' as CanvasPixelBadgeKind,
+                label: 'Aether Reliquary',
+                textColor: '#FDA4AF',
+                borderColor: 'rgba(244, 63, 94, 0.94)',
+                auraColor: 'rgba(244, 63, 94, 0.32)',
               };
             }
             if (n.townNpcRole === 'bastion_altar') {
               return {
                 x: n.x,
                 y: n.y,
-                sprite: (n.npcSprite ?? 'mage_t4_archmage') as SpriteKey,
+                sprite: (n.npcSprite ?? 'obsidian_pale_altar') as SpriteKey,
                 isWaystone: false,
+                isAscensionSigil: true,
                 badgeIcon: 'diamond' as CanvasPixelBadgeKind,
                 label: 'Pale Altar • Ascension',
                 textColor: '#A7F3D0',
@@ -5257,12 +5277,12 @@ export function OverworldCanvas({
               return {
                 x: n.x,
                 y: n.y,
-                sprite: (n.npcSprite ?? 'warrior_t10_deicide') as SpriteKey,
+                sprite: 'war_horse_rider' as SpriteKey,
                 isWaystone: false,
-                hdMobKey: 'immortal_war',
-                hdMobSize: 44,
+                hdMobKey: 'war_horse_rider',
+                hdMobSize: 58,
                 badgeIcon: 'sword' as CanvasPixelBadgeKind,
-                label: 'Wing of War',
+                label: 'War · 1st Horseman',
                 textColor: '#FCA5A5',
                 borderColor: 'rgba(239, 68, 68, 0.98)',
                 auraColor: 'rgba(239, 68, 68, 0.38)',
@@ -5489,15 +5509,40 @@ export function OverworldCanvas({
                   npcSize
                 );
               }
+            } else if ('isAscensionSigil' in npc && npc.isAscensionSigil) {
+              // Subtle glowing cyan-gold kneeling sigil in front of the North Apse Altar of Ascension
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0045) * 0.22;
+              const sigilGlow = ctx.createRadialGradient(cxPos, cyPos + 4, 2, cxPos, cyPos + 4, 18);
+              sigilGlow.addColorStop(0, `rgba(103, 232, 249, ${(0.36 * pulse).toFixed(2)})`);
+              sigilGlow.addColorStop(0.6, `rgba(212, 162, 76, ${(0.18 * pulse).toFixed(2)})`);
+              sigilGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = sigilGlow;
+              ctx.beginPath();
+              ctx.arc(cxPos, cyPos + 4, 18, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = `rgba(103, 232, 249, ${(0.72 * pulse).toFixed(2)})`;
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.ellipse(cxPos, cyPos + 6, 12, 4.5, 0, 0, Math.PI * 2);
+              ctx.stroke();
             } else if (hdMobKey) {
               const mobSz =
                 'hdMobSize' in npc && typeof npc.hdMobSize === 'number' ? npc.hdMobSize : 42;
               const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.0045) * 0.22;
-              const warAura = ctx.createRadialGradient(cxPos, cyPos - 2, 2, cxPos, cyPos - 2, mobSz * 0.56);
-              warAura.addColorStop(0, `rgba(239, 68, 68, ${(0.42 * pulse).toFixed(2)})`);
-              warAura.addColorStop(0.55, `rgba(245, 158, 11, ${(0.24 * pulse).toFixed(2)})`);
-              warAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-              ctx.fillStyle = warAura;
+              const mobAura = ctx.createRadialGradient(cxPos, cyPos - 2, 2, cxPos, cyPos - 2, mobSz * 0.56);
+              if (hdMobKey === 'famine_horse_rider') {
+                mobAura.addColorStop(0, `rgba(52, 211, 153, ${(0.42 * pulse).toFixed(2)})`);
+                mobAura.addColorStop(0.55, `rgba(212, 162, 76, ${(0.24 * pulse).toFixed(2)})`);
+              } else if (hdMobKey === 'conquest_horse_rider') {
+                mobAura.addColorStop(0, `rgba(45, 212, 191, ${(0.4 * pulse).toFixed(2)})`);
+                mobAura.addColorStop(0.55, `rgba(253, 230, 138, ${(0.28 * pulse).toFixed(2)})`);
+              } else {
+                mobAura.addColorStop(0, `rgba(239, 68, 68, ${(0.44 * pulse).toFixed(2)})`);
+                mobAura.addColorStop(0.55, `rgba(245, 158, 11, ${(0.26 * pulse).toFixed(2)})`);
+              }
+              mobAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = mobAura;
               ctx.beginPath();
               ctx.arc(cxPos, cyPos - 2, mobSz * 0.56, 0, Math.PI * 2);
               ctx.fill();
@@ -6115,7 +6160,7 @@ export function OverworldCanvas({
         const isPaleBastion = pNode?.portalTheme === 'pale_bastion' || outerRealm?.id === 'pale_bastion';
         const isAstral = pNode?.portalTheme === 'astral_spire' || outerRealm?.id === 'astral_archive';
         const isReturnPortal = pNode?.portalTargetMap === 'world';
-        const isLockedRealm = false;
+        const isLockedRealm = (isPaleBastion || isAstral) && s.hero.tier < 10;
 
         const resolvedRealmId: CustomRealmPortalId | null = isReturnPortal
           ? null
@@ -6140,25 +6185,31 @@ export function OverworldCanvas({
 
         const portalTitle = isReturnPortal
           ? 'Return to Earth'
-          : outerRealm
-            ? outerRealm.name
-            : isHellPortal
-              ? 'Hell — Seventh Pit'
-              : isPaleBastion
-                ? 'The Pale Bastion'
-                : isAstral
-                  ? 'Astral Archive'
+          : isPaleBastion
+            ? 'Pale Bastion Gate'
+            : isAstral
+              ? 'Astral Spire Gate'
+              : outerRealm
+                ? outerRealm.name
+                : isHellPortal
+                  ? 'Hell — Seventh Pit'
                   : 'Atlantis Sanctum';
 
         const portalBadgeLabel = isReturnPortal
           ? 'Return to Earth'
-          : isLockedRealm
-            ? `${portalTitle} · ${realmLeader ? realmLeader.name : 'T10'} (T10)`
-            : inProx && realmLeader
-              ? `${portalTitle} · ${realmLeader.name}, ${realmLeader.title}${pbSuffix}`
-              : realmLeader
-                ? `${portalTitle} · ${realmLeader.name}`
-                : portalTitle;
+          : isPaleBastion
+            ? isLockedRealm
+              ? 'Pale Bastion (Locked T10)'
+              : 'Pale Bastion Gate'
+            : isAstral
+              ? isLockedRealm
+                ? 'Astral Spire (Locked T10)'
+                : 'Astral Spire Gate'
+              : inProx && realmLeader
+                ? `${portalTitle} · ${realmLeader.name}, ${realmLeader.title}${pbSuffix}`
+                : realmLeader
+                  ? `${portalTitle} · ${realmLeader.name}`
+                  : portalTitle;
 
         const basePrimary = isHellPortal
           ? inProx
@@ -6353,49 +6404,6 @@ export function OverworldCanvas({
                 ? '#F3E8FF'
                 : '#99F6E4',
           });
-        } else if (!s.isTownMap && st.cell.tile === 'portal') {
-          const pNode = s.activeNodes.find(
-            (n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y
-          );
-          if (pNode?.portalTheme === 'pale_bastion') {
-            const unlocked = s.hero.tier >= 10;
-            const inProx = st.dist <= proximityRadius;
-            drawFloatingPixelBadgeWithIcon(ctx, {
-              cx: Math.round(st.center.x - camX),
-              boxY: Math.round(st.center.y - camY - 28),
-              boxH: 5.4,
-              label: unlocked ? 'Pale Bastion Gate' : 'Pale Bastion (Locked T10)',
-              icon: unlocked ? 'diamond' : 'shield',
-              iconPrimaryHex: unlocked ? '#34D399' : '#F59E0B',
-              iconHighlightHex: unlocked ? '#F7F2C6' : '#FDE68A',
-              bgColor: inProx ? 'rgba(18, 22, 31, 0.95)' : 'rgba(12, 15, 22, 0.84)',
-              borderColor: unlocked
-                ? inProx
-                  ? 'rgba(230, 220, 150, 0.95)'
-                  : 'rgba(52, 211, 153, 0.65)'
-                : 'rgba(245, 158, 11, 0.78)',
-              textColor: unlocked ? '#F7F2C6' : '#FDE68A',
-            });
-          } else if (pNode?.portalTheme === 'astral_spire') {
-            const unlocked = s.hero.tier >= 10;
-            const inProx = st.dist <= proximityRadius;
-            drawFloatingPixelBadgeWithIcon(ctx, {
-              cx: Math.round(st.center.x - camX),
-              boxY: Math.round(st.center.y - camY - 28),
-              boxH: 5.4,
-              label: unlocked ? 'Astral Spire Gate' : 'Astral Spire (Locked T10)',
-              icon: unlocked ? 'diamond' : 'shield',
-              iconPrimaryHex: unlocked ? '#C084FC' : '#F59E0B',
-              iconHighlightHex: unlocked ? '#F3E8FF' : '#FDE68A',
-              bgColor: inProx ? 'rgba(20, 12, 38, 0.95)' : 'rgba(12, 8, 24, 0.84)',
-              borderColor: unlocked
-                ? inProx
-                  ? 'rgba(192, 132, 252, 0.96)'
-                  : 'rgba(168, 85, 247, 0.65)'
-                : 'rgba(245, 158, 11, 0.78)',
-              textColor: unlocked ? '#F3E8FF' : '#FDE68A',
-            });
-          }
         }
       }
 
@@ -6841,7 +6849,8 @@ export function OverworldCanvas({
           if (n.townNpcRole === 'bastion_conquest_wing' && isHitTileOrSprite(4, 3, 36, 46, 22)) return true;
           if (n.townNpcRole === 'bastion_war_pinnacle' && isHitTileOrSprite(4, 8, 36, 46, 22)) return true;
           if (n.townNpcRole === 'bastion_wings' && isHitTileOrSprite(4, 13, 36, 46, 22)) return true;
-          if (n.townNpcRole === 'bastion_famine_wing' && isHitTileOrSprite(19, 3, 36, 46, 22)) return true;
+          if (n.townNpcRole === 'bastion_famine_wing' && (isHitTileOrSprite(18, 4, 34, 46, 22) || isHitTileOrSprite(19, 3, 36, 46, 22))) return true;
+          if (n.townNpcRole === 'bastion_aether_reliquary' && isHitTileOrSprite(20, 5, 32, 38, 18)) return true;
           if (n.townNpcRole === 'bastion_death_throne' && (isHitTileOrSprite(18, 9, 30, 38, 20) || isHitTileOrSprite(19, 8, 38, 48, 22))) return true;
           if (n.townNpcRole === 'bastion_crafting' && isHitTileOrSprite(19, 13, 36, 46, 22)) return true;
           if (n.townNpcRole === 'bastion_altar' && isHitTileOrSprite(12, 2, 38, 48, 22)) return true;
