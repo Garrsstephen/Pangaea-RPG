@@ -35,11 +35,14 @@ import { AchievementsSubTab } from './components/BountyBoardView';
 import { BagConsumableType } from './components/ConsumablesBagView';
 import { PlayerMenuTab, PlayerScreenModal } from './components/PlayerScreenModal';
 import {
-  getPremiumStoreProductBySku,
+  applyRestoredStoreEntitlements,
+  applyStoreProductGrant,
+  getActiveStoreBoostSnapshot,
+  mergePremiumStoreEntitlements,
   sanitizePremiumStoreEntitlements,
   type PremiumStoreProduct,
 } from './data/premiumStoreData';
-import type { PurchaseProductResult } from './utils/playBillingBridge';
+import type { PurchaseProductResult } from './billing/playBilling';
 import { SpellShopView, VendorProvisionId } from './components/SpellShopView';
 import { GameHud } from './components/hud/GameHud';
 import { ActiveBattleSnapshot, LogArchiveOverlay } from './components/LogArchiveOverlay';
@@ -4485,6 +4488,10 @@ export default function App() {
                 : base;
               return {
                 ...withInv,
+                premiumStore: mergePremiumStoreEntitlements(
+                  prev.premiumStore,
+                  withInv.premiumStore
+                ),
                 hudScale: result.hasCloudSettings ? result.settings.hudScale : prev.hudScale,
                 autoEquip: result.hasCloudSettings ? result.settings.autoEquip : prev.autoEquip,
                 salvageBelowRarity: result.hasCloudSettings
@@ -10048,46 +10055,25 @@ export default function App() {
     product: PremiumStoreProduct,
     receipt: PurchaseProductResult
   ) => {
-    const rewards = product.rewards;
-    setHero((prev) => {
-      const currentEnt = sanitizePremiumStoreEntitlements(prev.premiumStore);
-      const alreadyOwned =
-        product.purchaseType === 'one_time' &&
-        currentEnt.ownedNonConsumableSkus.includes(product.sku);
-      if (alreadyOwned) return prev;
+    const now = Date.now();
+    let capWarningMessage: string | null = null;
+    let duplicateWasBlocked = false;
 
-      const nextOwnedSkus =
-        product.purchaseType === 'one_time'
-          ? Array.from(new Set([...currentEnt.ownedNonConsumableSkus, product.sku]))
-          : currentEnt.ownedNonConsumableSkus;
-      const nextSkins = Array.from(
-        new Set([...currentEnt.unlockedStoreSkinIds, ...(rewards.skinIds ?? [])])
-      );
-      const nextBonusInv = Math.min(
-        120,
-        currentEnt.bonusInventorySlots + (rewards.bonusInventorySlots ?? 0)
-      );
-      const nextBonusDecks = Math.min(
-        4,
-        currentEnt.bonusDeckSlots + (rewards.bonusDeckSlots ?? 0)
-      );
-      const nextHistory = [
-        ...currentEnt.purchaseHistory,
-        {
-          sku: product.sku,
-          orderId: receipt.orderId ?? `GPA.${receipt.purchasedAt}`,
-          purchasedAt: receipt.purchasedAt,
-          priceDisplay: receipt.priceDisplay,
-          mode: receipt.mode,
-        },
-      ].slice(-40);
+    setHero((prev) => {
+      const grantRes = applyStoreProductGrant(prev.premiumStore, product, receipt, now);
+      if (grantRes.duplicateBlocked) {
+        duplicateWasBlocked = true;
+        return prev;
+      }
+      capWarningMessage = grantRes.cappedWarning;
+      const nextEnt = grantRes.entitlements;
 
       // Expand duelistDecks automatically when bonus deck slots are granted
       const baseDecks =
         prev.duelistDecks && prev.duelistDecks.length > 0
           ? [...prev.duelistDecks]
           : createInitialDuelistDecks(prev);
-      const targetDeckCount = 3 + nextBonusDecks;
+      const targetDeckCount = 3 + nextEnt.bonusDeckSlots;
       while (baseDecks.length < targetDeckCount) {
         const slotNum = baseDecks.length + 1;
         baseDecks.push({
@@ -10095,78 +10081,54 @@ export default function App() {
           name: `Royal Folio #${slotNum}`,
           biomeAffinity: 'all',
           cardIds: [...(baseDecks[0]?.cardIds ?? [])],
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       }
 
       return {
         ...prev,
         duelistDecks: baseDecks,
-        premiumStore: {
-          ownedNonConsumableSkus: nextOwnedSkus,
-          unlockedStoreSkinIds: nextSkins,
-          bonusInventorySlots: nextBonusInv,
-          bonusDeckSlots: nextBonusDecks,
-          supporterPerksActive:
-            currentEnt.supporterPerksActive || Boolean(rewards.supporterPerks),
-          purchaseHistory: nextHistory,
-          lastRestoreAt: currentEnt.lastRestoreAt,
-        },
+        premiumStore: nextEnt,
       };
     });
 
-    setWorldMessage(`Store Purchase Granted: ${product.title} synced to your chronicle.`);
+    if (duplicateWasBlocked) {
+      setWorldMessage(
+        `${product.title} was already granted on this receipt — duplicate grant prevented.`
+      );
+      return;
+    }
+
+    setWorldMessage(
+      capWarningMessage
+        ? `Store Purchase Granted: ${product.title} synced to your chronicle. (${capWarningMessage})`
+        : `Store Purchase Granted: ${product.title} synced to your chronicle.`
+    );
   };
 
   const handleRestoreStorePurchases = (restoredSkus: string[], message: string) => {
+    const now = Date.now();
     setHero((prev) => {
-      const currentEnt = sanitizePremiumStoreEntitlements(prev.premiumStore);
-      const mergedSkus = Array.from(new Set([...currentEnt.ownedNonConsumableSkus, ...restoredSkus]));
-      const nextSkins = new Set(currentEnt.unlockedStoreSkinIds);
-      let bonusInv = 0;
-      let bonusDecks = 0;
-      let supporter = currentEnt.supporterPerksActive;
-
-      for (const sku of mergedSkus) {
-        const prod = getPremiumStoreProductBySku(sku);
-        if (!prod) continue;
-        for (const skin of prod.rewards.skinIds ?? []) nextSkins.add(skin);
-        if (prod.purchaseType === 'one_time') {
-          bonusInv += prod.rewards.bonusInventorySlots ?? 0;
-          bonusDecks += prod.rewards.bonusDeckSlots ?? 0;
-          if (prod.rewards.supporterPerks) supporter = true;
-        }
-      }
-
-      const finalBonusInv = Math.min(120, Math.max(currentEnt.bonusInventorySlots, bonusInv));
-      const finalBonusDecks = Math.min(4, Math.max(currentEnt.bonusDeckSlots, bonusDecks));
+      const restoredEnt = applyRestoredStoreEntitlements(prev.premiumStore, restoredSkus, now);
       const baseDecks =
         prev.duelistDecks && prev.duelistDecks.length > 0
           ? [...prev.duelistDecks]
           : createInitialDuelistDecks(prev);
-      while (baseDecks.length < 3 + finalBonusDecks) {
+      while (baseDecks.length < 3 + restoredEnt.bonusDeckSlots) {
         const slotNum = baseDecks.length + 1;
         baseDecks.push({
           id: `preset_${slotNum}`,
           name: `Royal Folio #${slotNum}`,
           biomeAffinity: 'all',
           cardIds: [...(baseDecks[0]?.cardIds ?? [])],
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       }
 
       return {
         ...prev,
         duelistDecks: baseDecks,
-        premiumStore: {
-          ...currentEnt,
-          ownedNonConsumableSkus: mergedSkus,
-          unlockedStoreSkinIds: Array.from(nextSkins),
-          bonusInventorySlots: finalBonusInv,
-          bonusDeckSlots: finalBonusDecks,
-          supporterPerksActive: supporter,
-          lastRestoreAt: Date.now(),
-        },
+        premiumStore: restoredEnt,
       };
     });
     setWorldMessage(message);
@@ -10641,6 +10603,35 @@ export default function App() {
       }
     }
 
+    // Active Google Play Store Timed Boosts (+15% XP, +10% Item Drop Chance, +15% Soul Drop Rate)
+    // Non-combat progression yields only — zero combat stats or Damage-Push leaderboard impact.
+    const activeStoreBoosts = getActiveStoreBoostSnapshot(heroRef.current.premiumStore);
+    const effectiveXpGained = Math.max(0, Math.round(xpGained * activeStoreBoosts.xpMultiplier));
+
+    let bonusStoreBoostDropAdded = false;
+    if (
+      activeStoreBoosts.dropChanceBonusPct > 0 &&
+      Math.random() < activeStoreBoosts.dropChanceBonusPct / 100
+    ) {
+      const bonusDrops = rollCombatLootDrops(
+        currentCombat?.tier ?? heroRef.current.tier,
+        wasBoss,
+        enemyId,
+        heroRef.current.archetype,
+        {
+          isBossRuneSpawn: wasBossRuneSpawn,
+          isDungeonEncounter,
+          dungeonWave,
+          dropBiome: combatBiomeId,
+          ascensionId: getEffectiveAscensionId(heroRef.current),
+        }
+      );
+      if (bonusDrops.length > 0) {
+        extraDroppedItems.push(bonusDrops[0]);
+        bonusStoreBoostDropAdded = true;
+      }
+    }
+
     const combinedRawDrops = [...droppedItems, ...extraDroppedItems].map((it) => {
       const tpl = resolveLootInstanceTemplate(it);
       const effR = it.rarity ?? tpl?.rarity ?? 'Basic';
@@ -10668,7 +10659,9 @@ export default function App() {
       ? Math.min(2400, 120 + (currentCombat?.tier ?? heroRef.current.tier) * 180) * 2
       : Math.min(450, Math.max(20, Math.round(xpGained * 0.4)));
     const baseSouls = wasBossRuneSpawn ? Math.max(10, Math.round(rawBaseSouls * 0.5)) : rawBaseSouls;
-    const soulsGained = Math.round(baseSouls * computeSoulMultiplier(heroRef.current));
+    const soulsGained = Math.round(
+      baseSouls * computeSoulMultiplier(heroRef.current) * activeStoreBoosts.soulMultiplier
+    );
 
     const trophySoulMult = 1 + strongholdBonuses.trophySoulYieldPct / 100;
     const baseReaped = wasBoss
@@ -10676,7 +10669,8 @@ export default function App() {
       : 4 + (currentCombat?.tier ?? heroRef.current.tier) * 2;
     const reapedSoulsGained =
       heroRef.current.tier >= 10
-        ? Math.round(baseReaped * trophySoulMult) + extraReapedSouls
+        ? Math.round(baseReaped * trophySoulMult * activeStoreBoosts.soulMultiplier) +
+          extraReapedSouls
         : 0;
 
     const zqKillPreview = !isDungeonEncounter
@@ -10768,7 +10762,7 @@ export default function App() {
     }
 
     setHero((prev) => {
-      const xpResult = applyXpGain(prev.level, prev.xp, xpGained);
+      const xpResult = applyXpGain(prev.level, prev.xp, effectiveXpGained);
       const nextLevel = xpResult.newLevel;
       const computedTier = computeActiveHeroTier(
         nextLevel,
@@ -11028,7 +11022,7 @@ export default function App() {
       .filter(Boolean)
       .join(', ');
 
-    const projectedXpResult = applyXpGain(hero.level, hero.xp, xpGained);
+    const projectedXpResult = applyXpGain(hero.level, hero.xp, effectiveXpGained);
     const projectedTier = getTierForLevel(projectedXpResult.newLevel);
     const levelNote =
       projectedXpResult.levelsGained > 0
@@ -11098,7 +11092,7 @@ export default function App() {
           ? {
               ...prev,
               wavesCleared: dungeonWave,
-              totalXpEarned: prev.totalXpEarned + xpGained,
+              totalXpEarned: prev.totalXpEarned + effectiveXpGained,
               totalGoldEarned: prev.totalGoldEarned + totalGoldGain + salvagePreviewBeforeSet.salvagedGold,
               totalSoulsEarned: prev.totalSoulsEarned + soulsGained,
               totalDamageDealt: prev.totalDamageDealt + damageDealt,
@@ -11115,7 +11109,7 @@ export default function App() {
       setCoopSession(null);
       setDungeonIntermissionMode(dungeonWave >= DUNGEON_TOTAL_WAVES ? 'complete' : 'intermission');
       setWorldMessage(
-        `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${xpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+        `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
       );
       return;
     }
@@ -11156,8 +11150,14 @@ export default function App() {
           glyphRollSource.isLevelUp ? ' +Rank' : ''
         }]`
       : '';
+    const storeBoostNoteParts: string[] = [];
+    if (activeStoreBoosts.xpMultiplier > 1) storeBoostNoteParts.push('+15% XP');
+    if (bonusStoreBoostDropAdded) storeBoostNoteParts.push('+1 Bonus Drop');
+    if (activeStoreBoosts.soulMultiplier > 1) storeBoostNoteParts.push('+15% Souls');
+    const storeBoostNote =
+      storeBoostNoteParts.length > 0 ? ` · Boosts: ${storeBoostNoteParts.join(', ')}` : '';
     setWorldMessage(
-      `${customBannerPrefix} +${xpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${reapedNote}${shardNote}${eventMarksNote}${tierNote}${vampireNote}${tamedPetNote}${supportRuneNote}${glyphNote}${consumableDropSummary ? ` · Consumables: ${consumableDropSummary}` : ''}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+      `${customBannerPrefix} +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${reapedNote}${shardNote}${eventMarksNote}${storeBoostNote}${tierNote}${vampireNote}${tamedPetNote}${supportRuneNote}${glyphNote}${consumableDropSummary ? ` · Consumables: ${consumableDropSummary}` : ''}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
     );
     const greekSkinUnlockNotes: Record<string, string> = {
       greek_boss_t3_palladium: 'Unlocked Wardrobe Skin: Athenian Strategos (Visit Appearance tab)!',

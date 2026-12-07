@@ -18,8 +18,13 @@ import {
   HeroBuildState,
   LootItemInstance,
   LootRarity,
+  PremiumStoreEntitlements,
   RoamingEntity,
 } from '../types/game';
+import {
+  mergePremiumStoreEntitlements,
+  sanitizePremiumStoreEntitlements,
+} from '../data/premiumStoreData';
 import {
   getStoredEntitlements,
   mergeEntitlements,
@@ -107,6 +112,8 @@ export interface CloudInventorySnapshot {
   /** Unlocked paid/cosmetic entitlements & active XP boosts synced across devices */
   entitlements?: string[];
   boosts?: PlayerEntitlementsState['activeXpBoosts'];
+  /** Google Play Store packs, Founder skins, timed boosts (240m cap), and duplicate-grant tokens */
+  premiumStore?: PremiumStoreEntitlements;
   /** Legacy v1 aliases read for backward compatibility */
   equippedSlots?: Partial<Record<EquipmentSlot, string>>;
   lootInventory?: LootItemInstance[];
@@ -491,6 +498,7 @@ function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
     ownedPetIds: normalizeCloudStringArray(hero.ownedPetIds),
     bounties: Array.isArray(hero.bounties) ? hero.bounties : [],
     grind: normalizeCloudHeroGrind(hero.grind),
+    premiumStore: sanitizePremiumStoreEntitlements(hero.premiumStore),
   };
   return stripUndefinedDeep(sanitized);
 }
@@ -549,6 +557,7 @@ export function buildCloudInventoryPayload(
     },
     entitlements: entitlements.unlockedEntitlementIds,
     boosts: entitlements.activeXpBoosts,
+    premiumStore: sanitizePremiumStoreEntitlements(hero.premiumStore),
   });
 }
 
@@ -903,6 +912,10 @@ export function applyCloudInventoryToHero(
     next.eventCurrency = safeCloudInt(cloudInv.wallet.eventCurrency, next.eventCurrency ?? 0, 0);
   }
 
+  if (cloudInv.premiumStore && typeof cloudInv.premiumStore === 'object') {
+    next.premiumStore = mergePremiumStoreEntitlements(next.premiumStore, cloudInv.premiumStore);
+  }
+
   return next;
 }
 
@@ -961,11 +974,24 @@ function buildFullProgressPayload(
 
   const flatSections = buildFlatProgressSections(activeRecord);
   const entitlements = getStoredEntitlements();
+  let mergedPremiumStore = sanitizePremiumStoreEntitlements(activeRecord?.hero?.premiumStore);
+  for (const slot of [1, 2, 3] as SaveSlotId[]) {
+    if (deletedSlot === slot) continue;
+    const rec =
+      overrideRecord && overrideRecord.slot === slot ? overrideRecord : readSaveSlotRecord(slot);
+    if (rec?.hero?.premiumStore) {
+      mergedPremiumStore = mergePremiumStoreEntitlements(mergedPremiumStore, rec.hero.premiumStore);
+    }
+  }
   const inventory = activeRecord
-    ? buildCloudInventoryPayload(activeRecord.hero, activeRecord.slot)
+    ? buildCloudInventoryPayload(
+        { ...activeRecord.hero, premiumStore: mergedPremiumStore },
+        activeRecord.slot
+      )
     : stripUndefinedDeep({
         entitlements: entitlements.unlockedEntitlementIds,
         boosts: entitlements.activeXpBoosts,
+        premiumStore: mergedPremiumStore,
       });
 
   const outerProg = readOuterRealmProgress(safeSlot);
@@ -1001,6 +1027,7 @@ function buildFullProgressPayload(
       questFlags: flatSections.questFlags,
       unlockedRegions: flatSections.unlockedRegions,
       entitlements,
+      premiumStore: mergedPremiumStore,
       settings: safeSettings,
       slots: slotsMap,
       updatedAtMs: Date.now(),
@@ -1119,6 +1146,28 @@ export async function syncAndHydrateCloudProfile(
       });
     }
 
+    // Monotonically merge Google Play Store packs, Founder skins, 240m-capped boosts & duplicate-grant tokens
+    let accountMergedPremiumStore = sanitizePremiumStoreEntitlements(
+      (rawSaveData.premiumStore as Partial<PremiumStoreEntitlements> | undefined) ??
+        rawInventory?.premiumStore
+    );
+    for (const slot of [1, 2, 3] as SaveSlotId[]) {
+      const c = cloudBySlot.get(slot);
+      const l = readSaveSlotRecord(slot);
+      if (c?.record.hero.premiumStore) {
+        accountMergedPremiumStore = mergePremiumStoreEntitlements(
+          accountMergedPremiumStore,
+          c.record.hero.premiumStore
+        );
+      }
+      if (l?.hero.premiumStore) {
+        accountMergedPremiumStore = mergePremiumStoreEntitlements(
+          accountMergedPremiumStore,
+          l.hero.premiumStore
+        );
+      }
+    }
+
     for (const slot of [1, 2, 3] as SaveSlotId[]) {
       const cloudEntry = cloudBySlot.get(slot);
       const localRec = readSaveSlotRecord(slot);
@@ -1145,6 +1194,7 @@ export async function syncAndHydrateCloudProfile(
               mergedIcelandUnlocked ||
               hasDefeatedAllStandardRealms(heroDefeated)
           ),
+          premiumStore: accountMergedPremiumStore,
         };
         try {
           const serialized = JSON.stringify(cloudEntry.record);
@@ -1157,8 +1207,22 @@ export async function syncAndHydrateCloudProfile(
         finalSummaries.push(cloudEntry.summary);
         loadedFromCloud = true;
       } else if (localRec) {
-        finalRecords.push(localRec);
-        finalSummaries.push(buildSummaryFromRecord(localRec));
+        const updatedLocalRec: SaveSlotRecord = {
+          ...localRec,
+          hero: {
+            ...localRec.hero,
+            premiumStore: accountMergedPremiumStore,
+          },
+        };
+        try {
+          const serialized = JSON.stringify(updatedLocalRec);
+          localStorage.setItem(getSlotStorageKey(slot), serialized);
+          mirrorToNativeStorage(getSlotStorageKey(slot), serialized);
+        } catch {
+          // Ignore storage quota errors
+        }
+        finalRecords.push(updatedLocalRec);
+        finalSummaries.push(buildSummaryFromRecord(updatedLocalRec));
         needsUploadToCloud = true;
       }
     }

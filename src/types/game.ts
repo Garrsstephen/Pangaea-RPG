@@ -657,9 +657,19 @@ export interface TaweretTutorialState {
   completedAt?: number;
 }
 
+export interface StoreTimedBoostTimers {
+  /** Epoch ms when +15% XP Boost expires (capped at now + 240m) */
+  xpExpiresAtMs: number;
+  /** Epoch ms when +10% Item Drop Chance Boost expires (capped at now + 240m) */
+  dropExpiresAtMs: number;
+  /** Epoch ms when +15% Soul Drop Rate Boost expires (capped at now + 240m) */
+  soulExpiresAtMs: number;
+}
+
 export interface PremiumStorePurchaseRecord {
   sku: string;
   orderId: string;
+  purchaseToken?: string;
   purchasedAt: number;
   priceDisplay: string;
   mode: 'google_play' | 'digital_goods' | 'sandbox';
@@ -671,6 +681,12 @@ export interface PremiumStoreEntitlements {
   bonusInventorySlots: number;
   bonusDeckSlots: number;
   supporterPerksActive: boolean;
+  founderCrestActive?: boolean;
+  activeBoosts?: StoreTimedBoostTimers;
+  /** One-time bundle SKUs whose included timed boosts have already been granted (prevents restore re-grant) */
+  grantedBundleBoosts?: string[];
+  /** Deduplication ledger of consumed/acknowledged purchase tokens */
+  processedPurchaseTokens?: string[];
   purchaseHistory: PremiumStorePurchaseRecord[];
   lastRestoreAt?: number;
 }
