@@ -2636,7 +2636,7 @@ export default function App() {
   const activeDungeonRunRef = useRef<ActiveDungeonRunState | null>(null);
   activeDungeonRunRef.current = activeDungeonRun;
   const [dungeonIntermissionMode, setDungeonIntermissionMode] = useState<
-    'intermission' | 'complete' | null
+    'complete' | null
   >(null);
 
   const slotExtrasKey = useCallback((slot: SaveSlotId) => `slot_${slot}`, []);
@@ -9916,6 +9916,7 @@ export default function App() {
       runesEarned: 0,
       startedAt: Date.now(),
     };
+    gauntletActiveRunRef.current = initialRun;
     setGauntletActiveRun(initialRun);
     setHero((prev) => ({
       ...prev,
@@ -9929,6 +9930,7 @@ export default function App() {
       },
     }));
     soundFx.playGauntletAscent();
+    handleFightGauntletFloor(initialRun, false);
   };
 
   const handleFightGauntletFloor = (overrideRun?: GauntletRunState, isEliteGamble = false) => {
@@ -10019,6 +10021,7 @@ export default function App() {
         },
       };
       soundFx.playShrineActivate();
+      gauntletActiveRunRef.current = nextRun;
       setGauntletActiveRun(nextRun);
       setHero((prev) => ({
         ...prev,
@@ -10028,6 +10031,7 @@ export default function App() {
         gauntletActiveRun: nextRun,
       }));
       setWorldMessage('Restorative Spring: Restored 60% HP, Resource & Ward and cleansed debuffs!');
+      handleFightGauntletFloor(nextRun, false);
       return;
     }
     if (choice.kind === 'blessing') {
@@ -10041,9 +10045,11 @@ export default function App() {
         },
       };
       soundFx.playGauntletAscent();
+      gauntletActiveRunRef.current = nextRun;
       setGauntletActiveRun(nextRun);
       setHero((prev) => ({ ...prev, gauntletActiveRun: nextRun }));
       setWorldMessage(`Astral Blessing Claimed! Gained +${amt}% ${choice.stat.replace('Pct', '')} for this Gauntlet run.`);
+      handleFightGauntletFloor(nextRun, false);
       return;
     }
     // Gamble of Fate -> immediate Elite ambusher before advancing
@@ -10051,6 +10057,7 @@ export default function App() {
       ...run,
       awaitingSanctuaryChoice: false,
     };
+    gauntletActiveRunRef.current = nextRun;
     setGauntletActiveRun(nextRun);
     setHero((prev) => ({ ...prev, gauntletActiveRun: nextRun }));
     handleFightGauntletFloor(nextRun, true);
@@ -10517,7 +10524,8 @@ export default function App() {
     droppedConsumables: ConsumableDrops,
     raidState?: PersistentRaidState,
     tamedPetId?: string,
-    carryoverSnapshot?: CombatCarryoverSnapshot
+    carryoverSnapshot?: CombatCarryoverSnapshot,
+    exitAfterVictory = false
   ) => {
     const currentCombat = activeCombatEntity;
     const combatId = currentCombat?.id ?? '';
@@ -10694,28 +10702,38 @@ export default function App() {
       if (wasGamble) {
         extraBossRunes += 1;
         extraGold += Math.round(140 + gRun.floor * 28);
-        nextGauntletRunState = {
-          ...gRun,
-          awaitingSanctuaryChoice: false,
-          carryover: carryoverSnapshot ?? gRun.carryover,
-          earnedGold: gRun.earnedGold + goldGained + Math.round(140 + gRun.floor * 28),
-          earnedXp: gRun.earnedXp + xpGained,
-          runesEarned: gRun.runesEarned + 1,
-        };
-      } else {
-        const nextFloor = gRun.floor + 1;
-        const hitsSanctuary = gRun.floor % 5 === 0;
-        nextGauntletRunState = {
-          ...gRun,
-          floor: nextFloor,
-          awaitingSanctuaryChoice: hitsSanctuary,
-          carryover: carryoverSnapshot ?? gRun.carryover,
-          earnedGold: gRun.earnedGold + goldGained,
-          earnedXp: gRun.earnedXp + xpGained,
-        };
       }
-      setGauntletActiveRun(nextGauntletRunState);
-      setShowGauntletModal(true);
+      if (exitAfterVictory) {
+        nextGauntletRunState = null;
+        gauntletActiveRunRef.current = null;
+        setGauntletActiveRun(null);
+        setShowGauntletModal(false);
+      } else {
+        if (wasGamble) {
+          nextGauntletRunState = {
+            ...gRun,
+            awaitingSanctuaryChoice: false,
+            carryover: carryoverSnapshot ?? gRun.carryover,
+            earnedGold: gRun.earnedGold + goldGained + Math.round(140 + gRun.floor * 28),
+            earnedXp: gRun.earnedXp + xpGained,
+            runesEarned: gRun.runesEarned + 1,
+          };
+        } else {
+          const nextFloor = gRun.floor + 1;
+          const hitsSanctuary = gRun.floor % 5 === 0;
+          nextGauntletRunState = {
+            ...gRun,
+            floor: nextFloor,
+            awaitingSanctuaryChoice: hitsSanctuary,
+            carryover: carryoverSnapshot ?? gRun.carryover,
+            earnedGold: gRun.earnedGold + goldGained,
+            earnedXp: gRun.earnedXp + xpGained,
+          };
+        }
+        gauntletActiveRunRef.current = nextGauntletRunState;
+        setGauntletActiveRun(nextGauntletRunState);
+        setShowGauntletModal(Boolean(nextGauntletRunState.awaitingSanctuaryChoice));
+      }
     }
 
     // 3. European Colosseum 4-Round Tournament
@@ -10934,14 +10952,7 @@ export default function App() {
         : { hero: zqKillPreview.hero, notices: [] };
     const zqVictoryNotices = [...zqKillPreview.notices, ...zqBossPreview.notices];
 
-    // Dungeon carryover persistence between waves
-    if (isDungeonEncounter && dungeonRunSnap) {
-      if (dungeonWave >= DUNGEON_TOTAL_WAVES) {
-        setDungeonCarryover(null);
-      } else if (carryoverSnapshot) {
-        setDungeonCarryover(carryoverSnapshot);
-      }
-    }
+    // Dungeon carryover persistence is finalized below once updatedForgeSnap is ready.
 
     const totalGoldGain = goldGained + extraGold;
     const salvagePreviewBeforeSet = partitionSalvageThresholdLoot(
@@ -11003,6 +11014,52 @@ export default function App() {
     setForgeEndgame(updatedForgeSnap);
     if (reapedSoulsGained > 0) {
       soundFx.playSoulHarvest();
+    }
+
+    // Dungeon carryover persistence between waves (includes Leyline +15% HP / +25% Resource recovery)
+    let resolvedDungeonCarryover: CombatCarryoverSnapshot | null | undefined = undefined;
+    if (isDungeonEncounter && dungeonRunSnap) {
+      if (dungeonWave >= DUNGEON_TOTAL_WAVES || exitAfterVictory) {
+        resolvedDungeonCarryover = null;
+        dungeonCarryoverRef.current = null;
+        setDungeonCarryover(null);
+      } else if (carryoverSnapshot) {
+        const curH = heroRef.current;
+        const projXp = applyXpGain(curH.level, curH.xp, effectiveXpGained);
+        const projTier = Math.max(
+          curH.tier,
+          computeActiveHeroTier(
+            projXp.newLevel,
+            curH.archetype,
+            curH.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+          )
+        );
+        const projTotals = computeHeroTotalStats(
+          { ...curH, level: projXp.newLevel, tier: projTier },
+          updatedForgeSnap
+        );
+        const projLeveledUp = projXp.levelsGained > 0;
+        const isReaverProj = getEffectiveAscensionId(curH) === 'blood_mage_reaver';
+        const leylineHp = Math.round(projTotals.maxHp * 0.15);
+        const leylineRes = Math.round(projTotals.maxResource * 0.25);
+        const recoveredHp =
+          isReaverProj || projLeveledUp
+            ? projTotals.maxHp
+            : Math.min(
+                projTotals.maxHp,
+                Math.max(carryoverSnapshot.hp, Math.round(projTotals.maxHp * 0.25)) + leylineHp
+              );
+        const recoveredRes = projLeveledUp
+          ? projTotals.maxResource
+          : Math.max(0, Math.min(projTotals.maxResource, carryoverSnapshot.resource + leylineRes));
+        resolvedDungeonCarryover = {
+          ...carryoverSnapshot,
+          hp: recoveredHp,
+          resource: recoveredRes,
+        };
+        dungeonCarryoverRef.current = resolvedDungeonCarryover;
+        setDungeonCarryover(resolvedDungeonCarryover);
+      }
     }
 
     setHero((prev) => {
@@ -11142,12 +11199,14 @@ export default function App() {
             ? Math.max(prev.gauntletHighestFloor ?? 0, gauntletFloorCompletedNow)
             : prev.gauntletHighestFloor,
         gauntletActiveRun:
-          nextGauntletRunState ?? prev.gauntletActiveRun ?? null,
+          isGauntletEncounter && exitAfterVictory
+            ? null
+            : nextGauntletRunState ?? prev.gauntletActiveRun ?? null,
         dungeonCarryover:
           isDungeonEncounter && dungeonRunSnap
-            ? dungeonWave >= DUNGEON_TOTAL_WAVES
+            ? dungeonWave >= DUNGEON_TOTAL_WAVES || exitAfterVictory
               ? null
-              : carryoverSnapshot ?? prev.dungeonCarryover ?? null
+              : resolvedDungeonCarryover ?? carryoverSnapshot ?? prev.dungeonCarryover ?? null
             : prev.dungeonCarryover ?? null,
         bounties: (prev.bounties ?? createInitialBounties()).map((b) => {
           if (!b.completed && b.biome === currentCombat?.biome) {
@@ -11331,30 +11390,71 @@ export default function App() {
       : '';
 
     if (isDungeonEncounter && dungeonRunSnap) {
-      setActiveDungeonRun((prev) =>
-        prev
-          ? {
-              ...prev,
-              wavesCleared: dungeonWave,
-              totalXpEarned: prev.totalXpEarned + effectiveXpGained,
-              totalGoldEarned: prev.totalGoldEarned + totalGoldGain + salvagePreviewBeforeSet.salvagedGold,
-              totalSoulsEarned: prev.totalSoulsEarned + soulsGained,
-              totalDamageDealt: prev.totalDamageDealt + damageDealt,
-              totalSynergies: prev.totalSynergies + synergiesTriggered,
-              earnedLoot: [...prev.earnedLoot, ...salvagePreviewBeforeSet.keptItems],
-            }
-          : null
-      );
+      const nextWave = Math.min(DUNGEON_TOTAL_WAVES, dungeonWave + 1);
+      const updatedRun: ActiveDungeonRunState = {
+        ...dungeonRunSnap,
+        wavesCleared: dungeonWave,
+        currentWave: dungeonWave < DUNGEON_TOTAL_WAVES ? nextWave : dungeonWave,
+        totalXpEarned: dungeonRunSnap.totalXpEarned + effectiveXpGained,
+        totalGoldEarned:
+          dungeonRunSnap.totalGoldEarned + totalGoldGain + salvagePreviewBeforeSet.salvagedGold,
+        totalSoulsEarned: dungeonRunSnap.totalSoulsEarned + soulsGained,
+        totalDamageDealt: dungeonRunSnap.totalDamageDealt + damageDealt,
+        totalSynergies: dungeonRunSnap.totalSynergies + synergiesTriggered,
+        earnedLoot: [...dungeonRunSnap.earnedLoot, ...salvagePreviewBeforeSet.keptItems],
+      };
       setActiveBattleSnapshot(null);
-      setActiveCombatEntity(null);
       if (currentCombat) {
         setInBattleEntityIds((prev) => prev.filter((id) => id !== currentCombat.id));
       }
       setCoopSession(null);
-      setDungeonIntermissionMode(dungeonWave >= DUNGEON_TOTAL_WAVES ? 'complete' : 'intermission');
+
+      if (dungeonWave >= DUNGEON_TOTAL_WAVES) {
+        activeDungeonRunRef.current = updatedRun;
+        setActiveDungeonRun(updatedRun);
+        setActiveCombatEntity(null);
+        setDungeonIntermissionMode('complete');
+        setWorldMessage(
+          `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+        );
+        return;
+      }
+
+      if (exitAfterVictory) {
+        activeDungeonRunRef.current = null;
+        setActiveDungeonRun(null);
+        setDungeonIntermissionMode(null);
+        setActiveCombatEntity(null);
+        setWorldMessage(
+          `Exited ${dungeonRunSnap.dungeonName} after Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} with all earned spoils banked.`
+        );
+        return;
+      }
+
+      activeDungeonRunRef.current = updatedRun;
+      setActiveDungeonRun(updatedRun);
+      setDungeonIntermissionMode(null);
       setWorldMessage(
-        `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+        `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! Leyline Restored +15% HP & +25% Resource · Advancing to Wave ${nextWave}/${DUNGEON_TOTAL_WAVES}.`
       );
+      const dungeonDef = STONEHENGE_DUNGEONS[dungeonRunSnap.dungeonId];
+      if (dungeonDef) {
+        const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+        const nextEntity = buildDungeonWaveEntity(
+          dungeonDef,
+          nextWave,
+          dungeonRunSnap.startHeroTier,
+          dungeonRunSnap.startHeroLevel,
+          dungeonRunSnap.tileX,
+          dungeonRunSnap.tileY,
+          dungeonRunSnap.terrainTile,
+          isAscended
+        );
+        soundFx.playEncounter();
+        initiateCombat(nextEntity, { closeModals: true });
+      } else {
+        setActiveCombatEntity(null);
+      }
       return;
     }
 
@@ -11460,7 +11560,16 @@ export default function App() {
     }
     setCoopSession(null);
     setActiveBattleSnapshot(null);
-    setActiveCombatEntity(null);
+    if (
+      isGauntletEncounter &&
+      nextGauntletRunState &&
+      !nextGauntletRunState.awaitingSanctuaryChoice &&
+      !exitAfterVictory
+    ) {
+      handleFightGauntletFloor(nextGauntletRunState, false);
+    } else {
+      setActiveCombatEntity(null);
+    }
   };
 
   // Automated Save Trigger #2: Persist state at exact moment combat or boss fight begins
@@ -12569,29 +12678,6 @@ export default function App() {
     initiateCombat(wave1Entity, { closeModals: true });
   };
 
-  const handleAdvanceDungeonWave = () => {
-    const run = activeDungeonRunRef.current;
-    if (!run) return;
-    const dungeon = STONEHENGE_DUNGEONS[run.dungeonId];
-    if (!dungeon) return;
-    const nextWave = Math.min(DUNGEON_TOTAL_WAVES, run.currentWave + 1);
-    setActiveDungeonRun((prev) => (prev ? { ...prev, currentWave: nextWave } : prev));
-    setDungeonIntermissionMode(null);
-    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
-    const nextEntity = buildDungeonWaveEntity(
-      dungeon,
-      nextWave,
-      run.startHeroTier,
-      run.startHeroLevel,
-      run.tileX,
-      run.tileY,
-      run.terrainTile,
-      isAscended
-    );
-    soundFx.playEncounter();
-    initiateCombat(nextEntity, { closeModals: true });
-  };
-
   const handleRetreatDungeon = () => {
     const run = activeDungeonRunRef.current;
     setDungeonIntermissionMode(null);
@@ -12609,33 +12695,6 @@ export default function App() {
           : `Exited ${run.dungeonName} after Wave ${run.wavesCleared}/${DUNGEON_TOTAL_WAVES} with all earned spoils banked.`
       );
     }
-  };
-
-  const handleUseIntermissionPotion = (type: 'health' | 'mana' | 'energy') => {
-    setHero((prev) => {
-      const maxResource = getHeroMaxResource(prev, forgeEndgameRef.current);
-      if (type === 'health') {
-        if (prev.potions <= 0 || prev.hp >= prev.maxHp) return prev;
-        const healAmt = Math.max(30, Math.round(prev.maxHp * 0.38));
-        return {
-          ...prev,
-          potions: prev.potions - 1,
-          hp: Math.min(prev.maxHp, prev.hp + healAmt),
-        };
-      }
-      const manaCfg = getClassManaPotionConfig(prev.archetype);
-      if (!manaCfg.usesManaPotion) return prev;
-      if ((prev.manaPotions ?? 0) <= 0 || (prev.resource ?? maxResource) >= maxResource) return prev;
-      const gain = Math.max(15, Math.round(maxResource * 0.5));
-      return {
-        ...prev,
-        manaPotions: (prev.manaPotions ?? 0) - 1,
-        manaPotionsDrunk: (prev.manaPotionsDrunk ?? 0) + 1,
-        energyPotions: 0,
-        resource: Math.min(maxResource, (prev.resource ?? maxResource) + gain),
-      };
-    });
-    soundFx.playObelisk();
   };
 
   const handleChallengeBoss = (bossId: string) => {
@@ -14467,9 +14526,7 @@ export default function App() {
           activeRun={null}
           onClose={() => setDungeonPrompt(null)}
           onStartDungeon={handleStartDungeon}
-          onAdvanceWave={handleAdvanceDungeonWave}
           onRetreatDungeon={handleRetreatDungeon}
-          onUsePotion={handleUseIntermissionPotion}
           onInspectEncyclopaedia={(focus) =>
             handleOpenEncyclopaedia({
               ...focus,
@@ -14492,9 +14549,7 @@ export default function App() {
             activeRun={activeDungeonRun}
             onClose={handleRetreatDungeon}
             onStartDungeon={handleStartDungeon}
-            onAdvanceWave={handleAdvanceDungeonWave}
             onRetreatDungeon={handleRetreatDungeon}
-            onUsePotion={handleUseIntermissionPotion}
             onInspectEncyclopaedia={(focus) =>
               handleOpenEncyclopaedia({
                 ...focus,

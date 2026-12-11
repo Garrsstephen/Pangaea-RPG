@@ -51,6 +51,10 @@ interface CombatVictoryModalProps {
     wave: number;
     totalWaves: number;
   };
+  gauntletInfo?: {
+    floor: number;
+    isSanctuaryNext: boolean;
+  };
   droppedLoot: LootItemInstance[];
   droppedConsumables: ConsumableDrops;
   damageDealt: number;
@@ -76,6 +80,7 @@ interface CombatVictoryModalProps {
   forgeEndgame?: LocalForgeEndgameSave;
   activeMutatorIds?: RiftMutatorId[];
   onClaim: () => void;
+  onExitSequence?: () => void;
   onInspectEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
@@ -89,6 +94,7 @@ export function CombatVictoryModal({
   raidIntensity,
   isBossRuneSpawn,
   dungeonInfo,
+  gauntletInfo,
   droppedLoot,
   droppedConsumables,
   damageDealt,
@@ -101,6 +107,7 @@ export function CombatVictoryModal({
   forgeEndgame,
   activeMutatorIds,
   onClaim,
+  onExitSequence,
   onInspectEncyclopaedia,
 }: CombatVictoryModalProps) {
   const goldGained = finalGoldReward ?? enemyTemplate.goldReward;
@@ -590,24 +597,38 @@ export function CombatVictoryModal({
           <span className="text-[#F6E2B3] font-bold">{synergiesTriggered}</span>
         </div>
 
-        {/* Claim Button */}
-        <div className="pt-2">
+        {/* Claim Button (+ Optional Direct Exit for Mid-Run Dungeons / Gauntlets) */}
+        <div className="pt-2 flex flex-col sm:flex-row gap-2">
           <button
             type="button"
             onClick={onClaim}
-            className="w-full min-h-[46px] py-3 rounded-lg rpg-btn-bronze font-bold text-sm tracking-wide transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+            className="flex-1 min-h-[46px] py-3 px-4 rounded-lg rpg-btn-bronze font-bold text-sm tracking-wide transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Check className="w-4 h-4" />{' '}
+            <Check className="w-4 h-4 shrink-0" />{' '}
             {beelzebubReckoning
               ? beelzebubReckoning.immortalName
                 ? 'Claim Immortal Spoils & Return'
                 : 'Claim Infernal Spoils & Return to Shrine'
               : dungeonInfo
                 ? dungeonInfo.wave < dungeonInfo.totalWaves
-                  ? 'Collect Spoils & Continue Dungeon'
+                  ? `Fight Wave ${dungeonInfo.wave + 1} / ${dungeonInfo.totalWaves}`
                   : 'Claim Dungeon Victory'
-                : 'Claim Rewards & Return to Expedition'}
+                : gauntletInfo
+                  ? gauntletInfo.isSanctuaryNext
+                    ? 'Enter Astral Sanctuary'
+                    : `Ascend to Floor ${gauntletInfo.floor + 1}`
+                  : 'Claim Rewards & Return to Expedition'}
           </button>
+          {onExitSequence &&
+            ((dungeonInfo && dungeonInfo.wave < dungeonInfo.totalWaves) || gauntletInfo) && (
+              <button
+                type="button"
+                onClick={onExitSequence}
+                className="min-h-[46px] px-4 py-3 rounded-lg border border-white/15 bg-[#121621] hover:bg-[#1B2232] text-xs font-semibold text-[#CBD5E1] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {dungeonInfo ? 'Bank Spoils & Exit' : 'Bank & Exit Spire'}
+              </button>
+            )}
         </div>
       </div>
     </div>

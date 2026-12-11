@@ -22,7 +22,8 @@ import { formatNumber } from '../utils/formatNumber';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import { scaleRoamingEntity, WeatherDefinition } from '../data/combatData';
 import { canHeroUsePets, getPetById, PET_TYPE_META } from '../data/petData';
-import { computeHeroViewDistanceBreakdown } from '../data/lootData';
+import { computeHeroViewDistanceBreakdown, resolveLootInstanceTemplate } from '../data/lootData';
+import { drawArticulatedPixelEntity } from '../utils/articulatedRig';
 import {
   QuestIndicatorState,
   TIER_HORSEMAN_LOCATIONS,
@@ -55,7 +56,7 @@ import {
   StygianRiftState,
 } from '../data/forgeEndgameData';
 import type { RemotePlayerPresence } from '../types/multiplayer';
-import { drawPixelSprite, SpriteKey } from '../utils/pixelSprites';
+import { drawPixelSprite, drawPixelSpriteBackAuras, SpriteKey } from '../utils/pixelSprites';
 import { isHdHeroSpriteKey } from '../utils/sprites/hdHeroSprites';
 import { getHdMobOrBossCanvas } from '../utils/sprites/hdMobSprites';
 import {
@@ -5442,10 +5443,29 @@ export function OverworldCanvas({
 
             const footCenterX = ex + offset + spriteSize / 2 + motion.jitterDx;
             const footY = ey + offset + spriteSize + motion.bobY + motion.jitterDy;
+            const mobIsMoving =
+              !s.prefersReducedMotion && Math.hypot(motion.dx, motion.dy) > 0.25;
             ctx.save();
             ctx.translate(footCenterX, footY);
             ctx.scale((motion.facingLeft ? -1 : 1) * motion.scaleX, motion.scaleY);
-            drawPixelSprite(ctx, ent.sprite, Math.round(-spriteSize / 2), -spriteSize, spriteSize);
+            drawArticulatedPixelEntity(
+              ctx,
+              Math.round(-spriteSize / 2),
+              -spriteSize,
+              spriteSize,
+              ent.sprite,
+              (bx, by, bSize) => drawPixelSprite(ctx, ent.sprite, bx, by, bSize),
+              {
+                enabled: true,
+                state: mobIsMoving ? 'move' : 'idle',
+                role: 'enemy',
+                weaponHint: `${ent.name} ${ent.enemyId}`,
+                speedScale: ent.isBoss || ent.isRaid ? 0.85 : 1.0,
+                reducedMotion: s.prefersReducedMotion,
+                compact: spriteSize <= 24,
+              },
+              nowMs
+            );
             ctx.restore();
 
             if (s.showCollisionOverlay) {
@@ -6388,17 +6408,23 @@ export function OverworldCanvas({
       const hx = heroWorld.x - TILE_PX / 2 - camX;
       const hy = heroWorld.y - TILE_PX / 2 - camY;
       const walkCycle = Math.floor(nowMs / (heroRoadStrideActive ? 92 : 120)) % 4;
+      // Subtle road-stride vertical lift (main stepped walk bounce & idle breath handled crisply inside articulated rig)
       const heroBob = s.prefersReducedMotion
         ? 0
-        : isWalkingRef.current
-          ? walkCycle % 2 === 1
-            ? heroRoadStrideActive
-              ? -1.85
-              : -1.5
-            : 0
-          : Math.floor(tick / 6) % 2 === 0
-            ? 0
-            : -0.8;
+        : isWalkingRef.current && walkCycle % 2 === 1
+          ? heroRoadStrideActive
+            ? -0.9
+            : -0.45
+          : 0;
+      const heroWeaponInstId = s.hero.equippedSlots?.Weapon;
+      const heroWeaponInst = heroWeaponInstId
+        ? s.hero.lootInventory.find((it) => it.instanceId === heroWeaponInstId)
+        : undefined;
+      const heroWeaponTpl = heroWeaponInst ? resolveLootInstanceTemplate(heroWeaponInst) : undefined;
+      const heroWeaponHint = heroWeaponTpl
+        ? `${heroWeaponTpl.weaponType ?? ''} ${heroWeaponTpl.name} ${heroWeaponTpl.templateId}`.trim()
+        : heroWeaponInst?.templateId;
+      const heroAscensionId = getEffectiveAscensionId(s.hero);
 
       actorQueue.push({
         sortY: heroWorld.y,
@@ -6418,6 +6444,20 @@ export function OverworldCanvas({
           );
           ctx.fill();
 
+          const heroRigOpts = {
+            enabled: true,
+            state: (isWalkingRef.current ? 'move' : 'idle') as 'move' | 'idle',
+            archetype: s.hero.archetype,
+            weaponHint: heroWeaponHint,
+            role: 'hero' as const,
+            ascensionId: heroAscensionId,
+            druidForm: s.hero.druidForm ?? null,
+            speedScale: heroRoadStrideActive ? 1.32 : 1.0,
+            seed: 0.11,
+            reducedMotion: s.prefersReducedMotion,
+            compact: true,
+          };
+
           if (s.heroDir === 'left') {
             ctx.save();
             ctx.translate(
@@ -6425,16 +6465,53 @@ export function OverworldCanvas({
               Math.round(hy + heroOffset + heroBob)
             );
             ctx.scale(-1, 1);
-            drawPixelSprite(ctx, heroVisual, 0, 0, heroSpriteSize, s.hero.equippedCrownAccessory);
+            drawArticulatedPixelEntity(
+              ctx,
+              0,
+              0,
+              heroSpriteSize,
+              heroVisual,
+              (bx, by, bSize) =>
+                drawPixelSprite(ctx, heroVisual, bx, by, bSize, s.hero.equippedCrownAccessory),
+              {
+                ...heroRigOpts,
+                drawBackAura: () =>
+                  drawPixelSpriteBackAuras(
+                    ctx,
+                    heroVisual,
+                    0,
+                    0,
+                    heroSpriteSize,
+                    s.hero.equippedCrownAccessory
+                  ),
+              },
+              nowMs
+            );
             ctx.restore();
           } else {
-            drawPixelSprite(
+            const drawHeroX = Math.round(hx + heroOffset);
+            const drawHeroY = Math.round(hy + heroOffset + heroBob);
+            drawArticulatedPixelEntity(
               ctx,
-              heroVisual,
-              Math.round(hx + heroOffset),
-              Math.round(hy + heroOffset + heroBob),
+              drawHeroX,
+              drawHeroY,
               heroSpriteSize,
-              s.hero.equippedCrownAccessory
+              heroVisual,
+              (bx, by, bSize) =>
+                drawPixelSprite(ctx, heroVisual, bx, by, bSize, s.hero.equippedCrownAccessory),
+              {
+                ...heroRigOpts,
+                drawBackAura: () =>
+                  drawPixelSpriteBackAuras(
+                    ctx,
+                    heroVisual,
+                    drawHeroX,
+                    drawHeroY,
+                    heroSpriteSize,
+                    s.hero.equippedCrownAccessory
+                  ),
+              },
+              nowMs
             );
           }
 
@@ -6622,6 +6699,15 @@ export function OverworldCanvas({
               ctx.lineWidth = 0.85;
               ctx.stroke();
 
+              const rpRigOpts = {
+                enabled: true,
+                state: (rpIsMoving ? 'move' : 'idle') as 'move' | 'idle',
+                role: 'partner' as const,
+                seed: 0.37,
+                reducedMotion: s.prefersReducedMotion,
+                compact: true,
+              };
+
               if (rp.dir === 'left') {
                 ctx.save();
                 ctx.translate(
@@ -6629,16 +6715,27 @@ export function OverworldCanvas({
                   Math.round(rpy + rpOffset + rpBob)
                 );
                 ctx.scale(-1, 1);
-                drawPixelSprite(ctx, rpVisual, 0, 0, rpSpriteSize, rp.crownAccessory);
+                drawArticulatedPixelEntity(
+                  ctx,
+                  0,
+                  0,
+                  rpSpriteSize,
+                  rpVisual,
+                  (bx, by, bSize) => drawPixelSprite(ctx, rpVisual, bx, by, bSize, rp.crownAccessory),
+                  rpRigOpts,
+                  nowMs
+                );
                 ctx.restore();
               } else {
-                drawPixelSprite(
+                drawArticulatedPixelEntity(
                   ctx,
-                  rpVisual,
                   Math.round(rpx + rpOffset),
                   Math.round(rpy + rpOffset + rpBob),
                   rpSpriteSize,
-                  rp.crownAccessory
+                  rpVisual,
+                  (bx, by, bSize) => drawPixelSprite(ctx, rpVisual, bx, by, bSize, rp.crownAccessory),
+                  rpRigOpts,
+                  nowMs
                 );
               }
             },
@@ -7341,20 +7438,39 @@ export function OverworldCanvas({
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
           ctx.lineWidth = 0.8;
           ctx.stroke();
+          const rpFogRigOpts = {
+            enabled: true,
+            state: 'idle' as const,
+            role: 'partner' as const,
+            seed: 0.37,
+            reducedMotion: s.prefersReducedMotion,
+            compact: true,
+          };
           if (rp.dir === 'left') {
             ctx.save();
             ctx.translate(Math.round(rpx + rpOffset + rpSpriteSize), Math.round(rpy + rpOffset));
             ctx.scale(-1, 1);
-            drawPixelSprite(ctx, rpVisual, 0, 0, rpSpriteSize, rp.crownAccessory);
+            drawArticulatedPixelEntity(
+              ctx,
+              0,
+              0,
+              rpSpriteSize,
+              rpVisual,
+              (bx, by, bSize) => drawPixelSprite(ctx, rpVisual, bx, by, bSize, rp.crownAccessory),
+              rpFogRigOpts,
+              nowMs
+            );
             ctx.restore();
           } else {
-            drawPixelSprite(
+            drawArticulatedPixelEntity(
               ctx,
-              rpVisual,
               Math.round(rpx + rpOffset),
               Math.round(rpy + rpOffset),
               rpSpriteSize,
-              rp.crownAccessory
+              rpVisual,
+              (bx, by, bSize) => drawPixelSprite(ctx, rpVisual, bx, by, bSize, rp.crownAccessory),
+              rpFogRigOpts,
+              nowMs
             );
           }
           const rpTag = `${rp.role.toUpperCase()} · ${rp.name}`;

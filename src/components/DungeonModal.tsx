@@ -1,11 +1,6 @@
 import { useEffect } from 'react';
 import { Check, X } from 'lucide-react';
 import {
-  ARCHETYPE_TREES,
-  CLASS_RESOURCE_BAR_THEMES,
-  getClassManaPotionConfig,
-} from '../data/classData';
-import {
   ActiveDungeonRunState,
   DUNGEON_TOTAL_WAVES,
   StonehengeDungeonDef,
@@ -13,7 +8,7 @@ import {
   getDungeonThemeMeta,
 } from '../data/dungeonData';
 import { ENEMY_BESTIARY } from '../data/combatData';
-import { getHeroMaxResource, getLootRarityDisplay, getLootTemplate, resolveLootInstanceTemplate, scaleLootStats } from '../data/lootData';
+import { getLootRarityDisplay, getLootTemplate, resolveLootInstanceTemplate, scaleLootStats } from '../data/lootData';
 import { ActivityLoadoutId, HeroBuildState } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
 import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
@@ -22,24 +17,19 @@ import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 import {
   PixelEncyclopaediaIcon,
   PixelGoldCoinIcon,
-  PixelHeartVitalIcon,
-  PixelLightningBoltIcon,
-  PixelShieldGuardIcon,
   PixelSoulFlameIcon,
   PixelSwordSlashIcon,
   PixelXpSparkleIcon,
 } from './PixelUiIcons';
 
 interface DungeonModalProps {
-  mode: 'briefing' | 'intermission' | 'complete';
+  mode: 'briefing' | 'complete';
   dungeon: StonehengeDungeonDef;
   hero: HeroBuildState;
   activeRun: ActiveDungeonRunState | null;
   onClose: () => void;
   onStartDungeon: () => void;
-  onAdvanceWave: () => void;
   onRetreatDungeon: () => void;
-  onUsePotion: (type: 'health' | 'mana' | 'energy') => void;
   onInspectEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
   onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
   onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
@@ -52,9 +42,7 @@ export function DungeonModal({
   activeRun,
   onClose,
   onStartDungeon,
-  onAdvanceWave,
   onRetreatDungeon,
-  onUsePotion,
   onInspectEncyclopaedia,
   onSaveActivityLoadout,
   onApplyActivityLoadout,
@@ -76,27 +64,6 @@ export function DungeonModal({
 
   const bossWaveSpec = buildDungeonWaveSpec(dungeon, DUNGEON_TOTAL_WAVES, hero.tier, hero.level);
   const bossTemplate = ENEMY_BESTIARY[dungeon.bossEnemyId];
-
-  const nextWaveNumber = activeRun ? Math.min(DUNGEON_TOTAL_WAVES, activeRun.currentWave + 1) : 1;
-  const nextWaveSpec = activeRun
-    ? buildDungeonWaveSpec(
-        dungeon,
-        nextWaveNumber,
-        activeRun.startHeroTier,
-        activeRun.startHeroLevel
-      )
-    : null;
-
-  const archTree = ARCHETYPE_TREES[hero.archetype];
-  const resTheme = CLASS_RESOURCE_BAR_THEMES[hero.archetype];
-  const manaCfg = getClassManaPotionConfig(hero.archetype);
-  const resourceMax = getHeroMaxResource(hero);
-  const currentResource = Math.min(resourceMax, hero.resource ?? resourceMax);
-  const hpPct = Math.max(0, Math.min(100, Math.round((hero.hp / Math.max(1, hero.maxHp)) * 100)));
-  const resPct =
-    hero.archetype === 'blood_mage'
-      ? hpPct
-      : Math.max(0, Math.min(100, Math.round((currentResource / Math.max(1, resourceMax)) * 100)));
 
   const accentBadgeClass = themeMeta.badgeClass;
   const accentTagText = themeMeta.shortBadge;
@@ -310,219 +277,7 @@ export function DungeonModal({
           </>
         )}
 
-        {/* MODE 2: INTERMISSION BETWEEN WAVES */}
-        {mode === 'intermission' && activeRun && nextWaveSpec && (
-          <>
-            {/* Wave Progress Bar */}
-            <div className="rpg-panel-recessed rounded-lg p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-                <span className="text-emerald-300 font-bold">
-                  Wave {activeRun.wavesCleared} / {DUNGEON_TOTAL_WAVES} Cleared
-                </span>
-                <span className="text-[#9AA4B2]">
-                  Leyline Restored +15% HP &amp; +25% {archTree.resourceName}
-                </span>
-              </div>
-              <div className="w-full h-2.5 rounded bg-[#090C14] border border-white/10 overflow-hidden">
-                <div
-                  className="h-full transition-all duration-300"
-                  style={{
-                    width: `${Math.round((activeRun.wavesCleared / DUNGEON_TOTAL_WAVES) * 100)}%`,
-                    background: themeMeta.progressGradient,
-                  }}
-                />
-              </div>
-            </div>
-
-            {onSaveActivityLoadout && onApplyActivityLoadout && (
-              <ActivityLoadoutQuickBar
-                hero={hero}
-                onSaveLoadout={onSaveActivityLoadout}
-                onApplyLoadout={onApplyActivityLoadout}
-                recommendedPresetId="dungeon_gauntlet"
-                compact
-              />
-            )}
-
-            {/* Hero Vitals & Quick Potions */}
-            <div className="rpg-panel-recessed rounded-lg p-3.5 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono tabular-nums">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-emerald-300 flex items-center gap-1">
-                      <PixelHeartVitalIcon className="w-3.5 h-3.5 shrink-0" /> Hero Health
-                    </span>
-                    <span className="text-[#F3F4F6] font-bold">
-                      {hero.hp.toLocaleString()} / {hero.maxHp.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded bg-[#090C14] border border-white/10 overflow-hidden">
-                    <div className="h-full bg-emerald-500" style={{ width: `${hpPct}%` }} />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className={`flex items-center gap-1 ${resTheme.textColorClass}`}>
-                      <PixelLightningBoltIcon className="w-3.5 h-3.5 shrink-0" /> {archTree.resourceName}
-                    </span>
-                    <span className="text-[#F3F4F6] font-bold">
-                      {hero.archetype === 'blood_mage'
-                        ? 'HP-Cast'
-                        : `${currentResource} / ${resourceMax}`}
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded bg-[#090C14] border border-white/10 overflow-hidden">
-                    <div
-                      className="h-full transition-all"
-                      style={{
-                        width: `${resPct}%`,
-                        background: resTheme.fillGradient,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Intermission Potions */}
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/10">
-                <button
-                  type="button"
-                  disabled={hero.potions <= 0 || hero.hp >= hero.maxHp}
-                  onClick={() => onUsePotion('health')}
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg border border-emerald-500/45 bg-emerald-950/40 hover:bg-emerald-900/50 disabled:opacity-40 text-xs font-mono text-emerald-200 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed tabular-nums"
-                >
-                  <PixelSprite sprite="item_health_potion" size={16} />
-                  <span>Health ({hero.potions})</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    !manaCfg.usesManaPotion ||
-                    (hero.manaPotions ?? 0) <= 0 ||
-                    currentResource >= resourceMax
-                  }
-                  onClick={() => onUsePotion('mana')}
-                  title={manaCfg.usesManaPotion ? manaCfg.restoreLabel : manaCfg.disabledReason}
-                  style={
-                    manaCfg.usesManaPotion
-                      ? { borderColor: `${resTheme.accentHex}75` }
-                      : undefined
-                  }
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg border border-white/15 bg-[#121723] hover:bg-[#192030] disabled:opacity-40 text-xs font-mono text-[#E2E8F0] flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed tabular-nums"
-                >
-                  <PixelSprite sprite="item_mana_potion" size={16} />
-                  <span>
-                    {manaCfg.usesManaPotion
-                      ? `${manaCfg.shortName} (${hero.manaPotions ?? 0})`
-                      : `${manaCfg.shortName} (Unused)`}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Upcoming Wave Preview */}
-            <div
-              className={`rpg-panel-recessed rounded-lg p-3.5 border flex items-center gap-3.5 ${
-                nextWaveSpec.isBoss
-                  ? 'border-rose-400/60 bg-rose-950/20'
-                  : nextWaveSpec.isEliteWave
-                  ? 'border-amber-400/55'
-                  : 'border-white/12'
-              }`}
-            >
-              <div className="w-14 h-14 rounded-lg border border-white/15 bg-[#090C14] flex items-center justify-center shrink-0">
-                <PixelSprite sprite={nextWaveSpec.sprite} size={46} />
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold ${
-                      nextWaveSpec.isBoss
-                        ? 'bg-rose-950/75 border-rose-400/60 text-rose-200'
-                        : nextWaveSpec.isEliteWave
-                        ? 'bg-amber-950/75 border-amber-400/60 text-amber-200'
-                        : accentBadgeClass
-                    }`}
-                  >
-                    {nextWaveSpec.isBoss
-                      ? 'FINAL WAVE 20 BOSS'
-                      : nextWaveSpec.isEliteWave
-                      ? `ELITE WARDEN WAVE ${nextWaveSpec.wave}/20`
-                      : `NEXT: WAVE ${nextWaveSpec.wave}/20`}
-                  </span>
-                  <span className="text-[11px] font-mono text-[#38BDF8] tabular-nums">
-                    Tier {nextWaveSpec.tier} · Lv.{nextWaveSpec.level}
-                  </span>
-                </div>
-                <p className="text-sm font-bold text-[#F6E2B3] leading-snug break-words">{nextWaveSpec.displayName}</p>
-                <p className="text-[11px] text-[#9AA4B2]">
-                  {nextWaveSpec.isBoss
-                    ? `Guaranteed ${dungeon.themeKind} gear drop on victory!`
-                    : nextWaveSpec.isEliteWave
-                    ? `High chance for exclusive ${dungeon.themeKind} gear.`
-                    : `Escalating wave guardian (${Math.round(nextWaveSpec.powerMult * 100)}% wave intensity).`}
-                </p>
-              </div>
-              {onInspectEncyclopaedia && ENEMY_BESTIARY[nextWaveSpec.enemyId] && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onInspectEncyclopaedia({
-                      tab: 'bestiary',
-                      enemyId: nextWaveSpec.enemyId,
-                    })
-                  }
-                  title={`View ${nextWaveSpec.displayName} in Bestiary`}
-                  aria-label={`View ${nextWaveSpec.displayName} in Encyclopaedia`}
-                  className="w-8 h-8 rounded-lg bg-[#090C14] hover:bg-[#1B2232] border border-white/15 text-[#9AA4B2] hover:text-[#38BDF8] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                >
-                  <PixelEncyclopaediaIcon className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            {/* Cumulative Spoils */}
-            <div className="grid grid-cols-4 gap-2 text-center font-mono tabular-nums text-xs">
-              <div className="rpg-panel-recessed rounded-lg p-2">
-                <span className="text-[9px] uppercase text-[#8892A0] block">XP Banked</span>
-                <span className="text-[#38BDF8] font-bold">+{activeRun.totalXpEarned.toLocaleString()}</span>
-              </div>
-              <div className="rpg-panel-recessed rounded-lg p-2">
-                <span className="text-[9px] uppercase text-[#8892A0] block">Gold Banked</span>
-                <span className="text-[#FDE68A] font-bold">+{activeRun.totalGoldEarned.toLocaleString()}g</span>
-              </div>
-              <div className="rpg-panel-recessed rounded-lg p-2">
-                <span className="text-[9px] uppercase text-[#8892A0] block">Souls Banked</span>
-                <span className="text-[#E9D5FF] font-bold">+{activeRun.totalSoulsEarned.toLocaleString()}</span>
-              </div>
-              <div className="rpg-panel-recessed rounded-lg p-2">
-                <span className="text-[9px] uppercase text-[#8892A0] block">Gear Earned</span>
-                <span className="text-[#F6E2B3] font-bold">{activeRun.earnedLoot.length}</span>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={onAdvanceWave}
-                className="flex-1 min-h-[46px] px-4 py-3 rounded-lg rpg-btn-bronze font-bold text-sm text-[#0D1017] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <PixelSwordSlashIcon className="w-4 h-4 shrink-0" /> Fight Wave {nextWaveSpec.wave} / {DUNGEON_TOTAL_WAVES}
-              </button>
-              <button
-                type="button"
-                onClick={onRetreatDungeon}
-                className="min-h-[46px] px-4 py-3 rounded-lg border border-white/15 bg-[#121621] hover:bg-[#1B2232] text-xs font-semibold text-[#CBD5E1] flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <PixelShieldGuardIcon className="w-4 h-4 shrink-0" /> Bank Spoils &amp; Exit Dungeon
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* MODE 3: 20-WAVE VICTORY COMPLETE */}
+        {/* MODE 2: 20-WAVE VICTORY COMPLETE */}
         {mode === 'complete' && activeRun && (
           <>
             <div className="rpg-panel-recessed rounded-lg p-4 border border-[#D4A24C]/55 text-center space-y-1.5">

@@ -286,6 +286,12 @@ import { SpriteManager } from '../utils/SpriteManager';
 import { SpriteKey } from '../utils/pixelSprites';
 import { shouldFlipSpriteForCombatSide } from '../utils/sprites/spriteFacing';
 import {
+  type ArticulatedAttackStyle,
+  type ArticulatedRigState,
+  inferAttackStyleForWeapon,
+  inferWeaponKindFromHint,
+} from '../utils/articulatedRig';
+import {
   getNaturalSummonFormationSlot,
   getSummonFormationContainerStyle,
 } from '../utils/combatSummonFormation';
@@ -368,7 +374,8 @@ interface CombatArenaProps {
     droppedConsumables: ConsumableDrops,
     raidState?: PersistentRaidState,
     tamedPetId?: string,
-    carryoverSnapshot?: CombatCarryoverSnapshot
+    carryoverSnapshot?: CombatCarryoverSnapshot,
+    exitAfterVictory?: boolean
   ) => void;
   onDefeat: (
     raidState?: PersistentRaidState,
@@ -426,6 +433,8 @@ type CombatUnitAnimKind =
 interface CombatUnitAnimState {
   kind: CombatUnitAnimKind;
   color?: string;
+  triggerId?: number;
+  durationMs?: number;
 }
 
 interface CombatFxOverlay {
@@ -540,6 +549,62 @@ function getUnitAnimClass(anim: CombatUnitAnimState, side: 'hero' | 'enemy'): st
     default:
       return 'animate-float-slow';
   }
+}
+
+function mapCombatAnimToRigState(anim: CombatUnitAnimState): ArticulatedRigState {
+  switch (anim.kind) {
+    case 'physical-attack':
+    case 'martial-skill':
+    case 'magic-cast':
+    case 'sanctuary-cast':
+    case 'hex-cast':
+    case 'ritual-cast':
+    case 'windup':
+      return 'attack';
+    case 'dodge':
+      return 'move';
+    case 'guard':
+      return 'guard';
+    case 'physical-hit':
+    case 'magic-hit':
+    case 'status-tick':
+      return 'hit';
+    case 'idle':
+    default:
+      return 'idle';
+  }
+}
+
+function mapCombatAnimToAttackStyle(
+  anim: CombatUnitAnimState,
+  fallback?: ArticulatedAttackStyle
+): ArticulatedAttackStyle | undefined {
+  switch (anim.kind) {
+    case 'magic-cast':
+    case 'sanctuary-cast':
+    case 'hex-cast':
+    case 'ritual-cast':
+      return 'cast';
+    case 'physical-attack':
+      return fallback === 'ranged' ? 'ranged' : fallback === 'thrust' ? 'thrust' : 'slash';
+    case 'martial-skill':
+      return fallback === 'ranged' ? 'ranged' : fallback === 'slash' ? 'slash' : 'thrust';
+    default:
+      return fallback;
+  }
+}
+
+function resolveHeroRigWeaponHint(hero: HeroBuildState): string | undefined {
+  if (isHeroUnarmed(hero) && hero.archetype === 'monk') {
+    return 'fist';
+  }
+  const weaponInstId = hero.equippedSlots.Weapon;
+  if (!weaponInstId) return undefined;
+  const inst = hero.lootInventory.find((item) => item.instanceId === weaponInstId);
+  if (!inst) return undefined;
+  const tpl = resolveLootInstanceTemplate(inst);
+  if (!tpl) return inst.templateId;
+  return `${tpl.weaponType ?? ''} ${tpl.name} ${tpl.templateId}`.trim();
 }
 
 function renderUnitStatusVfx(
@@ -3762,11 +3827,14 @@ export function CombatArena({
     };
   }, [equippedPet?.id, perfSettings.reduceAnimations]);
 
+  const unitAnimTriggerSeqRef = useRef(0);
+
   const triggerHeroAnim = (kind: CombatUnitAnimKind, color?: string, durationMs = 460) => {
     if (heroAnimTimerRef.current) window.clearTimeout(heroAnimTimerRef.current);
+    const triggerId = ++unitAnimTriggerSeqRef.current;
     setHeroAnim({ kind: 'idle' });
     window.requestAnimationFrame(() => {
-      setHeroAnim({ kind, color });
+      setHeroAnim({ kind, color, triggerId, durationMs });
     });
     if (kind === 'dodge') {
       vfxCanvasRef.current?.emitDodge('hero', color);
@@ -3780,9 +3848,10 @@ export function CombatArena({
 
   const triggerEnemyAnim = (kind: CombatUnitAnimKind, color?: string, durationMs = 460) => {
     if (enemyAnimTimerRef.current) window.clearTimeout(enemyAnimTimerRef.current);
+    const triggerId = ++unitAnimTriggerSeqRef.current;
     setEnemyAnim({ kind: 'idle' });
     window.requestAnimationFrame(() => {
-      setEnemyAnim({ kind, color });
+      setEnemyAnim({ kind, color, triggerId, durationMs });
     });
     if (kind === 'dodge') {
       vfxCanvasRef.current?.emitDodge('enemy', color);
@@ -19853,25 +19922,53 @@ export function CombatArena({
                       : ''
                   }`}
                 >
-                  <PixelSprite
-                    sprite={SpriteManager.resolveActiveSprite(hero) as SpriteKey}
-                    size={112}
-                    crownAccessory={hero.equippedCrownAccessory}
-                    showAura={true}
-                    showSparkles={hero.tier >= 6 || hero.equippedSpriteSkin !== 'class_default'}
-                    ascensionId={ascensionId}
-                    druidForm={combatDruidForm}
-                    hpRatio={heroHp / Math.max(1, hero.maxHp)}
-                    spiritBladesCount={spiritBlades}
-                    reaveChargePct={reaveCharge}
-                    animateAscension={!perfSettings.reduceAnimations}
-                    flipX={shouldFlipSpriteForCombatSide(
-                      SpriteManager.resolveActiveSprite(hero),
-                      'left',
-                      ascensionId,
-                      combatDruidForm
-                    )}
-                  />
+                  {(() => {
+                    const heroWeaponHint = resolveHeroRigWeaponHint(hero);
+                    const heroWeaponKind = inferWeaponKindFromHint(heroWeaponHint) ?? undefined;
+                    const heroDefaultAttackStyle = heroWeaponKind
+                      ? inferAttackStyleForWeapon(heroWeaponKind)
+                      : undefined;
+                    const heroSpriteKey = SpriteManager.resolveActiveSprite(hero) as SpriteKey;
+                    return (
+                      <PixelSprite
+                        sprite={heroSpriteKey}
+                        size={112}
+                        crownAccessory={hero.equippedCrownAccessory}
+                        showAura={true}
+                        showSparkles={hero.tier >= 6 || hero.equippedSpriteSkin !== 'class_default'}
+                        ascensionId={ascensionId}
+                        druidForm={combatDruidForm}
+                        hpRatio={heroHp / Math.max(1, hero.maxHp)}
+                        spiritBladesCount={spiritBlades}
+                        reaveChargePct={reaveCharge}
+                        animateAscension={!perfSettings.reduceAnimations}
+                        flipX={shouldFlipSpriteForCombatSide(
+                          heroSpriteKey,
+                          'left',
+                          ascensionId,
+                          combatDruidForm
+                        )}
+                        articulatedRig={{
+                          enabled: true,
+                          state: mapCombatAnimToRigState(heroAnim),
+                          attackStyle: mapCombatAnimToAttackStyle(heroAnim, heroDefaultAttackStyle),
+                          weaponKind: heroWeaponKind,
+                          weaponHint: heroWeaponHint,
+                          archetype: hero.archetype,
+                          role: 'hero',
+                          accentColor: heroAnim.color,
+                          ascensionId,
+                          druidForm: combatDruidForm,
+                          attackTriggerKey: heroAnim.triggerId,
+                          attackDurationMs: heroAnim.durationMs,
+                          attackProgress: heroAnim.kind === 'windup' ? 0.16 : undefined,
+                          suppressInternalAttackVfx: true,
+                          seed: 0.11,
+                          reducedMotion: perfSettings.reduceAnimations,
+                        }}
+                      />
+                    );
+                  })()}
                 </div>
                 {/* Grounded Dual-Layer Elliptical Contact Shadow & Active-Turn Floor Focus Ring */}
                 <div className="relative z-0 flex items-center justify-center -mt-3.5">
@@ -20141,6 +20238,15 @@ export function CombatArena({
                       'left',
                       coopPartnerUnit.ascensionId ?? null
                     )}
+                    articulatedRig={{
+                      enabled: true,
+                      state: 'idle',
+                      archetype: coopPartnerUnit.archetype,
+                      role: 'partner',
+                      ascensionId: coopPartnerUnit.ascensionId ?? null,
+                      seed: 0.37,
+                      reducedMotion: perfSettings.reduceAnimations,
+                    }}
                   />
                   <div className="relative z-0 flex items-center justify-center -mt-3">
                     {((coopMode === 'guest' && turnActor === 'hero') ||
@@ -20257,6 +20363,25 @@ export function CombatArena({
                               sprite={comp.sprite}
                               size={68}
                               flipX={shouldFlipSpriteForCombatSide(comp.sprite, 'left')}
+                              articulatedRig={{
+                                enabled: true,
+                                state: mapCombatAnimToRigState(summonAnimState),
+                                attackStyle: mapCombatAnimToAttackStyle(
+                                  summonAnimState,
+                                  comp.role === 'mystic'
+                                    ? 'cast'
+                                    : comp.role === 'striker'
+                                      ? 'thrust'
+                                      : 'slash'
+                                ),
+                                role: 'summon',
+                                summonRole: comp.role,
+                                element: comp.element,
+                                accentColor: summonAnimState.color ?? elVis.accentHex,
+                                suppressInternalAttackVfx: true,
+                                seed: (0.17 + slotIdx * 0.29) % 1,
+                                reducedMotion: perfSettings.reduceAnimations,
+                              }}
                             />
                           </div>
                           <div className="relative z-0 flex items-center justify-center -mt-2.5">
@@ -20390,6 +20515,21 @@ export function CombatArena({
                               sprite={eSum.sprite}
                               size={68}
                               flipX={shouldFlipSpriteForCombatSide(eSum.sprite, 'right')}
+                              articulatedRig={{
+                                enabled: true,
+                                state: mapCombatAnimToRigState(eSumAnimState),
+                                attackStyle: mapCombatAnimToAttackStyle(
+                                  eSumAnimState,
+                                  eSum.role === 'mystic' ? 'cast' : 'slash'
+                                ),
+                                role: 'summon',
+                                summonRole: eSum.role,
+                                element: eSum.element,
+                                accentColor: eSumAnimState.color ?? elVis.accentHex,
+                                suppressInternalAttackVfx: true,
+                                seed: (0.23 + slotIdx * 0.31) % 1,
+                                reducedMotion: perfSettings.reduceAnimations,
+                              }}
                             />
                           </div>
                           <div className="relative z-0 flex items-center justify-center -mt-2.5">
@@ -20815,6 +20955,20 @@ export function CombatArena({
                         size={enemySpriteSize}
                         showAura={Boolean(entity.isBoss || entity.isRaid || immortalDef)}
                         flipX={shouldFlipSpriteForCombatSide(entity.sprite, 'right')}
+                        articulatedRig={{
+                          enabled: true,
+                          state: mapCombatAnimToRigState(enemyAnim),
+                          attackStyle: mapCombatAnimToAttackStyle(enemyAnim),
+                          role: 'enemy',
+                          weaponHint: `${entity.name} ${entity.enemyId}`,
+                          accentColor: enemyAnim.color,
+                          attackTriggerKey: enemyAnim.triggerId,
+                          attackDurationMs: enemyAnim.durationMs,
+                          attackProgress: enemyAnim.kind === 'windup' ? 0.16 : undefined,
+                          suppressInternalAttackVfx: true,
+                          seed: 0.61,
+                          reducedMotion: perfSettings.reduceAnimations,
+                        }}
                       />
                     )}
                   </div>
@@ -21087,6 +21241,16 @@ export function CombatArena({
                       }
                     : undefined
                 }
+                gauntletInfo={(() => {
+                  const m = /^gauntlet-f(\d+)-/.exec(entity.id);
+                  if (!m) return undefined;
+                  const floor = Math.max(1, parseInt(m[1], 10));
+                  const isGamble = entity.id.includes('-gamble-');
+                  return {
+                    floor,
+                    isSanctuaryNext: !isGamble && floor % 5 === 0,
+                  };
+                })()}
                 finalXpReward={finalXpReward}
                 finalGoldReward={finalGoldReward}
                 autoSalvagedGold={
@@ -21134,9 +21298,41 @@ export function CombatArena({
                     droppedConsumables,
                     raidStateRef.current ?? undefined,
                     tamedPet?.id,
-                    buildCarryoverSnapshot()
+                    buildCarryoverSnapshot(),
+                    false
                   );
                 }}
+                onExitSequence={
+                  (entity.isDungeonEncounter &&
+                    (entity.dungeonWave ?? 1) < (entity.dungeonTotalWaves ?? 20)) ||
+                  entity.id.startsWith('gauntlet-f')
+                    ? () => {
+                        const dropLabels = droppedLoot
+                          .map((d) => {
+                            const tpl = resolveLootInstanceTemplate(d);
+                            return tpl ? `[${getLootRarityDisplay(tpl).label}] ${tpl.name}` : null;
+                          })
+                          .filter((x): x is string => Boolean(x));
+                        emitBattleArchive('victory', finalXpReward, finalGoldReward, dropLabels);
+                        onVictory(
+                          finalXpReward,
+                          finalGoldReward,
+                          heroHp,
+                          enemyTemplate.isBoss,
+                          enemyTemplate.id,
+                          damageDealt,
+                          synergiesTriggered,
+                          droppedLoot,
+                          heroResource,
+                          droppedConsumables,
+                          raidStateRef.current ?? undefined,
+                          tamedPet?.id,
+                          buildCarryoverSnapshot(),
+                          true
+                        );
+                      }
+                    : undefined
+                }
               />
             )}
           </div>

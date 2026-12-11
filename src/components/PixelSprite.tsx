@@ -1,7 +1,13 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { ClassAscensionId, CrownAccessoryId, DruidFormId } from '../types/game';
 import { getAscensionDef, getAscensionSpriteKey, parseAscensionFromSpriteKey } from '../data/ascensionData';
-import { AscensionSpriteKey, drawPixelSprite, SpriteKey } from '../utils/pixelSprites';
+import {
+  AscensionSpriteKey,
+  drawPixelSprite,
+  drawPixelSpriteBackAuras,
+  drawPixelSpriteSparkles,
+  SpriteKey,
+} from '../utils/pixelSprites';
 import {
   getHdHeroSpriteCanvas,
   isHdHeroSpriteKey,
@@ -13,6 +19,10 @@ import {
   subscribeHdItemSpriteLoad,
 } from '../utils/sprites/hdItemSprites';
 import { usePerformanceSettings } from '../utils/performanceSettings';
+import {
+  type ArticulatedRigOptions,
+  drawArticulatedPixelEntity,
+} from '../utils/articulatedRig';
 
 interface PixelSpriteProps {
   sprite: SpriteKey | AscensionSpriteKey;
@@ -29,6 +39,7 @@ interface PixelSpriteProps {
   animateAscension?: boolean;
   awakeningRank?: number;
   flipX?: boolean;
+  articulatedRig?: ArticulatedRigOptions;
 }
 
 export const PixelSprite = memo(function PixelSprite({
@@ -46,8 +57,14 @@ export const PixelSprite = memo(function PixelSprite({
   animateAscension = true,
   awakeningRank = 0,
   flipX = false,
+  articulatedRig,
 }: PixelSpriteProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const attackCycleRef = useRef<{
+    startedAtMs: number;
+    lastTriggerKey: number | undefined;
+    wasAttack: boolean;
+  }>({ startedAtMs: 0, lastTriggerKey: undefined, wasAttack: false });
   const [hdRev, setHdRev] = useState(0);
   const { reduceAnimations } = usePerformanceSettings();
 
@@ -106,16 +123,37 @@ export const PixelSprite = memo(function PixelSprite({
     const hasCrownAura = Boolean(
       crownAccessory && crownAccessory !== 'none' && !isItemSprite
     );
-    const animateAura = !reduceAnimations && (hasCrownAura || (animateAscension && Boolean(resolvedAscId)));
+    const hasArticulatedRig = Boolean(
+      articulatedRig && articulatedRig.enabled !== false && !isItemSprite
+    );
+    const rigReducedMotion = Boolean(reduceAnimations || articulatedRig?.reducedMotion);
+    const animateAura =
+      !reduceAnimations && (hasCrownAura || (animateAscension && Boolean(resolvedAscId)));
+    const shouldAnimateLoop =
+      animateAura || (hasArticulatedRig && !rigReducedMotion);
 
-    const paint = () => {
+    // Track fresh one-shot attack trigger transitions so every attack plays full windup -> strike -> return
+    if (hasArticulatedRig && articulatedRig) {
+      const isAttack = articulatedRig.state === 'attack';
+      const triggerChanged =
+        articulatedRig.attackTriggerKey !== undefined &&
+        articulatedRig.attackTriggerKey !== attackCycleRef.current.lastTriggerKey;
+      if (isAttack && (!attackCycleRef.current.wasAttack || triggerChanged)) {
+        attackCycleRef.current.startedAtMs = performance.now();
+        attackCycleRef.current.lastTriggerKey = articulatedRig.attackTriggerKey;
+      }
+      attackCycleRef.current.wasAttack = isAttack;
+    }
+
+    const paint = (nowMs: number) => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, renderSize, renderSize);
       if (flipX) {
         ctx.setTransform(-1, 0, 0, 1, renderSize, 0);
       }
-      drawPixelSprite(ctx, effectiveSprite, 0, 0, renderSize, crownAccessory, {
+
+      const spriteOpts = {
         showAura,
         showSparkles,
         ascensionId: resolvedAscId,
@@ -123,22 +161,76 @@ export const PixelSprite = memo(function PixelSprite({
         hpRatio,
         spiritBladesCount,
         reaveChargePct,
-      });
+      };
+
+      const drawBaseSprite = (bx: number, by: number, bSize: number) => {
+        drawPixelSprite(ctx, effectiveSprite, bx, by, bSize, crownAccessory, spriteOpts);
+      };
+
+      if (hasArticulatedRig && articulatedRig) {
+        const attackDurationMs = Math.max(240, articulatedRig.attackDurationMs ?? 460);
+        let effectiveState = articulatedRig.state;
+        let attackProgress = articulatedRig.attackProgress ?? 0;
+
+        if (effectiveState === 'attack' && articulatedRig.attackProgress === undefined) {
+          const elapsed = Math.max(0, nowMs - attackCycleRef.current.startedAtMs);
+          if (elapsed >= attackDurationMs) {
+            effectiveState = 'idle';
+            attackProgress = 1;
+          } else {
+            attackProgress = elapsed / attackDurationMs;
+          }
+        }
+
+        drawArticulatedPixelEntity(
+          ctx,
+          0,
+          0,
+          renderSize,
+          effectiveSprite,
+          drawBaseSprite,
+          {
+            ...articulatedRig,
+            state: effectiveState,
+            attackProgress,
+            ascensionId: resolvedAscId,
+            druidForm,
+            reducedMotion: rigReducedMotion,
+            compact: articulatedRig.compact ?? size <= 28,
+            drawBackAura: () =>
+              drawPixelSpriteBackAuras(
+                ctx,
+                effectiveSprite,
+                0,
+                0,
+                renderSize,
+                crownAccessory,
+                spriteOpts
+              ),
+            drawFrontSparkle: () =>
+              drawPixelSpriteSparkles(ctx, effectiveSprite, 0, 0, renderSize, spriteOpts),
+          },
+          nowMs
+        );
+      } else {
+        drawBaseSprite(0, 0, renderSize);
+      }
+
       if (flipX) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       }
     };
 
-    paint();
-    if (!animateAura) return;
+    paint(performance.now());
+    if (!shouldAnimateLoop) return;
 
     let rafId = 0;
     let lastPaintAt = performance.now();
-    const minIntervalMs = 36; // ~28fps smooth, flicker-free compositing
+    const minIntervalMs = 36; // ~28fps crisp stepped pixel compositing
     const step = (now: number) => {
       if (now - lastPaintAt >= minIntervalMs) {
         lastPaintAt = now;
-        paint();
+        paint(now);
       }
       rafId = window.requestAnimationFrame(step);
     };
@@ -161,6 +253,24 @@ export const PixelSprite = memo(function PixelSprite({
     hdRev,
     reduceAnimations,
     flipX,
+    articulatedRig?.enabled,
+    articulatedRig?.state,
+    articulatedRig?.attackStyle,
+    articulatedRig?.weaponKind,
+    articulatedRig?.weaponHint,
+    articulatedRig?.archetype,
+    articulatedRig?.role,
+    articulatedRig?.summonRole,
+    articulatedRig?.element,
+    articulatedRig?.accentColor,
+    articulatedRig?.attackTriggerKey,
+    articulatedRig?.attackDurationMs,
+    articulatedRig?.attackProgress,
+    articulatedRig?.suppressInternalAttackVfx,
+    articulatedRig?.speedScale,
+    articulatedRig?.seed,
+    articulatedRig?.reducedMotion,
+    articulatedRig?.compact,
   ]);
 
   const clampedAwakening = Math.max(0, Math.min(3, Math.floor(awakeningRank || 0)));

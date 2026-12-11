@@ -5399,7 +5399,7 @@ export interface DrawPixelSpriteOptions {
   reaveChargePct?: number;
 }
 
-export function drawPixelSprite(
+export function drawPixelSpriteBackAuras(
   ctx: CanvasRenderingContext2D,
   key: SpriteKey | AscensionSpriteKey,
   x: number,
@@ -5449,6 +5449,64 @@ export function drawPixelSprite(
   if (hasBackVfxAura) {
     drawCharacterBackVfxAura(ctx, crownAccessory, bx, by, bSize);
   }
+}
+
+export function drawPixelSpriteSparkles(
+  ctx: CanvasRenderingContext2D,
+  key: SpriteKey | AscensionSpriteKey,
+  x: number,
+  y: number,
+  size: number,
+  options?: DrawPixelSpriteOptions
+) {
+  if (options?.showSparkles !== true) return;
+  const bSize = Math.round(size);
+  if (bSize < 34) return;
+  const isItemKey = key.startsWith('item_') || isHdItemSpriteKey(key);
+  const parsedFromKey = !isItemKey ? parseAscensionFromSpriteKey(key) : null;
+  const resolvedAscId = !isItemKey
+    ? (options?.ascensionId ?? parsedFromKey?.ascensionId ?? null)
+    : null;
+  const resolvedDruidForm = !isItemKey
+    ? (options?.druidForm ?? parsedFromKey?.druidForm ?? null)
+    : null;
+  const effectiveKey: SpriteKey | AscensionSpriteKey =
+    resolvedAscId && !isItemKey
+      ? getAscensionSpriteKey(resolvedAscId, resolvedDruidForm)
+      : key;
+  const sprite = PIXEL_SPRITES[effectiveKey as SpriteKey] ?? PIXEL_SPRITES[key as SpriteKey];
+  if (!sprite) return;
+  const sparkleKey = (effectiveKey in PIXEL_SPRITES ? effectiveKey : key) as SpriteKey;
+  drawPixelSparkles(ctx, sparkleKey, sprite, Math.round(x), Math.round(y), bSize);
+}
+
+export function drawPixelSprite(
+  ctx: CanvasRenderingContext2D,
+  key: SpriteKey | AscensionSpriteKey,
+  x: number,
+  y: number,
+  size: number,
+  crownAccessory?: CrownAccessoryId,
+  options?: DrawPixelSpriteOptions
+) {
+  const isItemKey = key.startsWith('item_') || isHdItemSpriteKey(key);
+  const parsedFromKey = !isItemKey ? parseAscensionFromSpriteKey(key) : null;
+  const resolvedAscId = !isItemKey
+    ? (options?.ascensionId ?? parsedFromKey?.ascensionId ?? null)
+    : null;
+  const resolvedDruidForm = !isItemKey
+    ? (options?.druidForm ?? parsedFromKey?.druidForm ?? null)
+    : null;
+  const effectiveKey: SpriteKey | AscensionSpriteKey =
+    resolvedAscId && !isItemKey
+      ? getAscensionSpriteKey(resolvedAscId, resolvedDruidForm)
+      : key;
+
+  const bx = Math.round(x);
+  const by = Math.round(y);
+  const bSize = Math.round(size);
+
+  drawPixelSpriteBackAuras(ctx, key, bx, by, bSize, crownAccessory, options);
 
   const hdCanvas = getHdHeroSpriteCanvas(effectiveKey) ?? getHdItemSpriteCanvas(effectiveKey);
 
@@ -5457,10 +5515,7 @@ export function drawPixelSprite(
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(hdCanvas, bx, by, bSize, bSize);
     ctx.imageSmoothingEnabled = prevSmoothing;
-    if (options?.showSparkles === true && bSize >= 34 && sprite) {
-      const sparkleKey = (effectiveKey in PIXEL_SPRITES ? effectiveKey : key) as SpriteKey;
-      drawPixelSparkles(ctx, sparkleKey, sprite, bx, by, bSize);
-    }
+    drawPixelSpriteSparkles(ctx, key, bx, by, bSize, options);
     return;
   }
 
