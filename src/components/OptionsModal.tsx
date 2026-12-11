@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AuthUser } from '../authService';
 import {
+  Calendar,
   Check,
   Cloud,
   CloudCheck,
@@ -14,6 +15,7 @@ import {
   Layout,
   LogOut,
   Monitor,
+  RefreshCw,
   RotateCcw,
   Smartphone,
   Tablet,
@@ -58,6 +60,14 @@ import {
   updateUiLayoutSettings,
   useResolvedUiLayout,
 } from '../utils/uiLayoutSettings';
+import type { SeasonalEventMode } from '../data/seasonalEventsData';
+import {
+  refreshSeasonalRemoteConfig,
+  resetLocalEventPreviewOverrides,
+  setLocalEventPreviewOverride,
+  setLocalPreviewUnlocked,
+  useSeasonalEventsState,
+} from '../utils/seasonalRemoteConfig';
 
 type OptionsTab = 'graphics' | 'ui' | 'audio' | 'gameplay' | 'controls';
 
@@ -90,6 +100,7 @@ interface OptionsModalProps {
   onSignOutGoogle?: () => void;
   onExportSoulKey?: () => string;
   onImportSoulKey?: (rawKey: string) => { ok: boolean; message: string };
+  onOpenSeasonalHub?: () => void;
 }
 
 export function OptionsModal({
@@ -121,11 +132,13 @@ export function OptionsModal({
   onSignOutGoogle,
   onExportSoulKey,
   onImportSoulKey,
+  onOpenSeasonalHub,
 }: OptionsModalProps) {
   const { rumbleEnabled, setRumbleEnabled } = useConnectedGamepad();
   const perfSettings = usePerformanceSettings();
   const activePerfPreset = detectActivePerformancePreset(perfSettings);
   const uiLayout = useResolvedUiLayout();
+  const seasonalEvents = useSeasonalEventsState();
   const [activeTab, setActiveTab] = useState<OptionsTab>('graphics');
   const [nameInput, setNameInput] = useState(hero.name);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -1285,6 +1298,189 @@ export function OptionsModal({
                   )}
                 </section>
               )}
+
+              {/* Live Events (Local Calendar + Firebase Remote Config; Schedule Preview hidden in live builds) */}
+              <section className="rpg-panel-recessed rounded-xl p-4 space-y-3 border-sky-400/25">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-mono font-bold text-[#F6E2B3] uppercase tracking-wider flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-sky-300" />
+                    <span>
+                      {seasonalEvents.canUsePreview
+                        ? 'Seasonal Events & Schedule Preview'
+                        : 'Seasonal Live Events'}
+                    </span>
+                  </h3>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono text-[#94A3B8]">
+                      {seasonalEvents.snapshot.status === 'fetching'
+                        ? 'Syncing...'
+                        : seasonalEvents.snapshot.status === 'synced'
+                          ? 'Remote Config Synced'
+                          : 'Offline Calendar Ready'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={seasonalEvents.snapshot.status === 'fetching'}
+                      onClick={() => {
+                        soundFx.playUiConfirm();
+                        void refreshSeasonalRemoteConfig({ force: true });
+                      }}
+                      title="Fetch latest Firebase Remote Config event flags"
+                      className="min-h-[30px] px-2 rounded-md rpg-btn-stone text-[10px] font-mono font-bold text-sky-200 flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${
+                          seasonalEvents.snapshot.status === 'fetching' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>Sync</span>
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#9AA4B2] leading-snug">
+                  {seasonalEvents.canUsePreview
+                    ? 'Seasonal events stay 100% playable offline via your device calendar and optionally update via Firebase Remote Config. Priority: Preview Override → Remote Config → Calendar.'
+                    : 'Seasonal events sync automatically with Firebase Remote Config and remain 100% playable offline using your device calendar schedule.'}
+                </p>
+
+                {!seasonalEvents.canUsePreview && isInGame && onOpenSeasonalHub && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSeasonalHub();
+                      }}
+                      className="min-h-[34px] px-3 rounded-lg rpg-btn-bronze text-[11px] font-mono font-bold cursor-pointer"
+                    >
+                      Open Event Hub
+                    </button>
+                  </div>
+                )}
+
+                {seasonalEvents.canUsePreview && (
+                  <>
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#E6E8EE]">
+                          Unlock Event Schedule Preview
+                        </p>
+                        <p className="text-[11px] text-[#8892A0]">
+                          Locally preview or toggle any seasonal event without changing your device clock
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={seasonalEvents.snapshot.preview.unlocked}
+                        onClick={() => {
+                          soundFx.playUiConfirm();
+                          setLocalPreviewUnlocked(!seasonalEvents.snapshot.preview.unlocked);
+                        }}
+                        className={`min-h-[40px] min-w-[70px] px-3 rounded-lg border text-xs font-mono font-bold cursor-pointer transition-colors shrink-0 ${
+                          seasonalEvents.snapshot.preview.unlocked
+                            ? 'bg-amber-500/20 border-amber-400/65 text-amber-200'
+                            : 'bg-[#181E2B] border-white/10 text-[#9AA4B2] hover:text-white'
+                        }`}
+                      >
+                        {seasonalEvents.snapshot.preview.unlocked ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+
+                    {seasonalEvents.snapshot.preview.unlocked && (
+                      <div className="space-y-2 pt-2 border-t border-white/10">
+                        {seasonalEvents.resolvedEvents.map((ev) => {
+                          const localVal: SeasonalEventMode =
+                            seasonalEvents.snapshot.preview.overrides[ev.def.id] ?? 'auto';
+                          return (
+                            <div
+                              key={ev.def.id}
+                              className="rounded-lg bg-[#10151F] border border-white/10 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-[#F3F4F6] flex flex-wrap items-center gap-1.5">
+                                  <span>{ev.def.iconGlyph}</span>
+                                  <span>{ev.def.name}</span>
+                                  <span
+                                    className={`text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded border ${
+                                      ev.isActive
+                                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                        : 'bg-slate-800/60 border-white/10 text-slate-400'
+                                    }`}
+                                  >
+                                    {ev.isActive ? 'Active' : 'Off'} ·{' '}
+                                    {ev.source === 'local_preview'
+                                      ? 'Preview'
+                                      : ev.source === 'remote_config'
+                                        ? 'Remote'
+                                        : 'Calendar'}
+                                  </span>
+                                </p>
+                                <p className="text-[10px] font-mono text-[#8892A0]">
+                                  Window: {ev.calendarWindowLabel} · Key: {ev.def.remoteConfigKey} (
+                                  {ev.remoteConfigMode})
+                                </p>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-1 shrink-0">
+                                {(
+                                  [
+                                    { mode: 'auto' as SeasonalEventMode, label: 'Auto' },
+                                    { mode: 'force_on' as SeasonalEventMode, label: 'Force On' },
+                                    { mode: 'force_off' as SeasonalEventMode, label: 'Force Off' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.mode}
+                                    type="button"
+                                    onClick={() => {
+                                      soundFx.playUiConfirm();
+                                      setLocalEventPreviewOverride(ev.def.id, opt.mode);
+                                    }}
+                                    className={`min-h-[32px] px-2 rounded border text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                                      localVal === opt.mode
+                                        ? 'bg-[#D4A24C]/25 border-[#D4A24C] text-[#FDE68A]'
+                                        : 'bg-[#161C28] border-white/10 text-[#9AA4B2] hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundFx.playUiConfirm();
+                              resetLocalEventPreviewOverrides();
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg rpg-btn-stone text-[11px] font-mono font-semibold text-[#CBD5E1] hover:text-white cursor-pointer"
+                          >
+                            Reset Overrides to Auto
+                          </button>
+                          {isInGame && onOpenSeasonalHub && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onOpenSeasonalHub();
+                              }}
+                              className="min-h-[34px] px-3 rounded-lg rpg-btn-bronze text-[11px] font-mono font-bold cursor-pointer"
+                            >
+                              Open Event Hub
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
 
               {onOpenDevMode && (
                 <section className="rpg-panel-recessed rounded-xl p-4 space-y-2.5 border-[#D4A24C]/25">

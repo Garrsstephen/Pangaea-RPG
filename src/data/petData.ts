@@ -902,6 +902,100 @@ export const PET_CATALOG: PetDefinition[] = [
     statusOnHit: { id: 'cursed', chance: 0.82 },
     lore: 'Apex mythic spectral monarch sacrificing raw strike damage to sustain heroes with healing, Ward, and astral blessings (+50% for Shadowmancers).',
   },
+  // ===========================================================================
+  // SEASONAL LIVE EVENT COMPANION PETS
+  // ===========================================================================
+  {
+    id: 'pet_midwinter_frost_fox_pup',
+    name: 'Frost-Fox Pup',
+    tier: 5,
+    rarity: 'Ornate',
+    petType: 'beast',
+    role: 'ward',
+    sprite: 'kitsune_shrine_spirit',
+    element: 'water',
+    biome: 'scandinavia',
+    tamableEnemyIds: [],
+    blockChancePct: 7,
+    attackPowerPct: 52,
+    startWardPct: 22,
+    wardPerTurnPct: 11,
+    auraBuff: { stat: 'spd', pct: 10 },
+    statusOnHit: { id: 'slowed', chance: 0.55 },
+    lore: 'Snow-white solstice kit from Midwinter: The Frostbound Sovereign. Trails beside you on the overworld, grants Frost Ward + Slow in combat, and confers a +10% Overworld Loot & Frost Shard find utility passive.',
+  },
+  {
+    id: 'pet_seasonal_midwinter_fox',
+    name: 'Boreal Frost-Kit',
+    tier: 5,
+    rarity: 'Ornate',
+    petType: 'beast',
+    role: 'ward',
+    sprite: 'fenrir_boss',
+    element: 'water',
+    biome: 'scandinavia',
+    tamableEnemyIds: [],
+    blockChancePct: 7,
+    attackPowerPct: 54,
+    startWardPct: 24,
+    wardPerTurnPct: 12,
+    auraBuff: { stat: 'def', pct: 12 },
+    statusOnHit: { id: 'slowed', chance: 0.55 },
+    lore: 'Aurora-born frost cub earned during the Midwinter Solstice; wraps its champion in crystalline ward shields.',
+  },
+  {
+    id: 'pet_seasonal_spring_sprite',
+    name: 'Emerald Moss-Sprite',
+    tier: 5,
+    rarity: 'Ornate',
+    petType: 'elemental',
+    role: 'support',
+    sprite: 'druidic_wicker_stalker',
+    element: 'water',
+    biome: 'uk',
+    tamableEnemyIds: [],
+    blockChancePct: 6,
+    attackPowerPct: 44,
+    healPerTurnPct: 9,
+    auraBuff: { stat: 'spd', pct: 12 },
+    statusOnHit: { id: 'venom', chance: 0.5 },
+    lore: 'Playful vernal forest spirit earned during the Vernal Equinox Bloom; mends wounds with blossom dew.',
+  },
+  {
+    id: 'pet_seasonal_midsummer_chick',
+    name: 'Solar Phoenix Chick',
+    tier: 5,
+    rarity: 'Ornate',
+    petType: 'celestial',
+    role: 'attacker',
+    sprite: 'impundulu_storm_bird',
+    element: 'fire',
+    biome: 'mediterranean',
+    tamableEnemyIds: [],
+    blockChancePct: 6,
+    attackPowerPct: 74,
+    auraBuff: { stat: 'crit', pct: 12 },
+    tempBuff: { stat: 'atk', pct: 14, turns: 3 },
+    statusOnHit: { id: 'burning', chance: 0.55 },
+    lore: 'Radiant sun-fledgling earned during Midsummer Sunspire; dives with searing trails of golden flame.',
+  },
+  {
+    id: 'pet_seasonal_harvest_wisp',
+    name: 'Harvest Lantern Wisp',
+    tier: 5,
+    rarity: 'Ornate',
+    petType: 'ghost',
+    role: 'debuffer',
+    sprite: 'ghost_lantern_wisp',
+    element: 'astral',
+    biome: 'eastern_europe',
+    tamableEnemyIds: [],
+    blockChancePct: 7,
+    attackPowerPct: 56,
+    enemyDebuff: { stat: 'def', pct: 24, turns: 3 },
+    statusOnHit: { id: 'cursed', chance: 0.65 },
+    lore: 'Crimson harvest lantern spirit earned during the Harvest Blood Eclipse (+50% synergy for Shadowmancers).',
+  },
 ];
 
 export const PET_BY_ID: Record<string, PetDefinition> = Object.fromEntries(
@@ -1114,8 +1208,11 @@ export function selectEnemyEncounterPet(
       ? Math.min(10, enemy.tier + 2)
       : Math.max(2, Math.min(10, enemy.tier + 1));
 
-  const tierEligiblePool = PET_CATALOG.filter((p) => p.tier <= maxPetTier);
-  const pool = tierEligiblePool.length > 0 ? tierEligiblePool : PET_CATALOG;
+  const wildCatalog = PET_CATALOG.filter(
+    (p) => !p.id.startsWith('pet_seasonal_') && !p.id.startsWith('pet_midwinter_')
+  );
+  const tierEligiblePool = wildCatalog.filter((p) => p.tier <= maxPetTier);
+  const pool = tierEligiblePool.length > 0 ? tierEligiblePool : wildCatalog;
 
   return pickWeightedPet(pool, (pet) => {
     const baseWeight = RARITY_TAME_WEIGHT[pet.rarity] ?? 10;
@@ -1147,7 +1244,9 @@ export function rollPetTameFromEnemy(
     return owned.has(encounterPet.id) ? null : encounterPet;
   }
 
-  const unowned = PET_CATALOG.filter((p) => !owned.has(p.id));
+  const unowned = PET_CATALOG.filter(
+    (p) => !p.id.startsWith('pet_seasonal_') && !p.id.startsWith('pet_midwinter_') && !owned.has(p.id)
+  );
   if (unowned.length === 0) return null;
 
   const biomeTierPool = unowned.filter(

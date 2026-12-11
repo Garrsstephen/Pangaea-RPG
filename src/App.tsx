@@ -141,6 +141,25 @@ import {
   syncWorldEventEntitiesForWeather,
 } from './data/worldEventData';
 import {
+  MIDWINTER_BOOSTER_CARD_POOL,
+  MIDWINTER_RELIC_DROP_POOL,
+  MIDWINTER_RIME_ENEMY_IDS,
+  PLAYER_TITLE_CATALOG,
+  SEASONAL_BOSS_COOLDOWN_MS,
+  SEASONAL_EVENT_BY_ID,
+  SEASONAL_RAID_COOLDOWN_MS,
+  type SeasonalEventId,
+  advanceSeasonalProgressForActiveEvents,
+  countClaimableSeasonalQuests,
+  evaluateSeasonalQuestStatus,
+  formatCooldownMmSs,
+  getHeroSeasonalProgress,
+  getSafeCooldownRemainingMs,
+  normalizeSeasonalEventProgressMap,
+} from './data/seasonalEventsData';
+import { useSeasonalEventsState } from './utils/seasonalRemoteConfig';
+import { SeasonalEventHubModal } from './components/SeasonalEventHubModal';
+import {
   PET_BY_ID,
   PET_TYPE_META,
   canHeroUsePets,
@@ -194,6 +213,7 @@ import {
   switchBuildGuideClass,
 } from './data/buildGuideData';
 import {
+  DUELIST_CARDS_BY_ID,
   NPC_DUELISTS_BY_ID,
   createInitialDuelistDecks,
   formatBuffStatLabel,
@@ -357,10 +377,12 @@ import {
   auditEntityAtCoordinate,
   auditTerrainContext,
   collectWalkablePerimeterTiles,
+  isFrostboundChestId,
   isRandomTreasureChestId,
   rollCoastalHippocampusSpawn,
   rollVerifiedMobAtTile,
   spawnRandomTreasureChests,
+  syncMidwinterOverworldEntities,
 } from './utils/spawnEngine';
 import { soundFx } from './utils/soundFx';
 import {
@@ -2253,6 +2275,34 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       openedChestIds: Array.isArray(parsed.openedChestIds)
         ? parsed.openedChestIds.filter((id): id is string => typeof id === 'string')
         : [],
+      seasonalEventProgress: normalizeSeasonalEventProgressMap(parsed.seasonalEventProgress),
+      unlockedTitles: Array.isArray(parsed.unlockedTitles)
+        ? Array.from(
+            new Set(
+              parsed.unlockedTitles.filter(
+                (t): t is string => typeof t === 'string' && Boolean(PLAYER_TITLE_CATALOG[t])
+              )
+            )
+          )
+        : [],
+      equippedTitle:
+        typeof parsed.equippedTitle === 'string' &&
+        Boolean(PLAYER_TITLE_CATALOG[parsed.equippedTitle]) &&
+        Array.isArray(parsed.unlockedTitles) &&
+        parsed.unlockedTitles.includes(parsed.equippedTitle)
+          ? parsed.equippedTitle
+          : null,
+      unlockedBonusCards: (() => {
+        const raw = parsed.unlockedBonusCards;
+        if (!raw || typeof raw !== 'object') return undefined;
+        const clean: Record<string, number> = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (typeof k === 'string' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            clean[k] = Math.min(99, Math.floor(v));
+          }
+        }
+        return Object.keys(clean).length > 0 ? clean : undefined;
+      })(),
       overworldAfflictions: Array.isArray(parsed.overworldAfflictions)
         ? parsed.overworldAfflictions
         : [],
@@ -2626,6 +2676,13 @@ export default function App() {
   const [questCelebration, setQuestCelebration] = useState<QuestRewardCelebrationData | null>(null);
   const [activeDuelistId, setActiveDuelistId] = useState<string | null>(null);
   const [activeChestReward, setActiveChestReward] = useState<ChestRewardPayload | null>(null);
+  const [showSeasonalHubModal, setShowSeasonalHubModal] = useState(false);
+  const seasonalEventsState = useSeasonalEventsState();
+  const activeSeasonalEventIdsRef = useRef<SeasonalEventId[]>([]);
+  activeSeasonalEventIdsRef.current = seasonalEventsState.activeEvents.map((e) => e.def.id);
+  const isMidwinterActive = seasonalEventsState.activeEvents.some((e) => e.def.id === 'midwinter');
+  const isMidwinterActiveRef = useRef<boolean>(isMidwinterActive);
+  isMidwinterActiveRef.current = isMidwinterActive;
   const [dungeonPrompt, setDungeonPrompt] = useState<{
     dungeon: StonehengeDungeonDef;
     x: number;
@@ -3257,8 +3314,8 @@ export default function App() {
     appendLiveFeed,
   ]);
 
-  const activeWeather = useMemo(
-    () =>
+  const activeWeather = useMemo(() => {
+    const rolled =
       (biomeWeatherMap[currentBiome.id] &&
       !(timeOfDay === 'day' && biomeWeatherMap[currentBiome.id]?.nightOnly)
         ? biomeWeatherMap[currentBiome.id]
@@ -3267,11 +3324,132 @@ export default function App() {
         isCoastal: heroTerrainCtx.isCoastal,
         isHighland: heroTerrainCtx.isHighland,
         timeOfDay,
-      }),
-    [biomeWeatherMap, currentBiome.id, heroTerrainCtx.isCoastal, heroTerrainCtx.isHighland, timeOfDay]
-  );
+      });
+
+    // Apply active seasonal event weather atmosphere unless a rare World Event / Night Surge weather is active
+    const primarySeasonal = seasonalEventsState.primaryActiveEvent;
+    const isRareRegionalEventWeather =
+      rolled.id === 'blood_eclipse' ||
+      rolled.id === 'blood_moon' ||
+      rolled.id === 'astral_tempest' ||
+      rolled.id === 'solar_zenith';
+    if (primarySeasonal && !isRareRegionalEventWeather) {
+      const seasonalWeatherDef = WEATHER_CATALOG[primarySeasonal.def.weatherId];
+      if (seasonalWeatherDef && !(timeOfDay === 'day' && seasonalWeatherDef.nightOnly)) {
+        return seasonalWeatherDef;
+      }
+    }
+    return rolled;
+  }, [
+    biomeWeatherMap,
+    currentBiome.id,
+    heroTerrainCtx.isCoastal,
+    heroTerrainCtx.isHighland,
+    seasonalEventsState.primaryActiveEvent,
+    timeOfDay,
+  ]);
   const activeWeatherRef = useRef<WeatherDefinition>(activeWeather);
   activeWeatherRef.current = activeWeather;
+
+  // Midwinter Live Event overworld synchronization:
+  // Spawns Frostbound Treasure Chests, Rime-Touched roamers, and Ymir-Vane when Midwinter is active,
+  // and cleanly removes them when the seasonal window ends or Remote Config toggles off.
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    if (isMidwinterActive) {
+      setDynamicWorldChests((prev) => {
+        const hasFrostbound = prev.some((c) => isFrostboundChestId(c.id));
+        if (hasFrostbound) return prev;
+        const kept = prev.slice(0, Math.floor(prev.length / 2));
+        return spawnRandomTreasureChests({
+          mapGrid,
+          mapId: 'world',
+          walkablePools: worldWalkablePools,
+          existingNodes: WORLD_NODES,
+          existingDynamicChests: kept,
+          heroPos: heroPosRef.current,
+          currentBiome: currentBiome.id,
+          targetCount: 28,
+          maxPerBiome: 3,
+          midwinterActive: true,
+        });
+      });
+      setDynamicGreeceChests((prev) => {
+        const hasFrostbound = prev.some((c) => isFrostboundChestId(c.id));
+        if (hasFrostbound) return prev;
+        const kept = prev.slice(0, Math.floor(prev.length / 2));
+        return spawnRandomTreasureChests({
+          mapGrid: greeceMapGrid,
+          mapId: 'ancient_greece',
+          walkablePools: greeceWalkablePools,
+          existingNodes: GREECE_NODES,
+          existingDynamicChests: kept,
+          heroPos: heroPosRef.current,
+          currentBiome: 'ancient_greece',
+          targetCount: 10,
+          maxPerBiome: 10,
+          midwinterActive: true,
+        });
+      });
+    } else {
+      setDynamicWorldChests((prev) => {
+        if (!prev.some((c) => isFrostboundChestId(c.id))) return prev;
+        return spawnRandomTreasureChests({
+          mapGrid,
+          mapId: 'world',
+          walkablePools: worldWalkablePools,
+          existingNodes: WORLD_NODES,
+          existingDynamicChests: prev.filter((c) => !isFrostboundChestId(c.id)),
+          heroPos: heroPosRef.current,
+          currentBiome: currentBiome.id,
+          targetCount: 28,
+          maxPerBiome: 3,
+          midwinterActive: false,
+        });
+      });
+      setDynamicGreeceChests((prev) => {
+        if (!prev.some((c) => isFrostboundChestId(c.id))) return prev;
+        return spawnRandomTreasureChests({
+          mapGrid: greeceMapGrid,
+          mapId: 'ancient_greece',
+          walkablePools: greeceWalkablePools,
+          existingNodes: GREECE_NODES,
+          existingDynamicChests: prev.filter((c) => !isFrostboundChestId(c.id)),
+          heroPos: heroPosRef.current,
+          currentBiome: 'ancient_greece',
+          targetCount: 10,
+          maxPerBiome: 10,
+          midwinterActive: false,
+        });
+      });
+    }
+  }, [
+    isMidwinterActive,
+    screenState,
+    currentBiome.id,
+    mapGrid,
+    greeceMapGrid,
+    worldWalkablePools,
+    greeceWalkablePools,
+  ]);
+
+  useEffect(() => {
+    if (screenState !== 'playing' || activeTownArea) return;
+    if (mpModeRef.current === 'guest' && mpIsConnectedRef.current) return;
+    setEntities((prev) =>
+      syncMidwinterOverworldEntities({
+        entities: prev,
+        mapGrid: activeMapGrid,
+        heroPos: heroPosRef.current,
+        heroTier: heroRef.current.tier,
+        heroLevel: heroRef.current.level,
+        isMidwinterActive,
+        isAscended: Boolean(getEffectiveAscensionId(heroRef.current)),
+        targetRimeCount: 4,
+        includeOverworldBoss: true,
+      })
+    );
+  }, [isMidwinterActive, screenState, activeMapId, currentBiome.id, activeTownArea, activeMapGrid]);
 
   // ============================================================
   // 2-PLAYER PEERJS P2P MULTIPLAYER STATE & WORLD/COMBAT SYNC
@@ -6185,6 +6363,7 @@ export default function App() {
   const handleOpenChest = useCallback(
     (chestId: string, label: string, biomeId: BiomeId) => {
       const isRandomChest = isRandomTreasureChestId(chestId);
+      const isFrostbound = isFrostboundChestId(chestId);
       if (isRandomChest) {
         if (openedRandomChestSessionRef.current.has(chestId)) return;
         openedRandomChestSessionRef.current.add(chestId);
@@ -6205,6 +6384,7 @@ export default function App() {
               currentBiome: biomeId,
               targetCount: 10,
               maxPerBiome: 10,
+              midwinterActive: isMidwinterActiveRef.current,
             })
           );
         } else {
@@ -6219,6 +6399,7 @@ export default function App() {
               currentBiome: biomeId,
               targetCount: 28,
               maxPerBiome: 3,
+              midwinterActive: isMidwinterActiveRef.current,
             })
           );
         }
@@ -6228,7 +6409,22 @@ export default function App() {
 
       const zoneMaxTier = BIOMES[biomeId]?.maxTier ?? heroRef.current.tier;
       const spoils = rollTreasureChestLoot(zoneMaxTier, heroRef.current.archetype);
-      const soulsGained = Math.round(spoils.souls * computeSoulMultiplier(heroRef.current));
+      const hasFrostFoxLootPassive = heroRef.current.equippedPetId === 'pet_midwinter_frost_fox_pup';
+      const chestGoldBonus = hasFrostFoxLootPassive ? Math.max(5, Math.round(spoils.gold * 0.1)) : 0;
+      const totalChestBaseGold = spoils.gold + chestGoldBonus;
+      const soulsGained = Math.round(
+        spoils.souls *
+          computeSoulMultiplier(heroRef.current) *
+          (hasFrostFoxLootPassive ? 1.1 : 1)
+      );
+      const chestSeasonalPreview =
+        activeSeasonalEventIdsRef.current.length > 0
+          ? advanceSeasonalProgressForActiveEvents(
+              heroRef.current,
+              activeSeasonalEventIdsRef.current,
+              { kind: 'chest_open', isFrostboundChest: isFrostbound }
+            ).earnedCurrencySummary
+          : [];
       const chestSalvagePreview = partitionSalvageThresholdLoot(
         spoils.gearDrops,
         heroRef.current.salvageBelowRarity
@@ -6275,7 +6471,7 @@ export default function App() {
           openedChestIds: isRandomChest
             ? (prev.openedChestIds ?? [])
             : [...(prev.openedChestIds ?? []), chestId],
-          gold: prev.gold + spoils.gold + salvageRes.salvagedGold,
+          gold: prev.gold + totalChestBaseGold + salvageRes.salvagedGold,
           souls: (prev.souls ?? 150) + soulsGained,
           potions: prev.potions + spoils.consumables.healthPotions,
           manaPotions:
@@ -6299,14 +6495,27 @@ export default function App() {
             : {}),
           grind: {
             ...(prev.grind ?? {}),
-            goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + spoils.gold + salvageRes.salvagedGold,
+            goldEarnedTotal:
+              (prev.grind?.goldEarnedTotal ?? 0) + totalChestBaseGold + salvageRes.salvagedGold,
           },
         };
-        const draft = advanceZoneQuestsOnEvent(baseDraft, {
+        const zqDraft = advanceZoneQuestsOnEvent(baseDraft, {
           kind: 'chest',
           biome: biomeId,
           nodeId: chestId,
         }).hero;
+        const activeSeasonalIds = activeSeasonalEventIdsRef.current;
+        const draft: HeroBuildState =
+          activeSeasonalIds.length > 0
+            ? {
+                ...zqDraft,
+                seasonalEventProgress: advanceSeasonalProgressForActiveEvents(
+                  zqDraft,
+                  activeSeasonalIds,
+                  { kind: 'chest_open', isFrostboundChest: isFrostbound }
+                ).nextSeasonalEventProgress,
+              }
+            : zqDraft;
         if (!autoRes || autoRes.equippedChanges.length === 0) return draft;
         const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
         return {
@@ -6352,7 +6561,7 @@ export default function App() {
         label,
         biomeId,
         zoneTier: zoneMaxTier,
-        gold: spoils.gold + chestSalvagePreview.salvagedGold,
+        gold: totalChestBaseGold + chestSalvagePreview.salvagedGold,
         souls: soulsGained,
         consumables: spoils.consumables,
         gearDrops: chestSalvagePreview.keptItems,
@@ -6387,11 +6596,15 @@ export default function App() {
               .map((c) => `${c.itemName} (${c.slot})`)
               .join(', ')}`
           : '';
+      const seasonalChestNote =
+        chestSeasonalPreview.length > 0
+          ? ` · ${chestSeasonalPreview.map((s) => `+${s.amount} ${s.currencyName}`).join(', ')}`
+          : '';
 
       setWorldMessage(
-        `Opened ${label}! Looted +${spoils.gold}g${itemSummary ? ` · ${itemSummary}` : ''}${
-          gearNames ? ` · Gear: ${gearNames}` : ''
-        }${salvageNote}${autoEquipSummary}`
+        `Opened ${label}! Looted +${totalChestBaseGold}g${seasonalChestNote}${
+          itemSummary ? ` · ${itemSummary}` : ''
+        }${gearNames ? ` · Gear: ${gearNames}` : ''}${salvageNote}${autoEquipSummary}`
       );
       for (const notice of zqChestPreview.notices) {
         appendLiveFeed({
@@ -10538,6 +10751,7 @@ export default function App() {
     const isGauntletEncounter = combatId.startsWith('gauntlet-');
     const isColosseumEncounter = combatId.startsWith('colosseum-');
     const isStygianRiftEncounter = combatId.startsWith('stygian-rift-');
+    const isSeasonalEncounter = Boolean(currentCombat?.seasonalEventId) || combatId.startsWith('seasonal-');
     const isHadesBoss = enemyId === 'hades_underworld_boss';
     const isStandardRealmGodVictory = isImmortalEnemyId(enemyId);
     const bestedStandardRealmId: ThroneRealmId | null = isStandardRealmGodVictory
@@ -10584,14 +10798,15 @@ export default function App() {
       raidState?.raidIntensity ??
       heroRef.current.raidIntensity ??
       'standard';
-    const worldEventMarksGained = wasWorldEvent
-      ? currentCombat?.worldEventCurrencyReward ?? 25
-      : currentCombat?.isRaid
-      ? computeRaidWorldEventMarks(
-          currentCombat.raidTier ?? currentCombat.tier,
-          raidIntensityForReward
-        )
-      : 0;
+    const worldEventMarksGained =
+      wasWorldEvent || isSeasonalEncounter
+        ? currentCombat?.worldEventCurrencyReward ?? 25
+        : currentCombat?.isRaid
+          ? computeRaidWorldEventMarks(
+              currentCombat.raidTier ?? currentCombat.tier,
+              raidIntensityForReward
+            )
+          : 0;
     if (
       currentCombat &&
       !isDungeonEncounter &&
@@ -10599,6 +10814,7 @@ export default function App() {
       !isGauntletEncounter &&
       !isColosseumEncounter &&
       !isStygianRiftEncounter &&
+      !isSeasonalEncounter &&
       !isHadesBoss
     ) {
       if (wasWorldEvent) {
@@ -10894,6 +11110,37 @@ export default function App() {
       }
     }
 
+    // Midwinter Event Boss (Ymir-Vane) rare relic/weapon drop roll
+    if (
+      enemyId === 'ymir_vane_glacial_regent' ||
+      (currentCombat?.seasonalRelicDropPool && currentCombat.seasonalRelicDropPool.length > 0)
+    ) {
+      const relicPool =
+        currentCombat?.seasonalRelicDropPool && currentCombat.seasonalRelicDropPool.length > 0
+          ? currentCombat.seasonalRelicDropPool
+          : MIDWINTER_RELIC_DROP_POOL;
+      const relicChance = currentCombat?.isRaid ? 0.45 : 0.35;
+      if (Math.random() < relicChance) {
+        const ownedTemplateIds = new Set<string>(
+          (heroRef.current.lootInventory ?? []).map((it) => it.templateId)
+        );
+        const unowned = relicPool.filter((id) => !ownedTemplateIds.has(id));
+        const pickPool = unowned.length > 0 ? unowned : relicPool;
+        const chosenTplId = pickPool[Math.floor(Math.random() * pickPool.length)];
+        const chosenTpl = EQUIPMENT_LOOT_POOL.find((t) => t.templateId === chosenTplId);
+        if (chosenTpl) {
+          extraDroppedItems.push({
+            instanceId: `midwinter-relic-${chosenTpl.templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            templateId: chosenTpl.templateId,
+            rarity: chosenTpl.rarity,
+            rarityRollPct: rollRarityRollPct(chosenTpl.rarity),
+            dropBiome: combatBiomeId,
+            acquiredAtTurnOrTime: Date.now(),
+          });
+        }
+      }
+    }
+
     const combinedRawDrops = [...droppedItems, ...extraDroppedItems].map((it) => {
       const tpl = resolveLootInstanceTemplate(it);
       const effR = it.rarity ?? tpl?.rarity ?? 'Basic';
@@ -11157,6 +11404,19 @@ export default function App() {
         gold: prev.gold + totalGoldGain + salvageRes.salvagedGold,
         souls: (prev.souls ?? 150) + soulsGained,
         eventCurrency: (prev.eventCurrency ?? 0) + worldEventMarksGained,
+        seasonalEventProgress:
+          activeSeasonalEventIdsRef.current.length > 0
+            ? advanceSeasonalProgressForActiveEvents(prev, activeSeasonalEventIdsRef.current, {
+                kind: 'combat_victory',
+                wasBossOrRaid: Boolean(wasBoss || currentCombat?.isRaid || raidState || isSeasonalEncounter),
+                enemyId,
+                isRimeTouched: Boolean(
+                  currentCombat?.isRimeTouched || MIDWINTER_RIME_ENEMY_IDS.has(enemyId)
+                ),
+                seasonalEventBonusId: currentCombat?.seasonalEventId as SeasonalEventId | undefined,
+                seasonalBonusCurrency: currentCombat?.seasonalCurrencyReward,
+              }).nextSeasonalEventProgress
+            : prev.seasonalEventProgress,
         potions: prev.potions + droppedHealth,
         manaPotions: (prev.manaPotions ?? 2) + droppedMana + droppedEnergy,
         energyPotions: 0,
@@ -11579,6 +11839,38 @@ export default function App() {
         soundFx.playLockedLatch();
         setWorldMessage(`${ent.name} is currently engaged in battle!`);
         return;
+      }
+      // Share the exact 30-minute Boss lockout timer when challenging Ymir-Vane directly on the overworld
+      if (
+        !opts?.customTemplate &&
+        ent.enemyId === 'ymir_vane_glacial_regent' &&
+        ent.seasonalEventId === 'midwinter'
+      ) {
+        const mwProg = getHeroSeasonalProgress(heroRef.current, 'midwinter');
+        const nowMs = Date.now();
+        const remainingMs = devSessionRef.current
+          ? 0
+          : getSafeCooldownRemainingMs(mwProg.lastBossSummonAt, SEASONAL_BOSS_COOLDOWN_MS, nowMs);
+        if (remainingMs > 0) {
+          soundFx.playLockedLatch();
+          setWorldMessage(
+            `${ent.name} is on a 30-minute lockout (${formatCooldownMmSs(remainingMs)} remaining).`
+          );
+          return;
+        }
+        setHero((prev) => {
+          const cur = getHeroSeasonalProgress(prev, 'midwinter');
+          return {
+            ...prev,
+            seasonalEventProgress: {
+              ...(prev.seasonalEventProgress ?? {}),
+              midwinter: {
+                ...cur,
+                lastBossSummonAt: nowMs,
+              },
+            },
+          };
+        });
       }
       setCustomCombatTemplate(opts?.customTemplate);
       persistGameState('combat_start');
@@ -13949,6 +14241,7 @@ export default function App() {
     Boolean(activePortModal) ||
     Boolean(activeShopBiome) ||
     Boolean(activeChestReward) ||
+    showSeasonalHubModal ||
     Boolean(dungeonPrompt) ||
     Boolean(dungeonIntermissionMode) ||
     Boolean(activeShrineModal) ||
@@ -14081,8 +14374,355 @@ export default function App() {
       onSignOutGoogle={handleSignOutGoogle}
       onExportSoulKey={handleExportSoulKey}
       onImportSoulKey={handleImportSoulKey}
+      onOpenSeasonalHub={() => setShowSeasonalHubModal(true)}
     />
   );
+
+  const handleClaimSeasonalQuest = (eventId: SeasonalEventId, questId: string) => {
+    const def = SEASONAL_EVENT_BY_ID[eventId];
+    const quest = def?.quests.find((q) => q.id === questId);
+    if (!def || !quest) return;
+    const curProg = getHeroSeasonalProgress(heroRef.current, eventId);
+    if (!evaluateSeasonalQuestStatus(quest, curProg).ready) return;
+
+    setHero((prev) => {
+      const prog = getHeroSeasonalProgress(prev, eventId);
+      if (!evaluateSeasonalQuestStatus(quest, prog).ready) return prev;
+      const xpRes = applyXpGain(prev.level, prev.xp, quest.rewardXp);
+      const nextTier = Math.max(
+        prev.tier,
+        computeActiveHeroTier(
+          xpRes.newLevel,
+          prev.archetype,
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+        )
+      );
+      const nextDraft: HeroBuildState = {
+        ...prev,
+        level: xpRes.newLevel,
+        tier: nextTier,
+        xp: xpRes.newXp,
+        gold: prev.gold + quest.rewardGold,
+        eventCurrency: (prev.eventCurrency ?? 0) + quest.rewardAetherMarks,
+        seasonalEventProgress: {
+          ...(prev.seasonalEventProgress ?? {}),
+          [eventId]: {
+            ...prog,
+            currency: prog.currency + quest.rewardCurrency,
+            totalEarnedCurrency: (prog.totalEarnedCurrency ?? prog.currency) + quest.rewardCurrency,
+            claimedQuestIds: quest.isDaily
+              ? prog.claimedQuestIds
+              : Array.from(new Set([...prog.claimedQuestIds, questId])),
+            dailyClaimedQuestIds: quest.isDaily
+              ? Array.from(new Set([...(prog.dailyClaimedQuestIds ?? []), questId]))
+              : prog.dailyClaimedQuestIds,
+          },
+        },
+      };
+      const totals = computeHeroTotalStats(nextDraft, forgeEndgameRef.current);
+      return {
+        ...nextDraft,
+        maxHp: totals.maxHp,
+        hp: xpRes.levelsGained > 0 ? totals.maxHp : Math.min(totals.maxHp, prev.hp),
+        resource: xpRes.levelsGained > 0 ? totals.maxResource : prev.resource,
+      };
+    });
+    setWorldMessage(
+      `${def.name}: Claimed "${quest.title}" (+${quest.rewardCurrency} ${def.currencyName}, +${quest.rewardGold}g, +${quest.rewardXp} XP, +${quest.rewardAetherMarks} ${WORLD_EVENT_CURRENCY_NAME})!`
+    );
+  };
+
+  const handleToggleEquipTitle = (titleId: string | null) => {
+    if (!titleId) {
+      setHero((prev) => ({ ...prev, equippedTitle: null }));
+      setWorldMessage('Unequipped active player title.');
+      return;
+    }
+    const titleDef = PLAYER_TITLE_CATALOG[titleId];
+    if (!titleDef) return;
+    setHero((prev) => {
+      const unlocked = prev.unlockedTitles ?? [];
+      if (!unlocked.includes(titleId)) return prev;
+      const nextTitle = prev.equippedTitle === titleId ? null : titleId;
+      return {
+        ...prev,
+        equippedTitle: nextTitle,
+      };
+    });
+    const willUnequip = heroRef.current.equippedTitle === titleId;
+    setWorldMessage(
+      willUnequip
+        ? `Unequipped player title "${titleDef.label}".`
+        : `Equipped player title: "${titleDef.label}"!`
+    );
+  };
+
+  const handlePurchaseSeasonalReward = (eventId: SeasonalEventId, rewardId: string) => {
+    const def = SEASONAL_EVENT_BY_ID[eventId];
+    const reward = def?.rewards.find((r) => r.id === rewardId);
+    if (!def || !reward) return;
+    const curProg = getHeroSeasonalProgress(heroRef.current, eventId);
+    if (curProg.currency < reward.costCurrency) {
+      soundFx.playLockedLatch();
+      setWorldMessage(
+        `Need ${reward.costCurrency} ${def.currencyName} for ${reward.name} (have ${curProg.currency}).`
+      );
+      return;
+    }
+
+    if (reward.kind === 'weapon' && reward.templateId) {
+      const tpl = EQUIPMENT_LOOT_POOL.find((t) => t.templateId === reward.templateId);
+      if (!tpl) return;
+      const newInstance: LootItemInstance = {
+        instanceId: `seasonal-${eventId}-${tpl.templateId}-${Date.now()}`,
+        templateId: tpl.templateId,
+        rarity: tpl.rarity,
+        rarityRollPct: rollRarityRollPct(tpl.rarity),
+        dropBiome: currentBiome.id,
+        acquiredAtTurnOrTime: Date.now(),
+      };
+      setForgeEndgame((prevForge) => ({
+        ...prevForge,
+        itemRarityRollPcts: {
+          ...prevForge.itemRarityRollPcts,
+          [newInstance.instanceId]: newInstance.rarityRollPct ?? 100,
+        },
+        itemDropBiomes: {
+          ...prevForge.itemDropBiomes,
+          [newInstance.instanceId]: currentBiome.id,
+        },
+        updatedAt: Date.now(),
+      }));
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        return {
+          ...prev,
+          lootInventory: [newInstance, ...(prev.lootInventory ?? [])],
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+              claimedRewardIds: Array.from(new Set([...prog.claimedRewardIds, reward.id])),
+            },
+          },
+        };
+      });
+      setWorldMessage(`Claimed Seasonal Weapon: ${tpl.name}! Equip it in your Equipment Vault.`);
+      return;
+    }
+
+    if (reward.kind === 'pet' && reward.petId) {
+      const petDef = getPetById(reward.petId);
+      if (!petDef) return;
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        const owned = prev.ownedPetIds ?? [];
+        const nextOwned = owned.includes(petDef.id) ? owned : [...owned, petDef.id];
+        return {
+          ...prev,
+          ownedPetIds: nextOwned,
+          equippedPetId:
+            canHeroUsePets(prev.archetype) && !prev.equippedPetId
+              ? petDef.id
+              : prev.equippedPetId,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+              claimedRewardIds: Array.from(new Set([...prog.claimedRewardIds, reward.id])),
+            },
+          },
+        };
+      });
+      setWorldMessage(`Claimed Seasonal Companion Pet: ${petDef.name}!`);
+      return;
+    }
+
+    if (reward.kind === 'title' && reward.titleId) {
+      const titleDef = PLAYER_TITLE_CATALOG[reward.titleId];
+      if (!titleDef) return;
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        const nextUnlocked = Array.from(new Set([...(prev.unlockedTitles ?? []), titleDef.id]));
+        return {
+          ...prev,
+          unlockedTitles: nextUnlocked,
+          equippedTitle: titleDef.id,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+              claimedRewardIds: Array.from(new Set([...prog.claimedRewardIds, reward.id])),
+            },
+          },
+        };
+      });
+      setWorldMessage(`Unlocked & Equipped Player Title: "${titleDef.label}"!`);
+      return;
+    }
+
+    if (reward.kind === 'booster_pack') {
+      const pool =
+        reward.boosterCardPool && reward.boosterCardPool.length > 0
+          ? reward.boosterCardPool
+          : MIDWINTER_BOOSTER_CARD_POOL;
+      const featuredIds = [
+        'ymir_vane_glacial_regent',
+        'pet_midwinter_frost_fox_pup',
+        'trainer_solstice_lantern',
+      ].filter((id) => pool.includes(id));
+      const drawn: string[] = [];
+      if (featuredIds.length > 0) {
+        drawn.push(featuredIds[Math.floor(Math.random() * featuredIds.length)]);
+      }
+      while (drawn.length < 3 && pool.length > 0) {
+        drawn.push(pool[Math.floor(Math.random() * pool.length)]);
+      }
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        const nextBonusCards: Record<string, number> = { ...(prev.unlockedBonusCards ?? {}) };
+        for (const cardId of drawn) {
+          nextBonusCards[cardId] = Math.min(99, (nextBonusCards[cardId] ?? 0) + 1);
+        }
+        return {
+          ...prev,
+          unlockedBonusCards: nextBonusCards,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+            },
+          },
+        };
+      });
+      const drawnNames = drawn.map((id) => DUELIST_CARDS_BY_ID[id]?.name ?? id).join(', ');
+      setWorldMessage(
+        `Opened ${reward.name}! Added 3 permanent cards to your Chronicle Deck: ${drawnNames}.`
+      );
+      return;
+    }
+
+    // Repeatable Seasonal Provisions Coffer
+    setHero((prev) => {
+      const prog = getHeroSeasonalProgress(prev, eventId);
+      if (prog.currency < reward.costCurrency) return prev;
+      return {
+        ...prev,
+        potions: prev.potions + 3,
+        manaPotions: (prev.manaPotions ?? 2) + 3,
+        bossRunes: (prev.bossRunes ?? 0) + 1,
+        eventCurrency: (prev.eventCurrency ?? 0) + 12,
+        seasonalEventProgress: {
+          ...(prev.seasonalEventProgress ?? {}),
+          [eventId]: {
+            ...prog,
+            currency: prog.currency - reward.costCurrency,
+          },
+        },
+      };
+    });
+    setWorldMessage(
+      `Opened ${reward.name}: +3 Health Potions, +3 Mana Potions, +1 Boss Rune & +12 ${WORLD_EVENT_CURRENCY_NAME}!`
+    );
+  };
+
+  const handleChallengeSeasonalEncounter = (eventId: SeasonalEventId, kind: 'boss' | 'raid') => {
+    const resolved = seasonalEventsState.resolvedEvents.find((e) => e.def.id === eventId);
+    if (!resolved || !resolved.isActive) return;
+    const spec = kind === 'boss' ? resolved.def.bossEncounter : resolved.def.raidEncounter;
+    const prog = getHeroSeasonalProgress(heroRef.current, eventId);
+    const nowMs = Date.now();
+    const cooldownMs = kind === 'boss' ? SEASONAL_BOSS_COOLDOWN_MS : SEASONAL_RAID_COOLDOWN_MS;
+    const lastAt = kind === 'boss' ? prog.lastBossSummonAt : prog.lastRaidSummonAt;
+    const remainingMs = devSession ? 0 : getSafeCooldownRemainingMs(lastAt, cooldownMs, nowMs);
+    if (remainingMs > 0) {
+      soundFx.playLockedLatch();
+      setWorldMessage(
+        `${spec.title} is on cooldown (${formatCooldownMmSs(remainingMs)} remaining).`
+      );
+      return;
+    }
+
+    const rawTpl =
+      ENEMY_BESTIARY[spec.enemyId] ??
+      CUSTOM_ENDGAME_BESTIARY[spec.enemyId] ??
+      Object.values(ENEMY_BESTIARY)[0];
+    if (!rawTpl) return;
+
+    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+    const targetTier = isAscended
+      ? 12
+      : Math.max(1, Math.min(10, heroRef.current.tier + spec.tierBonus));
+    const { minLevel, maxLevel } = getTierLevelBounds(targetTier);
+    const targetLevel = isAscended ? 300 : Math.round((minLevel + maxLevel) / 2);
+    const scaledBase = scaleEnemyForHeroTier(rawTpl, targetTier, {
+      level: targetLevel,
+      tier: targetTier,
+      biome: spec.biome,
+      forceAscendedTier12: isAscended,
+    });
+    const scaledTpl: EnemyTemplate = {
+      ...rawTpl,
+      id: rawTpl.id,
+      name: spec.title,
+      tier: targetTier,
+      level: targetLevel,
+      isBoss: true,
+      hp: Math.round(scaledBase.hp * (kind === 'raid' ? 1.35 : 1.05)),
+      atk: Math.round(scaledBase.atk * (kind === 'raid' ? 1.12 : 1.0)),
+      mag: Math.round(scaledBase.mag * (kind === 'raid' ? 1.12 : 1.0)),
+      def: scaledBase.def,
+      spd: scaledBase.spd,
+      xpReward: Math.round(scaledBase.xpReward * (kind === 'raid' ? 1.6 : 1.25)),
+      goldReward: Math.round(scaledBase.goldReward * (kind === 'raid' ? 1.6 : 1.25)),
+    };
+
+    setHero((prev) => {
+      const cur = getHeroSeasonalProgress(prev, eventId);
+      return {
+        ...prev,
+        seasonalEventProgress: {
+          ...(prev.seasonalEventProgress ?? {}),
+          [eventId]: {
+            ...cur,
+            ...(kind === 'boss' ? { lastBossSummonAt: nowMs } : { lastRaidSummonAt: nowMs }),
+          },
+        },
+      };
+    });
+
+    const seasonalEntity: RoamingEntity = {
+      id: `seasonal-${eventId}-${kind}-${nowMs}`,
+      enemyId: rawTpl.id,
+      sprite: spec.sprite,
+      name: spec.title,
+      x: heroPosRef.current.x,
+      y: heroPosRef.current.y,
+      biome: spec.biome,
+      tier: targetTier,
+      level: targetLevel,
+      isBoss: true,
+      isRaid: kind === 'raid',
+      seasonalEventId: eventId,
+      seasonalCurrencyReward: spec.rewardCurrency,
+      seasonalRelicDropPool: spec.relicDropPool,
+      worldEventCurrencyReward: spec.rewardAetherMarks,
+      worldEventWeather: resolved.def.weatherLabel,
+      defeated: false,
+    };
+
+    setShowSeasonalHubModal(false);
+    soundFx.playBossFloorHorn();
+    initiateCombat(seasonalEntity, { closeModals: true, customTemplate: scaledTpl });
+  };
 
   if (screenState === 'title') {
     return (
@@ -14235,6 +14875,7 @@ export default function App() {
         isMultiplayerGuest={mp.mode === 'guest' && mp.isConnected}
         onLocalFloatChange={handleLocalFloatChange}
         activeTrainingTargetType={lastTrainingConfig.encounterType}
+        isMidwinterActive={isMidwinterActive && !activeTownArea}
       />
 
       {/* LAYER 0.5: Subtle Screen-Edge Weather VFX & Blood Moon Rim Overlay (hidden in Combat, where CombatArena renders its own) */}
@@ -14302,6 +14943,15 @@ export default function App() {
           onHoldDirection={(dx, dy) => holdMoveRef.current?.(dx, dy)}
           onOpenPlayerTab={openPlayerScreenAt}
           onOpenWorldEvents={openWorldEventsPanel}
+          primarySeasonalEvent={seasonalEventsState.primaryActiveEvent}
+          claimableSeasonalQuestCount={countClaimableSeasonalQuests(
+            hero,
+            seasonalEventsState.activeEvents
+          )}
+          onOpenSeasonalHub={() => {
+            soundFx.playUiConfirm();
+            setShowSeasonalHubModal(true);
+          }}
           forgeEndgame={forgeEndgame}
           activeStygianRift={activeStygianRift}
           onOpenDeathsLedger={() => setShowDeathsLedgerModal(true)}
@@ -14561,6 +15211,22 @@ export default function App() {
           />
         );
       })()}
+
+      {/* SEASONAL LIVE EVENT HUB MODAL */}
+      <SeasonalEventHubModal
+        isOpen={showSeasonalHubModal && !activeCombatEntity}
+        hero={hero}
+        resolvedEvents={seasonalEventsState.resolvedEvents}
+        activeEvents={seasonalEventsState.activeEvents}
+        devModeActive={Boolean(devSession)}
+        onClose={() => setShowSeasonalHubModal(false)}
+        onClaimQuest={handleClaimSeasonalQuest}
+        onPurchaseReward={handlePurchaseSeasonalReward}
+        onToggleEquipTitle={handleToggleEquipTitle}
+        onChallengeEncounter={handleChallengeSeasonalEncounter}
+        onOpenWorldEvents={openWorldEventsPanel}
+        onOpenSettings={seasonalEventsState.canUsePreview ? handleOpenOptionsModal : undefined}
+      />
 
       {/* OPTIONS MODAL */}
       {optionsModalElement}

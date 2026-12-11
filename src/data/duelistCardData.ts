@@ -742,6 +742,36 @@ export const TCG_TRAINER_CARDS: DuelistCardDef[] = [
     health: 1,
   },
   {
+    id: 'trainer_solstice_lantern',
+    cardNumber: 'MW-01',
+    name: 'Solstice Lantern',
+    cardKind: 'trainer',
+    category: 'trainer',
+    rarity: 'Ornate',
+    biome: 'scandinavia',
+    tier: 4,
+    hp: 0,
+    element: 'water',
+    weakness: 'fire',
+    resistance: null,
+    retreatCost: 0,
+    attacks: [],
+    trainerSubType: 'Item',
+    trainerEffect: {
+      kind: 'heal',
+      amount: 70,
+      targetMode: 'own_creature',
+      summary: 'Midwinter Relic: Warm lantern light restores 70 HP to 1 of your Creatures.',
+    },
+    sprite: 'ghost_lantern_wisp',
+    skillName: 'Warmth of the Solstice (+70 HP)',
+    traitLabel: 'Midwinter · Trainer',
+    lore: 'Collected from Midwinter Booster Card Packs; banishes glacial chill in Soulbound Chronicles duels.',
+    cost: 1,
+    power: 3,
+    health: 1,
+  },
+  {
     id: 'trainer_super_potion',
     cardNumber: 'TR-02',
     name: 'Elixir of Vitality',
@@ -1178,27 +1208,31 @@ export function getOwnedCardStacks(
 ): number {
   const card = DUELIST_CARDS_BY_ID[cardId];
   if (!card) return 0;
+  const bonusStacks = Math.max(0, Math.floor(hero.unlockedBonusCards?.[card.id] ?? 0));
   if (card.category === 'energy') {
     return card.id === 'energy_double_colorless' ? SPECIAL_ENERGY_DECK_LIMIT : BASIC_ENERGY_DECK_LIMIT;
   }
   if (card.category === 'trainer') {
+    if (card.id === 'trainer_solstice_lantern') {
+      return Math.min(TRAINER_CARD_DECK_LIMIT, bonusStacks);
+    }
     return TRAINER_CARD_DECK_LIMIT;
   }
   if (card.category === 'starter') return CREATURE_DECK_LIMIT;
   if (card.category === 'pet') {
     const ownsPet = (hero.ownedPetIds ?? []).includes(card.petId ?? '');
-    if (!ownsPet) return 0;
-    return card.rarity === 'Mythic' ? 1 : PET_CARD_DECK_LIMIT;
+    if (!ownsPet && bonusStacks === 0) return 0;
+    return card.rarity === 'Mythic' ? 1 : Math.max(ownsPet ? PET_CARD_DECK_LIMIT : 0, Math.min(PET_CARD_DECK_LIMIT, bonusStacks));
   }
   if (card.category === 'add') {
-    return Math.max(0, Math.floor(hero.enemyKillCounts?.[card.id] ?? 0));
+    return Math.max(0, Math.floor(hero.enemyKillCounts?.[card.id] ?? 0)) + bonusStacks;
   }
   if (card.category === 'boss') {
     const kills = Math.max(0, Math.floor(hero.enemyKillCounts?.[card.id] ?? 0));
     const flagWin = (hero.defeatedBossIds ?? []).includes(card.id) ? 1 : 0;
-    return Math.max(kills, flagWin);
+    return Math.max(kills, flagWin) + bonusStacks;
   }
-  return Math.max(0, Math.floor(hero.activeRaids?.[card.id]?.defeatedCount ?? 0));
+  return Math.max(0, Math.floor(hero.activeRaids?.[card.id]?.defeatedCount ?? 0)) + bonusStacks;
 }
 
 export function getCardDeckLimit(card: DuelistCardDef, ownedStacks: number): number {

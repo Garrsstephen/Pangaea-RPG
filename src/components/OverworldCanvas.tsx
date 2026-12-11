@@ -191,6 +191,7 @@ interface OverworldCanvasProps {
   isMultiplayerGuest?: boolean;
   onLocalFloatChange?: (fx: number, fy: number, dir: Direction4) => void;
   activeTrainingTargetType?: TrainingEncounterType;
+  isMidwinterActive?: boolean;
 }
 
 export const TILE_PX = 28;
@@ -3262,13 +3263,56 @@ function renderTreasureChest64(
   screenCy: number,
   isOpened: boolean,
   nowMs: number,
-  prefersReducedMotion: boolean
+  prefersReducedMotion: boolean,
+  isFrostbound = false
 ): void {
   // Ground shadow
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.45)';
+  ctx.fillStyle = isFrostbound ? 'rgba(8, 32, 56, 0.55)' : 'rgba(5, 8, 14, 0.45)';
   ctx.beginPath();
-  ctx.ellipse(screenCx, screenCy + 4, 6, 2.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(screenCx, screenCy + 4, isFrostbound ? 7 : 6, isFrostbound ? 2.6 : 2.2, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  if (isFrostbound && !isOpened) {
+    // Glacial cyan aura & warm lantern-gold rim for Midwinter Frostbound Treasure Chests
+    const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.005) * 0.22;
+    ctx.strokeStyle = `rgba(56, 189, 248, ${(0.72 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(screenCx, screenCy + 3.8, 8.2, 3.1, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const x = Math.round(screenCx - 6);
+    const y = Math.round(screenCy - 5.5);
+    ctx.fillStyle = '#071B2E';
+    ctx.fillRect(x, y + 1, 12, 9);
+    // Deep glacial blue lid & frosted cyan trim
+    ctx.fillStyle = '#0E3A5E';
+    ctx.fillRect(x + 1, y + 2, 10, 3);
+    ctx.fillStyle = '#0A2540';
+    ctx.fillRect(x + 1, y + 5, 10, 4);
+    ctx.fillStyle = '#67E8F9';
+    ctx.fillRect(x + 1, y + 2, 10, 1);
+    ctx.fillRect(x + 2, y + 2, 1.5, 7);
+    ctx.fillRect(x + 8.5, y + 2, 1.5, 7);
+    // Warm lantern-gold clasp
+    ctx.fillStyle = '#F5B942';
+    ctx.fillRect(x + 5, y + 4, 2, 2);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(x + 5.5, y + 4.5, 1, 1);
+
+    // Floating cyan snowflake sparkle
+    const glintFrame = prefersReducedMotion ? 0 : Math.floor(nowMs / 240) % 4;
+    if (glintFrame === 0 || glintFrame === 2) {
+      const gx = Math.round(screenCx + (glintFrame === 0 ? 4.5 : -4.5));
+      const gy = Math.round(screenCy - 6);
+      ctx.fillStyle = '#67E8F9';
+      ctx.fillRect(gx, gy - 1, 1, 3);
+      ctx.fillRect(gx - 1, gy, 3, 1);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(gx, gy, 1, 1);
+    }
+    return;
+  }
 
   const chestSz = 14;
   const chestKey: HdEnvPropKey = isOpened ? 'prop_chest_open' : 'prop_chest_closed';
@@ -3308,6 +3352,45 @@ function renderTreasureChest64(
   ctx.fillRect(x + 7.5, y + 2, 1.5, 7);
   ctx.fillStyle = '#FBBF24';
   ctx.fillRect(x + 4.5, y + 4, 2, 2);
+}
+
+function renderMidwinterGentleSnowOverlay(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  camPxX: number,
+  camPxY: number,
+  nowMs: number,
+  prefersReducedMotion: boolean
+): void {
+  ctx.save();
+  const wrap = (v: number, span: number) => ((v % span) + span) % span;
+  const t = prefersReducedMotion ? 1000 : nowMs;
+  const count = prefersReducedMotion ? 24 : 52;
+  for (let i = 0; i < count; i++) {
+    const seedX = (i * 211 + 37) % 2048;
+    const seedY = (i * 293 + 61) % 2048;
+    const sway = prefersReducedMotion ? 0 : Math.sin(t * 0.0014 + i * 0.75) * 10;
+    const fallSpeed = 0.042 + (i % 3) * 0.014;
+    const px = Math.round(wrap(seedX - camPxX * 0.45 + sway - t * 0.015, viewW + 20) - 10);
+    const py = Math.round(wrap(seedY - camPxY * 0.45 + t * fallSpeed, viewH + 20) - 10);
+
+    if (i % 9 === 0) {
+      // Warm solstice lantern-gold frost mote
+      ctx.fillStyle = 'rgba(245, 185, 66, 0.42)';
+      ctx.fillRect(px, py, 2, 2);
+    } else if (i % 5 === 0) {
+      // Crisp 64-bit pixel snowflake cross
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.64)';
+      ctx.fillRect(px, py - 1, 1, 3);
+      ctx.fillRect(px - 1, py, 3, 1);
+    } else {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(240, 249, 255, 0.54)' : 'rgba(103, 232, 249, 0.42)';
+      const sz = i % 3 === 0 ? 2 : 1.5;
+      ctx.fillRect(px, py, sz, sz);
+    }
+  }
+  ctx.restore();
 }
 
 function renderOverworldWeatherParticles(
@@ -3505,6 +3588,7 @@ export function OverworldCanvas({
   isMultiplayerGuest = false,
   onLocalFloatChange,
   activeTrainingTargetType = 'boss',
+  isMidwinterActive = false,
 }: OverworldCanvasProps) {
   const resolvedNodes = activeNodes ?? WORLD_NODES;
   const resolvedPorts = activePorts ?? WORLD_PORTS;
@@ -3736,6 +3820,7 @@ export function OverworldCanvas({
     isMultiplayerGuest,
     onLocalFloatChange,
     activeTrainingTargetType,
+    isMidwinterActive,
     mapIdentityKey,
   });
   stateRef.current = {
@@ -3800,6 +3885,7 @@ export function OverworldCanvas({
     isMultiplayerGuest,
     onLocalFloatChange,
     activeTrainingTargetType,
+    isMidwinterActive,
     mapIdentityKey,
   };
 
@@ -5197,7 +5283,8 @@ export function OverworldCanvas({
               cCenter.y - camY,
               isOpened,
               nowMs,
-              s.prefersReducedMotion
+              s.prefersReducedMotion,
+              chest.chestTheme === 'frostbound' || chest.id.startsWith('rand-chest-frostbound-')
             );
             ctx.restore();
           },
@@ -5381,6 +5468,47 @@ export function OverworldCanvas({
                 ctx.beginPath();
                 ctx.arc(centerScreenX, centerScreenY, 20, 0, Math.PI * 2);
                 ctx.fill();
+              } else if (ent.seasonalEventId === 'midwinter' && ent.isBoss) {
+                const centerScreenX = drawCx - camX;
+                const centerScreenY = Math.round(ey + offset + motion.bobY + spriteSize * 0.55);
+                const pulse = s.prefersReducedMotion ? 1 : 0.8 + Math.sin(nowMs * 0.005) * 0.2;
+                ctx.fillStyle = `rgba(14, 116, 144, ${(0.32 * pulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 11, 3.8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = `rgba(245, 185, 66, ${(0.78 * pulse).toFixed(3)})`;
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 14, 4.8, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                const mwGrad = ctx.createRadialGradient(
+                  centerScreenX,
+                  centerScreenY,
+                  2,
+                  centerScreenX,
+                  centerScreenY,
+                  22
+                );
+                mwGrad.addColorStop(0, `rgba(103, 232, 249, ${(0.34 * pulse).toFixed(3)})`);
+                mwGrad.addColorStop(0.6, `rgba(245, 185, 66, ${(0.14 * pulse).toFixed(3)})`);
+                mwGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = mwGrad;
+                ctx.beginPath();
+                ctx.arc(centerScreenX, centerScreenY, 22, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (ent.isRimeTouched) {
+                const centerScreenX = drawCx - camX;
+                const pulse = s.prefersReducedMotion ? 1 : 0.82 + Math.sin(nowMs * 0.0045) * 0.18;
+                ctx.fillStyle = `rgba(56, 189, 248, ${(0.24 * pulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 7.5, 2.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = `rgba(165, 243, 252, ${(0.62 * pulse).toFixed(3)})`;
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.ellipse(centerScreenX, ey + offset + spriteSize - 1, 9.2, 3.1, 0, 0, Math.PI * 2);
+                ctx.stroke();
               } else if (ent.isBloodMoonBossSpawn) {
                 const centerScreenX = drawCx - camX;
                 const centerScreenY = Math.round(ey + offset + motion.bobY + spriteSize * 0.55);
@@ -7387,6 +7515,17 @@ export function OverworldCanvas({
           s.activeWeather,
           s.prefersReducedMotion
         );
+        if (s.isMidwinterActive && s.activeWeather?.id !== 'blizzard') {
+          renderMidwinterGentleSnowOverlay(
+            ctx,
+            s.viewport.width,
+            s.viewport.height,
+            camX * zoom,
+            camY * zoom,
+            nowMs,
+            s.prefersReducedMotion
+          );
+        }
       }
 
       // PASS 8: Pitch-Black Unexplored Blackout Shroud (prevents any tree, weather, or night-tint bleed into fog === 0)

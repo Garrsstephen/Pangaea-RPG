@@ -507,6 +507,19 @@ function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
     ),
     unlockedAchievementIds: normalizeCloudStringArray(hero.unlockedAchievementIds),
     ownedPetIds: normalizeCloudStringArray(hero.ownedPetIds),
+    unlockedTitles: normalizeCloudStringArray(hero.unlockedTitles),
+    equippedTitle:
+      typeof hero.equippedTitle === 'string' && hero.equippedTitle.trim().length > 0
+        ? hero.equippedTitle.trim().slice(0, 64)
+        : null,
+    unlockedBonusCards:
+      hero.unlockedBonusCards && typeof hero.unlockedBonusCards === 'object'
+        ? hero.unlockedBonusCards
+        : undefined,
+    seasonalEventProgress:
+      hero.seasonalEventProgress && typeof hero.seasonalEventProgress === 'object'
+        ? hero.seasonalEventProgress
+        : undefined,
     bounties: Array.isArray(hero.bounties) ? hero.bounties : [],
     grind: normalizeCloudHeroGrind(hero.grind),
     premiumStore: sanitizePremiumStoreEntitlements(hero.premiumStore),

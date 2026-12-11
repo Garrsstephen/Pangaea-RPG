@@ -5,6 +5,7 @@ import {
   X,
 } from 'lucide-react';
 import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
+import { PLAYER_TITLE_CATALOG } from '../data/seasonalEventsData';
 import type { LocalForgeEndgameSave, StygianRiftState } from '../data/forgeEndgameData';
 import {
   ARCHETYPE_TREES,
@@ -433,10 +434,15 @@ export function PlayerScreenModal({
                 <h2 className="text-sm sm:text-lg font-display font-bold text-[#F6E2B3] leading-tight break-words">
                   {sectionTitle}
                 </h2>
-                <p className="text-[11px] font-mono tabular-nums text-[#9AA4B2] flex flex-wrap items-center gap-1 leading-tight">
+                <p className="text-[11px] font-mono tabular-nums text-[#9AA4B2] flex flex-wrap items-center gap-1.5 leading-tight">
                   <span className="break-words">
                     {hero.name} · {archetypeInfo.title} · Tier {hero.tier}
                   </span>
+                  {hero.equippedTitle && PLAYER_TITLE_CATALOG[hero.equippedTitle] && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#0A1D33] border border-[#F5B942]/55 text-[#FDE68A] text-[10px] font-bold">
+                      ❄ {PLAYER_TITLE_CATALOG[hero.equippedTitle].label}
+                    </span>
+                  )}
                 </p>
               </div>
             </div>

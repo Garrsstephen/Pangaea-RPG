@@ -128,19 +128,144 @@ export function inferWeaponKindFromHint(hint?: string): ArticulatedWeaponKind | 
   if (h.includes('spear') || h.includes('lance') || h.includes('pike') || h.includes('trident') || h.includes('glaive')) {
     return 'spear';
   }
-  if (h.includes('dagger') || h.includes('knife') || h.includes('dirk') || h.includes('kris') || h.includes('sai')) {
+  if (h.includes('dagger') || h.includes('knife') || h.includes('dirk') || h.includes('kris') || h.includes('sai') || h.includes('rimefang')) {
     return 'dagger';
   }
-  if (h.includes('staff') || h.includes('quarterstaff') || h.includes('wand') || h.includes('rod') || h.includes('scepter') || h.includes('censer')) {
+  if (h.includes('staff') || h.includes('quarterstaff') || h.includes('wand') || h.includes('rod') || h.includes('scepter') || h.includes('sceptre') || h.includes('censer')) {
     return 'staff';
   }
   if (h.includes('tome') || h.includes('orb') || h.includes('grimoire') || h.includes('focus')) return 'orb';
   if (h.includes('claw') || h.includes('talon') || h.includes('fang')) return 'claw';
   if (h.includes('knuckle') || h.includes('fist') || h.includes('cestus') || h.includes('wrap')) return 'fist';
-  if (h.includes('sword') || h.includes('blade') || h.includes('katana') || h.includes('sabre') || h.includes('rapier') || h.includes('khopesh')) {
+  if (h.includes('sword') || h.includes('blade') || h.includes('katana') || h.includes('sabre') || h.includes('rapier') || h.includes('khopesh') || h.includes('glacierbreaker')) {
     return 'sword';
   }
   return null;
+}
+
+type MidwinterWeaponVisualKind = 'glacierbreaker' | 'rimefang' | 'solstice_longbow' | 'permafrost_sceptre';
+
+function detectMidwinterWeaponVisual(hint?: string): MidwinterWeaponVisualKind | null {
+  if (!hint) return null;
+  const h = hint.toLowerCase();
+  if (h.includes('glacierbreaker')) return 'glacierbreaker';
+  if (h.includes('rimefang')) return 'rimefang';
+  if (h.includes('solstice longbow') || h.includes('solstice_longbow')) return 'solstice_longbow';
+  if (h.includes('permafrost sceptre') || h.includes('permafrost_sceptre')) return 'permafrost_sceptre';
+  return null;
+}
+
+/**
+ * Draws a crisp pixel-snapped icy cyan/silver & lantern-gold Midwinter Frost weapon silhouette
+ * anchored to the front hand of the 2D articulated rig, synced with idle/walk/attack pose and facing.
+ */
+function drawMidwinterFrostWeaponOverlay(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  kind: MidwinterWeaponVisualKind,
+  pose: PuppetPose,
+  state: ArticulatedRigState,
+  attackProgress: number,
+  nowMs: number,
+  reducedMotion: boolean
+): void {
+  const unit = size / 32;
+  const px = (gx: number, gy: number, gw: number, gh: number, color: string) => {
+    const x0 = Math.round(gx * unit);
+    const y0 = Math.round(gy * unit);
+    const x1 = Math.round((gx + gw) * unit);
+    const y1 = Math.round((gy + gh) * unit);
+    ctx.fillStyle = color;
+    ctx.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+  };
+
+  const outline = '#082032';
+  const glacialSteel = '#CBD5E1';
+  const frostCyan = '#67E8F9';
+  const iceCore = '#F0F9FF';
+  const lanternGold = '#F5B942';
+
+  const swayY = reducedMotion ? 0 : Math.round(pose.torsoDy);
+  const swingDx = Math.round(pose.torsoDx);
+  const isStrike = state === 'attack' && attackProgress >= 0.24 && attackProgress <= 0.7;
+  const glintOn = !reducedMotion && Math.floor(nowMs / 280) % 3 === 0;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  if (kind === 'glacierbreaker') {
+    // Broad icy cyan & silver greatsword held forward-right; swings horizontally during strike
+    const bx = 22 + swingDx + (isStrike ? 3 : 0);
+    const by = 15 + swayY + (isStrike ? 2 : 0);
+    if (isStrike) {
+      // Horizontal cleave blade
+      px(bx - 1, by - 1, 10, 4, outline);
+      px(bx, by, 8, 2, frostCyan);
+      px(bx + 1, by, 6, 1, iceCore);
+      px(bx - 1, by - 2, 2, 6, lanternGold);
+    } else {
+      // Upright poised glacial greatsword
+      px(bx - 1, by - 12, 5, 13, outline);
+      px(bx, by - 11, 3, 11, glacialSteel);
+      px(bx + 1, by - 11, 1, 10, frostCyan);
+      px(bx + 1, by - 10, 1, 4, iceCore);
+      // Crossguard & lantern-gold pommel
+      px(bx - 2, by, 7, 2, outline);
+      px(bx - 1, by, 5, 1, lanternGold);
+      px(bx, by + 2, 2, 3, '#1E3A5F');
+      px(bx, by + 4, 2, 1, lanternGold);
+      if (glintOn) px(bx + 1, by - 12, 1, 1, '#FFFFFF');
+    }
+  } else if (kind === 'rimefang') {
+    // Dual frosted cyan/silver daggers (back hand + leading hand)
+    const fx = 23 + swingDx + (isStrike ? 4 : 0);
+    const fy = 17 + swayY;
+    // Leading dagger
+    px(fx - 1, fy - 1, 7, 3, outline);
+    px(fx, fy, 5, 1, frostCyan);
+    px(fx + 2, fy, 3, 1, iceCore);
+    px(fx - 1, fy - 1, 1, 3, lanternGold);
+    // Off-hand dagger (rear flank)
+    const ox = 6 + Math.round(swingDx * 0.5);
+    const oy = 18 + swayY;
+    px(ox, oy - 1, 5, 3, outline);
+    px(ox + 1, oy, 3, 1, glacialSteel);
+    px(ox + 1, oy, 2, 1, frostCyan);
+    px(ox + 4, oy, 1, 2, lanternGold);
+  } else if (kind === 'solstice_longbow') {
+    // Tall curved cyan/silver longbow with taut frost bowstring & glowing arrow
+    const bx = 23 + swingDx;
+    const by = 14 + swayY;
+    // Bow limbs
+    px(bx - 1, by - 8, 3, 16, outline);
+    px(bx, by - 7, 2, 4, glacialSteel);
+    px(bx + 1, by - 4, 2, 8, frostCyan);
+    px(bx, by + 3, 2, 4, glacialSteel);
+    // Bowstring
+    px(bx - 1, by - 6, 1, 12, '#E0F2FE');
+    // Lantern-gold grip & nocked frost arrow
+    px(bx + 1, by - 1, 2, 2, lanternGold);
+    const arrowX = bx - 2 + (isStrike ? 4 : 0);
+    px(arrowX, by, 7, 1, iceCore);
+    px(arrowX + 5, by - 1, 2, 3, frostCyan);
+  } else if (kind === 'permafrost_sceptre') {
+    // Glacial silver caster sceptre topped with warm lantern-gold & cyan frost crystal
+    const sx = 23 + swingDx;
+    const sy = 15 + swayY - (isStrike ? 2 : 0);
+    px(sx, sy - 9, 3, 18, outline);
+    px(sx + 1, sy - 8, 1, 16, glacialSteel);
+    px(sx + 1, sy - 6, 1, 4, frostCyan);
+    // Crystalline head with warm lantern gold core
+    px(sx - 1, sy - 13, 5, 5, outline);
+    px(sx, sy - 12, 3, 3, frostCyan);
+    px(sx + 1, sy - 11, 1, 1, lanternGold);
+    if (glintOn || isStrike) {
+      px(sx + 1, sy - 14, 1, 1, iceCore);
+      px(sx + 4, sy - 11, 1, 1, iceCore);
+    }
+  }
+
+  ctx.restore();
 }
 
 export function inferAttackStyleForWeapon(weapon: ArticulatedWeaponKind): ArticulatedAttackStyle {
@@ -672,9 +797,36 @@ export function drawArticulatedPixelEntity(
     return;
   }
 
+  const midwinterWeapon = detectMidwinterWeaponVisual(options.weaponHint);
   const reducedMotion = Boolean(options.reducedMotion);
   if (reducedMotion) {
     drawBodyFn(x, y, size);
+    if (midwinterWeapon && size >= 20) {
+      const parsedAscRm = parseAscensionFromSpriteKey(spriteKey);
+      const nativeLeftRm = isSpriteNativelyLeftFacing(
+        spriteKey,
+        options.ascensionId ?? parsedAscRm?.ascensionId ?? null,
+        options.druidForm ?? parsedAscRm?.druidForm ?? null
+      );
+      ctx.save();
+      if (nativeLeftRm) {
+        ctx.translate(Math.round(x + size), Math.round(y));
+        ctx.scale(-1, 1);
+      } else {
+        ctx.translate(Math.round(x), Math.round(y));
+      }
+      drawMidwinterFrostWeaponOverlay(
+        ctx,
+        size,
+        midwinterWeapon,
+        computePuppetPose('idle', 'slash', nowMs, 0, 1, 0, true),
+        'idle',
+        0,
+        nowMs,
+        true
+      );
+      ctx.restore();
+    }
     return;
   }
 
@@ -816,9 +968,32 @@ export function drawArticulatedPixelEntity(
   const headH = Math.min(rig.h, rig.shoulderY + shoulderOverlap);
   drawSrcSlice(0, 0, rig.w, headH, torsoDxPx, headDyPx, appliedSkew, rig.hipY / rig.h);
 
+  // 4b. Class-matched Midwinter Frost Weapon silhouette overlay (icy cyan/silver + lantern gold)
+  if (midwinterWeapon && size >= 18) {
+    ctx.save();
+    if (nativeFacesLeft) {
+      ctx.translate(Math.round(x + size), Math.round(y));
+      ctx.scale(-1, 1);
+    } else {
+      ctx.translate(Math.round(x), Math.round(y));
+    }
+    drawMidwinterFrostWeaponOverlay(
+      ctx,
+      size,
+      midwinterWeapon,
+      pose,
+      options.state,
+      attackProgress,
+      nowMs,
+      false
+    );
+    ctx.restore();
+  }
+
   // 5. Optional internal attack VFX (suppressed in CombatArena where dedicated skill VFX render)
   if (!options.suppressInternalAttackVfx && pose.vfxKind !== 'none' && !compact) {
     const vfxAccent =
+      (midwinterWeapon ? '#67E8F9' : undefined) ||
       options.accentColor ||
       (options.element ? ELEMENT_ACCENTS[options.element] : undefined) ||
       rig.dominantAccent;

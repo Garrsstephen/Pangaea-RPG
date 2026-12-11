@@ -512,7 +512,14 @@ export function auditEntityAtCoordinate(
 ): RoamingEntity {
   const ctx = auditTerrainContext(mapGrid, entity.x, entity.y, heroPos);
   const isAscended = Boolean(options?.isAscended);
-  if (entity.isRaid || entity.isBossRuneSpawn || entity.isDungeonEncounter || entity.isWorldEvent) {
+  if (
+    entity.isRaid ||
+    entity.isBossRuneSpawn ||
+    entity.isDungeonEncounter ||
+    entity.isWorldEvent ||
+    entity.seasonalEventId ||
+    entity.isRimeTouched
+  ) {
     if (isAscended && entity.tier < 12) {
       return {
         ...entity,
@@ -677,6 +684,10 @@ export function isRandomTreasureChestId(nodeId: string): boolean {
   return nodeId.startsWith('rand-chest-');
 }
 
+export function isFrostboundChestId(nodeId: string): boolean {
+  return nodeId.startsWith('rand-chest-frostbound-');
+}
+
 export interface SpawnRandomChestsParams {
   mapGrid: MapTileCell[][];
   mapId: 'world' | 'ancient_greece';
@@ -687,12 +698,14 @@ export interface SpawnRandomChestsParams {
   currentBiome?: BiomeId;
   targetCount: number;
   maxPerBiome?: number;
+  midwinterActive?: boolean;
   rng?: () => number;
 }
 
 /**
  * Randomly spawns walkable overworld treasure chests across biomes while avoiding
  * water, ports, safe towns, fixed world nodes, other chests, and the hero's immediate tiles.
+ * When Midwinter is active, spawns Frostbound Treasure Chests across biomes.
  */
 export function spawnRandomTreasureChests({
   mapGrid,
@@ -704,9 +717,12 @@ export function spawnRandomTreasureChests({
   currentBiome,
   targetCount,
   maxPerBiome = 3,
+  midwinterActive = false,
   rng = Math.random,
 }: SpawnRandomChestsParams): WorldNode[] {
-  const result: WorldNode[] = [...existingDynamicChests];
+  const result: WorldNode[] = midwinterActive
+    ? [...existingDynamicChests]
+    : existingDynamicChests.filter((ch) => !isFrostboundChestId(ch.id) && ch.chestTheme !== 'frostbound');
   if (result.length >= targetCount) return result;
 
   const availableBiomes = (Object.keys(walkablePools) as BiomeId[]).filter(
@@ -715,8 +731,16 @@ export function spawnRandomTreasureChests({
   if (availableBiomes.length === 0) return result;
 
   const countByBiome = new Map<BiomeId, number>();
+  let currentBiomeFrostCount = 0;
   for (const ch of result) {
     countByBiome.set(ch.biome, (countByBiome.get(ch.biome) ?? 0) + 1);
+    if (
+      currentBiome &&
+      ch.biome === currentBiome &&
+      (isFrostboundChestId(ch.id) || ch.chestTheme === 'frostbound')
+    ) {
+      currentBiomeFrostCount++;
+    }
   }
 
   const isTileValidForChest = (x: number, y: number): boolean => {
@@ -734,7 +758,15 @@ export function spawnRandomTreasureChests({
     return true;
   };
 
-  const pickLabel = (biome: BiomeId): string => {
+  const pickLabel = (biome: BiomeId, isFrostbound: boolean): string => {
+    if (isFrostbound) {
+      const frostLabels = [
+        'Frostbound Treasure Chest',
+        'Frostbound Solstice Chest',
+        'Rime-Sealed Coffer',
+      ];
+      return frostLabels[Math.floor(rng() * frostLabels.length)] ?? 'Frostbound Treasure Chest';
+    }
     const labels = RANDOM_CHEST_LABELS_BY_BIOME[biome] ?? FALLBACK_RANDOM_CHEST_LABELS;
     return labels[Math.floor(rng() * labels.length)] ?? 'Wilderness Treasure Chest';
   };
@@ -755,7 +787,6 @@ export function spawnRandomTreasureChests({
         (b) => (countByBiome.get(b) ?? 0) < maxPerBiome
       );
       if (underCap.length === 0) break;
-      // Prefer biomes with the lowest current chest count for balanced world coverage
       underCap.sort(
         (a, b) => (countByBiome.get(a) ?? 0) - (countByBiome.get(b) ?? 0)
       );
@@ -773,24 +804,194 @@ export function spawnRandomTreasureChests({
       if (!candidate) continue;
       if (!isTileValidForChest(candidate.x, candidate.y)) continue;
       const nonce = Math.floor(rng() * 1_000_000).toString(36);
+      const makeFrostbound =
+        midwinterActive &&
+        ((chosenBiome === currentBiome && currentBiomeFrostCount < 1) || rng() < 0.45);
       result.push({
-        id: `rand-chest-${mapId}-${chosenBiome}-${candidate.x}-${candidate.y}-${nonce}`,
+        id: makeFrostbound
+          ? `rand-chest-frostbound-${mapId}-${chosenBiome}-${candidate.x}-${candidate.y}-${nonce}`
+          : `rand-chest-${mapId}-${chosenBiome}-${candidate.x}-${candidate.y}-${nonce}`,
         x: candidate.x,
         y: candidate.y,
         kind: 'chest',
         biome: chosenBiome,
-        label: pickLabel(chosenBiome),
+        label: pickLabel(chosenBiome, makeFrostbound),
+        ...(makeFrostbound
+          ? { seasonalEventId: 'midwinter', chestTheme: 'frostbound' as const }
+          : {}),
       });
       countByBiome.set(chosenBiome, (countByBiome.get(chosenBiome) ?? 0) + 1);
+      if (makeFrostbound && chosenBiome === currentBiome) {
+        currentBiomeFrostCount++;
+      }
       placed = true;
       break;
     }
 
     if (!placed) {
-      // Mark this biome saturated for this pass so we don't spin indefinitely
       countByBiome.set(chosenBiome, maxPerBiome);
     }
   }
 
   return result;
+}
+
+const MIDWINTER_ROAMER_SPECS: Array<{
+  enemyId: string;
+  name: string;
+  sprite: RoamingEntity['sprite'];
+  shardReward: number;
+}> = [
+  { enemyId: 'rime_frostbound_stalker', name: 'Frostbound Stalker', sprite: 'thule_frost_stalker', shardReward: 8 },
+  { enemyId: 'rime_glacial_wisp', name: 'Glacial Wisp', sprite: 'ghost_lantern_wisp', shardReward: 8 },
+  { enemyId: 'rime_rimeguard_sentinel', name: 'Rimeguard Sentinel', sprite: 'glacier_wight', shardReward: 10 },
+];
+
+/**
+ * Ensures Rime-Touched Midwinter roaming variants and Ymir-Vane (overworld Event Boss)
+ * are present near the player's current biome while Midwinter is active, and cleanly removes
+ * them when Midwinter is inactive.
+ */
+export function syncMidwinterOverworldEntities(params: {
+  entities: RoamingEntity[];
+  mapGrid: MapTileCell[][];
+  heroPos: { x: number; y: number };
+  heroTier: number;
+  heroLevel: number;
+  isMidwinterActive: boolean;
+  isAscended?: boolean;
+  targetRimeCount?: number;
+  includeOverworldBoss?: boolean;
+}): RoamingEntity[] {
+  const {
+    entities,
+    mapGrid,
+    heroPos,
+    heroTier,
+    heroLevel,
+    isMidwinterActive,
+    isAscended = false,
+    targetRimeCount = 4,
+    includeOverworldBoss = true,
+  } = params;
+
+  if (!isMidwinterActive) {
+    const hasSeasonal = entities.some(
+      (e) => e.seasonalEventId === 'midwinter' || e.isRimeTouched || e.id.startsWith('midwinter-')
+    );
+    if (!hasSeasonal) return entities;
+    return entities.filter(
+      (e) => e.seasonalEventId !== 'midwinter' && !e.isRimeTouched && !e.id.startsWith('midwinter-')
+    );
+  }
+
+  const occupied = new Set<string>(
+    entities.filter((e) => !e.defeated).map((e) => `${e.x},${e.y}`)
+  );
+  occupied.add(`${heroPos.x},${heroPos.y}`);
+
+  const activeRimeNearby = entities.filter(
+    (e) =>
+      !e.defeated &&
+      e.isRimeTouched &&
+      Math.max(Math.abs(e.x - heroPos.x), Math.abs(e.y - heroPos.y)) <= 16
+  );
+  const hasLiveYmirBoss = entities.some(
+    (e) => !e.defeated && e.enemyId === 'ymir_vane_glacial_regent' && e.seasonalEventId === 'midwinter'
+  );
+
+  const needRime = Math.max(0, targetRimeCount - activeRimeNearby.length);
+  const needBoss = includeOverworldBoss && !hasLiveYmirBoss;
+  if (needRime === 0 && !needBoss) return entities;
+
+  const candidates = collectWalkablePerimeterTiles(mapGrid, heroPos, occupied, 3, 10);
+  if (candidates.length === 0) return entities;
+
+  // Deterministic-feeling shuffle
+  const shuffled = [...candidates];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  const next = [...entities];
+  const clampedTier = isAscended ? 12 : Math.max(1, Math.min(10, Math.round(heroTier)));
+  const { minLevel, maxLevel } = getTierLevelBounds(Math.min(10, clampedTier));
+  const scaledLevel = isAscended
+    ? 300
+    : Math.max(minLevel, Math.min(maxLevel, Math.max(1, heroLevel)));
+
+  let cursor = 0;
+  for (let i = 0; i < needRime && cursor < shuffled.length; i++) {
+    const cell = shuffled[cursor++];
+    const spec = MIDWINTER_ROAMER_SPECS[(activeRimeNearby.length + i) % MIDWINTER_ROAMER_SPECS.length];
+    const nonce = Math.floor(Math.random() * 1_000_000).toString(36);
+    next.push({
+      id: `midwinter-rime-${spec.enemyId}-${cell.x}-${cell.y}-${nonce}`,
+      enemyId: spec.enemyId,
+      sprite: spec.sprite,
+      name: spec.name,
+      x: cell.x,
+      y: cell.y,
+      biome: cell.biome,
+      terrainTile: cell.tile,
+      tier: clampedTier,
+      level: scaledLevel,
+      isBoss: false,
+      defeated: false,
+      seasonalEventId: 'midwinter',
+      seasonalCurrencyReward: spec.shardReward,
+      isRimeTouched: true,
+      aiStance: 'breathe',
+      bobSpeed: 1.05,
+      bobPhase: Math.random() * Math.PI * 2,
+      idleDelayMs: 950 + Math.round(Math.random() * 800),
+    });
+    occupied.add(`${cell.x},${cell.y}`);
+  }
+
+  if (needBoss && cursor < shuffled.length) {
+    // Pick a slightly farther perimeter tile (dist >= 5 if possible) for Ymir-Vane
+    const bossCell =
+      shuffled.slice(cursor).find((c) => Math.max(Math.abs(c.x - heroPos.x), Math.abs(c.y - heroPos.y)) >= 5) ??
+      shuffled[cursor];
+    if (bossCell) {
+      const bossTier = isAscended ? 12 : Math.min(10, clampedTier + 1);
+      const bossBounds = getTierLevelBounds(Math.min(10, bossTier));
+      const bossLvl = isAscended
+        ? 300
+        : Math.round((bossBounds.minLevel + bossBounds.maxLevel) / 2);
+      next.push({
+        id: `midwinter-boss-ymir-${bossCell.biome}-${bossCell.x}-${bossCell.y}`,
+        enemyId: 'ymir_vane_glacial_regent',
+        sprite: 'torngarsuk_boss',
+        name: 'Ymir-Vane, the Glacial Regent',
+        x: bossCell.x,
+        y: bossCell.y,
+        biome: bossCell.biome,
+        terrainTile: bossCell.tile,
+        tier: bossTier,
+        level: bossLvl,
+        isBoss: true,
+        defeated: false,
+        seasonalEventId: 'midwinter',
+        seasonalCurrencyReward: 45,
+        worldEventCurrencyReward: 26,
+        worldEventWeather: 'Midwinter Snowfall',
+        seasonalRelicDropPool: [
+          'midwinter_glacierbreaker_greatsword',
+          'midwinter_rimefang_daggers',
+          'midwinter_solstice_longbow',
+          'midwinter_permafrost_sceptre',
+          'midwinter_frostbound_signet',
+        ],
+        aiStance: 'breathe',
+        bobSpeed: 0.85,
+        bobPhase: Math.random() * Math.PI * 2,
+        idleDelayMs: 1200,
+      });
+    }
+  }
+
+  return next;
 }

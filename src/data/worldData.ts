@@ -130,6 +130,8 @@ export interface WorldNode {
   townNpcRole?: TownNpcRole;
   townId?: string;
   npcSprite?: string;
+  seasonalEventId?: string;
+  chestTheme?: 'frostbound';
 }
 
 export const WORLD_COORD_SCALE = 2.25;

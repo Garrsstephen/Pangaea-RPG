@@ -446,6 +446,10 @@ export interface RoamingEntity {
   worldEventId?: string;
   worldEventWeather?: string;
   worldEventCurrencyReward?: number;
+  seasonalEventId?: string;
+  seasonalCurrencyReward?: number;
+  isRimeTouched?: boolean;
+  seasonalRelicDropPool?: string[];
   jitterX?: number;
   jitterY?: number;
   aiStance?: MobAiStance;
@@ -491,6 +495,19 @@ export interface BuildGuideState {
   acceptedForgeBuildHelper: boolean;
   claimedForgeTiers: number[];
   byClass: Partial<Record<ArchetypeId, ClassGuildBuildQuestState>>;
+}
+
+export interface SeasonalEventHeroProgress {
+  currency: number;
+  totalEarnedCurrency?: number;
+  questCounts: Record<string, number>;
+  claimedQuestIds: string[];
+  dailyResetDate?: string;
+  dailyQuestCounts?: Record<string, number>;
+  dailyClaimedQuestIds?: string[];
+  claimedRewardIds: string[];
+  lastBossSummonAt?: number;
+  lastRaidSummonAt?: number;
 }
 
 export interface HeroBuildState {
@@ -618,6 +635,10 @@ export interface HeroBuildState {
   classZodiacLoadouts?: Partial<Record<ArchetypeId, ZodiacConstellationState>>;
   activityLoadouts?: Partial<Record<ActivityLoadoutId, ActivityLoadoutPreset>>;
   activeActivityLoadoutId?: ActivityLoadoutId | null;
+  seasonalEventProgress?: Record<string, SeasonalEventHeroProgress>;
+  unlockedTitles?: string[];
+  equippedTitle?: string | null;
+  unlockedBonusCards?: Record<string, number>;
   trackedQuestId?: string | null;
   grind: GrindStats;
 }

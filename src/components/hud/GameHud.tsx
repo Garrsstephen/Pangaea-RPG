@@ -30,6 +30,7 @@ import { TopActionsBar } from './TopActionsBar';
 import { CompactBuffsPill, TopVitalsPanel } from './TopVitalsPanel';
 import { TrackedQuestHudWidget } from './TrackedQuestHudWidget';
 import type { TrackedQuestHudSnapshot } from '../../data/questData';
+import type { ResolvedSeasonalEvent } from '../../data/seasonalEventsData';
 import type { PlayerMenuTab } from '../PlayerScreenModal';
 
 interface GameHudProps {
@@ -71,6 +72,9 @@ interface GameHudProps {
   onHoldDirection?: (dx: number, dy: number) => void;
   onOpenPlayerTab: (tab: PlayerMenuTab) => void;
   onOpenWorldEvents?: () => void;
+  primarySeasonalEvent?: ResolvedSeasonalEvent | null;
+  claimableSeasonalQuestCount?: number;
+  onOpenSeasonalHub?: () => void;
   forgeEndgame?: LocalForgeEndgameSave;
   activeStygianRift?: StygianRiftState | null;
   onOpenDeathsLedger?: () => void;
@@ -133,6 +137,9 @@ export function GameHud({
   onHoldDirection,
   onOpenPlayerTab,
   onOpenWorldEvents,
+  primarySeasonalEvent = null,
+  claimableSeasonalQuestCount = 0,
+  onOpenSeasonalHub,
   forgeEndgame,
   activeStygianRift,
   onOpenDeathsLedger,
@@ -235,6 +242,26 @@ export function GameHud({
                     mobileToolsOpen ? 'rotate-180' : ''
                   }`}
                 />
+              </button>
+            )}
+
+            {primarySeasonalEvent && onOpenSeasonalHub && (
+              <button
+                type="button"
+                onClick={onOpenSeasonalHub}
+                aria-label={`Open ${primarySeasonalEvent.def.name} Event Hub`}
+                title={`${primarySeasonalEvent.def.name} (${primarySeasonalEvent.source === 'remote_config' ? 'Remote Config' : primarySeasonalEvent.source === 'local_preview' ? 'Preview' : 'Calendar'}) — Click to open Event Hub`}
+                className={`pointer-events-auto inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-[5px] border text-[10px] font-mono font-bold transition-colors cursor-pointer shadow-md ${primarySeasonalEvent.def.badgeBgClass} ${primarySeasonalEvent.def.borderClass} ${primarySeasonalEvent.def.badgeTextClass} hover:brightness-115`}
+              >
+                <span aria-hidden="true" className="text-xs leading-none">
+                  {primarySeasonalEvent.def.iconGlyph}
+                </span>
+                <span>{primarySeasonalEvent.def.shortLabel}</span>
+                {claimableSeasonalQuestCount > 0 && (
+                  <span className="px-1 py-0 rounded bg-emerald-400 text-[#05130E] text-[9px] font-extrabold leading-tight">
+                    +{claimableSeasonalQuestCount}
+                  </span>
+                )}
               </button>
             )}
 

@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { getActiveShrineRemainingSec } from '../../data/explorationGauntletData';
+import {
+  PLAYER_TITLE_CATALOG,
+  SEASONAL_BOSS_COOLDOWN_MS,
+  SEASONAL_RAID_COOLDOWN_MS,
+  getHeroSeasonalProgress,
+  getSafeCooldownRemainingMs,
+} from '../../data/seasonalEventsData';
 import { BiomeDefinition, getBiomeThreatInfo } from '../../data/worldData';
 import { computeHeroViewDistanceBreakdown } from '../../data/lootData';
 import { HeroBuildState } from '../../types/game';
@@ -59,6 +66,14 @@ export function TopVitalsPanel({
       >
         {currentBiome.countryLabel}
       </p>
+      {hero.equippedTitle && PLAYER_TITLE_CATALOG[hero.equippedTitle] && !compact && (
+        <span
+          title={`Equipped Title: ${PLAYER_TITLE_CATALOG[hero.equippedTitle].label}`}
+          className="rpg-chip-stone text-[9px] font-mono font-bold px-1.5 py-0.5 border-[#F5B942]/65 text-[#FDE68A] bg-[#162234] shrink-0 whitespace-nowrap"
+        >
+          ❄ {PLAYER_TITLE_CATALOG[hero.equippedTitle].label}
+        </span>
+      )}
       {subLocationLabel && (
         <span
           className={`rpg-chip-stone font-mono shrink-0 whitespace-nowrap ${
@@ -239,6 +254,50 @@ export function CompactBuffsPill({ hero }: { hero: HeroBuildState }) {
       accentHex: '#38BDF8',
       accentClass: 'text-sky-200',
       icon: 'soul',
+    });
+  }
+
+  // Midwinter Event Boss / Raid 30m safety cooldown timers & Frost-Fox Pup utility passive
+  const mwProg = getHeroSeasonalProgress(hero, 'midwinter');
+  const mwBossCdSec = Math.ceil(
+    getSafeCooldownRemainingMs(mwProg.lastBossSummonAt, SEASONAL_BOSS_COOLDOWN_MS, nowMs) / 1000
+  );
+  const mwRaidCdSec = Math.ceil(
+    getSafeCooldownRemainingMs(mwProg.lastRaidSummonAt, SEASONAL_RAID_COOLDOWN_MS, nowMs) / 1000
+  );
+  if (mwBossCdSec > 0) {
+    activeItems.push({
+      key: 'midwinter_boss_cd',
+      label: 'Ymir-Vane Lockout',
+      shortTag: 'YMIR',
+      detail: '30-minute Event Boss safety cooldown for Ymir-Vane, the Glacial Regent.',
+      secs: mwBossCdSec,
+      accentHex: '#38BDF8',
+      accentClass: 'text-cyan-200',
+      icon: 'aegis',
+    });
+  }
+  if (mwRaidCdSec > 0) {
+    activeItems.push({
+      key: 'midwinter_raid_cd',
+      label: 'Midwinter Raid CD',
+      shortTag: 'RAID',
+      detail: '30-minute Event Raid safety cooldown.',
+      secs: mwRaidCdSec,
+      accentHex: '#F5B942',
+      accentClass: 'text-amber-200',
+      icon: 'aegis',
+    });
+  }
+  if (hero.equippedPetId === 'pet_midwinter_frost_fox_pup') {
+    activeItems.push({
+      key: 'frost_fox_utility',
+      label: 'Frost-Fox Pup (+10% Loot)',
+      shortTag: 'FOX',
+      detail: 'Midwinter companion passive: +10% Frost Shards & overworld treasure find.',
+      accentHex: '#67E8F9',
+      accentClass: 'text-cyan-200',
+      icon: 'drop',
     });
   }
 
