@@ -429,17 +429,17 @@ export function LootVaultView({
   const equippedSlotCount = EQUIPMENT_SLOTS.filter((s) => Boolean(equippedMap[s])).length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Sub-Menu Navigation Bar (4 Clean Focused Workspaces) */}
       <nav
         aria-label="Equipment Sub-Menus"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2"
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSubTab('equipped')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
               subTab === 'equipped'
                 ? 'bg-[#D4A24C] border-[#FEF08A] text-[#0D1017]'
                 : 'bg-[#141822] border-white/10 text-[#C8D0DC] hover:bg-[#1E2534]'
@@ -500,9 +500,9 @@ export function LootVaultView({
       {/* SUB-MENU 1: EQUIPPED SLOTS & INSTANT SLOT SWAP DRAWER                 */}
       {/* ===================================================================== */}
       {subTab === 'equipped' && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {/* Stance & Class Weapon Rule Strip */}
-          <div className="bg-[#141822] border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="bg-[#141822] border border-white/10 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="space-y-0.5 min-w-0">
               <p className="font-mono text-[#D4A24C]">
                 {dualWieldInfo.isBerserkerTwoHandDualWield
@@ -608,7 +608,7 @@ export function LootVaultView({
                   <div
                     key={slot}
                     onClick={() => setSelectedEquippedSlot(slot)}
-                    className={`cursor-pointer rounded-xl p-3 border flex flex-col justify-between gap-2 transition-colors ${
+                    className={`cursor-pointer rounded-xl p-2.5 border flex flex-col justify-between gap-1.5 transition-colors ${
                       isSelectedSlot
                         ? 'bg-[#192030] border-2 border-[#D4A24C]'
                         : isLockedOffHand
@@ -795,7 +795,7 @@ export function LootVaultView({
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-[54dvh] overflow-y-auto overscroll-contain pr-1">
                   {slotSwapCandidates.slice(0, 24).map(({ inst, tpl }) => {
                     const style = getLootRarityDisplay(tpl);
                     const scaled = scaleLootInstanceStats(inst, tpl, hero.tier, hero.level, rollPctMap);
@@ -1017,8 +1017,8 @@ export function LootVaultView({
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                 {visibleBagItems.map(({ inst, tpl }) => {
                   const style = getLootRarityDisplay(tpl);
                   const scaled = scaleLootInstanceStats(inst, tpl, hero.tier, hero.level, rollPctMap);
@@ -1131,7 +1131,7 @@ export function LootVaultView({
                           equippedSlot: isEquipped ? equippedInSlotLabel : null,
                         })
                       }
-                      className={`${style.isUltraMythic ? 'ultra-mythic-card' : 'bg-[#141822]'} border rounded-xl p-3 flex flex-col justify-between gap-2 transition-colors cursor-pointer hover:brightness-110 ${
+                      className={`${style.isUltraMythic ? 'ultra-mythic-card' : 'bg-[#141822]'} border rounded-xl p-2.5 flex flex-col justify-between gap-1.5 transition-colors cursor-pointer hover:brightness-110 ${
                         isEquipped ? 'border-[#D4A24C]' : style.borderClass
                       }`}
                     >

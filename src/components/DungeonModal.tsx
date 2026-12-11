@@ -14,7 +14,9 @@ import {
 } from '../data/dungeonData';
 import { ENEMY_BESTIARY } from '../data/combatData';
 import { getHeroMaxResource, getLootRarityDisplay, getLootTemplate, resolveLootInstanceTemplate, scaleLootStats } from '../data/lootData';
-import { HeroBuildState } from '../types/game';
+import { ActivityLoadoutId, HeroBuildState } from '../types/game';
+import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
+import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { PixelSprite } from './PixelSprite';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 import {
@@ -39,6 +41,8 @@ interface DungeonModalProps {
   onRetreatDungeon: () => void;
   onUsePotion: (type: 'health' | 'mana' | 'energy') => void;
   onInspectEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
 }
 
 export function DungeonModal({
@@ -52,6 +56,8 @@ export function DungeonModal({
   onRetreatDungeon,
   onUsePotion,
   onInspectEncyclopaedia,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
 }: DungeonModalProps) {
   useEffect(() => {
     if (mode !== 'briefing') return;
@@ -274,6 +280,16 @@ export function DungeonModal({
               </div>
             </div>
 
+            {onSaveActivityLoadout && onApplyActivityLoadout && (
+              <ActivityLoadoutQuickBar
+                hero={hero}
+                onSaveLoadout={onSaveActivityLoadout}
+                onApplyLoadout={onApplyActivityLoadout}
+                recommendedPresetId="dungeon_gauntlet"
+                compact
+              />
+            )}
+
             {/* Actions */}
             <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
               <button
@@ -317,6 +333,16 @@ export function DungeonModal({
                 />
               </div>
             </div>
+
+            {onSaveActivityLoadout && onApplyActivityLoadout && (
+              <ActivityLoadoutQuickBar
+                hero={hero}
+                onSaveLoadout={onSaveActivityLoadout}
+                onApplyLoadout={onApplyActivityLoadout}
+                recommendedPresetId="dungeon_gauntlet"
+                compact
+              />
+            )}
 
             {/* Hero Vitals & Quick Potions */}
             <div className="rpg-panel-recessed rounded-lg p-3.5 space-y-3">

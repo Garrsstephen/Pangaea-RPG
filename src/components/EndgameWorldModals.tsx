@@ -60,7 +60,9 @@ import {
   OuterRealmProgressState,
 } from '../data/realmImmortalData';
 import { getImmortalLootBundle } from '../data/immortalLootData';
-import { ClassAscensionId, DruidFormId, HeroBuildState } from '../types/game';
+import { ActivityLoadoutId, ClassAscensionId, DruidFormId, HeroBuildState } from '../types/game';
+import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
+import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { formatNumber } from '../utils/formatNumber';
 import { getHdEnvDataUrl } from '../utils/sprites/hdEnvironmentSprites';
 import { preloadAscensionPairForArchetype } from '../utils/sprites/hdHeroSprites';
@@ -1109,6 +1111,8 @@ export function ColosseumTournamentModal({
   onClose,
   onStartTournament,
   onFightCurrentRound,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
 }: {
   isOpen: boolean;
   hero: HeroBuildState;
@@ -1118,6 +1122,8 @@ export function ColosseumTournamentModal({
   onClose: () => void;
   onStartTournament: (arenaId: ColosseumArenaDef['id'], wagerKind: 'gold' | 'souls', wagerAmount: number) => void;
   onFightCurrentRound: () => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
 }) {
   const [selectedArenaId, setSelectedArenaId] = useState<ColosseumArenaDef['id']>(focusedArenaId);
   const [wagerKind, setWagerKind] = useState<'gold' | 'souls'>('gold');
@@ -1226,6 +1232,16 @@ export function ColosseumTournamentModal({
             </div>
           </div>
 
+          {onSaveActivityLoadout && onApplyActivityLoadout && (
+            <ActivityLoadoutQuickBar
+              hero={hero}
+              onSaveLoadout={onSaveActivityLoadout}
+              onApplyLoadout={onApplyActivityLoadout}
+              recommendedPresetId="pvp_duel"
+              compact
+            />
+          )}
+
           {!session?.active ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -1314,20 +1330,26 @@ export function ColosseumTournamentModal({
 
 export function StygianRiftModal({
   isOpen,
+  hero,
   rift,
   hadesDefeated,
   stygianRiftsClosed,
   isAscended = false,
   onClose,
   onEnterRiftStage,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
 }: {
   isOpen: boolean;
+  hero?: HeroBuildState;
   rift: StygianRiftState | null;
   hadesDefeated: boolean;
   stygianRiftsClosed: number;
   isAscended?: boolean;
   onClose: () => void;
   onEnterRiftStage: () => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
 }) {
   if (!isOpen || !rift) return null;
 
@@ -1397,6 +1419,16 @@ export function StygianRiftModal({
               Rifts Closed: {stygianRiftsClosed} · Hades Seal Broken: {hadesDefeated ? 'Yes' : 'No'}
             </p>
           </div>
+
+          {hero && onSaveActivityLoadout && onApplyActivityLoadout && (
+            <ActivityLoadoutQuickBar
+              hero={hero}
+              onSaveLoadout={onSaveActivityLoadout}
+              onApplyLoadout={onApplyActivityLoadout}
+              recommendedPresetId="dungeon_gauntlet"
+              compact
+            />
+          )}
 
           <div className="flex justify-end gap-2">
             <button

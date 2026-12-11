@@ -24,7 +24,8 @@ export function resolveHeroVisualKey(
   ascensionId?: ClassAscensionId | null,
   druidForm?: DruidFormId | null,
   equippedSpecialisationId?: string | null,
-  unlockedSpecialisationIds?: string[]
+  unlockedSpecialisationIds?: string[],
+  specTier?: number
 ): CharacterVisualKey {
   const safeSkin: HeroSpriteSkinId = (skin as string) === 'owner_crowned' ? 'class_default' : skin;
   const clampedIdx = Math.min(9, Math.max(0, tier - 1));
@@ -35,7 +36,7 @@ export function resolveHeroVisualKey(
     }
     if (equippedSpecialisationId) {
       const activeSpec = getEquippedSpecialisation({
-        tier,
+        tier: specTier ?? tier,
         equippedSpecialisationId,
         unlockedSpecialisationIds,
       });

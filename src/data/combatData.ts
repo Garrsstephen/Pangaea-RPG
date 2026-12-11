@@ -5267,6 +5267,8 @@ export interface ActiveStatusEffect {
   id: StatusEffectId;
   turnsLeft: number;
   potencyLevel: number;
+  /** Stack counter when the same status is refreshed/re-applied (1..maxStacks). */
+  stacks?: number;
 }
 
 export interface StatusEffectMeta {
@@ -5294,7 +5296,7 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
     isDot: true,
     isControl: false,
     colorHex: '#EF4444',
-    badgeClass: 'bg-[#EF4444]/15 border-[#EF4444]/45 text-[#FCA5A5]',
+    badgeClass: 'bg-[#EF4444]/15 border-[#EF4444]/50 text-[#FCA5A5]',
     shortRule: 'Bleed (Stab) DoT scaling with Physical Damage (ATK); +15% Physical & +12% Storm DMG taken. Primes Miasmic Rupture & Galvanic Hemorrhage.',
   },
   maimed: {
@@ -5306,7 +5308,7 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
     defaultDuration: 99,
     isDot: true,
     isControl: false,
-    colorHex: '#DC2626',
+    colorHex: '#EF4444',
     badgeClass: 'bg-[#991B1B]/25 border-[#EF4444]/65 text-[#FECACA]',
     shortRule: 'Maimed (Slash) arterial DoT scaling with Physical Damage (ATK); +22% Physical & +10% All DMG taken until purged.',
   },
@@ -5319,22 +5321,22 @@ export const STATUS_EFFECT_CATALOG: Record<StatusEffectId, StatusEffectMeta> = {
     defaultDuration: 3,
     isDot: true,
     isControl: false,
-    colorHex: '#F59E0B',
-    badgeClass: 'bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FCD34D]',
+    colorHex: '#F97316',
+    badgeClass: 'bg-[#F97316]/15 border-[#F97316]/50 text-[#FDBA74]',
     shortRule: 'Burn (Fire) thermal DoT scaling with Magic Damage (MAG) (-40% while Drenched; +25% while Oiled). Primes Thermal Steam-Burst.',
   },
   venom: {
     id: 'venom',
-    label: 'Venom',
+    label: 'Poison',
     sourceTypeLabel: 'Poison',
     taxonomyCategory: 'physical_skill',
     scalingStatLabel: 'Physical Damage (ATK)',
     defaultDuration: 3,
     isDot: true,
     isControl: false,
-    colorHex: '#10B981',
-    badgeClass: 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]',
-    shortRule: 'Venom (Poison) toxin DoT scaling with Physical Damage (ATK) (+20% per active affliction). Primes Blightfire & Plague Anathema.',
+    colorHex: '#22C55E',
+    badgeClass: 'bg-[#22C55E]/15 border-[#22C55E]/50 text-[#86EFAC]',
+    shortRule: 'Poison (Venom) toxin DoT scaling with Physical Damage (ATK) (+20% per active affliction). Primes Blightfire & Plague Anathema.',
   },
   stunned: {
     id: 'stunned',
@@ -5592,11 +5594,11 @@ export function evaluateCrossbowBoltSynergy(
   } else if (hasBurn) {
     element = 'fire';
     calloutLabel = 'INFERNO BOLT';
-    colorHex = '#F59E0B';
+    colorHex = '#F97316';
   } else if (hasVenom) {
     element = 'earth';
     calloutLabel = 'VENOM BOLT';
-    colorHex = '#10B981';
+    colorHex = '#22C55E';
   } else if (hasBleed) {
     element = 'physical';
     calloutLabel = 'HEMORRHAGE BOLT';
@@ -5660,6 +5662,22 @@ export function rollBasicAttackStatuses(
   return applied;
 }
 
+export const STATUS_MAX_STACKS: Record<StatusEffectId, number> = {
+  burning: 5,
+  venom: 5,
+  bleeding: 5,
+  maimed: 5,
+  slowed: 3,
+  drenched: 3,
+  oiled: 3,
+  cursed: 3,
+  armor_break: 3,
+  shielded: 3,
+  stunned: 1,
+  suspended: 1,
+  blind: 1,
+};
+
 export function upsertActiveStatus(
   list: ActiveStatusEffect[],
   id: StatusEffectId,
@@ -5667,15 +5685,18 @@ export function upsertActiveStatus(
   durationOverride?: number
 ): ActiveStatusEffect[] {
   const duration = durationOverride ?? STATUS_EFFECT_CATALOG[id].defaultDuration;
+  const maxStacks = STATUS_MAX_STACKS[id] ?? 1;
   const idx = list.findIndex((s) => s.id === id);
   if (idx === -1) {
-    return [...list, { id, turnsLeft: duration, potencyLevel }];
+    return [...list, { id, turnsLeft: duration, potencyLevel, stacks: 1 }];
   }
   const next = [...list];
+  const prevStacks = Math.max(1, next[idx].stacks ?? 1);
   next[idx] = {
     id,
     turnsLeft: Math.max(next[idx].turnsLeft, duration),
     potencyLevel: Math.max(next[idx].potencyLevel, potencyLevel),
+    stacks: Math.min(maxStacks, prevStacks + 1),
   };
   return next;
 }

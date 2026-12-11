@@ -88,6 +88,14 @@ interface CombatVfxCanvasProps {
   windEvadeActive: boolean;
   heroAlive: boolean;
   enemyAlive: boolean;
+  heroHasBuffs?: boolean;
+  heroHasDebuffs?: boolean;
+  heroHasRegen?: boolean;
+  heroHasWard?: boolean;
+  enemyHasBuffs?: boolean;
+  enemyHasDebuffs?: boolean;
+  enemyHasRegen?: boolean;
+  enemyHasWard?: boolean;
 }
 
 interface AnchorBox {
@@ -171,7 +179,10 @@ interface Particle {
     | 'ribbon'
     | 'dust'
     | 'blood'
-    | 'wisp';
+    | 'wisp'
+    | 'pixel_rune'
+    | 'pixel_plus'
+    | 'pixel_frost';
   angle: number;
   vAngle: number;
   stretch?: number;
@@ -566,6 +577,14 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
       windEvadeActive,
       heroAlive,
       enemyAlive,
+      heroHasBuffs = false,
+      heroHasDebuffs = false,
+      heroHasRegen = false,
+      heroHasWard = false,
+      enemyHasBuffs = false,
+      enemyHasDebuffs = false,
+      enemyHasRegen = false,
+      enemyHasWard = false,
     },
     ref
   ) {
@@ -578,6 +597,18 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     const windEvadeRef = useRef<boolean>(windEvadeActive);
     const heroAliveRef = useRef<boolean>(heroAlive);
     const enemyAliveRef = useRef<boolean>(enemyAlive);
+    const heroAuraFlagsRef = useRef({
+      hasBuffs: heroHasBuffs,
+      hasDebuffs: heroHasDebuffs,
+      hasRegen: heroHasRegen,
+      hasWard: heroHasWard,
+    });
+    const enemyAuraFlagsRef = useRef({
+      hasBuffs: enemyHasBuffs,
+      hasDebuffs: enemyHasDebuffs,
+      hasRegen: enemyHasRegen,
+      hasWard: enemyHasWard,
+    });
 
     qualityRef.current = vfxQuality;
     reduceAnimRef.current = reduceAnimations;
@@ -587,6 +618,18 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     windEvadeRef.current = windEvadeActive;
     heroAliveRef.current = heroAlive;
     enemyAliveRef.current = enemyAlive;
+    heroAuraFlagsRef.current = {
+      hasBuffs: heroHasBuffs,
+      hasDebuffs: heroHasDebuffs,
+      hasRegen: heroHasRegen,
+      hasWard: heroHasWard,
+    };
+    enemyAuraFlagsRef.current = {
+      hasBuffs: enemyHasBuffs,
+      hasDebuffs: enemyHasDebuffs,
+      hasRegen: enemyHasRegen,
+      hasWard: enemyHasWard,
+    };
 
     // Imperative effect pools
     const particlesRef = useRef<Particle[]>([]);
@@ -611,7 +654,15 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     const siphonOrbsRef = useRef<SiphonOrbEffect[]>([]);
     const skyPortalsRef = useRef<SkyPortalEffect[]>([]);
 
-    const getAnchor = (slot: VfxActorSlot): AnchorBox => {
+    const anchorCacheRef = useRef<Partial<Record<VfxActorSlot, { box: AnchorBox; ts: number }>>>({});
+
+    const getAnchor = (slot: VfxActorSlot, forceRefresh = false): AnchorBox => {
+      const nowMs = performance.now();
+      const cached = anchorCacheRef.current[slot];
+      if (!forceRefresh && cached && nowMs - cached.ts < 250) {
+        return cached.box;
+      }
+
       const stageEl = stageRef.current;
       const stageRect = stageEl?.getBoundingClientRect();
       const targetEl =
@@ -630,13 +681,15 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
       if (stageRect && targetEl) {
         const r = targetEl.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
-          return {
+          const box: AnchorBox = {
             cx: r.left - stageRect.left + r.width * 0.5,
             cy: r.top - stageRect.top + r.height * 0.46,
             feetY: r.bottom - stageRect.top - 4,
             w: r.width,
             h: r.height,
           };
+          anchorCacheRef.current[slot] = { box, ts: nowMs };
+          return box;
         }
       }
 
@@ -3070,12 +3123,16 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      let dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const computeVfxDpr = () => {
+        const cap = reduceAnimRef.current || qualityRef.current === 'minimal' ? 1 : 1.5;
+        return Math.min(cap, Math.max(1, window.devicePixelRatio || 1));
+      };
+      let dpr = computeVfxDpr();
       let stageW = stage.clientWidth || 760;
       let stageH = stage.clientHeight || 340;
 
       const resize = () => {
-        dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        dpr = computeVfxDpr();
         stageW = Math.max(1, stage.clientWidth || 760);
         stageH = Math.max(1, stage.clientHeight || 340);
         const pw = Math.round(stageW * dpr);
@@ -3084,6 +3141,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           canvas.width = pw;
           canvas.height = ph;
         }
+        anchorCacheRef.current = {};
       };
       resize();
 
@@ -3099,28 +3157,39 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
       const emitAmbientStatuses = (
         slot: 'hero' | 'enemy',
         statuses: ActiveStatusEffect[],
-        hasWindEvade: boolean
+        hasWindEvade: boolean,
+        auraFlags: { hasBuffs: boolean; hasDebuffs: boolean; hasRegen: boolean; hasWard: boolean }
       ) => {
-        if (statuses.length === 0 && !hasWindEvade) return;
+        if (
+          statuses.length === 0 &&
+          !hasWindEvade &&
+          !auraFlags.hasBuffs &&
+          !auraFlags.hasDebuffs &&
+          !auraFlags.hasRegen &&
+          !auraFlags.hasWard
+        ) {
+          return;
+        }
         const anchor = getAnchor(slot);
         const has = (id: StatusEffectId) => statuses.some((s) => s.id === id);
 
+        // Burn (#F97316): rising 64-bit embers & flame tongues
         if (has('burning') && particlesRef.current.length < 620) {
-          spawnParticles(1, () => ({
-            x: anchor.cx + randRange(-anchor.w * 0.28, anchor.w * 0.28),
-            y: anchor.feetY - randRange(6, anchor.h * 0.55),
-            vx: randRange(-14, 14),
-            vy: -randRange(42, 85),
+          spawnParticles(2, () => ({
+            x: anchor.cx + randRange(-anchor.w * 0.3, anchor.w * 0.3),
+            y: anchor.feetY - randRange(6, anchor.h * 0.6),
+            vx: randRange(-16, 16),
+            vy: -randRange(46, 92),
             ax: 0,
-            ay: -24,
+            ay: -28,
             drag: 0.96,
-            size: randRange(2.2, 4.2),
-            endSize: 0.3,
+            size: randRange(2.4, 4.4),
+            endSize: 0.4,
             life: 0,
-            maxLife: randRange(0.45, 0.8),
-            color: parseHexRgb(Math.random() > 0.4 ? '#F97316' : '#FACC15'),
+            maxLife: randRange(0.45, 0.82),
+            color: parseHexRgb(Math.random() > 0.38 ? '#F97316' : '#FACC15'),
             coreColor: parseHexRgb('#FFFBEB'),
-            alpha: 0.9,
+            alpha: 0.94,
             additive: true,
             kind: 'ember',
             angle: 0,
@@ -3129,47 +3198,74 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           }));
         }
 
-        if ((has('bleeding') || has('maimed')) && Math.random() < 0.72) {
+        // Bleed / Maimed (#EF4444): arterial crimson blood drops
+        if ((has('bleeding') || has('maimed')) && Math.random() < 0.8) {
           spawnParticles(1, () => ({
-            x: anchor.cx + randRange(-anchor.w * 0.24, anchor.w * 0.24),
-            y: anchor.cy + randRange(-10, 14),
-            vx: randRange(-8, 8),
-            vy: randRange(12, 35),
+            x: anchor.cx + randRange(-anchor.w * 0.26, anchor.w * 0.26),
+            y: anchor.cy + randRange(-12, 14),
+            vx: randRange(-10, 10),
+            vy: randRange(14, 38),
             ax: 0,
-            ay: 240,
+            ay: 245,
             drag: 0.98,
-            size: randRange(2.2, 3.6),
-            endSize: 1.2,
+            size: randRange(2.4, 3.8),
+            endSize: 1.1,
             life: 0,
-            maxLife: randRange(0.45, 0.75),
-            color: parseHexRgb('#DC2626'),
-            coreColor: parseHexRgb('#FDA4AF'),
-            alpha: 0.88,
+            maxLife: randRange(0.45, 0.78),
+            color: parseHexRgb('#EF4444'),
+            coreColor: parseHexRgb('#FECACA'),
+            alpha: 0.92,
             additive: false,
             kind: 'blood',
             angle: Math.PI * 0.5,
             vAngle: 0,
-            stretch: 1.8,
+            stretch: 1.85,
             seed: Math.random() * 10,
           }));
         }
 
-        if (has('drenched') && Math.random() < 0.7) {
+        // Freeze / Chill / Slow (#38BDF8): crystalline frost shards
+        if (has('slowed') && Math.random() < 0.78) {
           spawnParticles(1, () => ({
-            x: anchor.cx + randRange(-anchor.w * 0.26, anchor.w * 0.26),
-            y: anchor.cy - randRange(4, 24),
-            vx: randRange(-6, 6),
-            vy: randRange(16, 42),
+            x: anchor.cx + randRange(-anchor.w * 0.34, anchor.w * 0.34),
+            y: anchor.cy + randRange(-anchor.h * 0.36, anchor.h * 0.28),
+            vx: randRange(-14, 14),
+            vy: randRange(-12, 18),
             ax: 0,
-            ay: 260,
-            drag: 0.98,
-            size: randRange(2, 3.4),
-            endSize: 0.8,
+            ay: 14,
+            drag: 0.97,
+            size: randRange(3.2, 5.2),
+            endSize: 1.2,
             life: 0,
-            maxLife: randRange(0.42, 0.68),
+            maxLife: randRange(0.58, 0.96),
             color: parseHexRgb('#38BDF8'),
             coreColor: parseHexRgb('#F0F9FF'),
-            alpha: 0.85,
+            alpha: 0.9,
+            additive: true,
+            kind: 'pixel_frost',
+            angle: randRange(0, Math.PI * 2),
+            vAngle: randRange(-2.2, 2.2),
+            seed: Math.random() * 10,
+          }));
+        }
+
+        // Drenched (#0EA5E9 / #38BDF8): falling water droplets
+        if (has('drenched') && Math.random() < 0.72) {
+          spawnParticles(1, () => ({
+            x: anchor.cx + randRange(-anchor.w * 0.28, anchor.w * 0.28),
+            y: anchor.cy - randRange(4, 24),
+            vx: randRange(-6, 6),
+            vy: randRange(18, 44),
+            ax: 0,
+            ay: 265,
+            drag: 0.98,
+            size: randRange(2.1, 3.5),
+            endSize: 0.8,
+            life: 0,
+            maxLife: randRange(0.42, 0.7),
+            color: parseHexRgb('#38BDF8'),
+            coreColor: parseHexRgb('#F0F9FF'),
+            alpha: 0.88,
             additive: true,
             kind: 'droplet',
             angle: Math.PI * 0.5,
@@ -3179,50 +3275,181 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           }));
         }
 
-        if (has('venom') && Math.random() < 0.72) {
+        // Poison (#22C55E): rising emerald bubbles + dripping venom droplets
+        if (has('venom') && Math.random() < 0.82) {
+          const isDrip = Math.random() < 0.45;
           spawnParticles(1, () => ({
-            x: anchor.cx + randRange(-anchor.w * 0.28, anchor.w * 0.28),
-            y: anchor.feetY - randRange(4, 18),
+            x: anchor.cx + randRange(-anchor.w * 0.3, anchor.w * 0.3),
+            y: isDrip ? anchor.cy + randRange(-14, 8) : anchor.feetY - randRange(4, 20),
             vx: randRange(-10, 10),
-            vy: -randRange(24, 52),
+            vy: isDrip ? randRange(16, 40) : -randRange(26, 56),
             ax: 0,
-            ay: 0,
+            ay: isDrip ? 210 : 0,
             drag: 0.98,
-            size: randRange(2.8, 5.2),
-            endSize: 0.5,
+            size: isDrip ? randRange(2.2, 3.5) : randRange(2.8, 5.2),
+            endSize: 0.6,
             life: 0,
-            maxLife: randRange(0.55, 0.9),
+            maxLife: randRange(0.5, 0.9),
             color: parseHexRgb('#22C55E'),
             coreColor: parseHexRgb('#DCFCE7'),
+            alpha: 0.86,
+            additive: !isDrip,
+            kind: isDrip ? 'droplet' : 'bubble',
+            angle: isDrip ? Math.PI * 0.5 : 0,
+            vAngle: 0,
+            stretch: isDrip ? 1.7 : undefined,
+            seed: Math.random() * 10,
+          }));
+        }
+
+        // Stun / Shock / Suspend: crackling electric arcs + orbiting shock sparks
+        if ((has('stunned') || has('suspended')) && Math.random() < 0.62) {
+          const isAst = has('suspended') && !has('stunned');
+          const arcColor = parseHexRgb(isAst ? '#C084FC' : Math.random() > 0.45 ? '#FACC15' : '#38BDF8');
+          const arcCore = parseHexRgb('#FFFBEB');
+          const x1 = anchor.cx + randRange(-anchor.w * 0.36, anchor.w * 0.36);
+          const y1 = anchor.cy + randRange(-anchor.h * 0.35, anchor.h * 0.25);
+          const x2 = anchor.cx + randRange(-anchor.w * 0.34, anchor.w * 0.34);
+          const y2 = anchor.cy + randRange(-anchor.h * 0.35, anchor.h * 0.25);
+          if (lightningRef.current.length < 18) {
+            lightningRef.current.push({
+              x1,
+              y1,
+              x2,
+              y2,
+              life: 0,
+              maxLife: randRange(0.16, 0.28),
+              color: arcColor,
+              coreColor: arcCore,
+              branches: generateLightningBranches(x1, y1, x2, y2, 11, 1),
+              rejitterAccum: 0,
+              forkCount: 1,
+              spread: 11,
+            });
+          }
+          spawnParticles(1, () => ({
+            x: x1,
+            y: y1,
+            vx: randRange(-45, 45),
+            vy: randRange(-45, 25),
+            ax: 0,
+            ay: 60,
+            drag: 0.94,
+            size: randRange(2.2, 3.6),
+            endSize: 0.4,
+            life: 0,
+            maxLife: randRange(0.24, 0.42),
+            color: arcColor,
+            coreColor: arcCore,
+            alpha: 0.95,
+            additive: true,
+            kind: 'spark',
+            angle: 0,
+            vAngle: 0,
+            stretch: 2.2,
+            seed: Math.random() * 10,
+          }));
+        }
+
+        // Cursed / Armor Break / Blind / General Debuffs
+        if ((has('cursed') || has('armor_break') || has('blind') || auraFlags.hasDebuffs) && Math.random() < 0.62) {
+          const isFracture = has('armor_break') || (!has('cursed') && auraFlags.hasDebuffs);
+          spawnParticles(1, () => ({
+            x: anchor.cx + randRange(-anchor.w * 0.32, anchor.w * 0.32),
+            y: anchor.cy + randRange(-20, 16),
+            vx: randRange(-14, 14),
+            vy: isFracture ? randRange(14, 34) : -randRange(18, 42),
+            ax: 0,
+            ay: 0,
+            drag: 0.96,
+            size: isFracture ? randRange(3.2, 4.8) : randRange(4, 7.2),
+            endSize: 1,
+            life: 0,
+            maxLife: randRange(0.52, 0.85),
+            color: parseHexRgb(isFracture ? '#FB7185' : '#9333EA'),
+            coreColor: parseHexRgb(isFracture ? '#FFE4E6' : '#E9D5FF'),
             alpha: 0.78,
             additive: true,
-            kind: 'bubble',
+            kind: isFracture ? 'pixel_rune' : 'wisp',
+            angle: randRange(0, Math.PI * 2),
+            vAngle: randRange(-2, 2),
+            seed: Math.random() * 10,
+          }));
+        }
+
+        // Shield / Ward Barrier: shimmering cyan crystal facets
+        if ((has('shielded') || auraFlags.hasWard) && Math.random() < 0.48) {
+          const ang = randRange(0, Math.PI * 2);
+          spawnParticles(1, () => ({
+            x: anchor.cx + Math.cos(ang) * anchor.w * 0.38,
+            y: anchor.cy + Math.sin(ang) * anchor.h * 0.32,
+            vx: -Math.sin(ang) * 26,
+            vy: Math.cos(ang) * 18 - 10,
+            ax: 0,
+            ay: 0,
+            drag: 0.96,
+            size: randRange(2.6, 4.2),
+            endSize: 0.6,
+            life: 0,
+            maxLife: randRange(0.45, 0.75),
+            color: parseHexRgb('#38BDF8'),
+            coreColor: parseHexRgb('#E0F2FE'),
+            alpha: 0.82,
+            additive: true,
+            kind: 'pixel_frost',
+            angle: ang,
+            vAngle: 2.5,
+            seed: Math.random() * 10,
+          }));
+        }
+
+        // Regen / HoT: rising emerald-gold pixel + healing motes
+        if (auraFlags.hasRegen && Math.random() < 0.56) {
+          spawnParticles(1, () => ({
+            x: anchor.cx + randRange(-anchor.w * 0.32, anchor.w * 0.32),
+            y: anchor.feetY - randRange(6, anchor.h * 0.45),
+            vx: randRange(-10, 10),
+            vy: -randRange(28, 54),
+            ax: 0,
+            ay: -10,
+            drag: 0.97,
+            size: randRange(3.4, 5),
+            endSize: 1.5,
+            life: 0,
+            maxLife: randRange(0.6, 0.98),
+            color: parseHexRgb('#22C55E'),
+            coreColor: parseHexRgb('#FDE68A'),
+            alpha: 0.9,
+            additive: true,
+            kind: 'pixel_plus',
             angle: 0,
             vAngle: 0,
             seed: Math.random() * 10,
           }));
         }
 
-        if (has('cursed') && Math.random() < 0.65) {
+        // Buffs: orbiting golden pixel runes
+        if (auraFlags.hasBuffs && Math.random() < 0.52) {
+          const ang = randRange(0, Math.PI * 2);
           spawnParticles(1, () => ({
-            x: anchor.cx + randRange(-anchor.w * 0.3, anchor.w * 0.3),
-            y: anchor.cy + randRange(-16, 20),
-            vx: randRange(-18, 18),
-            vy: -randRange(18, 45),
+            x: anchor.cx + Math.cos(ang) * anchor.w * 0.36,
+            y: anchor.cy + randRange(-anchor.h * 0.28, anchor.h * 0.22),
+            vx: -Math.sin(ang) * 44,
+            vy: -randRange(14, 30),
             ax: 0,
             ay: 0,
-            drag: 0.96,
-            size: randRange(4, 7.5),
-            endSize: 1,
+            drag: 0.97,
+            size: randRange(3.2, 4.8),
+            endSize: 1.2,
             life: 0,
-            maxLife: randRange(0.5, 0.85),
-            color: parseHexRgb('#9333EA'),
-            coreColor: parseHexRgb('#E9D5FF'),
-            alpha: 0.72,
+            maxLife: randRange(0.55, 0.9),
+            color: parseHexRgb('#FBBF24'),
+            coreColor: parseHexRgb('#FEF9C3'),
+            alpha: 0.88,
             additive: true,
-            kind: 'wisp',
-            angle: randRange(0, Math.PI * 2),
-            vAngle: randRange(-2, 2),
+            kind: 'pixel_rune',
+            angle: 0,
+            vAngle: 3.2,
             seed: Math.random() * 10,
           }));
         }
@@ -3254,24 +3481,91 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
         }
       };
 
+      let canvasIsClean = true;
+
       const step = (now: number) => {
+        if (typeof document !== 'undefined' && document.hidden) {
+          lastTime = now;
+          rafId = window.requestAnimationFrame(step);
+          return;
+        }
+
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
         lastTime = now;
 
+        const activeEffects = !reduceAnimRef.current && qualityRef.current !== 'minimal';
+        const hasAmbientAura =
+          activeEffects &&
+          ((heroAliveRef.current &&
+            (heroStatusRef.current.length > 0 ||
+              windEvadeRef.current ||
+              heroAuraFlagsRef.current.hasBuffs ||
+              heroAuraFlagsRef.current.hasDebuffs ||
+              heroAuraFlagsRef.current.hasRegen ||
+              heroAuraFlagsRef.current.hasWard)) ||
+            (enemyAliveRef.current &&
+              (enemyStatusRef.current.length > 0 ||
+                enemyAuraFlagsRef.current.hasBuffs ||
+                enemyAuraFlagsRef.current.hasDebuffs ||
+                enemyAuraFlagsRef.current.hasRegen ||
+                enemyAuraFlagsRef.current.hasWard)));
+        const hasQueuedVfx =
+          particlesRef.current.length > 0 ||
+          lightningRef.current.length > 0 ||
+          slashesRef.current.length > 0 ||
+          ringsRef.current.length > 0 ||
+          sealsRef.current.length > 0 ||
+          flaresRef.current.length > 0 ||
+          hexBarriersRef.current.length > 0 ||
+          spiresRef.current.length > 0 ||
+          fissuresRef.current.length > 0 ||
+          flamesRef.current.length > 0 ||
+          waterJetsRef.current.length > 0 ||
+          meteorsRef.current.length > 0 ||
+          hexSigilsRef.current.length > 0 ||
+          cyclonesRef.current.length > 0 ||
+          projectilesRef.current.length > 0 ||
+          ghostsRef.current.length > 0 ||
+          beamRaysRef.current.length > 0 ||
+          arrowsRef.current.length > 0 ||
+          spiritSwordsRef.current.length > 0 ||
+          siphonOrbsRef.current.length > 0 ||
+          skyPortalsRef.current.length > 0;
+
+        if (!hasAmbientAura && !hasQueuedVfx) {
+          if (!canvasIsClean) {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, stageW, stageH);
+            canvasIsClean = true;
+          }
+          rafId = window.requestAnimationFrame(step);
+          return;
+        }
+
+        canvasIsClean = false;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, stageW, stageH);
 
-        const activeEffects = !reduceAnimRef.current && qualityRef.current !== 'minimal';
         if (activeEffects) {
           statusEmitterAccum += dt;
-          const emitInterval = qualityRef.current === 'high' ? 0.085 : 0.14;
+          const emitInterval = qualityRef.current === 'high' ? 0.1 : 0.16;
           if (statusEmitterAccum >= emitInterval) {
             statusEmitterAccum = 0;
             if (heroAliveRef.current) {
-              emitAmbientStatuses('hero', heroStatusRef.current, windEvadeRef.current);
+              emitAmbientStatuses(
+                'hero',
+                heroStatusRef.current,
+                windEvadeRef.current,
+                heroAuraFlagsRef.current
+              );
             }
             if (enemyAliveRef.current) {
-              emitAmbientStatuses('enemy', enemyStatusRef.current, false);
+              emitAmbientStatuses(
+                'enemy',
+                enemyStatusRef.current,
+                false,
+                enemyAuraFlagsRef.current
+              );
             }
           }
 
@@ -4995,6 +5289,47 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
               ctx.beginPath();
               ctx.arc(pt.x - curSize * 0.3, pt.y - curSize * 0.3, Math.max(0.7, curSize * 0.26), 0, Math.PI * 2);
               ctx.fill();
+            } else if (pt.kind === 'pixel_rune') {
+              // 64-bit crisp stepped diamond rune (golden buffs / crimson debuffs)
+              const px = Math.round(pt.x / 2) * 2;
+              const py = Math.round(pt.y / 2) * 2;
+              const s = Math.max(2, Math.round(curSize));
+              ctx.translate(px, py);
+              ctx.fillStyle = rgbaStr(pt.color, curAlpha);
+              ctx.fillRect(-s, -1, s * 2, 2);
+              ctx.fillRect(-1, -s, 2, s * 2);
+              ctx.fillRect(-Math.max(1, s - 1), -Math.max(1, s - 1), Math.max(2, (s - 1) * 2), Math.max(2, (s - 1) * 2));
+              ctx.fillStyle = rgbaStr(pt.coreColor, curAlpha);
+              ctx.fillRect(-1, -1, 2, 2);
+            } else if (pt.kind === 'pixel_plus') {
+              // 64-bit crisp pixel healing cross (+)
+              const px = Math.round(pt.x / 2) * 2;
+              const py = Math.round(pt.y / 2) * 2;
+              const arm = Math.max(2, Math.round(curSize));
+              const thick = Math.max(2, Math.round(curSize * 0.45));
+              ctx.translate(px, py);
+              ctx.fillStyle = rgbaStr(pt.color, curAlpha);
+              ctx.fillRect(-arm, -Math.floor(thick / 2), arm * 2, thick);
+              ctx.fillRect(-Math.floor(thick / 2), -arm, thick, arm * 2);
+              ctx.fillStyle = rgbaStr(pt.coreColor, curAlpha);
+              ctx.fillRect(-1, -1, 2, 2);
+            } else if (pt.kind === 'pixel_frost') {
+              // 64-bit crystalline pixel frost shard / snowflake
+              const px = Math.round(pt.x / 2) * 2;
+              const py = Math.round(pt.y / 2) * 2;
+              const s = Math.max(2, Math.round(curSize));
+              ctx.translate(px, py);
+              ctx.rotate(pt.angle);
+              ctx.fillStyle = rgbaStr(pt.color, curAlpha);
+              ctx.beginPath();
+              ctx.moveTo(0, -s * 1.45);
+              ctx.lineTo(s * 0.8, 0);
+              ctx.lineTo(0, s * 1.45);
+              ctx.lineTo(-s * 0.8, 0);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = rgbaStr(pt.coreColor, curAlpha);
+              ctx.fillRect(-1, -Math.max(1, Math.round(s * 0.7)), 2, Math.max(2, Math.round(s * 1.4)));
             } else {
               const g = ctx.createRadialGradient(pt.x, pt.y, 0.3, pt.x, pt.y, curSize * 2.1);
               g.addColorStop(0, rgbaStr(pt.coreColor, curAlpha));

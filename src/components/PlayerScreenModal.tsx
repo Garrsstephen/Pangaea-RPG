@@ -74,7 +74,10 @@ import { PlayerRadialMenu } from './PlayerRadialMenu';
 import { PremiumStoreView } from './PremiumStoreView';
 import { SkillLoadoutView } from './SkillLoadoutView';
 import { WorldAtlasView } from './WorldAtlasView';
+import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { useResolvedUiLayout } from '../utils/uiLayoutSettings';
+import type { ActivityLoadoutId } from '../types/game';
+import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
 
 export type PlayerMenuTab =
   | 'menu'
@@ -118,6 +121,8 @@ interface PlayerScreenModalProps {
   onToggleActiveSkill: (skillId: string) => void;
   onApplySkillLoadout?: (skillIds: string[], targetArchetype?: ArchetypeId) => void;
   onAssignEquipmentSlot: (slot: EquipmentSlot, instanceId: string | null) => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
   onSalvageLootItem: (instanceId: string) => void;
   forgeEndgame?: LocalForgeEndgameSave;
   activeStygianRift?: StygianRiftState | null;
@@ -270,6 +275,8 @@ export function PlayerScreenModal({
   onToggleActiveSkill,
   onApplySkillLoadout,
   onAssignEquipmentSlot,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
   onSalvageLootItem,
   forgeEndgame,
   activeStygianRift,
@@ -374,15 +381,15 @@ export function PlayerScreenModal({
     Boolean(encyclopaediaFocus?.returnTo?.closeToOverlay) && activeTab === 'encyclopaedia';
 
   const modalOuterPadding = uiLayout.isMobile
-    ? 'p-1'
+    ? 'safe-area-modal-backdrop'
     : uiLayout.isTablet
-      ? 'p-2.5'
-      : 'p-1.5 sm:p-5';
+      ? 'safe-area-modal-backdrop'
+      : 'safe-area-modal-backdrop sm:p-4';
   const modalBoxClass = uiLayout.isMobile
     ? 'w-full max-w-full max-h-[96dvh] h-[95dvh] rpg-frame-bronze rounded-xl flex flex-col overflow-hidden'
     : uiLayout.isTablet
-      ? 'w-full max-w-[920px] max-h-[92dvh] h-[88dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden'
-      : 'w-full max-w-[1100px] max-h-[94dvh] sm:h-[85dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden';
+      ? 'w-full max-w-[960px] max-h-[93dvh] h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden'
+      : 'w-full max-w-[1220px] max-h-[94dvh] sm:h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden';
 
   return (
     <div
@@ -403,16 +410,16 @@ export function PlayerScreenModal({
         }
       >
         {/* Clean Minimalist Header + Balanced Currency Strip */}
-        <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 bg-[#1E191B] border-b border-white/10">
+        <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#1E191B] border-b border-white/10">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => {
                   onClearEncyclopaediaFocus?.();
                   setActiveTab('menu');
                 }}
-                className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg rpg-btn-stone text-xs font-semibold text-[#F6E2B3] flex items-center gap-1 transition-colors shrink-0"
+                className="min-h-[36px] px-2.5 py-1 rounded-lg rpg-btn-stone text-xs font-semibold text-[#F6E2B3] flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 shrink-0" />
                 <span>Menu</span>
@@ -471,7 +478,7 @@ export function PlayerScreenModal({
           </div>
 
           {/* Balanced Real-Time Gold, Souls, Aether Marks, Runes & Reaped Souls Strip */}
-          <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] sm:text-xs font-mono tabular-nums">
+          <div className="mt-1.5 pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold">
               <PixelGoldCoinIcon className="w-4 h-4 shrink-0" />
               <span>{hero.gold.toLocaleString()}</span>
@@ -551,10 +558,26 @@ export function PlayerScreenModal({
 
         {/* Focused Section Content Body */}
         <div
-          className={`flex-1 min-h-0 overflow-y-auto bg-[#141112] ${
-            uiLayout.isMobile ? 'p-2.5' : uiLayout.isTablet ? 'p-3.5' : 'p-3 sm:p-5'
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#141112] ${
+            uiLayout.isMobile ? 'p-2.5' : uiLayout.isTablet ? 'p-3' : 'p-3 sm:p-4'
           }`}
         >
+          {onSaveActivityLoadout &&
+            onApplyActivityLoadout &&
+            (activeTab === 'status' ||
+              activeTab === 'equipment' ||
+              activeTab === 'skills' ||
+              activeTab === 'pets' ||
+              activeTab === 'deck_builder') && (
+              <ActivityLoadoutQuickBar
+                hero={hero}
+                onSaveLoadout={onSaveActivityLoadout}
+                onApplyLoadout={onApplyActivityLoadout}
+                recommendedPresetId={activeTab === 'deck_builder' ? 'pvp_duel' : undefined}
+                className="mb-3.5"
+              />
+            )}
+
           {activeTab === 'status' && (
             <HeroStatusView
               hero={hero}
@@ -643,6 +666,8 @@ export function PlayerScreenModal({
               onActivateBossRune={onActivateBossRune}
               onResumeRaid={onResumeRaid}
               onSetRaidIntensity={onSetRaidIntensity}
+              onSaveActivityLoadout={onSaveActivityLoadout}
+              onApplyActivityLoadout={onApplyActivityLoadout}
             />
           )}
 

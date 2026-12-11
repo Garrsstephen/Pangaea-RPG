@@ -14,6 +14,8 @@ import {
 } from '../cloudSave';
 import { normalizeArchetypeId } from '../data/classData';
 import {
+  ActivityLoadoutId,
+  ActivityLoadoutPreset,
   EquipmentSlot,
   HeroBuildState,
   LootItemInstance,
@@ -21,6 +23,11 @@ import {
   PremiumStoreEntitlements,
   RoamingEntity,
 } from '../types/game';
+import {
+  getActivityLoadoutReferencedItemIds,
+  sanitizeActiveActivityLoadoutId,
+  sanitizeActivityLoadouts,
+} from './activityLoadouts';
 import {
   mergePremiumStoreEntitlements,
   sanitizePremiumStoreEntitlements,
@@ -114,6 +121,9 @@ export interface CloudInventorySnapshot {
   boosts?: PlayerEntitlementsState['activeXpBoosts'];
   /** Google Play Store packs, Founder skins, timed boosts (240m cap), and duplicate-grant tokens */
   premiumStore?: PremiumStoreEntitlements;
+  /** Activity-based gear/skill/pet/deck presets synced across devices */
+  activityLoadouts?: Partial<Record<ActivityLoadoutId, ActivityLoadoutPreset>>;
+  activeActivityLoadoutId?: ActivityLoadoutId | null;
   /** Legacy v1 aliases read for backward compatibility */
   equippedSlots?: Partial<Record<EquipmentSlot, string>>;
   lootInventory?: LootItemInstance[];
@@ -423,13 +433,14 @@ function sanitizeCappedLootInventory(hero: HeroBuildState, cap = 200): LootItemI
           Boolean(item && typeof item === 'object' && !Array.isArray(item))
       )
     : [];
-  const equippedIds = new Set(
-    Object.values(hero.equippedSlots ?? {}).filter((id): id is string => typeof id === 'string')
-  );
-  const equippedItems = rawLoot.filter((item) => equippedIds.has(item.instanceId));
-  const bagItems = rawLoot.filter((item) => !equippedIds.has(item.instanceId));
-  const remainingQuota = Math.max(0, cap - equippedItems.length);
-  const combined = [...equippedItems, ...bagItems.slice(-remainingQuota)].slice(0, cap);
+  const protectedIds = new Set<string>([
+    ...Object.values(hero.equippedSlots ?? {}).filter((id): id is string => typeof id === 'string'),
+    ...getActivityLoadoutReferencedItemIds(hero.activityLoadouts),
+  ]);
+  const protectedItems = rawLoot.filter((item) => protectedIds.has(item.instanceId));
+  const bagItems = rawLoot.filter((item) => !protectedIds.has(item.instanceId));
+  const remainingQuota = Math.max(0, cap - protectedItems.length);
+  const combined = [...protectedItems, ...bagItems.slice(-remainingQuota)].slice(0, cap);
   return stripUndefinedDeep(combined);
 }
 
@@ -499,6 +510,12 @@ function sanitizeHeroForCloud(hero: HeroBuildState): HeroBuildState {
     bounties: Array.isArray(hero.bounties) ? hero.bounties : [],
     grind: normalizeCloudHeroGrind(hero.grind),
     premiumStore: sanitizePremiumStoreEntitlements(hero.premiumStore),
+    activityLoadouts: sanitizeActivityLoadouts(hero.activityLoadouts),
+    activeActivityLoadoutId: sanitizeActiveActivityLoadoutId(hero.activeActivityLoadoutId),
+    trackedQuestId:
+      typeof hero.trackedQuestId === 'string' && hero.trackedQuestId.trim().length > 0
+        ? hero.trackedQuestId.trim().slice(0, 80)
+        : null,
   };
   return stripUndefinedDeep(sanitized);
 }
@@ -558,6 +575,8 @@ export function buildCloudInventoryPayload(
     entitlements: entitlements.unlockedEntitlementIds,
     boosts: entitlements.activeXpBoosts,
     premiumStore: sanitizePremiumStoreEntitlements(hero.premiumStore),
+    activityLoadouts: sanitizeActivityLoadouts(hero.activityLoadouts),
+    activeActivityLoadoutId: sanitizeActiveActivityLoadoutId(hero.activeActivityLoadoutId),
   });
 }
 
@@ -914,6 +933,22 @@ export function applyCloudInventoryToHero(
 
   if (cloudInv.premiumStore && typeof cloudInv.premiumStore === 'object') {
     next.premiumStore = mergePremiumStoreEntitlements(next.premiumStore, cloudInv.premiumStore);
+  }
+
+  if (cloudInv.activityLoadouts && typeof cloudInv.activityLoadouts === 'object') {
+    const cleanCloudLoadouts = sanitizeActivityLoadouts(cloudInv.activityLoadouts);
+    if (Object.keys(cleanCloudLoadouts).length > 0) {
+      next.activityLoadouts = {
+        ...sanitizeActivityLoadouts(next.activityLoadouts),
+        ...cleanCloudLoadouts,
+      };
+    }
+  }
+  if ('activeActivityLoadoutId' in cloudInv) {
+    const cleanActive = sanitizeActiveActivityLoadoutId(cloudInv.activeActivityLoadoutId);
+    if (cleanActive) {
+      next.activeActivityLoadoutId = cleanActive;
+    }
   }
 
   return next;

@@ -5,7 +5,12 @@ export type UnifiedStatusSymbolId =
   | StatusEffectId
   | 'guard_stance'
   | 'shadow_evade'
-  | 'summon_companion';
+  | 'summon_companion'
+  | 'shock'
+  | 'regen'
+  | 'ward_barrier'
+  | 'buff_rune'
+  | 'debuff_sigil';
 
 const INK = '#090D16';
 const PIXEL_STYLE: CSSProperties = { imageRendering: 'pixelated' };
@@ -24,37 +29,41 @@ export function UnifiedStatusSymbol({
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path
-            d="M12.5 2C12.5 2 18 7.2 18 13.2C18 17.5 15.2 21 12 21C8.8 21 6 17.5 6 13.2C6 9.8 8.2 7.2 8.2 7.2C8.2 7.2 8.6 9.5 9.8 10.2C9.5 6.8 12.5 2 12.5 2Z"
-            fill="#EA580C"
+            d="M12.5 2C12.5 2 18.2 7.2 18.2 13.4C18.2 17.8 15.4 21.2 12 21.2C8.6 21.2 5.8 17.8 5.8 13.4C5.8 9.8 8.2 7.2 8.2 7.2C8.2 7.2 8.7 9.6 9.9 10.3C9.6 6.8 12.5 2 12.5 2Z"
+            fill="#F97316"
             stroke={INK}
             strokeWidth="1.6"
             strokeLinejoin="round"
           />
           <path
-            d="M12 10.5C14 12.4 15 14.5 15 16.4C15 18.4 13.7 20 12 20C10.3 20 9 18.4 9 16.4C9 14.5 10.3 12.4 12 10.5Z"
-            fill="#FDE047"
+            d="M12 10.2C14.1 12.3 15.1 14.4 15.1 16.4C15.1 18.4 13.7 20 12 20C10.3 20 8.9 18.4 8.9 16.4C8.9 14.4 10.2 12.3 12 10.2Z"
+            fill="#FACC15"
           />
+          <rect x="11" y="14.5" width="2" height="3" fill="#FFFBEB" />
+          <rect x="17" y="4" width="2" height="2" fill="#F97316" />
+          <rect x="5" y="6" width="1.8" height="1.8" fill="#FACC15" />
         </svg>
       );
     case 'bleeding':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path
-            d="M12 2.5C12 2.5 18.5 10.2 18.5 14.8C18.5 18.5 15.6 21.5 12 21.5C8.4 21.5 5.5 18.5 5.5 14.8C5.5 10.2 12 2.5 12 2.5Z"
-            fill="#DC2626"
+            d="M12 2.4C12 2.4 18.6 10.1 18.6 14.9C18.6 18.6 15.7 21.6 12 21.6C8.3 21.6 5.4 18.6 5.4 14.9C5.4 10.1 12 2.4 12 2.4Z"
+            fill="#EF4444"
             stroke={INK}
             strokeWidth="1.6"
             strokeLinejoin="round"
           />
-          <path d="M9.2 13.5C9.2 11.4 10.6 9.5 10.6 9.5C10.6 9.5 10.2 12.6 10.8 14.5C11.2 15.8 10 16.4 9.2 15.2Z" fill="#FECACA" />
+          <path d="M9.1 13.5C9.1 11.4 10.6 9.5 10.6 9.5C10.6 9.5 10.2 12.6 10.8 14.5C11.2 15.8 10 16.4 9.1 15.2Z" fill="#FECACA" />
+          <rect x="14" y="16" width="2" height="2" fill="#991B1B" />
         </svg>
       );
     case 'maimed':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path d="M4 5L19 20M19 5L4 20" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
-          <path d="M4.5 5.5L18.5 19.5M18.5 5.5L4.5 19.5" stroke="#EF4444" strokeWidth="2.4" strokeLinecap="round" />
-          <circle cx="11.5" cy="12.5" r="2.2" fill="#FDE047" stroke={INK} strokeWidth="0.9" />
+          <path d="M4.5 5.5L18.5 19.5M18.5 5.5L4.5 19.5" stroke="#EF4444" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="11.5" cy="12.5" r="2.2" fill="#FECACA" stroke={INK} strokeWidth="0.9" />
         </svg>
       );
     case 'venom':
@@ -62,25 +71,31 @@ export function UnifiedStatusSymbol({
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path
             d="M9 3H15V6.5L18.8 13.5C19.8 15.4 19.3 20.5 16 20.5H8C4.7 20.5 4.2 15.4 5.2 13.5L9 6.5V3Z"
-            fill="#065F46"
+            fill="#14532D"
             stroke={INK}
             strokeWidth="1.6"
             strokeLinejoin="round"
           />
-          <path d="M6.4 14.5H17.6C18 16.8 17.3 19.2 15.4 19.2H8.6C6.7 19.2 6 16.8 6.4 14.5Z" fill="#34D399" />
-          <circle cx="10" cy="17" r="1" fill="#A7F3D0" />
-          <circle cx="14" cy="16" r="1.2" fill="#A7F3D0" />
+          <path d="M6.4 13.8H17.6C18.1 16.6 17.3 19.2 15.4 19.2H8.6C6.7 19.2 5.9 16.6 6.4 13.8Z" fill="#22C55E" />
+          <circle cx="9.8" cy="16.8" r="1.2" fill="#BBF7D0" />
+          <circle cx="14.2" cy="15.8" r="1.3" fill="#DCFCE7" />
+          <circle cx="12" cy="9.5" r="1.1" fill="#4ADE80" />
         </svg>
       );
     case 'stunned':
+    case 'shock':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <polygon
-            points="13.5,2 6,13.5 11.5,13.5 9.5,22 18,10.5 12.5,10.5"
-            fill="#FACC15"
+            points="14,1.8 5.8,13.2 11.4,13.2 9.2,22.2 18.4,10.2 12.6,10.2"
+            fill={statusId === 'shock' ? '#38BDF8' : '#FACC15'}
             stroke={INK}
             strokeWidth="1.6"
             strokeLinejoin="round"
+          />
+          <polygon
+            points="13.2,5.5 8.8,12 12.2,12 11,17.8 15.4,11.4 12.2,11.4"
+            fill="#FEF9C3"
           />
         </svg>
       );
@@ -104,9 +119,16 @@ export function UnifiedStatusSymbol({
     case 'slowed':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M6 3H18V5.5L13.5 11.5V12.5L18 18.5V21H6V18.5L10.5 12.5V11.5L6 5.5V3Z" fill="#1E293B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-          <polygon points="8,5 16,5 12,10" fill="#38BDF8" />
-          <polygon points="8,19 16,19 12,14" fill="#0284C7" />
+          {/* Crystalline 64-bit Frost / Chill shard crystal */}
+          <line x1="12" y1="2.5" x2="12" y2="21.5" stroke={INK} strokeWidth="3.6" strokeLinecap="square" />
+          <line x1="2.5" y1="12" x2="21.5" y2="12" stroke={INK} strokeWidth="3.6" strokeLinecap="square" />
+          <line x1="5.2" y1="5.2" x2="18.8" y2="18.8" stroke={INK} strokeWidth="3.2" strokeLinecap="square" />
+          <line x1="18.8" y1="5.2" x2="5.2" y2="18.8" stroke={INK} strokeWidth="3.2" strokeLinecap="square" />
+          <line x1="12" y1="3" x2="12" y2="21" stroke="#38BDF8" strokeWidth="1.9" strokeLinecap="square" />
+          <line x1="3" y1="12" x2="21" y2="12" stroke="#38BDF8" strokeWidth="1.9" strokeLinecap="square" />
+          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" stroke="#7DD3FC" strokeWidth="1.6" strokeLinecap="square" />
+          <line x1="18.4" y1="5.6" x2="5.6" y2="18.4" stroke="#7DD3FC" strokeWidth="1.6" strokeLinecap="square" />
+          <polygon points="12,8.2 15.8,12 12,15.8 8.2,12" fill="#E0F2FE" stroke={INK} strokeWidth="1" />
         </svg>
       );
     case 'drenched':
@@ -133,7 +155,7 @@ export function UnifiedStatusSymbol({
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path
             d="M12 3C7.6 3 4.5 6.4 4.5 10.6C4.5 13 5.7 15.1 7.5 16.4V19.8H16.5V16.4C18.3 15.1 19.5 13 19.5 10.6C19.5 6.4 16.4 3 12 3Z"
-            fill={colorHex ?? '#7E22CE'}
+            fill={colorHex ?? '#9333EA'}
             stroke={INK}
             strokeWidth="1.6"
           />
@@ -166,6 +188,55 @@ export function UnifiedStatusSymbol({
           <path d="M5 4H19V11.5C19 16.2 12 20.5 12 20.5C12 20.5 5 16.2 5 11.5V4Z" fill="#0284C7" stroke={INK} strokeWidth="1.8" strokeLinejoin="round" />
           <path d="M6.8 5.6H17.2V11.2C17.2 14.9 12 18.4 12 18.4C12 18.4 6.8 14.9 6.8 11.2V5.6Z" fill="none" stroke="#D4A24C" strokeWidth="1.2" />
           <path d="M12 7V16M8.5 11H15.5" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'ward_barrier':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="12,2.2 20,7 20,17 12,21.8 4,17 4,7" fill="#0369A1" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <polygon points="12,4.8 17.5,8.2 17.5,15.8 12,19.2 6.5,15.8 6.5,8.2" fill="#38BDF8" fillOpacity="0.4" stroke="#BAE6FD" strokeWidth="1.1" />
+          <polygon points="12,8 15,12 12,16 9,12" fill="#F0F9FF" />
+        </svg>
+      );
+    case 'regen':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path
+            d="M9 4H15V9H20V15H15V20H9V15H4V9H9V4Z"
+            fill="#22C55E"
+            stroke={INK}
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <rect x="10.8" y="6.2" width="2.4" height="11.6" fill="#BBF7D0" />
+          <rect x="6.2" y="10.8" width="11.6" height="2.4" fill="#BBF7D0" />
+          <rect x="17" y="3" width="2" height="2" fill="#FDE047" />
+        </svg>
+      );
+    case 'buff_rune':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon
+            points="12,2.5 20,12 12,21.5 4,12"
+            fill={colorHex ?? '#FBBF24'}
+            stroke={INK}
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <polygon points="12,7 16,12.5 13.5,12.5 13.5,16.8 10.5,16.8 10.5,12.5 8,12.5" fill="#FEF9C3" stroke={INK} strokeWidth="0.9" />
+        </svg>
+      );
+    case 'debuff_sigil':
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon
+            points="12,21.5 20,12 12,2.5 4,12"
+            fill={colorHex ?? '#E11D48'}
+            stroke={INK}
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <polygon points="12,17 16,11.5 13.5,11.5 13.5,7.2 10.5,7.2 10.5,11.5 8,11.5" fill="#FFE4E6" stroke={INK} strokeWidth="0.9" />
         </svg>
       );
     case 'shadow_evade':

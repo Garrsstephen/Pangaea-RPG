@@ -42,11 +42,15 @@ import {
   getLocalRealmPersonalBest,
   type LeaderboardEntry,
 } from '../leaderboardService';
+import type { ActivityLoadoutId, HeroBuildState } from '../types/game';
+import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
+import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 
 export type RealmBattleMode = 'standard' | 'damage_push';
 
 interface RealmThroneRoomModalProps {
   realmId: ThroneRealmId | null;
+  hero?: HeroBuildState;
   heroTier: number;
   currentUid: string | null;
   outerRealmProgress: OuterRealmProgressState;
@@ -58,6 +62,8 @@ interface RealmThroneRoomModalProps {
   onClaimRealmShrineBlessing?: (realmId: ThroneRealmId) => void;
   onOpenFullLeaderboards: (realmId: ThroneRealmId) => void;
   onEnterCitadelSanctuary?: (realmId: OuterRealmId) => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
 }
 
 function ThroneBackdropStage({
@@ -171,6 +177,7 @@ function ThroneBackdropStage({
 
 export function RealmThroneRoomModal({
   realmId,
+  hero,
   heroTier,
   currentUid,
   outerRealmProgress,
@@ -182,6 +189,8 @@ export function RealmThroneRoomModal({
   onClaimRealmShrineBlessing,
   onOpenFullLeaderboards,
   onEnterCitadelSanctuary,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
 }: RealmThroneRoomModalProps) {
   const [dialogueIdx, setDialogueIdx] = useState(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'skills' | 'vault'>('overview');
@@ -634,6 +643,19 @@ export function RealmThroneRoomModal({
             </div>
           )}
         </div>
+
+        {/* Pre-Raid Activity Loadout Quick-Switcher */}
+        {hero && onSaveActivityLoadout && onApplyActivityLoadout && (
+          <div className="shrink-0 px-3 sm:px-4 pt-2.5 bg-[#080B13] border-t border-white/10">
+            <ActivityLoadoutQuickBar
+              hero={hero}
+              onSaveLoadout={onSaveActivityLoadout}
+              onApplyLoadout={onApplyActivityLoadout}
+              recommendedPresetId="world_boss_raid"
+              compact
+            />
+          </div>
+        )}
 
         {/* Bottom Battle Mode Selection Bar (>= 44px Touch Targets) */}
         <div className="shrink-0 p-3 sm:p-4 border-t border-white/12 bg-[#080B13] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">

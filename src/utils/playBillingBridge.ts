@@ -5,6 +5,7 @@ export {
   consumePurchase,
   getBillingEnvironment,
   getPremiumStoreProductBySku,
+  isStoreDisabledForDesktop,
   PLAY_STORE_PACKAGE_NAME,
   PREMIUM_STORE_CATALOG,
   purchaseProduct,

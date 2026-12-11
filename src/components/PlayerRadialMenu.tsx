@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Lock, X } from 'lucide-react';
+import { isStoreDisabledForDesktop } from '../billing/playBilling';
 import type { LocalForgeEndgameSave, StygianRiftState } from '../data/forgeEndgameData';
 import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
 import { HeroBuildState } from '../types/game';
@@ -491,17 +492,25 @@ export function PlayerRadialMenu({
             const placeLabelAbove = node.angleDeg < 0 || node.angleDeg > 180;
             const isAstralWebNode = node.id === 'astral_web';
             const isStoreNode = node.id === 'store';
+            const isNodeDisabled = isStoreNode && isStoreDisabledForDesktop(uiLayout.isDesktop);
 
             return (
               <button
                 key={node.id}
                 type="button"
-                onClick={() => onSelectTab(node.tab)}
+                disabled={isNodeDisabled}
+                aria-disabled={isNodeDisabled}
+                onClick={() => {
+                  if (isNodeDisabled) return;
+                  onSelectTab(node.tab);
+                }}
                 title={
                   isAstralWebNode
                     ? `Astral Web (${unlockedAstralNodeCount} Unlocked Nodes)`
                     : isStoreNode
-                      ? 'Pangaea Store · Cosmetics & Supporter QoL (Non-Pay-to-Win)'
+                      ? isNodeDisabled
+                        ? 'Store disabled on Desktop — available on Mobile & Google Play'
+                        : 'Pangaea Store · Cosmetics & Supporter QoL (Non-Pay-to-Win)'
                       : node.label
                 }
                 style={{
@@ -509,26 +518,42 @@ export function PlayerRadialMenu({
                   top: `calc(50% + ${y}px)`,
                   transform: 'translate(-50%, -50%)',
                 }}
-                className={`group absolute z-10 ${orbitalNodeSizeCls} flex items-center justify-center cursor-pointer focus:outline-none`}
+                className={`group absolute z-10 ${orbitalNodeSizeCls} flex items-center justify-center focus:outline-none ${
+                  isNodeDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
+                }`}
               >
                 <div
                   style={{
-                    background: isAstralWebNode
-                      ? 'radial-gradient(circle at 34% 26%, #3D235C 0%, #1F1230 68%, #10091A 100%)'
-                      : isStoreNode
-                        ? 'radial-gradient(circle at 34% 26%, #523426 0%, #2A1914 68%, #150C0A 100%)'
-                        : 'radial-gradient(circle at 34% 26%, #4A4039 0%, #26201C 68%, #151210 100%)',
+                    background: isNodeDisabled
+                      ? 'radial-gradient(circle at 34% 26%, #2A2A2E 0%, #17171B 68%, #0E0E11 100%)'
+                      : isAstralWebNode
+                        ? 'radial-gradient(circle at 34% 26%, #3D235C 0%, #1F1230 68%, #10091A 100%)'
+                        : isStoreNode
+                          ? 'radial-gradient(circle at 34% 26%, #523426 0%, #2A1914 68%, #150C0A 100%)'
+                          : 'radial-gradient(circle at 34% 26%, #4A4039 0%, #26201C 68%, #151210 100%)',
                     imageRendering: 'pixelated',
                   }}
-                  className={`relative w-full h-full p-1.5 sm:p-2 rounded-full border-2 ring-2 ring-[#090708] shadow-[0_10px_24px_rgba(0,0,0,0.88),inset_0_1px_2px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 group-hover:scale-110 group-active:scale-95 pixelated ${
-                    isAstralWebNode
-                      ? 'border-fuchsia-300/90 group-hover:border-fuchsia-200'
-                      : isStoreNode
-                        ? 'border-amber-300/90 group-hover:border-amber-200'
-                        : 'border-[#C4B5A3]/90 group-hover:border-[#F6E2B3]'
+                  className={`relative w-full h-full p-1.5 sm:p-2 rounded-full border-2 ring-2 ring-[#090708] shadow-[0_10px_24px_rgba(0,0,0,0.88),inset_0_1px_2px_rgba(255,255,255,0.22)] flex items-center justify-center transition-transform duration-150 pixelated ${
+                    isNodeDisabled
+                      ? 'border-slate-500/50 grayscale'
+                      : `group-hover:scale-110 group-active:scale-95 ${
+                          isAstralWebNode
+                            ? 'border-fuchsia-300/90 group-hover:border-fuchsia-200'
+                            : isStoreNode
+                              ? 'border-amber-300/90 group-hover:border-amber-200'
+                              : 'border-[#C4B5A3]/90 group-hover:border-[#F6E2B3]'
+                        }`
                   }`}
                 >
                   {renderOrbitalMenuIcon(node.iconKind)}
+                  {isNodeDisabled && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1.5 -right-1.5 w-[20px] h-[20px] rounded-full bg-[#151822] border border-slate-400/70 text-slate-200 flex items-center justify-center shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
+                    >
+                      <Lock className="w-2.5 h-2.5" />
+                    </span>
+                  )}
                   {isAstralWebNode && (
                     <span
                       aria-label={`${unlockedAstralNodeCount} Astral Web nodes unlocked`}
@@ -542,9 +567,13 @@ export function PlayerRadialMenu({
                 <span
                   className={`absolute left-1/2 -translate-x-1/2 ${
                     placeLabelAbove ? 'bottom-full mb-1.5 sm:mb-2' : 'top-full mt-1.5 sm:mt-2'
-                  } rpg-chip-stone px-1.5 sm:px-2 py-[2px] text-[10px] sm:text-xs font-semibold text-[#F5F5F4] tracking-tight whitespace-nowrap group-hover:text-[#F6E2B3] transition-colors shadow-[0_4px_12px_rgba(0,0,0,0.85)]`}
+                  } rpg-chip-stone px-1.5 sm:px-2 py-[2px] text-[10px] sm:text-xs font-semibold tracking-tight whitespace-nowrap transition-colors shadow-[0_4px_12px_rgba(0,0,0,0.85)] ${
+                    isNodeDisabled
+                      ? 'text-slate-400'
+                      : 'text-[#F5F5F4] group-hover:text-[#F6E2B3]'
+                  }`}
                 >
-                  {node.label}
+                  {isNodeDisabled ? 'Store (Mobile)' : node.label}
                 </span>
               </button>
             );

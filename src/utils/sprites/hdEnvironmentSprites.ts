@@ -103,6 +103,9 @@ export type HdTerrainSwatchKey =
   | 'terrain_jungle_floor'
   | 'terrain_red_outback'
   | 'terrain_road_cobble'
+  | 'terrain_road_dirt'
+  | 'terrain_road_sand'
+  | 'terrain_road_weathered_stone'
   | 'terrain_prairie'
   | 'terrain_ruin_stone'
   | 'terrain_mountain_rock'
@@ -260,6 +263,9 @@ const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
   'terrain_throne_mist',
   'terrain_astral_flagstone',
   'terrain_astral_void',
+  'terrain_road_dirt',
+  'terrain_road_sand',
+  'terrain_road_weathered_stone',
 ];
 
 const SINGLE_ENV_PROP_URLS: Partial<Record<HdEnvPropKey, string>> = {
@@ -915,6 +921,36 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
           r = lerpNum(earthR, stoneR, rockFactor) + grain * 6;
           g = lerpNum(earthG, stoneG, rockFactor) + grain * 5;
           b = lerpNum(earthB, stoneB, rockFactor) + grain * 5;
+          break;
+        }
+        case 'terrain_road_dirt': {
+          // Packed wilderness loam & worn wagon dirt with fine gravel flecks
+          const pebble = periodicStoneWorley(u + warpX * 0.3, v + warpY * 0.3, 10, 10, 0.85, 823);
+          const pebbleDot = smoothStep(0.14, 0.22, pebble.edgeDist) * (pebble.cellHash > 0.68 ? 1 : 0);
+          const soilMix = smoothStep(0.2, 0.82, broad * 0.6 + mid * 0.4);
+          r = lerpNum(94, 126, soilMix) + pebbleDot * 16 + grain * 7;
+          g = lerpNum(72, 98, soilMix) + pebbleDot * 13 + grain * 6;
+          b = lerpNum(49, 68, soilMix) + pebbleDot * 10 + grain * 5;
+          break;
+        }
+        case 'terrain_road_sand': {
+          // Compacted sun-baked desert & outback caravan trail with subtle wind ripples
+          const ripple = Math.sin((u * 3 + v * 2 + (broad - 0.5) * 0.7) * TAU) * 0.5 + 0.5;
+          const sandMix = smoothStep(0.22, 0.84, broad * 0.5 + ripple * 0.3 + mid * 0.2);
+          r = lerpNum(146, 178, sandMix) + grain * 7;
+          g = lerpNum(114, 142, sandMix) + grain * 6;
+          b = lerpNum(74, 96, sandMix) + grain * 5;
+          break;
+        }
+        case 'terrain_road_weathered_stone': {
+          // Highland weathered slate flagstones with cool mineral bevels & sparse moss seams
+          const slab = periodicStoneWorley(u + warpX * 0.22, v + warpY * 0.22, 6, 6, 0.65, 859);
+          const slabMask = smoothStep(0.04, 0.13, slab.edgeDist);
+          const mossSeam = (1 - slabMask) * smoothStep(0.55, 0.85, mid);
+          const shade = (slab.cellHash - 0.5) * 16 + slab.bevel * 7;
+          r = lerpNum(68, 106, slabMask) + shade - mossSeam * 14 + grain * 6;
+          g = lerpNum(74, 114, slabMask) + shade + mossSeam * 16 + grain * 6;
+          b = lerpNum(80, 122, slabMask) + shade - mossSeam * 10 + grain * 6;
           break;
         }
         case 'terrain_ruin_stone': {

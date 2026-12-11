@@ -616,7 +616,27 @@ export interface HeroBuildState {
   taweretTutorial?: TaweretTutorialState;
   zodiacConstellation?: ZodiacConstellationState;
   classZodiacLoadouts?: Partial<Record<ArchetypeId, ZodiacConstellationState>>;
+  activityLoadouts?: Partial<Record<ActivityLoadoutId, ActivityLoadoutPreset>>;
+  activeActivityLoadoutId?: ActivityLoadoutId | null;
+  trackedQuestId?: string | null;
   grind: GrindStats;
+}
+
+export type ActivityLoadoutId =
+  | 'overworld_farming'
+  | 'dungeon_gauntlet'
+  | 'world_boss_raid'
+  | 'pvp_duel';
+
+export interface ActivityLoadoutPreset {
+  id: ActivityLoadoutId;
+  label: string;
+  savedAt: number;
+  archetype?: ArchetypeId;
+  equippedSlots: Partial<Record<EquipmentSlot, string>>;
+  equippedActiveSkillIds: string[];
+  equippedPetId: string | null;
+  activeDuelistDeckId: string | null;
 }
 
 export type ZodiacSignId =

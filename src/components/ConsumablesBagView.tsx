@@ -20,7 +20,9 @@ import {
   SalvageMaterialId,
   createEmptySalvageBag,
 } from '../data/forgeEndgameData';
-import { HeroBuildState, RaidIntensity } from '../types/game';
+import { ActivityLoadoutId, HeroBuildState, RaidIntensity } from '../types/game';
+import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
+import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import {
   buildActiveSiegeCardData,
   buildBossRuneCardData,
@@ -70,6 +72,8 @@ interface ConsumablesBagViewProps {
   onActivateBossRune?: () => void;
   onResumeRaid?: (bossId: string) => void;
   onSetRaidIntensity?: (intensity: RaidIntensity) => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
 }
 
 function formatTimer(sec: number): string {
@@ -87,6 +91,8 @@ export function ConsumablesBagView({
   onActivateBossRune,
   onResumeRaid,
   onSetRaidIntensity,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
 }: ConsumablesBagViewProps) {
   const [subTab, setSubTab] = useState<InventorySubTab>('draughts');
   const [materialGroupFilter, setMaterialGroupFilter] = useState<string>('all');
@@ -580,6 +586,16 @@ export function ConsumablesBagView({
       {/* SUB-MENU 3: RUNES & ACTIVE RAIDS */}
       {subTab === 'runes' && (
         <div className="space-y-4">
+          {onSaveActivityLoadout && onApplyActivityLoadout && (
+            <ActivityLoadoutQuickBar
+              hero={hero}
+              onSaveLoadout={onSaveActivityLoadout}
+              onApplyLoadout={onApplyActivityLoadout}
+              recommendedPresetId="world_boss_raid"
+              compact
+            />
+          )}
+
           {/* Compact Raid Intensity Bar */}
           <div className="rpg-panel-recessed rounded-xl border border-[#D4A24C]/35 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">

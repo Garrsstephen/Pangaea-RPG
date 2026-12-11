@@ -140,11 +140,11 @@ export function CharacterSelectScreen({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto flex flex-col items-center justify-start sm:justify-center p-4 sm:p-6 select-none stone-masonry-bg"
+      className="fixed inset-0 z-50 h-dvh overflow-y-auto overscroll-contain safe-area-screen flex flex-col items-center justify-start sm:justify-center select-none stone-masonry-bg"
     >
       <form
         onSubmit={handleStartSubmit}
-        className="w-full max-w-5xl rpg-frame-bronze rounded-xl p-4 sm:p-6 space-y-5 my-auto"
+        className="w-full max-w-5xl rpg-frame-bronze rounded-xl p-3.5 sm:p-5 space-y-3.5 my-auto"
       >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">

@@ -14,12 +14,15 @@ import { getEffectiveAscensionId } from '../data/ascensionData';
 import { CAMPAIGN_QUESTS, VAN_HELSING_BLOOD_MAGE_QUEST, ZONE_QUEST_NPCS_BY_ID } from '../data/questData';
 import {
   ActiveShrineBuffs,
+  ActivityLoadoutId,
   CaravanAmbushState,
   GauntletRunState,
   HeroBuildState,
   ShrineBuffId,
   WanderingMerchantState,
 } from '../types/game';
+import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
+import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { BIOMES } from '../data/worldData';
 import type { SpriteKey } from '../utils/pixelSprites';
 import { PixelSprite } from './PixelSprite';
@@ -977,6 +980,8 @@ export function ShatteredGauntletModal({
   onChooseSanctuaryBoon,
   onAbandonRun,
   onClose,
+  onSaveActivityLoadout,
+  onApplyActivityLoadout,
 }: {
   hero: HeroBuildState;
   runState: GauntletRunState | null;
@@ -985,6 +990,8 @@ export function ShatteredGauntletModal({
   onChooseSanctuaryBoon: (choice: SanctuaryBoonChoice) => void;
   onAbandonRun: () => void;
   onClose: () => void;
+  onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
+  onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
 }) {
   const [selectedBlessingStat, setSelectedBlessingStat] = useState<'damagePct' | 'dodgePct' | 'maxWardPct'>('damagePct');
   const highestFloor = Math.max(hero.gauntletHighestFloor ?? 0, runState?.active ? Math.max(0, runState.floor - 1) : 0);
@@ -1021,6 +1028,16 @@ export function ShatteredGauntletModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {onSaveActivityLoadout && onApplyActivityLoadout && (
+          <ActivityLoadoutQuickBar
+            hero={hero}
+            onSaveLoadout={onSaveActivityLoadout}
+            onApplyLoadout={onApplyActivityLoadout}
+            recommendedPresetId="dungeon_gauntlet"
+            compact
+          />
+        )}
 
         {/* Active 5th-Floor Sanctuary Choice Modal */}
         {runState?.active && runState.awaitingSanctuaryChoice ? (

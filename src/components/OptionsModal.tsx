@@ -240,7 +240,7 @@ export function OptionsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 select-none"
+      className="fixed inset-0 z-50 bg-[#05070D]/80 backdrop-blur-sm flex items-end sm:items-center justify-center safe-area-modal-backdrop select-none"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -248,9 +248,9 @@ export function OptionsModal({
       aria-modal="true"
       aria-label="Game Settings & Options"
     >
-      <div className="w-full sm:max-w-[560px] max-h-[92vh] sm:max-h-[88vh] rpg-frame-bronze rounded-t-2xl sm:rounded-xl overflow-hidden flex flex-col">
+      <div className="w-full sm:max-w-[680px] lg:max-w-[780px] max-h-[92dvh] sm:max-h-[90dvh] rpg-frame-bronze rounded-t-2xl sm:rounded-xl overflow-hidden flex flex-col">
         {/* Compact 64-bit Header */}
-        <div className="px-4 py-3 bg-[#121722] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 sm:px-4 py-2 bg-[#121722] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-lg rpg-panel-recessed flex items-center justify-center shrink-0">
               <PixelCogIcon className="w-6 h-6" />
@@ -383,8 +383,8 @@ export function OptionsModal({
           </div>
         )}
 
-        {/* Clean 5-Tab Bar (>=44px touch targets) */}
-        <div className="grid grid-cols-5 gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 bg-[#0C1018] border-b border-white/10 shrink-0">
+        {/* Clean 5-Tab Bar */}
+        <div className="grid grid-cols-5 gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 bg-[#0C1018] border-b border-white/10 shrink-0">
           {tabItems.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -392,7 +392,7 @@ export function OptionsModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[44px] min-w-0 px-1 sm:px-2 py-1.5 rounded-lg border text-[10px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight text-center transition-colors cursor-pointer ${
+                className={`min-h-[38px] min-w-0 px-1 sm:px-2 py-1 rounded-lg border text-[10px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight text-center transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#261E14] border-[#D4A24C] text-[#FDE68A]'
                     : 'bg-[#141925] border-white/10 text-[#9AA4B2] hover:text-white'
@@ -406,7 +406,7 @@ export function OptionsModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-3.5 sm:p-4 space-y-3.5 overflow-y-auto flex-1">
+        <div className="p-3 sm:p-3.5 space-y-2.5 overflow-y-auto overscroll-contain flex-1">
           {activeTab === 'ui' && (
             <div className="space-y-3.5">
               {/* Device Layout Profile */}
@@ -719,12 +719,14 @@ export function OptionsModal({
                   </button>
                 </div>
 
-                {/* Reduce Animations */}
+                {/* Reduced Motion / Battery Saver */}
                 <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#E6E8EE]">Reduce Animations</p>
+                    <p className="text-xs font-semibold text-[#E6E8EE]">
+                      Reduced Motion / Battery Saver
+                    </p>
                     <p className="text-[11px] text-[#8892A0]">
-                      Freezes looping sky/water backdrops, idle sprite bobs, and 3D card tilts for battery &amp; comfort
+                      Pauses ambient particles, wildlife critters, swaying grass, torch flicker, and idle bobs to keep mobile FPS smooth &amp; save battery
                     </p>
                   </div>
                   <button
@@ -744,6 +746,36 @@ export function OptionsModal({
                     }`}
                   >
                     {perfSettings.reduceAnimations ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                {/* Show Companion Pet on Overworld */}
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#E6E8EE]">
+                      Show Companion Pet on Overworld
+                    </p>
+                    <p className="text-[11px] text-[#8892A0]">
+                      Renders your active equipped pet trailing smoothly behind your hero outside combat
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={perfSettings.showOverworldPet}
+                    onClick={() => {
+                      updatePerformanceSettings({
+                        showOverworldPet: !perfSettings.showOverworldPet,
+                      });
+                      onSettingsChanged?.();
+                    }}
+                    className={`min-h-[44px] min-w-[76px] px-3 rounded-lg border text-xs font-mono font-bold cursor-pointer transition-colors shrink-0 ${
+                      perfSettings.showOverworldPet
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                        : 'bg-[#181E2B] border-white/10 text-[#9AA4B2] hover:text-white'
+                    }`}
+                  >
+                    {perfSettings.showOverworldPet ? 'ON' : 'OFF'}
                   </button>
                 </div>
 

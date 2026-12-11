@@ -7,12 +7,14 @@ interface ImmortalSpriteSvgProps {
   immortalId: ImmortalId;
   size?: number;
   className?: string;
+  flipX?: boolean;
 }
 
 export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
   immortalId,
   size = 160,
   className = '',
+  flipX = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hdRev, setHdRev] = useState(0);
@@ -55,11 +57,17 @@ export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
     const spriteCanvas =
       getHdHeroSpriteCanvas(immortalId) ?? getHdMobOrBossCanvas(immortalId);
     if (spriteCanvas) {
+      if (flipX) {
+        ctx.setTransform(-1, 0, 0, 1, renderSize, 0);
+      }
       const pad = Math.round(renderSize * 0.03);
       const drawW = renderSize - pad * 2;
       ctx.drawImage(spriteCanvas, pad, pad, drawW, drawW);
+      if (flipX) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
     }
-  }, [immortalId, size, hdRev]);
+  }, [immortalId, size, hdRev, flipX]);
 
   return (
     <canvas

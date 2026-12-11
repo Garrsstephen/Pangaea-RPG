@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { CombatVictoryModal } from './CombatVictoryModal';
 import { RealmGodBestedModal } from './RealmGodBestedModal';
 import {
@@ -13,6 +13,7 @@ import {
   UnifiedStatusSymbol,
   type UnifiedStatusSymbolId,
 } from './EffectSymbolIcon';
+import { StatusEffectBadgeBar, type StatusBadgeItem } from './StatusEffectBadgeBar';
 import {
   PixelBuffAuraIcon,
   PixelElementIcon,
@@ -42,6 +43,7 @@ import {
   classifyEnemySkillVfx,
   classifySkillVfx,
 } from '../utils/combatVfxTypes';
+import { resolveSummonDamageSplit } from '../utils/summonCombatMath';
 import { BiomeId, TileType } from '../data/worldData';
 import {
   getHdEnvCanvas,
@@ -282,6 +284,11 @@ import {
 } from '../types/game';
 import { SpriteManager } from '../utils/SpriteManager';
 import { SpriteKey } from '../utils/pixelSprites';
+import { shouldFlipSpriteForCombatSide } from '../utils/sprites/spriteFacing';
+import {
+  getNaturalSummonFormationSlot,
+  getSummonFormationContainerStyle,
+} from '../utils/combatSummonFormation';
 import { drawCharacterFrame32, resolveHeroVisualKey } from '../utils/tileArtRenderer';
 import { PixelSprite } from './PixelSprite';
 import { CombatLogEntry, FloatingCombatLog } from './FloatingCombatLog';
@@ -387,7 +394,7 @@ interface FloatingPopup {
   text: string;
   color: string;
   kind?: 'damage' | 'crit' | 'synergy' | 'status' | 'heal' | 'ward' | 'info';
-  statusIds?: StatusEffectId[];
+  statusIds?: UnifiedStatusSymbolId[];
   lane: number;
   xOffsetPx: number;
   yOffsetPx: number;
@@ -398,7 +405,7 @@ interface FloatingPopupFeedback {
   text: string;
   color?: string;
   popupKind?: FloatingPopup['kind'];
-  statusIds?: StatusEffectId[];
+  statusIds?: UnifiedStatusSymbolId[];
 }
 
 type CombatUnitAnimKind =
@@ -538,13 +545,23 @@ function getUnitAnimClass(anim: CombatUnitAnimState, side: 'hero' | 'enemy'): st
 function renderUnitStatusVfx(
   statuses: ActiveStatusEffect[],
   windEvadeActive: boolean,
-  useCanvasVfx = false
+  useCanvasVfx = false,
+  auraOpts?: {
+    hasActiveBuffs?: boolean;
+    hasActiveDebuffs?: boolean;
+    hasRegen?: boolean;
+    hasWardShield?: boolean;
+  }
 ) {
   return (
     <PixelUnitStatusVfx
       statuses={statuses}
       windEvadeActive={windEvadeActive}
       useCanvasVfx={useCanvasVfx}
+      hasActiveBuffs={auraOpts?.hasActiveBuffs}
+      hasActiveDebuffs={auraOpts?.hasActiveDebuffs}
+      hasRegen={auraOpts?.hasRegen}
+      hasWardShield={auraOpts?.hasWardShield}
     />
   );
 }
@@ -629,15 +646,19 @@ function useBiomeCanvasBackground(
     let width = 640;
     let height = 360;
     let dpr = 1;
+    let staticLayerCanvas: HTMLCanvasElement | null = null;
+    let staticLayerDirty = true;
 
     const syncDimensions = () => {
       const cw = Math.max(320, canvas.parentElement?.clientWidth || 640);
       const ch = Math.max(240, canvas.parentElement?.clientHeight || 360);
-      dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+      const maxBackdropDpr = optVfxQuality === 'minimal' || prefersReducedMotion ? 1 : 1.25;
+      dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, maxBackdropDpr) : 1;
       width = cw;
       height = ch;
       canvas.width = Math.round(cw * dpr);
       canvas.height = Math.round(ch * dpr);
+      staticLayerDirty = true;
     };
 
     syncDimensions();
@@ -803,10 +824,11 @@ function useBiomeCanvasBackground(
       return true;
     };
 
-    const drawBackdrop = (tickNow: number) => {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, width, height);
+    const renderStaticBackdropToCtx = (targetCtx: CanvasRenderingContext2D) => {
+      const tickNow = 0;
+      targetCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      targetCtx.imageSmoothingEnabled = false;
+      targetCtx.clearRect(0, 0, width, height);
 
       // 34% Atmospheric Sky & Horizon Architecture / 66% Perspective Battleground Stage Floor
       const horizonY = Math.round(height * 0.34);
@@ -1684,7 +1706,57 @@ function useBiomeCanvasBackground(
             : 'rgba(255, 255, 255, 0.05)'
       );
 
-      // Boss / Raid Anti-Aliased Ritual Sigil on Enemy Side
+      // Soft Foreground Corner Framing Props (Low-Contrast HD Flora/Boulders so combat foreground pops cleanly)
+      if (!isHellThemed && !isPort) {
+        const edgeFlora: HdEnvPropKey = isCold
+          ? 'prop_boulder_snow'
+          : isArid
+            ? 'prop_cactus'
+            : isCherry || biome === 'uk' || biome === 'europe'
+              ? 'prop_wildflowers'
+              : 'prop_reeds_marsh';
+        const propSz = Math.round(Math.max(44, Math.min(72, height * 0.11)));
+        drawEnvProp(edgeFlora, 8, height - propSz * 0.85, propSz, propSz, 0.42);
+        drawEnvProp(edgeFlora, width - propSz - 8, height - propSz * 0.85, propSz, propSz, 0.42);
+      }
+    };
+
+    const ensureStaticBackdropCache = () => {
+      if (!staticLayerDirty && staticLayerCanvas) return;
+      if (!staticLayerCanvas) {
+        staticLayerCanvas = document.createElement('canvas');
+      }
+      if (staticLayerCanvas.width !== canvas.width || staticLayerCanvas.height !== canvas.height) {
+        staticLayerCanvas.width = canvas.width;
+        staticLayerCanvas.height = canvas.height;
+      }
+      // Render static layer onto primary canvas once then copy pixels to offscreen cache
+      renderStaticBackdropToCtx(ctx);
+      const cacheCtx = staticLayerCanvas.getContext('2d');
+      if (cacheCtx) {
+        cacheCtx.setTransform(1, 0, 0, 1, 0, 0);
+        cacheCtx.clearRect(0, 0, staticLayerCanvas.width, staticLayerCanvas.height);
+        cacheCtx.drawImage(canvas, 0, 0);
+      }
+      staticLayerDirty = false;
+    };
+
+    const drawBackdrop = (tickNow: number) => {
+      ensureStaticBackdropCache();
+      if (staticLayerCanvas) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(staticLayerCanvas, 0, 0);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+
+      const horizonY = Math.round(height * 0.34);
+      const floorH = height - horizonY;
+      const enemyStageX = width * 0.72;
+      const footY = Math.round(horizonY + floorH * 0.56);
+
+      // Boss / Raid Anti-Aliased Ritual Sigil on Enemy Side (lightweight animated overlay)
       if (isBoss || isRaid || realmSpec) {
         const pulse = prefersReducedMotion ? 0.42 : 0.28 + 0.18 * Math.sin(tickNow * 0.004);
         const sigilCol = realmSpec
@@ -1714,25 +1786,11 @@ function useBiomeCanvasBackground(
         ctx.restore();
       }
 
-      // Soft Foreground Corner Framing Props (Low-Contrast HD Flora/Boulders so combat foreground pops cleanly)
-      if (!isHellThemed && !isPort) {
-        const edgeFlora: HdEnvPropKey = isCold
-          ? 'prop_boulder_snow'
-          : isArid
-            ? 'prop_cactus'
-            : isCherry || biome === 'uk' || biome === 'europe'
-              ? 'prop_wildflowers'
-              : 'prop_reeds_marsh';
-        const propSz = Math.round(Math.max(44, Math.min(72, height * 0.11)));
-        drawEnvProp(edgeFlora, 8, height - propSz * 0.85, propSz, propSz, 0.42);
-        drawEnvProp(edgeFlora, width - propSz - 8, height - propSz * 0.85, propSz, propSz, 0.42);
-      }
-
       // 5. Smooth Ambient Weather & Biome Particles
       particles.forEach((p) => {
         if (!prefersReducedMotion) {
-          p.rx += p.vx / Math.max(320, width);
-          p.ry += p.vy / Math.max(240, height);
+          p.rx += (p.vx * 2.2) / Math.max(320, width);
+          p.ry += (p.vy * 2.2) / Math.max(240, height);
           if (p.ry > 1) {
             p.ry = 0;
             p.rx = (p.rx + 0.13) % 1;
@@ -1759,6 +1817,7 @@ function useBiomeCanvasBackground(
 
     const startMs = performance.now();
     const unsubEnv = subscribeHdEnvLoad(() => {
+      staticLayerDirty = true;
       if (prefersReducedMotion) {
         drawBackdrop(0);
       }
@@ -1766,8 +1825,16 @@ function useBiomeCanvasBackground(
     if (prefersReducedMotion) {
       drawBackdrop(0);
     } else {
+      // Cap ambient backdrop redraws to ~24 FPS (42ms) while combat animations stay silky 60fps
+      let lastDrawMs = 0;
+      const BACKDROP_FRAME_MS = optVfxQuality === 'minimal' ? 84 : 42;
       const render = (now: number) => {
-        drawBackdrop(now - startMs);
+        if (typeof document === 'undefined' || !document.hidden) {
+          if (lastDrawMs === 0 || now - lastDrawMs >= BACKDROP_FRAME_MS) {
+            lastDrawMs = now;
+            drawBackdrop(now - startMs);
+          }
+        }
         animationFrameId = requestAnimationFrame(render);
       };
       animationFrameId = requestAnimationFrame(render);
@@ -1812,13 +1879,17 @@ function TrainingCombatTargetSprite({
     const sprite = getTrainingTargetSpriteCanvas(encounterType);
     const w = canvas.width;
     const h = canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = false;
     if (!sprite) return;
     const drawSize = encounterType === 'raid' ? Math.round(w * 0.94) : encounterType === 'boss' ? Math.round(w * 0.88) : Math.round(w * 0.82);
     const dx = Math.round((w - drawSize) / 2);
     const dy = Math.round(h - drawSize - 6);
+    // Training targets stand on the right enemy side; mirror natively on the 2D canvas so they always face LEFT toward the hero
+    ctx.setTransform(-1, 0, 0, 1, w, 0);
     ctx.drawImage(sprite, dx, dy, drawSize, drawSize);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }, [encounterType, spriteVersion]);
 
   return (
@@ -1835,7 +1906,7 @@ function TrainingCombatTargetSprite({
         width={224}
         height={224}
         style={{ width: size, height: size, imageRendering: 'pixelated' }}
-        className="relative z-10 pixelated select-none -scale-x-100"
+        className="relative z-10 pixelated select-none"
         aria-label={`${TRAINING_ENCOUNTER_PROFILES[encounterType].targetName} 64-bit combat sprite`}
       />
     </div>
@@ -3146,6 +3217,8 @@ export function CombatArena({
     () => initialWardenSpawn.companions
   );
   const [summonVolleyActive, setSummonVolleyActive] = useState(false);
+  const [activeSummonTurnUid, setActiveSummonTurnUid] = useState<string | null>(null);
+  const [showUltWarningTip, setShowUltWarningTip] = useState(false);
   const [petVolleyActive, setPetVolleyActive] = useState(false);
   const [petEntryActive, setPetEntryActive] = useState<boolean>(() =>
     Boolean(equippedPet && !perfSettings.reduceAnimations)
@@ -3732,16 +3805,22 @@ export function CombatArena({
     }
   }, [perfSettings.reduceCameraShake]);
 
+  const lastCameraShakeAtRef = useRef<number>(0);
+  const canPlayCameraShake = (minIntervalMs = 460): boolean => {
+    const now = Date.now();
+    if (now - lastCameraShakeAtRef.current < minIntervalMs) return false;
+    lastCameraShakeAtRef.current = now;
+    return true;
+  };
+
   const triggerSynergyRecoil = () => {
     if (perfSettings.reduceCameraShake) return;
+    if (!canPlayCameraShake(420)) return;
     if (arenaRecoilTimerRef.current) window.clearTimeout(arenaRecoilTimerRef.current);
-    setArenaRecoil(false);
-    window.requestAnimationFrame(() => {
-      setArenaRecoil(true);
-    });
+    setArenaRecoil(true);
     arenaRecoilTimerRef.current = window.setTimeout(() => {
       setArenaRecoil(false);
-    }, 360);
+    }, 220);
   };
 
   const triggerCritScreenShake = (
@@ -3760,30 +3839,26 @@ export function CombatArena({
       dmg >= Math.max(55, Math.round(heroOffense * 2.2)) ||
       dmg >= Math.max(60, Math.round(enemyTemplate.hp * 0.16));
 
-    if (critShakeTimerRef.current) window.clearTimeout(critShakeTimerRef.current);
-    setCritScreenShake(null);
-    window.requestAnimationFrame(() => {
+    if (canPlayCameraShake(480)) {
+      if (critShakeTimerRef.current) window.clearTimeout(critShakeTimerRef.current);
       setCritScreenShake(isMassive ? 'massive' : 'heavy');
-    });
-    critShakeTimerRef.current = window.setTimeout(
-      () => {
-        setCritScreenShake(null);
-      },
-      isMassive ? 600 : 460
-    );
+      critShakeTimerRef.current = window.setTimeout(
+        () => {
+          setCritScreenShake(null);
+        },
+        isMassive ? 270 : 220
+      );
+    }
 
     if (critFlashTimerRef.current) window.clearTimeout(critFlashTimerRef.current);
-    setCritImpactFlash(null);
-    window.requestAnimationFrame(() => {
-      setCritImpactFlash({
-        key: Date.now() + Math.random(),
-        color: accentHex,
-        massive: isMassive,
-      });
+    setCritImpactFlash({
+      key: Date.now() + Math.random(),
+      color: accentHex,
+      massive: isMassive,
     });
     critFlashTimerRef.current = window.setTimeout(() => {
       setCritImpactFlash(null);
-    }, 380);
+    }, 340);
 
     triggerSynergyRumble(isMassive ? 'critical' : 'high');
   };
@@ -3800,41 +3875,34 @@ export function CombatArena({
       isCritical ||
       dmg >= Math.max(40, Math.round(enemyTemplate.hp * 0.22));
     if (synergyFlashTimerRef.current) window.clearTimeout(synergyFlashTimerRef.current);
-    setSynergyImpactFlash(null);
-    window.requestAnimationFrame(() => {
-      setSynergyImpactFlash({
-        key: Date.now() + Math.random(),
-        color: accentHex,
-        heavy: isVeryHigh,
-      });
+    setSynergyImpactFlash({
+      key: Date.now() + Math.random(),
+      color: accentHex,
+      heavy: isVeryHigh,
     });
     synergyFlashTimerRef.current = window.setTimeout(() => {
       setSynergyImpactFlash(null);
-    }, 310);
+    }, 280);
 
     triggerSynergyRumble(isVeryHigh ? 'critical' : 'high');
   };
 
   const triggerBloodlustQuake = (withFlash = false) => {
     if (perfSettings.reduceCameraShake) return;
-    if (bloodlustQuakeTimerRef.current) window.clearTimeout(bloodlustQuakeTimerRef.current);
-    setBloodlustQuake(false);
-    window.requestAnimationFrame(() => {
+    if (canPlayCameraShake(520)) {
+      if (bloodlustQuakeTimerRef.current) window.clearTimeout(bloodlustQuakeTimerRef.current);
       setBloodlustQuake(true);
-    });
-    bloodlustQuakeTimerRef.current = window.setTimeout(() => {
-      setBloodlustQuake(false);
-    }, 900);
+      bloodlustQuakeTimerRef.current = window.setTimeout(() => {
+        setBloodlustQuake(false);
+      }, 300);
+    }
 
     if (withFlash) {
       if (bloodlustFlashTimerRef.current) window.clearTimeout(bloodlustFlashTimerRef.current);
-      setBloodlustSurgeFlash(false);
-      window.requestAnimationFrame(() => {
-        setBloodlustSurgeFlash(true);
-      });
+      setBloodlustSurgeFlash(true);
       bloodlustFlashTimerRef.current = window.setTimeout(() => {
         setBloodlustSurgeFlash(false);
-      }, 800);
+      }, 650);
     }
   };
 
@@ -4023,6 +4091,7 @@ export function CombatArena({
     color: string,
     tag: string
   ) => {
+    combatAudio.playSummonCue('intercept');
     const prevTimer = summonInterceptTimersRef.current[uid];
     if (prevTimer) window.clearTimeout(prevTimer);
     setSummonIntercepts((prev) => {
@@ -4247,7 +4316,7 @@ export function CombatArena({
     color: string,
     options?: {
       kind?: FloatingPopup['kind'];
-      statusIds?: StatusEffectId[];
+      statusIds?: UnifiedStatusSymbolId[];
     }
   ) => {
     const id = Date.now() + Math.random();
@@ -4958,6 +5027,71 @@ export function CombatArena({
     badgeText: string;
     tooltip: string;
     statusIcon?: UnifiedStatusSymbolId;
+    turnsLeft?: number;
+    stacks?: number;
+  };
+
+  const toStatusBadgeItems = (
+    statuses: ActiveStatusEffect[],
+    debuffs: CombatModifierDisplayBadge[],
+    buffs: CombatModifierDisplayBadge[]
+  ): StatusBadgeItem[] => {
+    const out: StatusBadgeItem[] = [];
+    for (const st of statuses) {
+      const meta = STATUS_EFFECT_CATALOG[st.id];
+      const sourceName = meta.sourceTypeLabel ? `${meta.label} (${meta.sourceTypeLabel})` : meta.label;
+      const domainLabel =
+        meta.taxonomyCategory === 'magic_spell' ? 'Magic Spell Status' : 'Physical Skill Status';
+      out.push({
+        id: `st_${st.id}`,
+        kind: 'status',
+        label: sourceName,
+        accentHex: meta.colorHex,
+        statusIcon: st.id,
+        stacks: st.stacks ?? 1,
+        durationLabel: st.turnsLeft >= 90 ? '∞' : `${st.turnsLeft}T`,
+        isExpiringSoon: st.turnsLeft === 1,
+        isPermanent: st.turnsLeft >= 90,
+        categoryLabel: domainLabel,
+        scalingLabel: meta.scalingStatLabel,
+        description: meta.shortRule,
+      });
+    }
+    for (const d of debuffs) {
+      out.push({
+        id: d.id,
+        kind: 'debuff',
+        label: d.badgeText.split('·')[0].trim() || d.symbolText,
+        shortLabel: d.symbolText,
+        accentHex: '#FB7185',
+        statusIcon: d.statusIcon,
+        modifierDirection: 'down',
+        stacks: d.stacks,
+        durationLabel: d.isPermanent ? '∞' : typeof d.turnsLeft === 'number' ? `${d.turnsLeft}T` : undefined,
+        isExpiringSoon: d.turnsLeft === 1,
+        isPermanent: d.isPermanent,
+        categoryLabel: d.isPermanent ? 'Persistent Debuff' : 'Temporary Debuff',
+        description: d.tooltip,
+      });
+    }
+    for (const b of buffs) {
+      out.push({
+        id: b.id,
+        kind: 'buff',
+        label: b.badgeText.split('·')[0].trim() || b.symbolText,
+        shortLabel: b.symbolText,
+        accentHex: b.isPermanent ? '#FBBF24' : '#34D399',
+        statusIcon: b.statusIcon,
+        modifierDirection: 'up',
+        stacks: b.stacks,
+        durationLabel: b.isPermanent ? '∞' : typeof b.turnsLeft === 'number' ? `${b.turnsLeft}T` : undefined,
+        isExpiringSoon: b.turnsLeft === 1,
+        isPermanent: b.isPermanent,
+        categoryLabel: b.isPermanent ? 'Passive / Aura Buff' : 'Active Combat Buff',
+        description: b.tooltip,
+      });
+    }
+    return out;
   };
 
   const heroBuffDebuffView = useMemo(() => {
@@ -4992,6 +5126,7 @@ export function CombatArena({
         symbolText: statSym[mod.stat],
         badgeText: `${statShort[mod.stat]} ${tierDef.label} (${sign}${tierDef.pct}%) · ${dur}`,
         tooltip: `${mod.label}: ${statShort[mod.stat]} ${tierDef.label} (${sign}${tierDef.pct}%, ${mod.direction === 'up' ? `×${tierDef.multiplier.toFixed(2)}` : `-${tierDef.pct}%`}) — ${isPerm ? 'Permanent this battle' : `${mod.turnsLeft} turn(s) left`}`,
+        turnsLeft: isPerm ? undefined : mod.turnsLeft,
       };
       if (entry.polarity === 'buff') buffs.push(entry);
       else debuffs.push(entry);
@@ -5474,6 +5609,7 @@ export function CombatArena({
         symbolText: statSym[mod.stat],
         badgeText: `${statShort[mod.stat]} ${tierDef.label} (${sign}${tierDef.pct}%) · ${dur}`,
         tooltip: `${mod.label}: ${statShort[mod.stat]} ${tierDef.label} (${mod.direction === 'down' ? `×${tierDef.multiplier.toFixed(2)} DMG taken` : `+${tierDef.pct}%`}) — ${isPerm ? 'Permanent this battle' : `${mod.turnsLeft} turn(s) left`}`,
+        turnsLeft: isPerm ? undefined : mod.turnsLeft,
       };
       if (entry.polarity === 'buff') buffs.push(entry);
       else debuffs.push(entry);
@@ -5529,6 +5665,7 @@ export function CombatArena({
         polarity: 'buff',
         isPermanent: true,
         symbolText: 'ENR',
+        stacks: activeBossEnrageStacks,
         badgeText:
           enragePct !== null
             ? `ENRAGE ${enragePct}%${enragePct >= 100 ? ' · ONE-SHOT' : ` (+${enrageBonusPct}% DMG · +${enrageDebuffRes}% RES)`}`
@@ -6070,7 +6207,10 @@ export function CombatArena({
       );
       const nextW = clampHeroWardForCap(curWard + regenAmt, curWard);
       if (nextW > curWard) {
-        spawnPopup('hero', `+${nextW - curWard} WARD`, '#60A5FA');
+        spawnPopup('hero', `+${nextW - curWard} WARD`, '#38BDF8', {
+          kind: 'ward',
+          statusIds: ['ward_barrier'],
+        });
       }
       curWard = nextW;
       heroWardRef.current = nextW;
@@ -6098,9 +6238,13 @@ export function CombatArena({
       const nextSetHp = Math.min(effectiveHeroMaxHp, rawNextSetHp);
       const overhealOak = Math.max(0, rawNextSetHp - effectiveHeroMaxHp);
       if (nextSetHp > heroHpRef.current) {
+        const oakHealed = nextSetHp - heroHpRef.current;
         heroHpRef.current = nextSetHp;
         setHeroHp(nextSetHp);
-        spawnPopup('hero', `+${nextSetHp - heroHpRef.current || setHeal} OAK MEND`, '#34D399');
+        spawnPopup('hero', `+${oakHealed} REGEN`, '#22C55E', {
+          kind: 'heal',
+          statusIds: ['regen'],
+        });
       }
       if (!isWardForbidden && maxHeroWard > 0 && ascensionId === 'blood_mage_crimson_lord' && overhealOak > 0) {
         const nextBloodWard = clampHeroWardForCap(curWard + overhealOak, curWard);
@@ -6109,7 +6253,10 @@ export function CombatArena({
           curWard = nextBloodWard;
           heroWardRef.current = nextBloodWard;
           setHeroWard(nextBloodWard);
-          spawnPopup('hero', `+${gainedOakWard} BLOOD-WARD`, '#FB7185');
+          spawnPopup('hero', `+${gainedOakWard} BLOOD-WARD`, '#FB7185', {
+            kind: 'ward',
+            statusIds: ['ward_barrier'],
+          });
         }
       }
     }
@@ -6142,8 +6289,18 @@ export function CombatArena({
       soundFx.playMeditateChime();
       triggerHeroAnim('guard', '#2DD4BF', 460);
       spawnCastFx('hero', 'heal', 'astral', '#2DD4BF');
-      if (nextMedHp > curHp) spawnPopup('hero', `+${nextMedHp - curHp} HP`, '#22C55E');
-      if (nextMedWard > curWard) spawnPopup('hero', `+${nextMedWard - curWard} WARD`, '#22D3EE');
+      if (nextMedHp > curHp) {
+        spawnPopup('hero', `+${nextMedHp - curHp} REGEN`, '#22C55E', {
+          kind: 'heal',
+          statusIds: ['regen'],
+        });
+      }
+      if (nextMedWard > curWard) {
+        spawnPopup('hero', `+${nextMedWard - curWard} WARD`, '#38BDF8', {
+          kind: 'ward',
+          statusIds: ['ward_barrier'],
+        });
+      }
       if (nextMedRes > curRes) {
         spawnPopup('hero', `+${nextMedRes - curRes} ${getActiveResourceUnitLabel(hero.archetype)}`, '#38BDF8');
       }
@@ -6807,6 +6964,7 @@ export function CombatArena({
         worldTreeHeal: 0,
       };
     }
+    combatAudio.playSummonCue('conjure', spec.element);
     const next = [...currentSummons];
     const count = spec.spawnCount ?? 1;
     const lineageSummonMult = 1 + lineageProf.summonStrengthBonusPct / 100;
@@ -7076,7 +7234,7 @@ export function CombatArena({
         tamedPet: preRolledWildPet,
       });
       if (preRolledWildPet) {
-        soundFx.playObelisk();
+        combatAudio.playPetCue('tame', preRolledWildPet.element);
         effectiveDelayMs = Math.max(delayMs, 1180);
       } else {
         effectiveDelayMs = Math.max(delayMs, 780);
@@ -7239,6 +7397,13 @@ export function CombatArena({
   } => {
     let nextHp = startingHeroHp;
     const dotBreakdown: string[] = [];
+    const heroDotTickItems: {
+      id: StatusEffectId;
+      dmg: number;
+      label: string;
+      color: string;
+      stacks: number;
+    }[] = [];
     let totalDot = 0;
     let heroBleedAbsorbTotal = 0;
     const activeWardAbsorb =
@@ -7304,23 +7469,37 @@ export function CombatArena({
           }
           if (dmg > 0) {
             totalDot += dmg;
+            const meta = STATUS_EFFECT_CATALOG[st.id];
             dotBreakdown.push(
-              `${STATUS_EFFECT_CATALOG[st.id].label} -${dmg}${dotMod.note ? ` [${dotMod.note}]` : ''}`
+              `${meta.label} -${dmg}${dotMod.note ? ` [${dotMod.note}]` : ''}`
             );
+            heroDotTickItems.push({
+              id: st.id,
+              dmg,
+              label: meta.label,
+              color: meta.colorHex,
+              stacks: st.stacks ?? 1,
+            });
           }
         }
       }
     }
 
     if (totalDot > 0) {
-      const firstDot = currentHeroStatusList.find((st) => STATUS_EFFECT_CATALOG[st.id].isDot);
-      const dotColor = firstDot ? STATUS_EFFECT_CATALOG[firstDot.id].colorHex : '#F59E0B';
+      const firstDot = heroDotTickItems[0];
+      const dotColor = firstDot ? firstDot.color : '#F97316';
       nextHp = Math.max(0, nextHp - totalDot);
       setHeroHp(nextHp);
-      spawnPopup('hero', `-${totalDot} DoT`, dotColor);
+      for (const item of heroDotTickItems) {
+        const stackTag = item.stacks > 1 ? ` ×${item.stacks}` : '';
+        spawnPopup('hero', `${item.label}${stackTag} -${item.dmg}`, item.color, {
+          kind: 'status',
+          statusIds: [item.id],
+        });
+      }
       if (firstDot) {
         const dotAudioProfile =
-          firstDot.id === 'bleeding'
+          firstDot.id === 'bleeding' || firstDot.id === 'maimed'
             ? 'bleed'
             : firstDot.id === 'burning'
               ? 'fire'
@@ -7659,7 +7838,13 @@ export function CombatArena({
     function runExistingDotPhase() {
       let dotDamage = 0;
       const dotParts: string[] = [];
-      const dotTickItems: { id: StatusEffectId; dmg: number; label: string; color: string }[] = [];
+      const dotTickItems: {
+        id: StatusEffectId;
+        dmg: number;
+        label: string;
+        color: string;
+        stacks: number;
+      }[] = [];
       const enemyStatusIds = runningEnemyStatuses.map((s) => s.id);
       for (const st of runningEnemyStatuses) {
         if (STATUS_EFFECT_CATALOG[st.id].isDot && priorEnemyStatusIds.has(st.id)) {
@@ -7718,6 +7903,7 @@ export function CombatArena({
               dmg: tick,
               label: STATUS_EFFECT_CATALOG[st.id].label,
               color: STATUS_EFFECT_CATALOG[st.id].colorHex,
+              stacks: st.stacks ?? 1,
             });
           }
         }
@@ -7753,12 +7939,12 @@ export function CombatArena({
         const firstDot = runningEnemyStatuses.find(
           (st) => STATUS_EFFECT_CATALOG[st.id].isDot && priorEnemyStatusIds.has(st.id)
         );
-        const dotColor = firstDot ? STATUS_EFFECT_CATALOG[firstDot.id].colorHex : '#F59E0B';
+        const dotColor = firstDot ? STATUS_EFFECT_CATALOG[firstDot.id].colorHex : '#F97316';
         setEnemyHp(runningEnemyHp);
         setDamageDealt((d) => d + dotDamage);
         if (firstDot) {
           const enemyDotAudioProfile =
-            firstDot.id === 'bleeding'
+            firstDot.id === 'bleeding' || firstDot.id === 'maimed'
               ? 'bleed'
               : firstDot.id === 'burning'
                 ? 'fire'
@@ -7776,7 +7962,7 @@ export function CombatArena({
           dotColor,
           undefined,
           dotTickItems.map((item) => ({
-            text: `${item.label} -${item.dmg}`,
+            text: `${item.label}${item.stacks > 1 ? ` ×${item.stacks}` : ''} -${item.dmg}`,
             color: item.color,
             popupKind: 'status' as const,
             statusIds: [item.id],
@@ -8060,17 +8246,25 @@ export function CombatArena({
         if (petReaction) {
           setSynergiesTriggered((c) => c + 1);
           soundFx.playSynergy();
+          combatAudio.playPetCue('attack', equippedPet.element);
           spawnCombatFx('enemy', 'synergy', petReaction.accentHex, equippedPet.element, {
             text: `${equippedPetName.toUpperCase()} ${petReaction.name.toUpperCase()} -${petDmg}`,
             color: petReaction.accentHex,
             popupKind: 'synergy',
           });
         } else if (petDmg > 0) {
+          combatAudio.playPetCue('attack', equippedPet.element);
           spawnCombatFx('enemy', 'magic', petElVis.accentHex, equippedPet.element, {
             text: `${equippedPetName.toUpperCase()} -${petDmg}${petIsCrit ? ' CRIT!' : ''}`,
             color: petElVis.accentHex,
             popupKind: petIsCrit ? 'crit' : 'damage',
           });
+        } else if (petValues.healPerTurnAmount > 0 && !astralBonuses.hasHemorrhagicPact) {
+          combatAudio.playPetCue('heal', equippedPet.element);
+        } else if (petValues.enemyDebuff) {
+          combatAudio.playPetCue('debuff', equippedPet.element);
+        } else if (petValues.tempBuff || petValues.wardPerTurnAmount > 0) {
+          combatAudio.playPetCue('buff', equippedPet.element);
         }
         if (petAppliedStatus) {
           const petStColor = STATUS_EFFECT_CATALOG[petAppliedStatus].colorHex;
@@ -8105,56 +8299,52 @@ export function CombatArena({
       scheduleNextAfterPet();
     }
 
-    // 4. Autonomous Summon Companion Battlefield Volley (runs after Pet damage, before Enemy turn)
+    // 4. Individual Autonomous Summon Turns (each active summon takes its own distinct turn sequentially before Enemy turn)
     function runSummonPhase() {
       if (runningSummons.length <= 0 || runningEnemyHp <= 0) {
+        setActiveSummonTurnUid(null);
+        setSummonVolleyActive(false);
         runEnemyPhase();
         return;
       }
-      setTurnActor('summons');
-      if (summonVolleyTimerRef.current) window.clearTimeout(summonVolleyTimerRef.current);
-      setSummonVolleyActive(true);
-      const leadSummonEl = runningSummons[0].element;
-      const leadSummonCol = ELEMENT_VISUALS[leadSummonEl].accentHex;
-      vfxCanvasRef.current?.emitUnitAction({
-        actor: 'heroSummon',
-        kind: 'physical-attack',
-        color: leadSummonCol,
-      });
-      if (leadSummonEl !== 'physical' && perfSettings.vfxQuality !== 'minimal') {
-        vfxCanvasRef.current?.emitProjectile({
-          direction: 'to-enemy',
-          element: leadSummonEl,
-          color: leadSummonCol,
-          fromSlot: 'heroSummon',
-        });
-      }
-      summonVolleyTimerRef.current = window.setTimeout(() => {
-        setSummonVolleyActive(false);
-      }, 420);
 
-      let totalVolleyDmg = 0;
-      let totalVolleyHeal = 0;
-      let totalVolleyWardGain = 0;
-      let totalVolleyComboGain = 0;
-      let volleyHadCrit = false;
-      let highestCritVolleyDmg = 0;
-      let triggeredVolleyReaction: SynergyReaction | null = null;
-      const appliedVolleyStatuses: StatusEffectId[] = [];
-      const hitSummaries: string[] = [];
       let nextHeroModsAfterVolley = [...currentHeroStatMods];
       let hasEcholocationCritUp = nextHeroModsAfterVolley.some(
         (m) => m.id === 'temp_crit_up' && m.turnsLeft > 0
       );
       let echolocationPopupShown = false;
+      let totalNecroSiphonUsedThisRound = 0;
       const passivePackCritBonus = runningSummons.reduce(
         (acc, s) => acc + (s.summonCritBonusPct ?? 0),
         0
       );
       const baseSummonStat = Math.max(turnHeroStats.atk, turnHeroStats.mag);
       const ghostBuffScale = 1;
+      const perSummonBeatMs = perfSettings.reduceAnimations ? 260 : 520;
 
-      for (const comp of runningSummons) {
+      const runSingleSummonTurn = (summonIdx: number) => {
+        if (summonIdx >= runningSummons.length || runningEnemyHp <= 0) {
+          setActiveSummonTurnUid(null);
+          setSummonVolleyActive(false);
+          activeSummonsRef.current = runningSummons;
+          setActiveSummons(runningSummons);
+          if (runningEnemyHp <= 0) {
+            scheduleVictoryAfterAnimation(
+              `${enemyTemplate.name} felled by ${hero.name}'s companion in ${turnNumber} turn${turnNumber === 1 ? '' : 's'}!`,
+              Math.max(killDelayMs, 1100)
+            );
+            return;
+          }
+          scheduleTurnStep(runEnemyPhase, Math.min(TURN_PACE_AFTER_SUMMON_MS, perfSettings.reduceAnimations ? 360 : 620));
+          return;
+        }
+
+        const comp = runningSummons[summonIdx];
+        setTurnActor('summons');
+        setActiveSummonTurnUid(comp.uid);
+        if (summonVolleyTimerRef.current) window.clearTimeout(summonVolleyTimerRef.current);
+        setSummonVolleyActive(true);
+
         const runningIds = runningEnemyStatuses.map((s) => s.id);
         let chosenAi: SummonAiSkillSpec | undefined;
         if (comp.aiToolkit && comp.aiToolkit.length > 0) {
@@ -8193,6 +8383,26 @@ export function CombatArena({
 
         const aiMult = chosenAi?.powerMult ?? 1.0;
         const strikeElement = chosenAi?.elementOverride ?? comp.element;
+        const strikeColor = ELEMENT_VISUALS[strikeElement].accentHex;
+
+        combatAudio.playSummonCue('attack', strikeElement);
+        vfxCanvasRef.current?.emitUnitAction({
+          actor: 'heroSummon',
+          kind: aiMult > 0 ? 'physical-attack' : 'cast',
+          color: strikeColor,
+        });
+        if (aiMult > 0 && strikeElement !== 'physical' && perfSettings.vfxQuality !== 'minimal') {
+          vfxCanvasRef.current?.emitProjectile({
+            direction: 'to-enemy',
+            element: strikeElement,
+            color: strikeColor,
+            fromSlot: 'heroSummon',
+          });
+        }
+        summonVolleyTimerRef.current = window.setTimeout(() => {
+          setSummonVolleyActive(false);
+        }, Math.min(340, perSummonBeatMs - 60));
+
         const defMit = enemyDefShred ? turnEnemyStats.def * 0.1 : turnEnemyStats.def * 0.16;
         const summonGearMult =
           (1 +
@@ -8224,6 +8434,11 @@ export function CombatArena({
               )
             : 0;
         const extraNotes: string[] = [];
+        const appliedStatusesThisTurn: StatusEffectId[] = [];
+        let healThisTurn = 0;
+        let wardGainThisTurn = 0;
+        let comboGainThisTurn = 0;
+
         if (cDmg > 0) {
           const statusElMod = computeStatusElementDamageModifier(runningIds, strikeElement);
           cDmg = Math.max(1, Math.round(cDmg * statusElMod.multiplier));
@@ -8264,7 +8479,6 @@ export function CombatArena({
               (s) => s.id !== compReaction.requiredStatus
             );
           }
-          triggeredVolleyReaction = compReaction;
         }
 
         const compBloodMult =
@@ -8311,7 +8525,7 @@ export function CombatArena({
         }
 
         if (chosenAi?.grantComboStacks && chosenAi.grantComboStacks > 0) {
-          totalVolleyComboGain += chosenAi.grantComboStacks;
+          comboGainThisTurn += chosenAi.grantComboStacks;
           extraNotes.push(`+${chosenAi.grantComboStacks} Combo`);
         }
 
@@ -8331,8 +8545,6 @@ export function CombatArena({
         const compIsCrit = cDmg > 0 && Math.random() * 100 < effectiveSummonCritChance;
         if (compIsCrit) {
           cDmg = Math.round(cDmg * 1.65);
-          volleyHadCrit = true;
-          highestCritVolleyDmg = Math.max(highestCritVolleyDmg, cDmg);
         }
         const compExtraSpeedChance = Math.min(
           1,
@@ -8345,7 +8557,7 @@ export function CombatArena({
         }
 
         if (chosenAi?.syphonTargetHpPct && chosenAi.syphonTargetHpPct > 0) {
-          const remainingForSyphon = Math.max(0, runningEnemyHp - totalVolleyDmg);
+          const remainingForSyphon = Math.max(0, runningEnemyHp);
           const rawSyphon = Math.max(10, Math.round(remainingForSyphon * chosenAi.syphonTargetHpPct));
           const cappedSyphon = isRaidEncounter
             ? Math.min(rawSyphon, Math.max(20, Math.round(hero.maxHp * 1.25)))
@@ -8353,7 +8565,7 @@ export function CombatArena({
           const syphonDrainDmg = Math.max(8, Math.round(cappedSyphon * compBloodMult));
           cDmg += syphonDrainDmg;
           if (!astralBonuses.hasHemorrhagicPact) {
-            totalVolleyHeal += syphonDrainDmg;
+            healThisTurn += syphonDrainDmg;
             runningHeroHpForTurn = Math.min(effectiveHeroMaxHp, runningHeroHpForTurn + syphonDrainDmg);
             extraNotes.push(`Syphon +${syphonDrainDmg}HP`);
           }
@@ -8364,13 +8576,14 @@ export function CombatArena({
             ? Math.max(0.25, 1 - computeBossHealWardSuppressionPct(turnNumberRef.current) / 100)
             : 1;
           const maxVolleySiphonCap = Math.max(8, Math.round(effectiveHeroMaxHp * 0.1 * bossSuppMult));
-          const remainingCap = Math.max(0, maxVolleySiphonCap - totalVolleyHeal);
+          const remainingCap = Math.max(0, maxVolleySiphonCap - totalNecroSiphonUsedThisRound);
           const necroSiphonHp = Math.min(
             remainingCap,
             Math.max(2, Math.round(effectiveHeroMaxHp * 0.02 * bossSuppMult))
           );
           if (necroSiphonHp > 0) {
-            totalVolleyHeal += necroSiphonHp;
+            totalNecroSiphonUsedThisRound += necroSiphonHp;
+            healThisTurn += necroSiphonHp;
             runningHeroHpForTurn = Math.min(effectiveHeroMaxHp, runningHeroHpForTurn + necroSiphonHp);
             extraNotes.push(`Sovereign Siphon +${necroSiphonHp}HP`);
           }
@@ -8381,7 +8594,7 @@ export function CombatArena({
             6,
             Math.round(effectiveHeroMaxHp * chosenAi.healHeroPct * compBloodMult * (comp.specId.startsWith('ghost_') ? ghostBuffScale : 1))
           );
-          totalVolleyHeal += hAmt;
+          healThisTurn += hAmt;
           runningHeroHpForTurn = Math.min(effectiveHeroMaxHp, runningHeroHpForTurn + hAmt);
           extraNotes.push(`+${hAmt}HP`);
         }
@@ -8390,7 +8603,7 @@ export function CombatArena({
             4,
             Math.round(maxHeroWard * chosenAi.wardGainPct * compBloodMult * (comp.specId.startsWith('ghost_') ? ghostBuffScale : 1))
           );
-          totalVolleyWardGain += wAmt;
+          wardGainThisTurn += wAmt;
           runningWardForTurn = clampHeroWardForCap(runningWardForTurn + wAmt, runningWardForTurn);
           extraNotes.push(`+${wAmt}W`);
         }
@@ -8398,9 +8611,7 @@ export function CombatArena({
           const nextCompStatuses = applyEnemyStatus(runningEnemyStatuses, chosenAi.bonusStatus);
           if (nextCompStatuses !== runningEnemyStatuses) {
             runningEnemyStatuses = nextCompStatuses;
-            if (!appliedVolleyStatuses.includes(chosenAi.bonusStatus)) {
-              appliedVolleyStatuses.push(chosenAi.bonusStatus);
-            }
+            appliedStatusesThisTurn.push(chosenAi.bonusStatus);
             extraNotes.push(`+${STATUS_EFFECT_CATALOG[chosenAi.bonusStatus].label}`);
           }
         } else if (
@@ -8413,140 +8624,150 @@ export function CombatArena({
           const nextCompStatuses = applyEnemyStatus(runningEnemyStatuses, comp.statusOnHit.id);
           if (nextCompStatuses !== runningEnemyStatuses) {
             runningEnemyStatuses = nextCompStatuses;
-            if (!appliedVolleyStatuses.includes(comp.statusOnHit.id)) {
-              appliedVolleyStatuses.push(comp.statusOnHit.id);
-            }
+            appliedStatusesThisTurn.push(comp.statusOnHit.id);
             extraNotes.push(`+${STATUS_EFFECT_CATALOG[comp.statusOnHit.id].label}`);
           }
         }
 
-        totalVolleyDmg += cDmg;
-        const skillTag = chosenAi ? ` [${chosenAi.name}]` : '';
-        hitSummaries.push(
-          `${comp.name}${skillTag}${cDmg > 0 ? ` -${cDmg}${compIsCrit ? ' CRIT!' : ''}` : ''}${extraNotes.length ? ` ${extraNotes.join(' ')}` : ''}`
-        );
-      }
-
-      if (totalVolleyHeal > 0) {
-        setHeroHp(runningHeroHpForTurn);
-        spawnPopup('hero', `+${totalVolleyHeal} SYPHON HEAL`, '#10B981');
-      }
-      if (totalVolleyWardGain > 0) {
-        heroWardRef.current = runningWardForTurn;
-        setHeroWard(runningWardForTurn);
-      }
-      if (totalVolleyComboGain > 0) {
-        setShadowComboStacks((prev) => Math.min(5, prev + totalVolleyComboGain));
-        spawnPopup('hero', `+${totalVolleyComboGain} SHADOW COMBO`, '#A78BFA');
-      }
-
-      const volleyResult = applyIncomingDamageToEnemy(totalVolleyDmg, runningEnemyHp);
-      runningEnemyHp = volleyResult.nextEnemyHp;
-      setEnemyHp(runningEnemyHp);
-      setEnemyStatusList(runningEnemyStatuses);
-      setDamageDealt((d) => d + totalVolleyDmg);
-      if (hasSummonLeech && totalVolleyDmg > 0) {
-        const packLeech = Math.max(3, Math.round(totalVolleyDmg * 0.12));
-        const packLeechRes = applyHeroHealWithCrimson(
-          runningHeroHpForTurn,
-          packLeech,
-          runningWardForTurn
-        );
-        runningHeroHpForTurn = packLeechRes.nextHp;
-        runningWardForTurn = packLeechRes.nextWard;
-        setHeroHp(runningHeroHpForTurn);
-        if (packLeechRes.overheal > 0) {
+        if (healThisTurn > 0) {
+          setHeroHp(runningHeroHpForTurn);
+          spawnPopup('hero', `${comp.name} +${healThisTurn} HP`, '#10B981');
+        }
+        if (wardGainThisTurn > 0) {
           heroWardRef.current = runningWardForTurn;
           setHeroWard(runningWardForTurn);
+          spawnPopup('hero', `${comp.name} +${wardGainThisTurn} WARD`, '#38BDF8');
         }
-        spawnPopup('hero', `+${packLeech} PACK LEECH`, '#2DD4BF');
-      }
+        if (comboGainThisTurn > 0) {
+          setShadowComboStacks((prev) => Math.min(5, prev + comboGainThisTurn));
+          spawnPopup('hero', `+${comboGainThisTurn} SHADOW COMBO`, '#A78BFA');
+        }
 
-      if (hero.archetype === 'warden') {
-        const bondGain = runningSummons.length * 6;
-        setHeroResource((r) => Math.min(maxHeroResource, r + bondGain));
-      }
+        if (cDmg > 0) {
+          const hitResult = applyIncomingDamageToEnemy(cDmg, runningEnemyHp);
+          runningEnemyHp = hitResult.nextEnemyHp;
+          setEnemyHp(runningEnemyHp);
+          setDamageDealt((d) => d + cDmg);
+          if (hasSummonLeech) {
+            const packLeech = Math.max(3, Math.round(cDmg * 0.12));
+            const packLeechRes = applyHeroHealWithCrimson(
+              runningHeroHpForTurn,
+              packLeech,
+              runningWardForTurn
+            );
+            runningHeroHpForTurn = packLeechRes.nextHp;
+            runningWardForTurn = packLeechRes.nextWard;
+            setHeroHp(runningHeroHpForTurn);
+            if (packLeechRes.overheal > 0) {
+              heroWardRef.current = runningWardForTurn;
+              setHeroWard(runningWardForTurn);
+            }
+            spawnPopup('hero', `+${packLeech} LEECH`, '#2DD4BF');
+          }
+        }
 
-      const leadColor = triggeredVolleyReaction
-        ? triggeredVolleyReaction.accentHex
-        : ELEMENT_VISUALS[runningSummons[0].element].accentHex;
-      if (volleyHadCrit) {
-        triggerCritScreenShake(Math.max(highestCritVolleyDmg, totalVolleyDmg), true, leadColor, false);
-      }
+        setEnemyStatusList(runningEnemyStatuses);
 
-      const isSpiritWardenPack = ascensionId === 'warden_spirit';
-      const hasSpiritStagActive = runningSummons.some((c) => c.specId === 'ancestral_spirit_stag');
-      const volleyActionTitle = isSpiritWardenPack
-        ? `Spirit Warden · Pack Volley (${runningSummons.length} Companions)`
-        : 'Companion Volley';
-      const volleyStatusTag =
-        appliedVolleyStatuses.length > 0
-          ? ` · Inflicted ${appliedVolleyStatuses.map((id) => STATUS_EFFECT_CATALOG[id].label).join(', ')}`
-          : '';
-      const spiritStagNote =
-        isSpiritWardenPack && hasSpiritStagActive ? ' · Ancestral Spirit Stag Resonates' : '';
+        if (hero.archetype === 'warden') {
+          setHeroResource((r) => Math.min(maxHeroResource, r + 6));
+        }
 
-      if (triggeredVolleyReaction) {
-        setSynergiesTriggered((c) => c + 1);
-        soundFx.playSynergy();
-        spawnCombatFx('enemy', 'synergy', leadColor, triggeredVolleyReaction.triggerElement, {
-          text: `PACK ${triggeredVolleyReaction.name.toUpperCase()} -${totalVolleyDmg}`,
-          color: leadColor,
-          popupKind: 'synergy',
-        });
-        appendLog({
-          kind: 'synergy',
-          action: volleyActionTitle,
-          synergyName: triggeredVolleyReaction.name,
-          synergyAccent: triggeredVolleyReaction.accentHex,
-          damage: totalVolleyDmg,
-          damageType: triggeredVolleyReaction.triggerElement,
-          isCrit: volleyHadCrit,
-          detail: `${runningSummons.length} companions detonate ${triggeredVolleyReaction.name} for ${totalVolleyDmg} dmg (${hitSummaries.join(' · ')})${volleyStatusTag}${spiritStagNote}!`,
-        });
-      } else {
-        spawnCombatFx('enemy', 'physical', leadColor, runningSummons[0]?.element ?? 'physical', {
-          text: `${isSpiritWardenPack ? `PACK VOLLEY×${runningSummons.length}` : 'PACK'} -${totalVolleyDmg}${volleyHadCrit ? ' CRIT!' : ''}`,
-          color: leadColor,
-          popupKind: volleyHadCrit ? 'crit' : 'damage',
-        });
-        appendLog({
-          kind: 'hero',
-          action: volleyActionTitle,
-          damage: totalVolleyDmg,
-          damageType: runningSummons[0]?.element ?? 'physical',
-          isCrit: volleyHadCrit,
-          detail: `${runningSummons.length} active companions execute coordinated Pack Volley for ${totalVolleyDmg} dmg (${hitSummaries.join(' · ')})${volleyStatusTag}${spiritStagNote}!`,
-        });
-      }
-      if (appliedVolleyStatuses.length > 0) {
-        const firstPackStColor = STATUS_EFFECT_CATALOG[appliedVolleyStatuses[0]].colorHex;
-        spawnCombatFx(
-          'enemy',
-          'status',
-          firstPackStColor,
-          undefined,
-          appliedVolleyStatuses.map((stId) => ({
-            text: STATUS_EFFECT_CATALOG[stId].label.toUpperCase(),
-            color: STATUS_EFFECT_CATALOG[stId].colorHex,
-            popupKind: 'status' as const,
-            statusIds: [stId],
-          }))
-        );
-      }
+        const hitColor = compReaction ? compReaction.accentHex : strikeColor;
+        if (compIsCrit && cDmg > 0) {
+          triggerCritScreenShake(cDmg, true, hitColor, false);
+        }
 
-      // Summons remain on the battlefield once summoned and only despawn when slain.
-      setActiveSummons(runningSummons);
+        const skillLabel = chosenAi ? ` · ${chosenAi.name}` : '';
+        const turnOrderTag =
+          runningSummons.length > 1 ? ` (${summonIdx + 1}/${runningSummons.length})` : '';
+        const notesSuffix = extraNotes.length > 0 ? ` · ${extraNotes.join(' · ')}` : '';
 
-      if (runningEnemyHp <= 0) {
-        scheduleVictoryAfterAnimation(
-          `${enemyTemplate.name} felled by ${hero.name}'s companion pack in ${turnNumber} turn${turnNumber === 1 ? '' : 's'}!`,
-          Math.max(killDelayMs, 1100)
-        );
-        return;
-      }
+        if (compReaction && cDmg > 0) {
+          setSynergiesTriggered((c) => c + 1);
+          soundFx.playSynergy();
+          spawnCombatFx('enemy', 'synergy', hitColor, compReaction.triggerElement, {
+            text: `${comp.name} ${compReaction.name.toUpperCase()} -${cDmg}`,
+            color: hitColor,
+            popupKind: 'synergy',
+          });
+          appendLog({
+            kind: 'synergy',
+            action: `${comp.name}${skillLabel}${turnOrderTag}`,
+            synergyName: compReaction.name,
+            synergyAccent: compReaction.accentHex,
+            damage: cDmg,
+            damageType: compReaction.triggerElement,
+            isCrit: compIsCrit,
+            detail: `${comp.name} detonates ${compReaction.name} for ${cDmg} dmg${compIsCrit ? ' (CRIT!)' : ''}${notesSuffix}!`,
+          });
+        } else if (cDmg > 0) {
+          spawnCombatFx('enemy', strikeElement === 'physical' ? 'physical' : 'magic', hitColor, strikeElement, {
+            text: `${comp.name} -${cDmg}${compIsCrit ? ' CRIT!' : ''}`,
+            color: hitColor,
+            popupKind: compIsCrit ? 'crit' : 'damage',
+          });
+          appendLog({
+            kind: 'hero',
+            action: `${comp.name}${skillLabel}${turnOrderTag}`,
+            damage: cDmg,
+            damageType: strikeElement,
+            isCrit: compIsCrit,
+            detail: `${comp.name} strikes ${enemyTemplate.name} for ${cDmg} ${ELEMENT_VISUALS[strikeElement].label} dmg${compIsCrit ? ' (CRIT!)' : ''}${notesSuffix}!`,
+          });
+        } else {
+          if (extraNotes.length > 0) {
+            spawnPopup('hero', `${comp.name}: ${extraNotes[0]}`, hitColor);
+          }
+          appendLog({
+            kind: 'hero',
+            action: `${comp.name}${skillLabel}${turnOrderTag}`,
+            damageType: strikeElement,
+            detail: `${comp.name} uses ${chosenAi?.name ?? 'Companion Technique'}${notesSuffix}.`,
+          });
+        }
 
-      scheduleTurnStep(runEnemyPhase, TURN_PACE_AFTER_SUMMON_MS);
+        if (appliedStatusesThisTurn.length > 0) {
+          const firstStColor = STATUS_EFFECT_CATALOG[appliedStatusesThisTurn[0]].colorHex;
+          spawnCombatFx(
+            'enemy',
+            'status',
+            firstStColor,
+            undefined,
+            appliedStatusesThisTurn.map((stId) => ({
+              text: STATUS_EFFECT_CATALOG[stId].label.toUpperCase(),
+              color: STATUS_EFFECT_CATALOG[stId].colorHex,
+              popupKind: 'status' as const,
+              statusIds: [stId],
+            }))
+          );
+        }
+
+        activeSummonsRef.current = runningSummons;
+        setActiveSummons(runningSummons);
+
+        if (runningEnemyHp <= 0) {
+          setActiveSummonTurnUid(null);
+          setSummonVolleyActive(false);
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by ${comp.name} in ${turnNumber} turn${turnNumber === 1 ? '' : 's'}!`,
+            Math.max(killDelayMs, 1100)
+          );
+          return;
+        }
+
+        const hasNextSummon = summonIdx + 1 < runningSummons.length;
+        if (hasNextSummon) {
+          scheduleTurnStep(() => runSingleSummonTurn(summonIdx + 1), perSummonBeatMs);
+        } else {
+          scheduleTurnStep(() => {
+            setActiveSummonTurnUid(null);
+            setSummonVolleyActive(false);
+            runEnemyPhase();
+          }, Math.min(TURN_PACE_AFTER_SUMMON_MS, perfSettings.reduceAnimations ? 360 : 620));
+        }
+      };
+
+      runSingleSummonTurn(0);
     }
 
     // 5. Enemy Turn Phase (newly inflicted DoTs from Hero/Pet/Summons stay at full turns until next interaction)
@@ -9295,7 +9516,7 @@ export function CombatArena({
             if (petHpDmg > 0 || petWardBlocked > 0) {
               heroHpAfterPet = Math.max(0, heroHpAfterPet - petHpDmg);
               setHeroHp(heroHpAfterPet);
-              soundFx.playHit();
+              combatAudio.playPetCue('attack', enemyPet.element, { isEnemy: true });
               spawnCombatFx(
                 'hero',
                 enemyPet.element === 'physical' ? 'physical' : 'magic',
@@ -9359,6 +9580,7 @@ export function CombatArena({
                     lastUpdatedAt: Date.now(),
                   });
                 }
+                combatAudio.playPetCue('heal', enemyPet.element, { isEnemy: true });
                 spawnPopup('enemy', `+${actualHeal} PET MEND`, '#10B981');
                 ePetNotes.push(`+${actualHeal} Enemy HP`);
               }
@@ -9684,7 +9906,7 @@ export function CombatArena({
         syncEnemySummons((prev) => [...prev, newEnemySummon]);
         enemySummonCooldownRef.current = enemySummonerConfig.cooldownTurns;
         const summColor = ELEMENT_VISUALS[enemySummonerConfig.summonElement].accentHex;
-        soundFx.playObelisk();
+        combatAudio.playSummonCue('conjure', enemySummonerConfig.summonElement, { isEnemy: true });
         triggerEnemyAnim('ritual-cast', summColor, 740);
         spawnCastFx('enemy', 'summon', enemySummonerConfig.summonElement, summColor);
         spawnPopup('enemy', `SUMMONED ${newEnemySummon.name.toUpperCase()}!`, summColor);
@@ -11217,141 +11439,114 @@ export function CombatArena({
         }
       }
 
-      // Necro-Sovereign Soul-Link Guard: split up to 25% of incoming hits across all active undead servitors (up to 6)
-      if (ascensionId === 'shadowmancer_necro_sovereign' && runningSummons.length > 0 && finalDmg >= 6) {
-        const linkedServitors = runningSummons.slice(0, 6);
-        const totalLinkShare = Math.min(0.25, 0.08 + linkedServitors.length * 0.03);
-        const totalSplitBudget = Math.max(2, Math.round(finalDmg * totalLinkShare));
-        const perServitorRaw = Math.max(1, Math.round(totalSplitBudget / linkedServitors.length));
-        let totalAbsorbedByLink = 0;
-        let slainServitors = 0;
-        const survivingServitors: ActiveCompanion[] = [];
-        for (let idx = 0; idx < runningSummons.length; idx++) {
-          const comp = runningSummons[idx];
-          if (idx >= 6) {
-            survivingServitors.push(comp);
-            continue;
-          }
-          const absorbed = Math.min(comp.hp, perServitorRaw);
-          totalAbsorbedByLink += absorbed;
-          const selfMit =
-            comp.specId === 'abyssal_abomination'
-              ? Math.max(
-                  1,
-                  Math.round(
-                    absorbed * (1 - Math.min(0.65, turnHeroStats.def / Math.max(100, turnHeroStats.def + 180)))
-                  )
-                )
-              : absorbed;
-          const nextHpComp = comp.hp - selfMit;
-          if (nextHpComp <= 0) {
-            slainServitors++;
-          } else {
-            survivingServitors.push({ ...comp, hp: nextHpComp });
-          }
-        }
-        if (totalAbsorbedByLink > 0) {
-          finalDmg = Math.max(2, finalDmg - totalAbsorbedByLink);
-          runningSummons = survivingServitors;
-          setActiveSummons(runningSummons);
-          interceptNote += ` · Soul-Link Guard (-${totalAbsorbedByLink} across ${linkedServitors.length} servitors${slainServitors > 0 ? `, ${slainServitors} fell` : ''})`;
-          spawnPopup('hero', `SOUL-LINK GUARD -${totalAbsorbedByLink}`, '#A855F7');
-        }
-      }
+      // Helper to apply proportional multi-summon incoming damage split across ALL living summons
+      const applyMultiSummonDamageSplit = (incomingAmount: number, isUltSplit = false): number => {
+        if (runningSummons.length === 0 || incomingAmount < 2) return incomingAmount;
+        const isNecroSovereign = ascensionId === 'shadowmancer_necro_sovereign';
+        const splitRes = resolveSummonDamageSplit({
+          incomingDamage: incomingAmount,
+          summons: runningSummons,
+          heroDef: turnHeroStats.def,
+          isNecroSovereign,
+          maxTotalSharePct: isNecroSovereign ? 0.55 : 0.48,
+          minPerSummonSharePct: 0.1,
+          minHeroResidualDamage: 1,
+        });
+        if (splitRes.totalAbsorbed <= 0) return incomingAmount;
 
-      // Active Companion Guard Interception (Guardians & companions absorb a portion of incoming hits!)
-      if (runningSummons.length > 0) {
-        const totalShare = Math.min(
-          0.45,
-          runningSummons.reduce((acc, c) => acc + c.guardSharePct, 0)
-        );
-        if (totalShare > 0 && finalDmg >= 6) {
-          // Pick highest-guardShare companion first
-          let bestIdx = 0;
-          for (let i = 1; i < runningSummons.length; i++) {
-            if (runningSummons[i].guardSharePct > runningSummons[bestIdx].guardSharePct) {
-              bestIdx = i;
-            }
-          }
-          const protector = runningSummons[bestIdx];
-          const rawAbsorbed = Math.min(protector.hp, Math.max(2, Math.round(finalDmg * totalShare)));
-          finalDmg = Math.max(2, finalDmg - rawAbsorbed);
-          const protectorSelfMit =
-            ascensionId === 'shadowmancer_necro_sovereign' && protector.specId === 'abyssal_abomination'
-              ? Math.max(1, Math.round(rawAbsorbed * (1 - Math.min(0.65, turnHeroStats.def / Math.max(100, turnHeroStats.def + 180)))))
-              : rawAbsorbed;
-          const nextCompHp = protector.hp - protectorSelfMit;
-          soundFx.playObelisk();
-          if (nextCompHp <= 0) {
-            if (protector.specId === 'ancestral_spirit_stag') {
-              const enduredHp = Math.max(12, Math.round(protector.maxHp * 0.35));
-              runningSummons = runningSummons.map((c, idx) =>
-                idx === bestIdx ? { ...c, hp: enduredHp } : c
-              );
-              interceptNote = ` · ${protector.name} intercepted ${rawAbsorbed} & endures`;
-              triggerSummonIntercept(protector.uid, 'block', '#10B981', 'ENDURES!');
-            } else {
-              runningSummons = runningSummons.filter((_, idx) => idx !== bestIdx);
-              interceptNote = ` · ${protector.name} absorbed ${rawAbsorbed} & fell!`;
-              spawnPopup('hero', `${protector.name} -${protectorSelfMit}`, enemyFxColor);
-              if (
-                hasUltraShadowmancerNecro &&
-                protector.specId === 'abyssal_abomination' &&
-                nextEnemyHp > 0
-              ) {
-                const abomBlast = Math.max(
-                  14,
-                  Math.round(protector.maxHp * 0.6 * levelGapMods.heroOutgoingMult)
-                );
-                const abomBlastRes = applyIncomingDamageToEnemy(abomBlast, nextEnemyHp, true);
-                nextEnemyHp = abomBlastRes.nextEnemyHp;
-                setEnemyHp(nextEnemyHp);
-                setDamageDealt((d) => d + abomBlast);
-                runningEnemyStatuses = applyEnemyStatus(runningEnemyStatuses, 'cursed');
-                setEnemyStatusList(runningEnemyStatuses);
-                const wraithHp = Math.max(45, Math.round(hero.maxHp * 0.38));
-                while (runningSummons.length < Math.max(1, maxSummons)) {
-                  const idxNum = runningSummons.length + 1;
-                  runningSummons.push({
-                    uid: `ossuary-wraith-${Date.now()}-${idxNum}-${Math.random().toString(36).slice(2, 5)}`,
-                    specId: 'ossuary_wraith',
-                    name: `Ossuary Wraith ${idxNum}`,
-                    sprite: 'shadowmancer_t3_wraithblade',
-                    element: 'curse',
-                    role: 'striker',
-                    hp: wraithHp,
-                    maxHp: wraithHp,
-                    powerMultiplier: 1.25,
-                    guardSharePct: 0.12,
-                    statusOnHit: { id: 'cursed', chance: 0.85 },
-                    auraStat: { stat: 'mag', pct: 8 },
-                    summonCritBonusPct: 10,
-                  });
-                }
-                spawnCombatFx('enemy', 'magic', '#A855F7', 'curse', {
-                  text: `OSSUARY CURSE BURST -${abomBlast}`,
-                  color: '#E9D5FF',
-                  popupKind: 'synergy',
-                });
-                spawnPopup('hero', 'WRAITH SWARM RISES!', '#C084FC');
-                appendLog({
-                  kind: 'synergy',
-                  action: 'Ossuary Abomination Detonation',
-                  damage: abomBlast,
-                  damageType: 'curse',
-                  detail: `${protector.name} shatters in a Curse explosion (-${abomBlast} True DMG + Cursed) and raises Wraiths!`,
-                });
-              }
-            }
+        runningSummons = splitRes.nextSummons;
+        soundFx.playObelisk();
+
+        // Trigger visual intercept flashes & damage tags for every participating summon
+        for (const out of splitRes.outcomes) {
+          if (out.endured) {
+            triggerSummonIntercept(out.uid, 'block', '#10B981', 'ENDURES!');
+          } else if (out.survived) {
+            triggerSummonIntercept(out.uid, 'absorb', enemyFxColor, `-${out.selfDamage}`);
           } else {
-            runningSummons = runningSummons.map((c, idx) =>
-              idx === bestIdx ? { ...c, hp: nextCompHp } : c
-            );
-            interceptNote = ` · ${protector.name} intercepted ${rawAbsorbed}`;
-            triggerSummonIntercept(protector.uid, 'absorb', enemyFxColor, `-${protectorSelfMit}`);
+            spawnPopup('hero', `${out.name} -${out.selfDamage} (FELL)`, enemyFxColor);
           }
-          setActiveSummons(runningSummons);
         }
+
+        // Preserve Abyssal Abomination Ossuary Detonation when slain during split
+        for (const slainComp of splitRes.slainSummons) {
+          if (
+            hasUltraShadowmancerNecro &&
+            slainComp.specId === 'abyssal_abomination' &&
+            nextEnemyHp > 0
+          ) {
+            const abomBlast = Math.max(
+              14,
+              Math.round(slainComp.maxHp * 0.6 * levelGapMods.heroOutgoingMult)
+            );
+            const abomBlastRes = applyIncomingDamageToEnemy(abomBlast, nextEnemyHp, true);
+            nextEnemyHp = abomBlastRes.nextEnemyHp;
+            setEnemyHp(nextEnemyHp);
+            setDamageDealt((d) => d + abomBlast);
+            runningEnemyStatuses = applyEnemyStatus(runningEnemyStatuses, 'cursed');
+            setEnemyStatusList(runningEnemyStatuses);
+            const wraithHp = Math.max(45, Math.round(hero.maxHp * 0.38));
+            while (runningSummons.length < Math.max(1, maxSummons)) {
+              const idxNum = runningSummons.length + 1;
+              runningSummons.push({
+                uid: `ossuary-wraith-${Date.now()}-${idxNum}-${Math.random().toString(36).slice(2, 5)}`,
+                specId: 'ossuary_wraith',
+                name: `Ossuary Wraith ${idxNum}`,
+                sprite: 'shadowmancer_t3_wraithblade',
+                element: 'curse',
+                role: 'striker',
+                hp: wraithHp,
+                maxHp: wraithHp,
+                powerMultiplier: 1.25,
+                guardSharePct: 0.12,
+                statusOnHit: { id: 'cursed', chance: 0.85 },
+                auraStat: { stat: 'mag', pct: 8 },
+                summonCritBonusPct: 10,
+              });
+            }
+            spawnCombatFx('enemy', 'magic', '#A855F7', 'curse', {
+              text: `OSSUARY CURSE BURST -${abomBlast}`,
+              color: '#E9D5FF',
+              popupKind: 'synergy',
+            });
+            spawnPopup('hero', 'WRAITH SWARM RISES!', '#C084FC');
+            appendLog({
+              kind: 'synergy',
+              action: 'Ossuary Abomination Detonation',
+              damage: abomBlast,
+              damageType: 'curse',
+              detail: `${slainComp.name} shatters in a Curse explosion (-${abomBlast} True DMG + Cursed) and raises Wraiths!`,
+            });
+          }
+        }
+
+        activeSummonsRef.current = runningSummons;
+        setActiveSummons(runningSummons);
+
+        const countAbsorbing = splitRes.outcomes.length;
+        const slainCount = splitRes.slainSummons.length;
+        if (countAbsorbing === 1) {
+          const solo = splitRes.outcomes[0];
+          interceptNote += solo.endured
+            ? ` · ${solo.name} absorbed ${solo.absorbed} & endures`
+            : solo.survived
+              ? ` · ${solo.name} absorbed ${solo.absorbed}`
+              : ` · ${solo.name} absorbed ${solo.absorbed} & fell!`;
+        } else {
+          interceptNote += ` · ${countAbsorbing} Summons split -${splitRes.totalAbsorbed} DMG${slainCount > 0 ? ` (${slainCount} fell)` : ''}`;
+        }
+        spawnPopup(
+          'hero',
+          `${isUltSplit ? 'SUMMON ULT SPLIT' : 'SUMMON SPLIT'} -${splitRes.totalAbsorbed}`,
+          isNecroSovereign ? '#A855F7' : '#2DD4BF'
+        );
+
+        return splitRes.remainingHeroDamage;
+      };
+
+      // Active Companion Multi-Summon Damage Split (normal hits here; Boss Ultimates split on real Ultimate damage below)
+      if (!(isBossUltimateStrikeTurn && activeUltMaxHpPct > 0) && runningSummons.length > 0 && finalDmg >= 2) {
+        finalDmg = applyMultiSummonDamageSplit(finalDmg, false);
       }
 
       // Nightblade Shadow Decoy hit sacrifice (-22% normal / -10% Tank-Buster + Bleed & Venom detonation + 3T +20% DoT Armor Pen)
@@ -11499,10 +11694,15 @@ export function CombatArena({
         }
 
         const hasActiveUltMitigation = ultCounters.length > 0;
-        const mitigatedUltDmg =
+        let mitigatedUltDmg =
           effectiveEnemyWardSpellAbsorbPct >= 100
             ? 0
             : Math.max(1, Math.round(rawUltMaxHpDmg * ultMult));
+
+        // Active Summons absorb their split of incoming Boss Ultimate damage too!
+        if (mitigatedUltDmg >= 2 && runningSummons.length > 0) {
+          mitigatedUltDmg = applyMultiSummonDamageSplit(mitigatedUltDmg, true);
+        }
 
         if (runningWardForTurn > 0) {
           if (hasActiveUltMitigation) {
@@ -18818,20 +19018,8 @@ export function CombatArena({
 
   return (
     <div
-      className={`relative w-full h-full min-h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#070A10] flex flex-col justify-between ${
+      className={`relative w-full h-dvh overflow-hidden overscroll-none safe-area-combat bg-[#070A10] flex flex-col justify-between ${
         combatInteractiveReady ? '' : 'pointer-events-none'
-      } ${
-        perfSettings.reduceCameraShake
-          ? ''
-          : bloodlustQuake
-            ? 'animate-bloodlust-quake'
-            : critScreenShake === 'massive'
-              ? 'animate-crit-shake-massive'
-              : critScreenShake === 'heavy'
-                ? 'animate-crit-shake-heavy'
-                : arenaRecoil
-                  ? 'animate-arena-synergy-recoil'
-                  : ''
       }`}
     >
       {/* Full-Bleed Contextual 64-Bit Dynamic Biome Scenery */}
@@ -18982,26 +19170,27 @@ export function CombatArena({
         </>
       )}
 
-      {/* Top HUD: Compact Status Row, Enemy Health Bar, Enemy Header & Click-to-Expand Last Action Log */}
+      {/* Top HUD: Minimal Status Row, Slim Enemy Header & Health Bar, Compact Last Action Log */}
       {(() => {
         const enemyInlineMods = [
           ...enemyBuffDebuffView.debuffs.map((d) => ({ kind: 'debuff' as const, item: d })),
           ...enemyBuffDebuffView.buffs.map((b) => ({ kind: 'buff' as const, item: b })),
         ];
-        const visibleEnemyMods = enemyInlineMods.slice(0, 4);
-        const hiddenEnemyModCount = Math.max(0, enemyInlineMods.length - visibleEnemyMods.length);
+        const ultSev = bossTelegraphState
+          ? getBossUltimateSeverityMeta(bossTelegraphState.ultimateMaxHpPct)
+          : null;
+        const isExtremeUlt = Boolean(bossTelegraphState && bossTelegraphState.ultimateMaxHpPct >= 500);
         return (
           <header className="relative z-40 px-2.5 sm:px-6 pt-1.5 sm:pt-2 space-y-1 w-full max-w-4xl mx-auto">
+            {/* Row 1: Minimal Turn Bar + Essential Mode Tag */}
             <div className="flex items-center justify-between gap-2">
               <div className="rpg-frame-stone rounded-[6px] px-2.5 py-1 flex items-center gap-x-2 min-w-0 flex-1">
                 <span
                   title={`${activeWeather.name}: ${activeWeather.description}`}
-                  className="text-[10px] sm:text-xs font-mono font-semibold flex items-center gap-1.5 text-[#BAE6FD] shrink-0"
+                  className="flex items-center text-[#BAE6FD] shrink-0"
                 >
                   {weatherIcon()}
-                  <span className="hidden min-[380px]:inline leading-tight">{activeWeather.name}</span>
                 </span>
-                <span className="hidden min-[380px]:inline text-[#4B5563] shrink-0">·</span>
                 <span
                   className={`text-[10px] sm:text-xs font-mono font-semibold leading-tight truncate min-w-0 ${
                     combatEnded === 'victory'
@@ -19025,7 +19214,7 @@ export function CombatArena({
                       ? 'Defeated'
                       : turnActor === 'partner'
                         ? coopMode === 'guest'
-                          ? `${hero.name}'s Turn (Your Action!)`
+                          ? `${hero.name}'s Turn`
                           : `${coopPartnerUnit?.name ?? 'Partner'}'s Turn`
                         : turnActor === 'hero'
                           ? coopMode === 'guest'
@@ -19034,57 +19223,26 @@ export function CombatArena({
                           : turnActor === 'pet'
                             ? `${equippedPetName || equippedPet?.name || 'Pet'}'s Turn`
                             : turnActor === 'summons'
-                              ? activeSummons.length === 1
-                                ? `${activeSummons[0].name}'s Turn`
-                                : "Summons' Turn"
+                              ? (() => {
+                                  const actingIdx = activeSummonTurnUid
+                                    ? activeSummons.findIndex((c) => c.uid === activeSummonTurnUid)
+                                    : -1;
+                                  const actingSummon =
+                                    actingIdx >= 0 ? activeSummons[actingIdx] : activeSummons[0];
+                                  if (!actingSummon) return "Summon's Turn";
+                                  return activeSummons.length > 1 && actingIdx >= 0
+                                    ? `${actingSummon.name}'s Turn (${actingIdx + 1}/${activeSummons.length})`
+                                    : `${actingSummon.name}'s Turn`;
+                                })()
                               : `${enemyTemplate.name}'s Turn`}
                 </span>
               </div>
-
-              {coopPartnerUnit && (
-                <div className="hidden sm:flex items-center gap-1 rpg-frame-stone rounded-[6px] px-2 py-1 text-[9px] font-mono shrink-0">
-                  <span className="text-[#94A3B8] uppercase">Order:</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-[3px] font-bold ${
-                      (coopMode === 'guest' ? turnActor === 'partner' : turnActor === 'hero')
-                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
-                        : heroHp <= 0
-                          ? 'text-slate-500 line-through'
-                          : 'text-slate-300'
-                    }`}
-                  >
-                    {hero.name}
-                  </span>
-                  <span className="text-slate-500">→</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-[3px] font-bold ${
-                      (coopMode === 'guest' ? turnActor === 'hero' : turnActor === 'partner')
-                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/60'
-                        : coopPartnerUnit.hp <= 0
-                          ? 'text-slate-500 line-through'
-                          : 'text-cyan-300/80'
-                    }`}
-                  >
-                    {coopPartnerUnit.name}
-                  </span>
-                  <span className="text-slate-500">→</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-[3px] font-bold ${
-                      turnActor === 'enemy'
-                        ? 'bg-rose-500/25 text-rose-200 border border-rose-400/60'
-                        : 'text-rose-300/80'
-                    }`}
-                  >
-                    Foe
-                  </span>
-                </div>
-              )}
 
               {entity.isDungeonEncounter && dungeonThemeMeta && (
                 <span
                   className={`rpg-chip-stone px-2 py-1 text-[9px] sm:text-[10px] font-mono font-bold shrink-0 tabular-nums ${dungeonThemeMeta.arenaPillClass}`}
                 >
-                  {dungeonThemeMeta.themeKind} · W{entity.dungeonWave ?? 1}/{entity.dungeonTotalWaves ?? 20}
+                  W{entity.dungeonWave ?? 1}/{entity.dungeonTotalWaves ?? 20}
                 </span>
               )}
               {isRaidEncounter && (
@@ -19112,338 +19270,48 @@ export function CombatArena({
                     onClick={() => onTrainingEnd('return')}
                     className="min-h-[28px] px-2.5 py-1 rounded-[5px] bg-rose-950/80 hover:bg-rose-900/85 border border-rose-400/60 text-[10px] sm:text-xs font-mono font-bold text-rose-100 cursor-pointer whitespace-nowrap"
                   >
-                    End Training
+                    End
                   </button>
                 </div>
               )}
             </div>
 
-            {/* Compact Bastion Training Parse HUD Strip */}
+            {/* Compact Bastion Training Parse HUD Strip (Training Mode Only) */}
             {isTrainingEncounter && trainingConfig && trainingProfile && trainingArmor && (
-              <div className="rounded-[6px] bg-[#0B121B]/95 border border-emerald-400/45 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-200">
-                  <span className="text-emerald-300 font-bold uppercase tracking-wider">
-                    Training · {trainingProfile.label}
+              <div className="rounded-[6px] bg-[#0B121B]/95 border border-emerald-400/45 px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                <div className="flex items-center gap-x-2.5 text-slate-200">
+                  <span>
+                    T<strong className="text-white">{turnNumber}</strong>
                   </span>
                   <span>
-                    Turns: <strong className="text-white">{turnNumber}</strong>
+                    Total <strong className="text-amber-300">{damageDealt.toLocaleString()}</strong>
                   </span>
                   <span>
-                    Total: <strong className="text-amber-300">{damageDealt.toLocaleString()}</strong>
-                  </span>
-                  <span>
-                    Avg/T:{' '}
+                    Avg{' '}
                     <strong className="text-sky-300">
                       {Math.round(damageDealt / Math.max(1, turnNumber)).toLocaleString()}
                     </strong>
                   </span>
                   <span>
-                    Peak: <strong className="text-rose-300">{trainingPeakHit.toLocaleString()}</strong>
+                    Peak <strong className="text-rose-300">{trainingPeakHit.toLocaleString()}</strong>
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-400">
-                  {trainingArmor.shortLabel} ({trainingArmor.def} DEF · {trainingArmor.resPct}% RES)
-                  {trainingConfig.weaknessActive ? ' · Weak +35%' : ''}
-                  {!trainingConfig.allowCrits ? ' · No Crits' : ''}
+                  {trainingArmor.shortLabel}
                 </span>
               </div>
             )}
 
-            {/* Wide Top Enemy Health & Ward/Shield Bar (Click to View Enemy Details) */}
-            <button
-              type="button"
-              onClick={() => openUnitDetailModal('enemy')}
-              title="Click to view enemy stats and full buff/debuff details"
-              className={`w-full block rounded-[6px] p-1.5 rpg-frame-stone transition-colors cursor-pointer space-y-1 ${
-                isCaerBannogBloodlust
-                  ? 'outline-red-500/90 shadow-[0_0_22px_rgba(220,38,38,0.5)]'
-                  : 'outline-[#9A3412]/80 hover:outline-[#D4A24C]'
-              }`}
-            >
-              <div className="h-4 sm:h-5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
-                <div
-                  className={`relative h-full transition-all duration-500 ease-out ${
-                    isInfiniteHpBoss
-                      ? 'bg-gradient-to-r from-[#7F1D1D] via-[#DC2626] to-[#EA580C]'
-                      : 'bg-gradient-to-b from-rose-400 via-[#DC2626] to-[#7F1D1D]'
-                  }`}
-                  style={{
-                    width: isInfiniteHpBoss
-                      ? '100%'
-                      : `${Math.max(0, Math.min(100, (enemyHp / Math.max(1, effectiveEnemyMaxHp)) * 100))}%`,
-                  }}
-                >
-                  <div className="absolute inset-x-0 top-0 h-[2px] bg-white/30" />
-                </div>
-                <div className="absolute inset-0 flex items-center justify-center text-[10px] sm:text-xs font-mono font-extrabold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                  {isTrainingInfiniteHp
-                    ? `TRAINING · ∞ HP · TOTAL DMG ${damageDealt.toLocaleString()} · TURN ${turnNumber}`
-                    : isInfiniteHpBoss
-                      ? `DAMAGE-PUSH · ${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} DMG · TURN ${turnNumber} (UNCAPPED) · BOSS FURY ×${(activeDamagePushEscalation?.totalMultiplier ?? 1).toFixed(2)}`
-                      : `${enemyHp.toLocaleString()} / ${effectiveEnemyMaxHp.toLocaleString()}`}
-                </div>
-              </div>
-              {isInfiniteHpBoss && !isTrainingEncounter && (() => {
-                const totalPushed = Math.max(damageDealt, raidState?.totalDamageDealt ?? 0);
-                const esc = activeDamagePushEscalation ?? computeDamagePushEscalation(turnNumber, totalPushed);
-                const ult = damagePushUltState;
-                const ultImminent =
-                  ult.turnsSinceLastUlt + 1 >= ult.nextTurnThreshold ||
-                  ult.damageSinceLastUlt >= ult.nextDamageThreshold * 0.8;
-                return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded bg-[#140B0C]/90 border border-amber-500/45 text-[10px] font-mono">
-                    <span className="text-amber-200 font-bold uppercase tracking-wider">
-                      Total Pushed:{' '}
-                      <strong className="text-[#FDE68A] text-xs tabular-nums">
-                        {totalPushed.toLocaleString()}
-                      </strong>
-                    </span>
-                    <span className="flex flex-wrap items-center gap-1.5 tabular-nums">
-                      <span
-                        title={`Uncapped Damage-Push Fury: Every turn (×${esc.turnMultiplier.toFixed(2)}) and damage dealt (×${esc.damageMultiplier.toFixed(2)}) ramps boss outgoing damage (+${esc.escalationPct}%).`}
-                        className="px-1.5 py-0.5 rounded bg-rose-950/75 border border-rose-400/50 text-rose-200 font-bold"
-                      >
-                        Fury ×{esc.totalMultiplier.toFixed(2)} (+{esc.escalationPct}%)
-                      </span>
-                      <span
-                        title={`Realm Ultimate (50–100% Max HP) triggers every 3–14 boss turns OR 100k–30M damage inflicted. Current window: ${ult.turnsSinceLastUlt}/${ult.nextTurnThreshold}T or ${formatCompactDamagePushValue(ult.damageSinceLastUlt)}/${formatCompactDamagePushValue(ult.nextDamageThreshold)} DMG.`}
-                        className={`px-1.5 py-0.5 rounded border font-bold ${
-                          ultImminent
-                            ? 'bg-red-950/90 border-red-400 text-red-100 animate-pulse'
-                            : 'bg-amber-950/70 border-amber-400/50 text-amber-200'
-                        }`}
-                      >
-                        Ult: {ult.turnsSinceLastUlt}/{ult.nextTurnThreshold}T ·{' '}
-                        {formatCompactDamagePushValue(ult.damageSinceLastUlt)}/
-                        {formatCompactDamagePushValue(ult.nextDamageThreshold)}
-                      </span>
-                      {immortalDef && (
-                        <span className="text-slate-300">
-                          Seal: {Math.min(100, Math.round((totalPushed / Math.max(1, immortalDef.sealDamageThreshold)) * 100))}%
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                );
-              })()}
-
-              {isRaidEncounter && raidState && raidState.activeMinionHp > 0 && (
-                <div className="h-2.5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
-                  <div
-                    className="relative h-full bg-gradient-to-b from-orange-400 via-orange-600 to-red-900 transition-all duration-300 ease-out"
-                    style={{
-                      width: `${Math.max(
-                        0,
-                        Math.min(100, (raidState.activeMinionHp / Math.max(1, raidState.activeMinionMaxHp)) * 100)
-                      )}%`,
-                    }}
+            {/* Row 2: Enemy Identity + Compact Charging Ultimate Warning Icon + Health/Shield Bar */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => openUnitDetailModal('enemy')}
+                    title="Tap to inspect enemy stats, weaknesses, and boss mechanics"
+                    className="text-left min-w-0 cursor-pointer group flex items-center gap-1.5"
                   >
-                    <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/35" />
-                  </div>
-                  <div className="absolute inset-0 px-2 flex items-center justify-between text-[8px] font-mono font-bold tabular-nums text-[#FFF7ED] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                    <span className="uppercase tracking-wider text-orange-200 truncate">
-                      ADD · {raidState.activeMinionName || raidDef?.minion.name || 'Minion'}
-                    </span>
-                    <span className="shrink-0">
-                      {raidState.activeMinionHp.toLocaleString()} / {raidState.activeMinionMaxHp.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              )}
-              {isRaidEncounter && raidState && raidState.maxShieldGateHp > 0 ? (
-                <div className="h-2.5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
-                  <div
-                    className="relative h-full bg-gradient-to-b from-[#FEF08A] via-[#D97706] to-[#92400E] transition-all duration-300 ease-out"
-                    style={{
-                      width: `${Math.max(
-                        0,
-                        Math.min(100, (raidState.currentShieldGateHp / Math.max(1, raidState.maxShieldGateHp)) * 100)
-                      )}%`,
-                    }}
-                  >
-                    <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/40" />
-                  </div>
-                  <div className="absolute inset-0 px-2 flex items-center justify-between text-[8px] font-mono font-bold tabular-nums text-[#FFFBEB] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                    <span className="uppercase tracking-wider text-amber-200">SHIELD</span>
-                    <span>
-                      {raidState.currentShieldGateHp.toLocaleString()} / {raidState.maxShieldGateHp.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              ) : enemyMaxWard > 0 ? (
-                <div className="h-2.5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
-                  <div
-                    className="relative h-full bg-gradient-to-b from-[#5EEAD4] via-[#0D9488] to-[#115E59] transition-all duration-300 ease-out"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, (enemyWard / Math.max(1, enemyMaxWard)) * 100))}%`,
-                    }}
-                  >
-                    <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/35" />
-                  </div>
-                  <div className="absolute inset-0 px-2 flex items-center justify-between text-[8px] font-mono font-bold tabular-nums text-[#ECFDF5] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                    <span className="uppercase tracking-wider text-teal-200">WARD</span>
-                    <span>
-                      {enemyWard.toLocaleString()} / {enemyMaxWard.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-            </button>
-
-            {/* Universal Stepped % Max HP Ultimate Charge Telegraph Banner (Dungeon Bosses, Raid Bosses & Realm Gods) */}
-            {bossTelegraphState && (() => {
-              const ultSev = getBossUltimateSeverityMeta(bossTelegraphState.ultimateMaxHpPct);
-              const isExtremeUlt = bossTelegraphState.ultimateMaxHpPct >= 500;
-              return (
-                <div className="pt-0.5">
-                  <div
-                    title={`${bossTelegraphState.warningText} Active Guard, Ward Spells, active Ward Barrier, Boss Debuffs (Curse / Weakened), or Stagger/Stun Interrupt counter this roll!`}
-                    className={`flex flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 rounded-[4px] border text-[10px] font-mono font-bold animate-pulse ${
-                      isExtremeUlt
-                        ? 'border-rose-400/95 bg-gradient-to-r from-[#3B0718]/95 via-[#580A21]/95 to-[#2D0514]/95 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.48)]'
-                        : bossTelegraphState.ultimateMaxHpPct >= 300
-                          ? 'border-red-400/90 bg-gradient-to-r from-red-950/95 via-orange-950/90 to-red-950/95 text-red-100 shadow-[0_0_14px_rgba(239,68,68,0.4)]'
-                          : 'border-amber-400/85 bg-gradient-to-r from-red-950/90 via-amber-950/90 to-red-950/90 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
-                    }`}
-                  >
-                    <span className="truncate flex items-center gap-1.5">
-                      <span>⚠️ CHARGING ULTIMATE —</span>
-                      <span
-                        className="px-1.5 py-0.5 rounded-[3px] text-[10px] font-black tracking-wide bg-black/55 border border-white/20"
-                        style={{ color: ultSev.accentHex }}
-                      >
-                        {bossTelegraphState.ultimateMaxHpPct}% MAX HP
-                      </span>
-                      <span className="text-[9px] uppercase tracking-wider opacity-90 hidden sm:inline">
-                        ({bossTelegraphState.skillName} · {ultSev.severityLabel})
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[9px] text-sky-200 uppercase tracking-wider">
-                      Guard + Ward + Debuff · Stun Interrupts!
-                    </span>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Boss Tactical Strip: 3-Step Rotation, 70%/35% Phase, 5T Enrage + Debuff RES, & Stun DR */}
-            {isBossWithRaidMechanics && (() => {
-              const rotSlot = ((Math.max(1, turnNumber) - 1) % 3) as 0 | 1 | 2;
-              const nextRotSkillName = immortalDef
-                ? getImmortalRotationSkill(immortalDef, turnNumber, {
-                    isDamagePush: isInfiniteHpBoss,
-                  }).skill.name
-                : raidDef && raidDef.skills.length > 0
-                  ? raidDef.skills[rotSlot]?.name ?? enemyTemplate.signatureSkill.name
-                  : enemyTemplate.signatureSkill.name;
-              const phaseLabel = activeRaidPhase
-                ? `P${raidDef ? Math.max(1, raidDef.phases.findIndex((p) => p.thresholdPct === activeRaidPhase.thresholdPct) + 1) : 1} · ${activeRaidPhase.thresholdPct === 100 ? '100%' : `${activeRaidPhase.thresholdPct}%`}`
-                : activeImmortalPhase
-                  ? `P${activeImmortalPhase.phase} · ${activeImmortalPhase.remainingStabilityPct}% SEAL`
-                  : 'PHASE I';
-              const phaseTooltip = activeImmortalPhase
-                ? `${activeImmortalPhase.title} (Seal Stability ${activeImmortalPhase.remainingStabilityPct}%). Triggers Phase Aegis + Sentinel adds at 70% and 35% Seal Stability.`
-                : activeRaidPhase
-                  ? `${activeRaidPhase.title}. Shield Gates & Raid Adds trigger at 70% and 35% HP.`
-                  : 'Phase shifts trigger Shield Gates & Adds at 70% and 35% HP.';
-              const enrageBonusPct = Math.round((computeEnrageMultiplier(activeBossEnrageStacks) - 1) * 100);
-              const turnsUntilEnrage =
-                RAID_ENRAGE_INTERVAL_TURNS -
-                ((raidState ? raidState.turnProgress : turnNumber - 1) % RAID_ENRAGE_INTERVAL_TURNS);
-              const stunStatusLabel =
-                bossUnstoppableTurns > 0
-                  ? `UNSTOPPABLE ${bossUnstoppableTurns}T`
-                  : bossStunDRStacks > 0
-                    ? 'STUN DR 50%'
-                    : 'STAGGER READY';
-              return (
-                <div className="space-y-1 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-1 text-[9px] font-mono font-bold">
-                    <span
-                      title={`Deterministic 3-Skill Rotation · Current Step ${rotSlot + 1}/3: ${nextRotSkillName}. Step 2 warns before Step 3 Telegraphed Tank-Buster.`}
-                      className={`px-1.5 py-0.5 rounded-[3px] border ${
-                        rotSlot === 2
-                          ? 'bg-red-950/85 border-red-400/75 text-red-200'
-                          : rotSlot === 1
-                            ? 'bg-amber-950/85 border-amber-400/70 text-amber-200'
-                            : 'bg-[#0D131F]/85 border-slate-500/50 text-slate-200'
-                      }`}
-                    >
-                      ROT {rotSlot + 1}/3{rotSlot === 2 ? ' · TANK-BUSTER' : rotSlot === 1 ? ' · STANCE/CHARGE' : ''}
-                    </span>
-                    <span
-                      title={phaseTooltip}
-                      className="px-1.5 py-0.5 rounded-[3px] border border-indigo-400/60 bg-indigo-950/80 text-indigo-200"
-                    >
-                      {phaseLabel}
-                    </span>
-                    <span
-                      title={`Enrage escalates every ${RAID_ENRAGE_INTERVAL_TURNS} turns (next in ${turnsUntilEnrage}T). Current: +${enrageBonusPct}% Boss DMG, +${activeBossDebuffResistPct}% Debuff Resistance.`}
-                      className={`px-1.5 py-0.5 rounded-[3px] border ${
-                        activeBossEnrageStacks > 0
-                          ? 'bg-rose-950/85 border-rose-400/75 text-rose-200'
-                          : 'bg-[#0D131F]/85 border-rose-500/40 text-rose-200/90'
-                      }`}
-                    >
-                      ENR ×{activeBossEnrageStacks}
-                      {activeBossEnrageStacks > 0
-                        ? ` (+${enrageBonusPct}% DMG · +${activeBossDebuffResistPct}% RES)`
-                        : ` (Next ${turnsUntilEnrage}T)`}
-                    </span>
-                    {activeBossSuppressionPct > 0 && (
-                      <span
-                        title={`Escalating Boss Suppression Aura (-8% every 3 turns, max -72%): Reduces player healing, lifesteal, and Ward gain by ${activeBossSuppressionPct}%.`}
-                        className="px-1.5 py-0.5 rounded-[3px] border border-fuchsia-400/70 bg-fuchsia-950/85 text-fuchsia-200"
-                      >
-                        SUPPRESS -{activeBossSuppressionPct}% HEAL/WARD
-                      </span>
-                    )}
-                    {bossReactiveStance && (
-                      <span
-                        title={`${bossReactiveStance.label} (${bossReactiveStance.turnsLeft}T). Break with Dispel, Armor Break, Curse, or Stagger!`}
-                        className={`px-1.5 py-0.5 rounded-[3px] border ${
-                          bossReactiveStance.kind === 'aegis_bulwark'
-                            ? 'bg-sky-950/90 border-sky-400/80 text-sky-200'
-                            : 'bg-orange-950/90 border-orange-400/80 text-orange-200'
-                        }`}
-                      >
-                        {bossReactiveStance.kind === 'aegis_bulwark'
-                          ? `AEGIS -45% DMG (${bossReactiveStance.turnsLeft}T · DISPEL/BREAK)`
-                          : `SURGE +35% ATK (${bossReactiveStance.turnsLeft}T · DEBUFF/STUN)`}
-                      </span>
-                    )}
-                    <span
-                      title={
-                        bossUnstoppableTurns > 0
-                          ? `Unstoppable for ${bossUnstoppableTurns} turn(s): Immune to Stuns & Queue-Skips until immunity fades.`
-                          : bossStunDRStacks > 0
-                            ? 'Stun Diminishing Returns (50% resist): Next landed Stun triggers 3T Unstoppable.'
-                            : 'Boss can be Staggered (1T) to interrupt a charged Telegraphed Tank-Buster.'
-                      }
-                      className={`px-1.5 py-0.5 rounded-[3px] border ${
-                        bossUnstoppableTurns > 0
-                          ? 'bg-amber-950/85 border-amber-400/80 text-amber-200'
-                          : bossStunDRStacks > 0
-                            ? 'bg-yellow-950/80 border-yellow-400/60 text-yellow-200'
-                            : 'bg-sky-950/80 border-sky-400/60 text-sky-200'
-                      }`}
-                    >
-                      {stunStatusLabel}
-                    </span>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Enemy Identity + Compact Buff/Debuff Summary */}
-            <div className="flex items-center justify-between gap-2 pt-0.5 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => openUnitDetailModal('enemy')}
-                  className="text-left min-w-0 cursor-pointer group flex items-center gap-2"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className={`text-xs sm:text-sm font-display font-bold uppercase tracking-wide leading-tight truncate drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)] ${
                         isCaerBannogBloodlust ? 'text-red-200' : 'text-[#F8FAFC] group-hover:text-[#F6E2B3]'
@@ -19451,97 +19319,185 @@ export function CombatArena({
                     >
                       {enemyTemplate.name}
                     </span>
-                    <PixelInfoBadgeIcon className="w-3.5 h-3.5 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]" />
-                  </div>
-                  <span className="text-[10px] sm:text-[11px] font-mono font-semibold text-[#CBD5E1] shrink-0 tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                    Lv.{enemyTemplate.level} · T{enemyTemplate.tier}
-                  </span>
-                  <span
-                    className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D131F]/80 border border-white/10 text-[9px] font-mono shrink-0 ${ELEMENT_VISUALS[enemyAffinities.weakness].textClass}`}
-                  >
-                    Weak: {ELEMENT_VISUALS[enemyAffinities.weakness].shortLabel}
-                    {ascensionId === 'monk_astral' ? (
-                      <span className="text-sky-300">· 50% DEF &amp; Res Pierce</span>
-                    ) : (
-                      <>
-                        {enemyAffinities.resistantElements.length > 0 && (
-                          <span className="text-amber-300">
-                            · Res {enemyAffinities.resistantElements.map((e) => ELEMENT_VISUALS[e].shortLabel).join('/')}
-                          </span>
-                        )}
-                        {enemyAffinities.statusImmunities.length > 0 && (
-                          <span className="text-rose-300">
-                            · No {enemyAffinities.statusImmunities.map((s) => STATUS_EFFECT_CATALOG[s].label).join('/')}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </span>
-                </button>
-                {onInspectEncyclopaedia && ENEMY_BESTIARY[enemyTemplate.id] && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onInspectEncyclopaedia(
-                        { tab: 'bestiary', enemyId: enemyTemplate.id },
-                        'Combat'
-                      )
-                    }
-                    title={`Inspect ${enemyTemplate.name} in Encyclopaedia`}
-                    aria-label={`Inspect ${enemyTemplate.name} in Encyclopaedia`}
-                    className="w-6 h-6 rounded-[4px] bg-[#141A26]/85 hover:bg-[#1E2738] border border-[#D4A24C]/45 text-[#F6E2B3] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <PixelEncyclopaediaIcon className="w-3.5 h-3.5" />
+                    <span className="text-[10px] sm:text-[11px] font-mono font-semibold text-[#CBD5E1] shrink-0 tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                      Lv.{enemyTemplate.level}
+                    </span>
+                    <PixelInfoBadgeIcon className="w-3 h-3 shrink-0 opacity-80 group-hover:opacity-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]" />
                   </button>
+
+                  {onInspectEncyclopaedia && ENEMY_BESTIARY[enemyTemplate.id] && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectEncyclopaedia(
+                          { tab: 'bestiary', enemyId: enemyTemplate.id },
+                          'Combat'
+                        )
+                      }
+                      title={`Inspect ${enemyTemplate.name} in Encyclopaedia`}
+                      aria-label={`Inspect ${enemyTemplate.name} in Encyclopaedia`}
+                      className="w-5 h-5 rounded-[4px] bg-[#141A26]/85 hover:bg-[#1E2738] border border-[#D4A24C]/45 text-[#F6E2B3] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <PixelEncyclopaediaIcon className="w-3 h-3" />
+                    </button>
+                  )}
+
+                  {/* Charging Ultimate Indicator — Compact Warning Icon Only (Tap/Hover for Full Details) */}
+                  {bossTelegraphState && ultSev && (
+                    <div className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowUltWarningTip((prev) => !prev)}
+                        onMouseEnter={() => setShowUltWarningTip(true)}
+                        onMouseLeave={() => setShowUltWarningTip(false)}
+                        aria-label={`Charging Ultimate: ${bossTelegraphState.ultimateMaxHpPct}% Max HP (${bossTelegraphState.skillName})`}
+                        title={`Charging Ultimate: ${bossTelegraphState.ultimateMaxHpPct}% Max HP (${bossTelegraphState.skillName} · ${ultSev.severityLabel}). Guard, Ward, Debuff, or Stun to counter!`}
+                        className={`w-6 h-6 rounded-[5px] border flex items-center justify-center animate-pulse cursor-pointer transition-transform hover:scale-105 ${
+                          isExtremeUlt
+                            ? 'border-rose-400 bg-rose-950/95 text-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.65)]'
+                            : bossTelegraphState.ultimateMaxHpPct >= 300
+                              ? 'border-red-400 bg-red-950/95 text-red-300 shadow-[0_0_10px_rgba(239,68,68,0.55)]'
+                              : 'border-amber-400 bg-amber-950/95 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
+                        }`}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" strokeWidth={2.5} />
+                      </button>
+
+                      {showUltWarningTip && (
+                        <div className="absolute left-0 top-full mt-1.5 z-50 w-64 rounded-lg border border-red-400/75 bg-[#120A10]/98 p-2.5 shadow-2xl text-[10px] font-mono space-y-1 pointer-events-auto">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold uppercase tracking-wider text-rose-200">
+                              Charging Ultimate
+                            </span>
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-black/60 border border-white/15 font-black"
+                              style={{ color: ultSev.accentHex }}
+                            >
+                              {bossTelegraphState.ultimateMaxHpPct}% MAX HP
+                            </span>
+                          </div>
+                          <div className="text-amber-200/95">
+                            {bossTelegraphState.skillName} · {ultSev.severityLabel}
+                          </div>
+                          <div className="text-sky-200/90 leading-snug">
+                            Counter: Guard, Ward, Debuff, or Stun to interrupt.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {enemyInlineMods.length > 0 && (
+                  <StatusEffectBadgeBar
+                    items={toStatusBadgeItems([], enemyBuffDebuffView.debuffs, enemyBuffDebuffView.buffs)}
+                    maxVisible={3}
+                    align="right"
+                    popoverPlacement="below"
+                    compact
+                    ariaLabel="Enemy active buffs and debuffs"
+                    onOpenFullDetails={() => openUnitDetailModal('enemy')}
+                    className="shrink-0"
+                  />
                 )}
               </div>
 
-              {visibleEnemyMods.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openUnitDetailModal('enemy')}
-                  title="Click to view all enemy buffs & debuffs"
-                  className="flex items-center justify-end gap-1 shrink-0 cursor-pointer"
-                >
-                  {visibleEnemyMods.map(({ kind, item }) =>
-                    kind === 'buff' ? (
-                      <span
-                        key={item.id}
-                        title={item.tooltip}
-                        className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border text-[8px] font-mono font-extrabold leading-none ${
-                          item.isPermanent
-                            ? 'bg-amber-950/90 border-amber-400/80 text-amber-100'
-                            : 'bg-emerald-950/90 border-emerald-400/75 text-emerald-100'
-                        }`}
-                      >
-                        {item.statusIcon ? (
-                          <UnifiedStatusSymbol statusId={item.statusIcon} className="w-2.5 h-2.5 shrink-0" />
-                        ) : (
-                          <UnifiedModifierSymbol
-                            direction="up"
-                            className={`w-2.5 h-2.5 shrink-0 ${item.isPermanent ? 'text-amber-300' : 'text-emerald-300'}`}
-                          />
-                        )}
-                        <span>{item.symbolText}</span>
+              <button
+                type="button"
+                onClick={() => openUnitDetailModal('enemy')}
+                title="Tap to inspect enemy stats, weaknesses, and boss mechanics"
+                className={`w-full block rounded-[6px] p-1 rpg-frame-stone transition-colors cursor-pointer space-y-1 ${
+                  isCaerBannogBloodlust
+                    ? 'outline-red-500/90 shadow-[0_0_22px_rgba(220,38,38,0.5)]'
+                    : 'outline-[#9A3412]/80 hover:outline-[#D4A24C]'
+                }`}
+              >
+                <div className="h-4 sm:h-[18px] rpg-gauge-track rounded-[3px] overflow-hidden relative">
+                  <div
+                    className={`relative h-full transition-all duration-500 ease-out ${
+                      isInfiniteHpBoss
+                        ? 'bg-gradient-to-r from-[#7F1D1D] via-[#DC2626] to-[#EA580C]'
+                        : 'bg-gradient-to-b from-rose-400 via-[#DC2626] to-[#7F1D1D]'
+                    }`}
+                    style={{
+                      width: isInfiniteHpBoss
+                        ? '100%'
+                        : `${Math.max(0, Math.min(100, (enemyHp / Math.max(1, effectiveEnemyMaxHp)) * 100))}%`,
+                    }}
+                  >
+                    <div className="absolute inset-x-0 top-0 h-[2px] bg-white/30" />
+                  </div>
+                  <div className="absolute inset-0 flex items-center justify-center text-[10px] sm:text-xs font-mono font-extrabold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                    {isTrainingInfiniteHp
+                      ? `∞ HP · ${damageDealt.toLocaleString()} DMG`
+                      : isInfiniteHpBoss
+                        ? `${Math.max(damageDealt, raidState?.totalDamageDealt ?? 0).toLocaleString()} DMG · T${turnNumber}`
+                        : `${enemyHp.toLocaleString()} / ${effectiveEnemyMaxHp.toLocaleString()}`}
+                  </div>
+                </div>
+
+                {isRaidEncounter && raidState && raidState.activeMinionHp > 0 && (
+                  <div className="h-2.5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
+                    <div
+                      className="relative h-full bg-gradient-to-b from-orange-400 via-orange-600 to-red-900 transition-all duration-300 ease-out"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, (raidState.activeMinionHp / Math.max(1, raidState.activeMinionMaxHp)) * 100)
+                        )}%`,
+                      }}
+                    >
+                      <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/35" />
+                    </div>
+                    <div className="absolute inset-0 px-2 flex items-center justify-between text-[8px] font-mono font-bold tabular-nums text-[#FFF7ED] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                      <span className="uppercase tracking-wider text-orange-200 truncate">
+                        ADD · {raidState.activeMinionName || raidDef?.minion.name || 'Minion'}
                       </span>
-                    ) : (
-                      <span
-                        key={item.id}
-                        title={item.tooltip}
-                        className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border border-rose-400/80 bg-rose-950/90 text-rose-100 text-[8px] font-mono font-extrabold leading-none"
-                      >
-                        <UnifiedModifierSymbol direction="down" className="w-2.5 h-2.5 shrink-0 text-rose-300" />
-                        <span>{item.symbolText}</span>
+                      <span className="shrink-0">
+                        {raidState.activeMinionHp.toLocaleString()} / {raidState.activeMinionMaxHp.toLocaleString()}
                       </span>
-                    )
-                  )}
-                  {hiddenEnemyModCount > 0 && (
-                    <span className="px-1 py-0.5 rounded-[3px] border border-white/20 bg-[#0D131F]/90 text-[8px] font-mono font-bold tabular-nums text-[#E2E8F0]">
-                      +{hiddenEnemyModCount}
-                    </span>
-                  )}
-                </button>
-              )}
+                    </div>
+                  </div>
+                )}
+                {isRaidEncounter && raidState && raidState.maxShieldGateHp > 0 ? (
+                  <div className="h-2.5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
+                    <div
+                      className="relative h-full bg-gradient-to-b from-[#FEF08A] via-[#D97706] to-[#92400E] transition-all duration-300 ease-out"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, (raidState.currentShieldGateHp / Math.max(1, raidState.maxShieldGateHp)) * 100)
+                        )}%`,
+                      }}
+                    >
+                      <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/40" />
+                    </div>
+                    <div className="absolute inset-0 px-2 flex items-center justify-between text-[8px] font-mono font-bold tabular-nums text-[#FFFBEB] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                      <span className="uppercase tracking-wider text-amber-200">SHIELD</span>
+                      <span>
+                        {raidState.currentShieldGateHp.toLocaleString()} / {raidState.maxShieldGateHp.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                ) : enemyMaxWard > 0 ? (
+                  <div className="h-2.5 rpg-gauge-track rounded-[3px] overflow-hidden relative">
+                    <div
+                      className="relative h-full bg-gradient-to-b from-[#5EEAD4] via-[#0D9488] to-[#115E59] transition-all duration-300 ease-out"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (enemyWard / Math.max(1, enemyMaxWard)) * 100))}%`,
+                      }}
+                    >
+                      <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/35" />
+                    </div>
+                    <div className="absolute inset-0 px-2 flex items-center justify-between text-[8px] font-mono font-bold tabular-nums text-[#ECFDF5] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                      <span className="uppercase tracking-wider text-teal-200">WARD</span>
+                      <span>
+                        {enemyWard.toLocaleString()} / {enemyMaxWard.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+              </button>
             </div>
 
             {/* Single-Line Last Action Bar (Click to Expand Floating Log Without Layout Shift) */}
@@ -19561,7 +19517,7 @@ export function CombatArena({
       {/* Center Open Battleground Stage: Equipped Pet Above Hero · Hero · Summons  <--->  Enemy Summons · Enemy Pet Above Enemy · Enemy */}
       <main
         ref={stageMainRef}
-        className="relative z-10 flex-1 flex flex-col justify-center min-h-[240px] sm:min-h-[300px] px-2 sm:px-8 pt-4 sm:pt-6 pb-2 sm:pb-3 overflow-x-clip"
+        className="relative z-10 flex-1 min-h-0 flex flex-col justify-center px-2 sm:px-8 pt-2 sm:pt-4 pb-1 sm:pb-2 overflow-hidden"
       >
         <CombatVfxCanvas
           ref={vfxCanvasRef}
@@ -19580,10 +19536,32 @@ export function CombatArena({
           windEvadeActive={heroEvadeTurns > 0 || windDodgeTurns > 0}
           heroAlive={heroHp > 0}
           enemyAlive={enemyHp > 0}
+          heroHasBuffs={heroBuffDebuffView.buffs.length > 0}
+          heroHasDebuffs={heroBuffDebuffView.debuffs.length > 0}
+          heroHasRegen={meditateTurnsRemaining > 0 || setBonuses.turnHealPct > 0 || hasWardRegen}
+          heroHasWard={heroWard > 0 || heroGuardTurns > 0 || wardSpellTurns > 0}
+          enemyHasBuffs={enemyBuffDebuffView.buffs.length > 0}
+          enemyHasDebuffs={enemyBuffDebuffView.debuffs.length > 0}
+          enemyHasRegen={false}
+          enemyHasWard={enemyWard > 0}
         />
         {(perfSettings.vfxQuality === 'minimal' || perfSettings.reduceAnimations) &&
           projectileFx.map((proj) => renderArenaProjectile(proj, perfSettings.vfxQuality))}
-        <div className="w-full max-w-4xl mx-auto flex items-end justify-between gap-2 sm:gap-8 mb-[64px] sm:mb-[74px]">
+        <div
+          className={`combat-stage-fighters w-full max-w-4xl mx-auto flex items-end justify-between gap-2 sm:gap-8 mb-[58px] sm:mb-[68px] ${
+            perfSettings.reduceCameraShake
+              ? ''
+              : bloodlustQuake
+                ? 'animate-bloodlust-quake'
+                : critScreenShake === 'massive'
+                  ? 'animate-crit-shake-massive'
+                  : critScreenShake === 'heavy'
+                    ? 'animate-crit-shake-heavy'
+                    : arenaRecoil
+                      ? 'animate-arena-synergy-recoil'
+                      : ''
+          }`}
+        >
           {/* Player Side: Hero (with Equipped Pet Above) · Allied Summons Grounded Bottom-Right & Right of Hero */}
           <div
             className={`min-w-0 flex items-end justify-start gap-0.5 sm:gap-2.5 pl-1 sm:pl-4 ${
@@ -19592,40 +19570,51 @@ export function CombatArena({
           >
             {/* 1. Primary Hero (Equipped Pet Perched Above) + Compact Stacked Bars Directly Underneath Feet */}
             <div className="relative z-10 flex flex-col items-center shrink-0">
-              {/* Hero Popups Anchor Strictly Above Pet + Hero Ceiling (Never Overlaying Player, Pet, or Summons) */}
+              {/* Hero Popups Anchor Safely Inside Upper Stage (Clamped Inward So Numbers Never Clip Left/Top) */}
               {popups
                 .filter((p) => p.target === 'hero')
-                .map((p) => (
-                  <div
-                    key={p.id}
-                    style={{
-                      transform: `translate(calc(-50% + ${p.xOffsetPx}px), ${p.yOffsetPx}px)`,
-                    }}
-                    className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 z-30"
-                  >
-                    <span
+                .map((p) => {
+                  const safeX = Math.max(-8, Math.min(28, p.xOffsetPx));
+                  const safeY = Math.max(-24, Math.min(18, p.yOffsetPx));
+                  return (
+                    <div
+                      key={p.id}
                       style={{
-                        color: p.color,
-                        ...(p.kind === 'status' || p.kind === 'crit' || p.kind === 'synergy'
-                          ? { borderColor: `${p.color}88` }
-                          : {}),
-                        ...(p.staggerDelayMs > 0 ? { animationDelay: `${p.staggerDelayMs}ms` } : {}),
+                        transform: `translate3d(${safeX}px, ${safeY}px, 0)`,
                       }}
-                      className={`inline-flex items-center gap-1 whitespace-nowrap font-mono font-extrabold animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.96)] ${
-                        p.kind === 'status'
-                          ? 'text-[10px] sm:text-xs px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/92 border shadow-md'
-                          : p.kind === 'crit' || p.kind === 'synergy'
-                            ? 'text-xs sm:text-sm px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/90 border shadow-lg'
-                            : 'text-xs sm:text-sm'
-                      }`}
+                      className="pointer-events-none absolute top-0 sm:top-1 left-0 z-40"
                     >
-                      {p.statusIds?.map((stId) => (
-                        <UnifiedStatusSymbol key={stId} statusId={stId} className="w-3.5 h-3.5 shrink-0" />
-                      ))}
-                      <span>{p.text}</span>
-                    </span>
-                  </div>
-                ))}
+                      <span
+                        style={{
+                          color: p.color,
+                          ...(p.kind === 'status' ||
+                          p.kind === 'heal' ||
+                          p.kind === 'ward' ||
+                          p.kind === 'crit' ||
+                          p.kind === 'synergy'
+                            ? {
+                                borderColor: `${p.color}AA`,
+                                boxShadow: `0 0 10px ${p.color}44`,
+                              }
+                            : {}),
+                          ...(p.staggerDelayMs > 0 ? { animationDelay: `${p.staggerDelayMs}ms` } : {}),
+                        }}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap max-w-[210px] sm:max-w-[270px] truncate font-mono font-extrabold tabular-nums animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.96)] ${
+                          p.kind === 'status' || p.kind === 'heal' || p.kind === 'ward'
+                            ? 'text-[10.5px] sm:text-xs px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/94 border shadow-md'
+                            : p.kind === 'crit' || p.kind === 'synergy'
+                              ? 'text-xs sm:text-sm px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/90 border shadow-lg'
+                              : 'text-xs sm:text-sm'
+                        }`}
+                      >
+                        {p.statusIds?.map((stId) => (
+                          <UnifiedStatusSymbol key={stId} statusId={stId} colorHex={p.color} className="w-3.5 h-3.5 shrink-0" />
+                        ))}
+                        <span>{p.text}</span>
+                      </span>
+                    </div>
+                  );
+                })}
               {petBlockFlash && (
                 <div
                   key={`pet-barrier-tag-${petBlockFlash.key}`}
@@ -19722,6 +19711,7 @@ export function CombatArena({
                           sprite={equippedPet.sprite}
                           size={56}
                           showAura={isShadowGhost || equippedPet.rarity === 'Legendary' || equippedPet.rarity === 'Mythic'}
+                          flipX={shouldFlipSpriteForCombatSide(equippedPet.sprite, 'left')}
                         />
                       </div>
                       <div className="relative z-0 flex items-center justify-center -mt-1.5">
@@ -19770,7 +19760,13 @@ export function CombatArena({
                 {renderUnitStatusVfx(
                   heroStatusList,
                   heroEvadeTurns > 0 || windDodgeTurns > 0,
-                  perfSettings.vfxQuality !== 'minimal' && !perfSettings.reduceAnimations
+                  perfSettings.vfxQuality !== 'minimal' && !perfSettings.reduceAnimations,
+                  {
+                    hasActiveBuffs: heroBuffDebuffView.buffs.length > 0,
+                    hasActiveDebuffs: heroBuffDebuffView.debuffs.length > 0,
+                    hasRegen: meditateTurnsRemaining > 0 || setBonuses.turnHealPct > 0 || hasWardRegen,
+                    hasWardShield: heroWard > 0 || heroGuardTurns > 0 || wardSpellTurns > 0,
+                  }
                 )}
                 {castFx
                   .filter((fx) => fx.actor === 'hero')
@@ -19869,6 +19865,12 @@ export function CombatArena({
                     spiritBladesCount={spiritBlades}
                     reaveChargePct={reaveCharge}
                     animateAscension={!perfSettings.reduceAnimations}
+                    flipX={shouldFlipSpriteForCombatSide(
+                      SpriteManager.resolveActiveSprite(hero),
+                      'left',
+                      ascensionId,
+                      combatDruidForm
+                    )}
                   />
                 </div>
                 {/* Grounded Dual-Layer Elliptical Contact Shadow & Active-Turn Floor Focus Ring */}
@@ -20134,6 +20136,11 @@ export function CombatArena({
                     ascensionId={coopPartnerUnit.ascensionId ?? undefined}
                     hpRatio={coopPartnerUnit.hp / Math.max(1, coopPartnerUnit.maxHp)}
                     animateAscension={!perfSettings.reduceAnimations}
+                    flipX={shouldFlipSpriteForCombatSide(
+                      coopPartnerUnit.spriteKey,
+                      'left',
+                      coopPartnerUnit.ascensionId ?? null
+                    )}
                   />
                   <div className="relative z-0 flex items-center justify-center -mt-3">
                     {((coopMode === 'guest' && turnActor === 'hero') ||
@@ -20188,284 +20195,317 @@ export function CombatArena({
               </div>
             )}
 
-            {/* 3. Active Summoned Entities Staged Around Bottom & Right of Hero on the Arena Floor */}
-            {activeSummons.length > 0 && (
-              <div
-                ref={heroSummonsGroupRef}
-                className="pointer-events-none select-none relative z-[12] self-end flex flex-nowrap items-end justify-start -space-x-2.5 sm:space-x-0 sm:gap-2.5 ml-0.5 sm:ml-4 translate-y-[4px] sm:translate-y-[6px] min-w-0"
-              >
-                {activeSummons.map((comp, slotIdx) => {
-                  const elVis = ELEMENT_VISUALS[comp.element];
-                  const hpPct = Math.max(0, Math.min(100, (comp.hp / comp.maxHp) * 100));
-                  const shieldPct = Math.max(8, Math.min(100, Math.round(comp.guardSharePct * 100)));
-                  const interceptState = summonIntercepts[comp.uid];
-                  const staggerClass =
-                    slotIdx === 0
-                      ? 'translate-y-[2px]'
-                      : slotIdx === 1
-                        ? 'translate-y-[14px] sm:translate-y-[18px]'
-                        : 'translate-y-[6px] sm:translate-y-[8px]';
-                  const summonAnimState: CombatUnitAnimState = interceptState
-                    ? { kind: interceptState.kind === 'block' ? 'guard' : 'physical-hit', color: interceptState.color }
-                    : summonVolleyActive
-                      ? { kind: 'physical-attack', color: elVis.accentHex }
-                      : { kind: 'idle' };
+            {/* 3. Active Summoned Entities Staged in a Natural Staggered Crescent Formation Around Hero */}
+            {activeSummons.length > 0 && (() => {
+              const formationBox = getSummonFormationContainerStyle(activeSummons.length);
+              return (
+                <div
+                  ref={heroSummonsGroupRef}
+                  className={`pointer-events-none select-none relative z-[12] self-end shrink-0 -ml-1 sm:ml-1.5 ${formationBox.stageSizeClass}`}
+                >
+                  {activeSummons.map((comp, slotIdx) => {
+                    const elVis = ELEMENT_VISUALS[comp.element];
+                    const hpPct = Math.max(0, Math.min(100, (comp.hp / comp.maxHp) * 100));
+                    const shieldPct = Math.max(8, Math.min(100, Math.round(comp.guardSharePct * 100)));
+                    const interceptState = summonIntercepts[comp.uid];
+                    const slot = getNaturalSummonFormationSlot(slotIdx, activeSummons.length, 'hero');
+                    const isThisSummonTurn =
+                      turnActor === 'summons' &&
+                      !combatEnded &&
+                      (activeSummonTurnUid ? activeSummonTurnUid === comp.uid : slotIdx === 0);
+                    const summonAnimState: CombatUnitAnimState = interceptState
+                      ? { kind: interceptState.kind === 'block' ? 'guard' : 'physical-hit', color: interceptState.color }
+                      : isThisSummonTurn && summonVolleyActive
+                        ? { kind: 'physical-attack', color: elVis.accentHex }
+                        : { kind: 'idle' };
 
-                  return (
-                    <div
-                      key={comp.uid}
-                      className={`pointer-events-none select-none relative flex flex-col items-center transition-transform duration-200 ${staggerClass}`}
-                    >
-                      {/* Synchronized Battlefield Sprite (Player-Mirroring Stance & Shadow) */}
+                    return (
                       <div
-                        style={
-                          {
-                            ...(summonAnimState.color ? { '--fx-color': summonAnimState.color } : {}),
-                            ...(summonAnimState.kind === 'idle'
-                              ? {
-                                  animationDelay: `-${((slotIdx + 1) * 0.65).toFixed(2)}s`,
-                                  animationDuration: `${(2.6 + slotIdx * 0.25).toFixed(2)}s`,
-                                }
-                              : {}),
-                          } as React.CSSProperties
-                        }
-                        className={`relative flex flex-col items-center max-sm:scale-[0.78] origin-bottom ${getUnitAnimClass(summonAnimState, 'hero')} ${
-                          interceptState
-                            ? interceptState.kind === 'block'
-                              ? 'animate-summon-block'
-                              : 'animate-summon-intercept'
-                            : ''
-                        } ${summonVolleyActive ? 'translate-x-4 -translate-y-1 scale-105' : ''}`}
+                        key={comp.uid}
+                        style={{
+                          left: `${slot.leftPct}%`,
+                          bottom: `${slot.bottomPx}px`,
+                          zIndex: isThisSummonTurn ? slot.zIndex + 20 : slot.zIndex,
+                          transform: `translateX(-50%) scale(${slot.depthScale})`,
+                          transformOrigin: 'center bottom',
+                        }}
+                        className="pointer-events-none select-none absolute flex flex-col items-center transition-all duration-300"
                       >
-                        <div className="relative z-10">
-                          <PixelSprite sprite={comp.sprite} size={68} />
-                        </div>
-                        <div className="relative z-0 flex items-center justify-center -mt-2.5">
-                          {turnActor === 'summons' && !combatEnded && (
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute w-18 h-4 rounded-full border border-teal-300/80 shadow-[0_0_14px_rgba(45,212,191,0.45)] animate-arena-turn-ring"
+                        {/* Synchronized Battlefield Sprite (Player-Facing Stance & Grounded Depth Shadow) */}
+                        <div
+                          style={
+                            {
+                              ...(summonAnimState.color ? { '--fx-color': summonAnimState.color } : {}),
+                              ...(summonAnimState.kind === 'idle'
+                                ? {
+                                    animationDelay: `${slot.idleDelaySec}s`,
+                                    animationDuration: `${slot.idleDurationSec}s`,
+                                  }
+                                : {}),
+                            } as React.CSSProperties
+                          }
+                          className={`relative flex flex-col items-center max-sm:scale-[0.76] origin-bottom ${getUnitAnimClass(summonAnimState, 'hero')} ${
+                            interceptState
+                              ? interceptState.kind === 'block'
+                                ? 'animate-summon-block'
+                                : 'animate-summon-intercept'
+                              : ''
+                          } ${isThisSummonTurn && summonVolleyActive ? 'translate-x-5 -translate-y-1.5 scale-110' : ''}`}
+                        >
+                          <div className="relative z-10">
+                            <PixelSprite
+                              sprite={comp.sprite}
+                              size={68}
+                              flipX={shouldFlipSpriteForCombatSide(comp.sprite, 'left')}
                             />
-                          )}
-                          <div
-                            aria-hidden="true"
-                            style={{
-                              background:
-                                'radial-gradient(ellipse at center, rgba(4,6,11,0.84) 0%, rgba(4,6,11,0.38) 65%, transparent 100%)',
-                            }}
-                            className="w-14 h-3 rounded-full"
-                          />
-                        </div>
-
-                        {interceptState && (
-                          <>
+                          </div>
+                          <div className="relative z-0 flex items-center justify-center -mt-2.5">
+                            {isThisSummonTurn && (
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute w-18 h-4 rounded-full border border-teal-300/90 shadow-[0_0_16px_rgba(45,212,191,0.65)] animate-arena-turn-ring"
+                              />
+                            )}
                             <div
                               aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 flex items-center justify-center z-20"
-                            >
+                              style={{
+                                background:
+                                  'radial-gradient(ellipse at center, rgba(4,6,11,0.84) 0%, rgba(4,6,11,0.38) 65%, transparent 100%)',
+                              }}
+                              className="w-14 h-3 rounded-full"
+                            />
+                          </div>
+
+                          {interceptState && (
+                            <>
                               <div
-                                className="combat-fx-intercept-flash w-16 h-16 rounded-full border-2 flex items-center justify-center"
-                                style={{
-                                  borderColor: interceptState.color,
-                                  backgroundColor: `${interceptState.color}2A`,
-                                  boxShadow: `0 0 20px ${interceptState.color}, inset 0 0 10px #FFFFFFAA`,
-                                }}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 flex items-center justify-center z-20"
                               >
                                 <div
-                                  className="w-8 h-8 rotate-45 border border-white/85"
-                                  style={{ backgroundColor: `${interceptState.color}44` }}
-                                />
+                                  className="combat-fx-intercept-flash w-16 h-16 rounded-full border-2 flex items-center justify-center"
+                                  style={{
+                                    borderColor: interceptState.color,
+                                    backgroundColor: `${interceptState.color}2A`,
+                                    boxShadow: `0 0 20px ${interceptState.color}, inset 0 0 10px #FFFFFFAA`,
+                                  }}
+                                >
+                                  <div
+                                    className="w-8 h-8 rotate-45 border border-white/85"
+                                    style={{ backgroundColor: `${interceptState.color}44` }}
+                                  />
+                                </div>
                               </div>
-                            </div>
-                            <span
-                              style={{ color: interceptState.color }}
-                              className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-30 font-mono text-[10px] sm:text-xs font-extrabold whitespace-nowrap animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]"
-                            >
-                              {interceptState.tag}
-                            </span>
-                          </>
-                        )}
-                      </div>
+                              <span
+                                style={{ color: interceptState.color }}
+                                className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-30 font-mono text-[10px] sm:text-xs font-extrabold whitespace-nowrap animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]"
+                              >
+                                {interceptState.tag}
+                              </span>
+                            </>
+                          )}
+                        </div>
 
-                      {/* Slim Summon Micro-Bars Anchored Directly Under Feet */}
-                      <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0.5 w-[60px] sm:w-[76px] rpg-frame-stone outline-teal-400/55 rounded-[4px] px-1 py-0.5 space-y-[2px]">
-                        <div className="h-1.5 bg-[#0E131D] rounded-sm overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-[#16A34A] to-[#4ADE80] transition-all duration-300 ease-out"
-                            style={{ width: `${hpPct}%` }}
-                          />
-                        </div>
-                        <div className="h-1 bg-[#0E131D] rounded-sm overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-[#D97706] to-[#FACC15] transition-all duration-300 ease-out"
-                            style={{ width: `${shieldPct}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-center text-[7px] font-mono text-[#E2E8F0] leading-none">
-                          <span className="truncate">{comp.name}</span>
+                        {/* Slim Summon Micro-Bars Anchored Directly Under Feet */}
+                        <div className="relative z-20 -mt-0.5 sm:mt-0.5 w-[56px] sm:w-[72px] rpg-frame-stone outline-teal-400/55 rounded-[4px] px-1 py-0.5 space-y-[2px]">
+                          <div className="h-1.5 bg-[#0E131D] rounded-sm overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#16A34A] to-[#4ADE80] transition-all duration-300 ease-out"
+                              style={{ width: `${hpPct}%` }}
+                            />
+                          </div>
+                          <div className="h-1 bg-[#0E131D] rounded-sm overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#D97706] to-[#FACC15] transition-all duration-300 ease-out"
+                              style={{ width: `${shieldPct}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-center text-[6.5px] sm:text-[7px] font-mono text-[#E2E8F0] leading-none">
+                            <span className="truncate">{comp.name}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Right-Side Enemy / Raid Boss: Active Enemy Summons In Front · Enemy Pet Sitting Above Enemy Owner */}
           <div className="relative z-10 flex items-end justify-end shrink-0 pr-1 sm:pr-4">
-            {/* Active Enemy Summoned Minions Staged In Front of Enemy Mirroring Player Summons */}
-            {activeEnemySummons.length > 0 && (
-              <div
-                ref={enemySummonsGroupRef}
-                className="pointer-events-none select-none relative z-[12] self-end flex flex-nowrap items-end justify-end -space-x-2.5 sm:space-x-0 sm:gap-2.5 mr-0.5 sm:mr-4 translate-y-[4px] sm:translate-y-[6px] min-w-0"
-              >
-                {activeEnemySummons.map((eSum, slotIdx) => {
-                  const elVis = ELEMENT_VISUALS[eSum.element];
-                  const hpPct = Math.max(0, Math.min(100, (eSum.hp / eSum.maxHp) * 100));
-                  const shieldPct = Math.max(8, Math.min(100, Math.round(eSum.guardSharePct * 100)));
-                  const interceptState = enemySummonIntercepts[eSum.uid];
-                  const staggerClass =
-                    slotIdx === 0
-                      ? 'translate-y-[2px]'
-                      : slotIdx === 1
-                        ? 'translate-y-[14px] sm:translate-y-[18px]'
-                        : 'translate-y-[6px] sm:translate-y-[8px]';
-                  const eSumAnimState: CombatUnitAnimState = interceptState
-                    ? { kind: 'physical-hit', color: interceptState.color }
-                    : enemySummonVolleyActive
-                      ? { kind: 'physical-attack', color: elVis.accentHex }
-                      : { kind: 'idle' };
+            {/* Active Enemy Summoned Minions Staged in a Mirrored Natural Crescent Formation Around Enemy */}
+            {activeEnemySummons.length > 0 && (() => {
+              const enemyFormationBox = getSummonFormationContainerStyle(activeEnemySummons.length);
+              return (
+                <div
+                  ref={enemySummonsGroupRef}
+                  className={`pointer-events-none select-none relative z-[12] self-end shrink-0 -mr-1 sm:mr-1.5 ${enemyFormationBox.stageSizeClass}`}
+                >
+                  {activeEnemySummons.map((eSum, slotIdx) => {
+                    const elVis = ELEMENT_VISUALS[eSum.element];
+                    const hpPct = Math.max(0, Math.min(100, (eSum.hp / eSum.maxHp) * 100));
+                    const shieldPct = Math.max(8, Math.min(100, Math.round(eSum.guardSharePct * 100)));
+                    const interceptState = enemySummonIntercepts[eSum.uid];
+                    const slot = getNaturalSummonFormationSlot(slotIdx, activeEnemySummons.length, 'enemy');
+                    const eSumAnimState: CombatUnitAnimState = interceptState
+                      ? { kind: 'physical-hit', color: interceptState.color }
+                      : enemySummonVolleyActive
+                        ? { kind: 'physical-attack', color: elVis.accentHex }
+                        : { kind: 'idle' };
 
-                  return (
-                    <div
-                      key={eSum.uid}
-                      className={`pointer-events-none select-none relative flex flex-col items-center transition-transform duration-200 ${staggerClass}`}
-                    >
+                    return (
                       <div
-                        style={
-                          {
-                            ...(eSumAnimState.color ? { '--fx-color': eSumAnimState.color } : {}),
-                            ...(eSumAnimState.kind === 'idle'
-                              ? {
-                                  animationDelay: `-${((slotIdx + 1) * 0.7).toFixed(2)}s`,
-                                  animationDuration: `${(2.65 + slotIdx * 0.25).toFixed(2)}s`,
-                                }
-                              : {}),
-                          } as React.CSSProperties
-                        }
-                        className={`relative flex flex-col items-center max-sm:scale-[0.78] origin-bottom ${getUnitAnimClass(
-                          eSumAnimState,
-                          'enemy'
-                        )} ${interceptState ? 'animate-summon-intercept' : ''} ${
-                          enemySummonVolleyActive ? '-translate-x-4 -translate-y-1 scale-105' : ''
-                        }`}
+                        key={eSum.uid}
+                        style={{
+                          left: `${slot.leftPct}%`,
+                          bottom: `${slot.bottomPx}px`,
+                          zIndex: slot.zIndex,
+                          transform: `translateX(-50%) scale(${slot.depthScale})`,
+                          transformOrigin: 'center bottom',
+                        }}
+                        className="pointer-events-none select-none absolute flex flex-col items-center transition-all duration-300"
                       >
-                        <div className="relative z-10">
-                          <PixelSprite sprite={eSum.sprite} size={68} className="-scale-x-100" />
-                        </div>
-                        <div className="relative z-0 flex items-center justify-center -mt-2.5">
-                          {turnActor === 'enemy' && !combatEnded && (
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute w-18 h-4 rounded-full border border-rose-400/80 shadow-[0_0_14px_rgba(244,63,94,0.45)] animate-arena-turn-ring"
+                        <div
+                          style={
+                            {
+                              ...(eSumAnimState.color ? { '--fx-color': eSumAnimState.color } : {}),
+                              ...(eSumAnimState.kind === 'idle'
+                                ? {
+                                    animationDelay: `${slot.idleDelaySec}s`,
+                                    animationDuration: `${slot.idleDurationSec}s`,
+                                  }
+                                : {}),
+                            } as React.CSSProperties
+                          }
+                          className={`relative flex flex-col items-center max-sm:scale-[0.76] origin-bottom ${getUnitAnimClass(
+                            eSumAnimState,
+                            'enemy'
+                          )} ${interceptState ? 'animate-summon-intercept' : ''} ${
+                            enemySummonVolleyActive ? '-translate-x-4 -translate-y-1 scale-105' : ''
+                          }`}
+                        >
+                          <div className="relative z-10">
+                            <PixelSprite
+                              sprite={eSum.sprite}
+                              size={68}
+                              flipX={shouldFlipSpriteForCombatSide(eSum.sprite, 'right')}
                             />
-                          )}
-                          <div
-                            aria-hidden="true"
-                            style={{
-                              background:
-                                'radial-gradient(ellipse at center, rgba(4,6,11,0.84) 0%, rgba(4,6,11,0.38) 65%, transparent 100%)',
-                            }}
-                            className="w-14 h-3 rounded-full"
-                          />
-                        </div>
-
-                        {interceptState && (
-                          <>
+                          </div>
+                          <div className="relative z-0 flex items-center justify-center -mt-2.5">
+                            {turnActor === 'enemy' && !combatEnded && (
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute w-18 h-4 rounded-full border border-rose-400/80 shadow-[0_0_14px_rgba(244,63,94,0.45)] animate-arena-turn-ring"
+                              />
+                            )}
                             <div
                               aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 flex items-center justify-center z-20"
-                            >
-                              <div
-                                className="combat-fx-intercept-flash w-16 h-16 rounded-full border-2 flex items-center justify-center"
-                                style={{
-                                  borderColor: interceptState.color,
-                                  backgroundColor: `${interceptState.color}2A`,
-                                  boxShadow: `0 0 20px ${interceptState.color}, inset 0 0 10px #FFFFFFAA`,
-                                }}
-                              />
-                            </div>
-                            <span
-                              style={{ color: interceptState.color }}
-                              className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-30 font-mono text-[10px] sm:text-xs font-extrabold whitespace-nowrap animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]"
-                            >
-                              {interceptState.tag}
-                            </span>
-                          </>
-                        )}
-                      </div>
+                              style={{
+                                background:
+                                  'radial-gradient(ellipse at center, rgba(4,6,11,0.84) 0%, rgba(4,6,11,0.38) 65%, transparent 100%)',
+                              }}
+                              className="w-14 h-3 rounded-full"
+                            />
+                          </div>
 
-                      {/* Slim Enemy Summon Micro-Bars Anchored Directly Under Feet */}
-                      <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0.5 w-[60px] sm:w-[76px] rpg-frame-stone outline-rose-400/55 rounded-[4px] px-1 py-0.5 space-y-[2px]">
-                        <div className="h-1.5 bg-[#0E131D] rounded-sm overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-[#B91C1C] to-[#F87171] transition-all duration-300 ease-out"
-                            style={{ width: `${hpPct}%` }}
-                          />
+                          {interceptState && (
+                            <>
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 flex items-center justify-center z-20"
+                              >
+                                <div
+                                  className="combat-fx-intercept-flash w-16 h-16 rounded-full border-2 flex items-center justify-center"
+                                  style={{
+                                    borderColor: interceptState.color,
+                                    backgroundColor: `${interceptState.color}2A`,
+                                    boxShadow: `0 0 20px ${interceptState.color}, inset 0 0 10px #FFFFFFAA`,
+                                  }}
+                                />
+                              </div>
+                              <span
+                                style={{ color: interceptState.color }}
+                                className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-30 font-mono text-[10px] sm:text-xs font-extrabold whitespace-nowrap animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]"
+                              >
+                                {interceptState.tag}
+                              </span>
+                            </>
+                          )}
                         </div>
-                        <div className="h-1 bg-[#0E131D] rounded-sm overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-[#D97706] to-[#FACC15] transition-all duration-300 ease-out"
-                            style={{ width: `${shieldPct}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-center text-[7px] font-mono text-[#E2E8F0] leading-none">
-                          <span className="truncate">{eSum.name}</span>
+
+                        {/* Slim Enemy Summon Micro-Bars Anchored Directly Under Feet */}
+                        <div className="relative z-20 -mt-0.5 sm:mt-0.5 w-[56px] sm:w-[72px] rpg-frame-stone outline-rose-400/55 rounded-[4px] px-1 py-0.5 space-y-[2px]">
+                          <div className="h-1.5 bg-[#0E131D] rounded-sm overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#B91C1C] to-[#F87171] transition-all duration-300 ease-out"
+                              style={{ width: `${hpPct}%` }}
+                            />
+                          </div>
+                          <div className="h-1 bg-[#0E131D] rounded-sm overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#D97706] to-[#FACC15] transition-all duration-300 ease-out"
+                              style={{ width: `${shieldPct}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-center text-[6.5px] sm:text-[7px] font-mono text-[#E2E8F0] leading-none">
+                            <span className="truncate">{eSum.name}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Primary Enemy Column: Enemy Pet Perched Just Above Enemy Owner (Mirroring Hero + Pet) */}
             <div className="relative z-10 flex flex-col items-center shrink-0">
-              {/* Enemy Popups Anchor Strictly Above Enemy Pet + Enemy Ceiling */}
+              {/* Enemy Popups Anchor Right-Aligned Inside Upper Enemy Area (Never Clip Off Top Header or Right Viewport Edge) */}
               {popups
                 .filter((p) => p.target === 'enemy')
-                .map((p) => (
-                  <div
-                    key={p.id}
-                    style={{
-                      transform: `translate(calc(-50% + ${p.xOffsetPx}px), ${p.yOffsetPx}px)`,
-                    }}
-                    className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 z-30"
-                  >
-                    <span
+                .map((p) => {
+                  const safeX = Math.min(4, Math.max(-32, p.xOffsetPx));
+                  const safeY = Math.max(-24, Math.min(18, p.yOffsetPx));
+                  return (
+                    <div
+                      key={p.id}
                       style={{
-                        color: p.color,
-                        ...(p.kind === 'status' || p.kind === 'crit' || p.kind === 'synergy'
-                          ? { borderColor: `${p.color}88` }
-                          : {}),
-                        ...(p.staggerDelayMs > 0 ? { animationDelay: `${p.staggerDelayMs}ms` } : {}),
+                        transform: `translate3d(${safeX}px, ${safeY}px, 0)`,
                       }}
-                      className={`inline-flex items-center gap-1 whitespace-nowrap font-mono font-extrabold animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.96)] ${
-                        p.kind === 'status'
-                          ? 'text-[10px] sm:text-xs px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/92 border shadow-md'
-                          : p.kind === 'crit' || p.kind === 'synergy'
-                            ? 'text-xs sm:text-sm px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/90 border shadow-lg'
-                            : 'text-xs sm:text-sm'
-                      }`}
+                      className="pointer-events-none absolute top-0 sm:top-1 right-0 z-40"
                     >
-                      {p.statusIds?.map((stId) => (
-                        <UnifiedStatusSymbol key={stId} statusId={stId} className="w-3.5 h-3.5 shrink-0" />
-                      ))}
-                      <span>{p.text}</span>
-                    </span>
-                  </div>
-                ))}
+                      <span
+                        style={{
+                          color: p.color,
+                          ...(p.kind === 'status' ||
+                          p.kind === 'heal' ||
+                          p.kind === 'ward' ||
+                          p.kind === 'crit' ||
+                          p.kind === 'synergy'
+                            ? {
+                                borderColor: `${p.color}AA`,
+                                boxShadow: `0 0 10px ${p.color}44`,
+                              }
+                            : {}),
+                          ...(p.staggerDelayMs > 0 ? { animationDelay: `${p.staggerDelayMs}ms` } : {}),
+                        }}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap max-w-[210px] sm:max-w-[270px] truncate font-mono font-extrabold tabular-nums animate-float-damage drop-shadow-[0_2px_3px_rgba(0,0,0,0.96)] ${
+                          p.kind === 'status' || p.kind === 'heal' || p.kind === 'ward'
+                            ? 'text-[10.5px] sm:text-xs px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/94 border shadow-md'
+                            : p.kind === 'crit' || p.kind === 'synergy'
+                              ? 'text-xs sm:text-sm px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/90 border shadow-lg'
+                              : 'text-xs sm:text-sm'
+                        }`}
+                      >
+                        {p.statusIds?.map((stId) => (
+                          <UnifiedStatusSymbol key={stId} statusId={stId} colorHex={p.color} className="w-3.5 h-3.5 shrink-0" />
+                        ))}
+                        <span>{p.text}</span>
+                      </span>
+                    </div>
+                  );
+                })}
               {enemyPet && (() => {
                 const ePetStyle = RARITY_CONFIG[enemyPet.rarity];
                 const ePetTypeMeta = PET_TYPE_META[enemyPet.petType];
@@ -20517,7 +20557,7 @@ export function CombatArena({
                             enemyPet.rarity === 'Legendary' ||
                             enemyPet.rarity === 'Mythic'
                           }
-                          className="-scale-x-100"
+                          flipX={shouldFlipSpriteForCombatSide(enemyPet.sprite, 'right')}
                         />
                       </div>
                       <div
@@ -20647,7 +20687,7 @@ export function CombatArena({
                               filter:
                                 'drop-shadow(0 0 8px rgba(139,92,246,0.88)) drop-shadow(0 0 4px rgba(163,230,53,0.45)) saturate(0.8) brightness(1.12)',
                             }}
-                            className={`relative z-10 opacity-[0.74] ${slot.facingLeft ? '-scale-x-100' : ''}`}
+                            className="relative z-10 opacity-[0.74]"
                           >
                             <PixelSprite
                               sprite={heroEchoSprite}
@@ -20661,6 +20701,12 @@ export function CombatArena({
                               spiritBladesCount={spiritBlades}
                               reaveChargePct={reaveCharge}
                               animateAscension={false}
+                              flipX={shouldFlipSpriteForCombatSide(
+                                heroEchoSprite,
+                                slot.facingLeft ? 'right' : 'left',
+                                ascensionId,
+                                combatDruidForm
+                              )}
                             />
                           </div>
                           <div className="relative z-0 flex items-center justify-center -mt-2">
@@ -20697,7 +20743,13 @@ export function CombatArena({
                     renderUnitStatusVfx(
                       enemyStatusList,
                       false,
-                      perfSettings.vfxQuality !== 'minimal' && !perfSettings.reduceAnimations
+                      perfSettings.vfxQuality !== 'minimal' && !perfSettings.reduceAnimations,
+                      {
+                        hasActiveBuffs: enemyBuffDebuffView.buffs.length > 0,
+                        hasActiveDebuffs: enemyBuffDebuffView.debuffs.length > 0,
+                        hasRegen: false,
+                        hasWardShield: enemyWard > 0,
+                      }
                     )}
                   {castFx
                     .filter((fx) => fx.actor === 'enemy')
@@ -20753,7 +20805,8 @@ export function CombatArena({
                         <ImmortalSpriteSvg
                           immortalId={immortalDef.id}
                           size={Math.max(128, enemySpriteSize)}
-                          className="relative z-10 -scale-x-100"
+                          className="relative z-10"
+                          flipX={shouldFlipSpriteForCombatSide(immortalDef.id, 'right')}
                         />
                       </div>
                     ) : (
@@ -20761,7 +20814,7 @@ export function CombatArena({
                         sprite={entity.sprite}
                         size={enemySpriteSize}
                         showAura={Boolean(entity.isBoss || entity.isRaid || immortalDef)}
-                        className="-scale-x-100"
+                        flipX={shouldFlipSpriteForCombatSide(entity.sprite, 'right')}
                       />
                     )}
                   </div>
@@ -20866,152 +20919,43 @@ export function CombatArena({
                   )}
                 </div>
               </div>
-              {enemyHp > 0 && enemyStatusList.length > 0 && (() => {
-                const visibleEnemyStatuses = enemyStatusList.slice(0, 4);
-                const hiddenEnemyStatusCount = Math.max(0, enemyStatusList.length - visibleEnemyStatuses.length);
-                return (
-                  <button
-                    type="button"
-                    onClick={() => openUnitDetailModal('enemy')}
-                    aria-label="Enemy active status effects"
-                    title="Click to view all enemy status effects"
-                    className="absolute top-full left-1/2 -translate-x-1/2 mt-1 flex flex-wrap items-center justify-center gap-1 w-max max-w-[160px] sm:max-w-[220px] z-20 cursor-pointer"
-                  >
-                    {visibleEnemyStatuses.map((st) => {
-                      const meta = STATUS_EFFECT_CATALOG[st.id];
-                      const sourceName = meta.sourceTypeLabel ? `${meta.label} (${meta.sourceTypeLabel})` : meta.label;
-                      const domainLabel = meta.taxonomyCategory === 'magic_spell' ? 'Magic Spell Status' : 'Physical Skill Status';
-                      return (
-                        <span
-                          key={st.id}
-                          title={`${sourceName} · ${domainLabel} · Scales: ${meta.scalingStatLabel} (${st.turnsLeft >= 90 ? 'Permanent' : `${st.turnsLeft}T`}): ${meta.shortRule}`}
-                          style={{
-                            borderColor: `${meta.colorHex}99`,
-                            color: meta.colorHex,
-                          }}
-                          className="rpg-chip-stone inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-mono font-extrabold leading-none shadow-md"
-                        >
-                          <UnifiedStatusSymbol
-                            statusId={st.id}
-                            colorHex={meta.colorHex}
-                            className="w-3 h-3 shrink-0"
-                          />
-                          <span className="text-[#E2E8F0]">
-                            {st.turnsLeft >= 90 ? '∞' : `${st.turnsLeft}T`}
-                          </span>
-                        </span>
-                      );
-                    })}
-                    {hiddenEnemyStatusCount > 0 && (
-                      <span className="rpg-chip-stone px-1.5 py-0.5 text-[9px] font-mono font-bold tabular-nums text-[#E2E8F0]">
-                        +{hiddenEnemyStatusCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })()}
+              {enemyHp > 0 && enemyStatusList.length > 0 && (
+                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 w-max max-w-[180px] sm:max-w-[250px] z-30">
+                  <StatusEffectBadgeBar
+                    items={toStatusBadgeItems(enemyStatusList, [], [])}
+                    maxVisible={4}
+                    align="center"
+                    popoverPlacement="above"
+                    compact
+                    ariaLabel="Enemy active status effects"
+                    onOpenFullDetails={() => openUnitDetailModal('enemy')}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Hero Active Buffs/Debuffs & Status Effects (Capped Single Compact Strip; Click Opens Full Details) */}
+        {/* Hero Active Buffs/Debuffs & Status Effects (Interactive Badges with Stacks, Turns & Tap/Hover Tooltips) */}
         {(heroBuffDebuffView.buffs.length > 0 ||
           heroBuffDebuffView.debuffs.length > 0 ||
-          (heroHp > 0 && heroStatusList.length > 0)) && (() => {
-          type InlineHeroEffect =
-            | { kind: 'debuff'; item: (typeof heroBuffDebuffView.debuffs)[number] }
-            | { kind: 'status'; item: (typeof heroStatusList)[number] }
-            | { kind: 'buff'; item: (typeof heroBuffDebuffView.buffs)[number] };
-          const prioritizedHeroEffects: InlineHeroEffect[] = [
-            ...heroBuffDebuffView.debuffs.map((item) => ({ kind: 'debuff' as const, item })),
-            ...(heroHp > 0 ? heroStatusList.map((item) => ({ kind: 'status' as const, item })) : []),
-            ...heroBuffDebuffView.buffs.map((item) => ({ kind: 'buff' as const, item })),
-          ];
-          const maxInlineHeroEffects = 5;
-          const visibleHeroEffects = prioritizedHeroEffects.slice(0, maxInlineHeroEffects);
-          const hiddenHeroEffectCount = Math.max(0, prioritizedHeroEffects.length - visibleHeroEffects.length);
-
-          return (
-            <div className="w-full max-w-4xl mx-auto pl-1 sm:pl-4">
-              <button
-                type="button"
-                onClick={() => openUnitDetailModal('hero')}
-                aria-label="Hero active buffs, debuffs, and status effects"
-                title="Click to inspect all active buffs, debuffs, and combat modifiers"
-                className="flex flex-wrap items-center justify-start gap-1 max-w-[300px] sm:max-w-[440px] cursor-pointer text-left"
-              >
-                {visibleHeroEffects.map((eff) => {
-                  if (eff.kind === 'debuff') {
-                    const d = eff.item;
-                    return (
-                      <span
-                        key={d.id}
-                        title={d.tooltip}
-                        className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border border-rose-400/80 bg-rose-950/90 text-rose-100 text-[7.5px] font-mono font-extrabold leading-none"
-                      >
-                        <UnifiedModifierSymbol direction="down" className="w-2.5 h-2.5 shrink-0 text-rose-300" />
-                        <span>{d.symbolText}</span>
-                      </span>
-                    );
-                  }
-                  if (eff.kind === 'status') {
-                    const st = eff.item;
-                    const meta = STATUS_EFFECT_CATALOG[st.id];
-                    const sourceName = meta.sourceTypeLabel ? `${meta.label} (${meta.sourceTypeLabel})` : meta.label;
-                    const domainLabel = meta.taxonomyCategory === 'magic_spell' ? 'Magic Spell Status' : 'Physical Skill Status';
-                    return (
-                      <span
-                        key={st.id}
-                        title={`${sourceName} · ${domainLabel} · Scales: ${meta.scalingStatLabel} (${st.turnsLeft >= 90 ? 'Permanent' : `${st.turnsLeft}T`}): ${meta.shortRule}`}
-                        style={{
-                          borderColor: `${meta.colorHex}99`,
-                          color: meta.colorHex,
-                        }}
-                        className="rpg-chip-stone inline-flex items-center gap-0.5 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none shadow-md"
-                      >
-                        <UnifiedStatusSymbol
-                          statusId={st.id}
-                          colorHex={meta.colorHex}
-                          className="w-2.5 h-2.5 shrink-0"
-                        />
-                        <span className="text-[#E2E8F0]">
-                          {st.turnsLeft >= 90 ? '∞' : `${st.turnsLeft}T`}
-                        </span>
-                      </span>
-                    );
-                  }
-                  const b = eff.item;
-                  return (
-                    <span
-                      key={b.id}
-                      title={b.tooltip}
-                      className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border text-[7.5px] font-mono font-extrabold leading-none ${
-                        b.isPermanent
-                          ? 'bg-amber-950/90 border-amber-400/75 text-amber-100'
-                          : 'bg-emerald-950/90 border-emerald-400/75 text-emerald-100'
-                      }`}
-                    >
-                      {b.statusIcon ? (
-                        <UnifiedStatusSymbol statusId={b.statusIcon} className="w-2.5 h-2.5 shrink-0" />
-                      ) : (
-                        <UnifiedModifierSymbol
-                          direction="up"
-                          className={`w-2.5 h-2.5 shrink-0 ${b.isPermanent ? 'text-amber-300' : 'text-emerald-300'}`}
-                        />
-                      )}
-                      <span>{b.symbolText}</span>
-                    </span>
-                  );
-                })}
-                {hiddenHeroEffectCount > 0 && (
-                  <span className="rpg-chip-stone px-1.5 py-0.5 text-[8px] font-mono font-bold tabular-nums text-[#F6E2B3] hover:border-[#D4A24C]">
-                    +{hiddenHeroEffectCount} more
-                  </span>
-                )}
-              </button>
-            </div>
-          );
-        })()}
+          (heroHp > 0 && heroStatusList.length > 0)) && (
+          <div className="w-full max-w-4xl mx-auto pl-1 sm:pl-4 relative z-30">
+            <StatusEffectBadgeBar
+              items={toStatusBadgeItems(
+                heroHp > 0 ? heroStatusList : [],
+                heroBuffDebuffView.debuffs,
+                heroBuffDebuffView.buffs
+              )}
+              maxVisible={6}
+              align="left"
+              popoverPlacement="above"
+              ariaLabel="Hero active buffs, debuffs, and status effects"
+              onOpenFullDetails={() => openUnitDetailModal('hero')}
+              className="max-w-[330px] sm:max-w-[520px]"
+            />
+          </div>
+        )}
       </main>
 
       {/* Bastion Training Encounter Clean Practice Summary (Zero Rewards / Zero Leaderboard Writes) */}
@@ -21696,6 +21640,24 @@ export function CombatArena({
                         <span className="text-rose-200 font-bold">Enrage (Every {RAID_ENRAGE_INTERVAL_TURNS} Turns):</span>{' '}
                         Stack ×{activeBossEnrageStacks} (+{Math.round((computeEnrageMultiplier(activeBossEnrageStacks) - 1) * 100)}% DMG, +{activeBossDebuffResistPct}% Debuff Resistance).
                       </div>
+                      {activeBossSuppressionPct > 0 && (
+                        <div>
+                          <span className="text-fuchsia-200 font-bold">Suppression Aura:</span>{' '}
+                          -{activeBossSuppressionPct}% player healing, lifesteal, and Ward gain.
+                        </div>
+                      )}
+                      {isInfiniteHpBoss && !isTrainingEncounter && (() => {
+                        const totalPushed = Math.max(damageDealt, raidState?.totalDamageDealt ?? 0);
+                        const esc = activeDamagePushEscalation ?? computeDamagePushEscalation(turnNumber, totalPushed);
+                        const ult = damagePushUltState;
+                        return (
+                          <div>
+                            <span className="text-amber-200 font-bold">Damage-Push Escalation:</span>{' '}
+                            Fury ×{esc.totalMultiplier.toFixed(2)} (+{esc.escalationPct}%) · Ult Window {ult.turnsSinceLastUlt}/{ult.nextTurnThreshold}T or {formatCompactDamagePushValue(ult.damageSinceLastUlt)}/{formatCompactDamagePushValue(ult.nextDamageThreshold)} DMG
+                            {immortalDef ? ` · Seal ${Math.min(100, Math.round((totalPushed / Math.max(1, immortalDef.sealDamageThreshold)) * 100))}%` : ''}.
+                          </div>
+                        );
+                      })()}
                       <div className="text-sky-200/95">
                         Counter-play: Guard, Ward Spell, or ≥15% Max HP Ward cuts Telegraphed Heavy hits by -50%; Stagger/Stun interrupts the charge outright.
                       </div>
@@ -21869,12 +21831,12 @@ export function CombatArena({
       ) : null}
 
       {/* Bottom Command Area: Translucent Cards Floating Over the Open Battleground Floor */}
-      <footer className="relative z-30 w-full max-w-3xl mx-auto px-2.5 sm:px-5 pb-2.5 sm:pb-3 space-y-1.5">
+      <footer className="relative z-30 shrink-0 w-full max-w-3xl lg:max-w-4xl mx-auto px-2 sm:px-5 pb-2 sm:pb-2.5 space-y-1">
         {!combatEnded && activeOverlay === null && (
           <>
             {/* Meditate Turn Progress Pips (Monk & Sword-Dancer) */}
             {meditateTurnsRemaining > 0 && (
-              <div className="flex items-center justify-between gap-2 px-3 py-1 rounded-lg border border-teal-400/55 bg-[#08151C]/88 backdrop-blur-md shadow-lg">
+              <div className="flex items-center justify-between gap-2 px-3 py-1 rounded-lg border border-teal-400/55 bg-[#08151C]/95 shadow-lg">
                 <div className="flex items-center gap-2 min-w-0">
                   <PixelMeditateLotusIcon className="w-4 h-4 shrink-0" />
                   <span className="text-[11px] font-mono font-extrabold uppercase tracking-wider text-teal-200">
@@ -21905,7 +21867,7 @@ export function CombatArena({
 
             {/* Sword-Dancer Compact Soul-Forged Edge Bar (Spirit Blades 0-max & Weapon Synergy) */}
             {hero.archetype === 'sword_dancer' && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-sky-400/45 bg-[#0A111D]/82 backdrop-blur-md shadow-lg">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-sky-400/45 bg-[#0A111D]/94 shadow-lg">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-wider text-sky-300 tabular-nums">
                     Spirit Blades {spiritBlades}/{maxSpiritBlades}
@@ -21943,7 +21905,7 @@ export function CombatArena({
 
             {/* Ascension Tactical Combat Bar (Druid Shapeshift, Astral Triad, Shadow Decoys, Reave Gauge, Hyper-Burst) */}
             {ascensionId === 'warden_druid' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-emerald-400/45 bg-[#0A1312]/85 backdrop-blur-md shadow-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-emerald-400/45 bg-[#0A1312]/94 shadow-lg">
                 <span className="text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-wider text-emerald-300">
                   Druid Morph (Combat Shift)
                 </span>
@@ -21994,7 +21956,7 @@ export function CombatArena({
                 triadCount === 2 && !hasUltraMageAstralOmni && wardSpellTurns <= 0;
               return (
                 <div
-                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border backdrop-blur-md transition-all duration-200 flex-wrap ${
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition-all duration-200 flex-wrap ${
                     isTriadCharged
                       ? 'border-amber-300/95 bg-gradient-to-r from-[#26113D]/95 via-[#3B175E]/95 to-[#26113D]/95 shadow-[0_0_18px_rgba(250,204,21,0.45)]'
                       : isOverheatRisk
@@ -22073,7 +22035,7 @@ export function CombatArena({
             })()}
 
             {ascensionId === 'rogue_nightblade' && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-violet-400/45 bg-[#110D1D]/85 backdrop-blur-md shadow-lg">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-violet-400/45 bg-[#110D1D]/94 shadow-lg">
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-wider text-violet-300">
                     Shadow Decoys {shadowDecoys}/3
@@ -22246,7 +22208,7 @@ export function CombatArena({
                         ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel})`
                         : `Cast [${slotIndex + 1}]: ${memSkill.name} (${qInfo.kindLabel} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})`
                     }
-                    className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] text-left flex items-center gap-1.5 disabled:opacity-40 cursor-pointer transition-all ${
+                    className={`min-w-0 h-[44px] sm:h-[46px] px-2 sm:px-2.5 py-1 rounded-[5px] text-left flex items-center gap-1.5 overflow-hidden disabled:opacity-40 cursor-pointer transition-all ${
                       qSynergy
                         ? 'animate-synergy-glow rpg-btn-bronze text-[#140E06]'
                         : 'rpg-btn-stone'
@@ -22265,13 +22227,13 @@ export function CombatArena({
                       <SkillTypeGlyph skill={memSkill} size="xs" isSynergyPrimed={Boolean(qSynergy)} />
                     </div>
                     <span
-                      className={`text-[11px] font-semibold leading-tight break-words flex-1 min-w-0 ${
+                      className={`text-[11px] font-semibold leading-tight truncate flex-1 min-w-0 ${
                         qSynergy ? 'text-[#140E06] font-extrabold' : 'text-[#F3F4F6]'
                       }`}
                     >
-                      {memSkill.name}
+                      <span className="block truncate">{memSkill.name}</span>
                       {isDruidAspectQuickSkill && (
-                        <span className="block text-[9px] font-mono text-amber-300 font-bold">
+                        <span className="block truncate text-[9px] font-mono text-amber-300 font-bold">
                           Primal Aspect Surge
                         </span>
                       )}
@@ -22293,7 +22255,7 @@ export function CombatArena({
                   disabled={uiCommandLocked}
                   onClick={() => runQuickConsumable(lastUsedItemSpec.id)}
                   title={`Quick-Use [R]: ${lastUsedItemSpec.name} (×${lastUsedItemSpec.count})`}
-                  className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] rpg-btn-stone text-left flex items-center gap-1.5 disabled:opacity-40 cursor-pointer transition-all ${lastUsedItemSpec.accentBorder} ${
+                  className={`min-w-0 h-[44px] sm:h-[46px] px-2 sm:px-2.5 py-1 rounded-[5px] rpg-btn-stone text-left flex items-center gap-1.5 overflow-hidden disabled:opacity-40 cursor-pointer transition-all ${lastUsedItemSpec.accentBorder} ${
                     isGpQuickFocused(3) ? 'gamepad-focus-ring' : ''
                   }`}
                 >
@@ -22303,7 +22265,7 @@ export function CombatArena({
                   <div className="flex w-5 h-5 rounded-[3px] border border-[#090708] bg-[#120F11] items-center justify-center shrink-0">
                     {lastUsedItemSpec.icon}
                   </div>
-                  <span className="text-[11px] font-semibold text-[#F3F4F6] leading-tight break-words flex-1 min-w-0">
+                  <span className="text-[11px] font-semibold text-[#F3F4F6] leading-tight truncate flex-1 min-w-0">
                     {lastUsedItemSpec.name}
                   </span>
                   <span className={`text-[10px] font-mono font-bold tabular-nums shrink-0 ${lastUsedItemSpec.countClass}`}>
@@ -22316,14 +22278,14 @@ export function CombatArena({
                   disabled={uiCommandLocked}
                   onClick={() => setActiveOverlay('items')}
                   title="Open Consumable Items (I)"
-                  className={`min-w-0 min-h-[40px] px-2 sm:px-2.5 py-1 rounded-[5px] rpg-panel-recessed border border-dashed border-[#6B5D61] hover:border-[#D4A24C]/75 flex items-center gap-1.5 text-left text-[11px] font-mono text-[#CBD5E1] hover:text-[#F3F4F6] disabled:opacity-40 cursor-pointer transition-colors ${
+                  className={`min-w-0 h-[44px] sm:h-[46px] px-2 sm:px-2.5 py-1 rounded-[5px] rpg-panel-recessed border border-dashed border-[#6B5D61] hover:border-[#D4A24C]/75 flex items-center gap-1.5 overflow-hidden text-left text-[11px] font-mono text-[#CBD5E1] hover:text-[#F3F4F6] disabled:opacity-40 cursor-pointer transition-colors ${
                     isGpQuickFocused(3) ? 'gamepad-focus-ring' : ''
                   }`}
                 >
                   <span className="min-w-[18px] h-5 px-1 rounded-[3px] border border-white/15 bg-[#120F11] flex items-center justify-center text-[10px] font-bold shrink-0">
                     {isGamepadConnected ? 'RT' : 'R'}
                   </span>
-                  <span className="leading-tight break-words flex-1 min-w-0">Consumable</span>
+                  <span className="leading-tight truncate flex-1 min-w-0">Consumable</span>
                   <span className="text-[10px] font-bold tabular-nums shrink-0">×0</span>
                 </button>
               )}
@@ -22695,7 +22657,7 @@ export function CombatArena({
 
             {/* Skills Panel (Supports 3–9 Equippable Skills across Tiers 1–10 with [1–9] Badges) */}
             {activeOverlay === 'skills' && (
-              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 items-start">
                 {nonSummonSkills.map((skill, skillIdx) => {
                   const cost = getSkillCostInHeroResource(skill);
                   const hpCost = getSkillHpCostAmount(skill);
@@ -22719,7 +22681,7 @@ export function CombatArena({
                   return (
                     <div
                       key={skill.id}
-                      className={`min-h-[52px] rounded-lg border overflow-hidden flex items-stretch transition-all ${
+                      className={`min-h-[60px] rounded-lg border overflow-hidden flex items-stretch transition-all ${
                         primedSynergy
                           ? 'animate-synergy-glow bg-[#2C2010]/95 border-[#FBBF24] ring-1 ring-[#FDE68A]/80'
                           : `bg-[#141A26]/90 ${elVis.buttonAccentClass}`
@@ -22755,14 +22717,14 @@ export function CombatArena({
                         </div>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <span
-                            className={`text-xs font-semibold leading-snug break-words block ${
+                            className={`text-xs font-semibold leading-snug truncate block ${
                               primedSynergy ? 'text-[#FEF08A]' : 'text-[#F3F4F6]'
                             }`}
                           >
                             {skill.name}
                           </span>
                           <span
-                            className={`text-[10px] font-mono tabular-nums leading-snug break-words block ${
+                            className={`text-[10px] font-mono tabular-nums leading-snug line-clamp-2 block ${
                               isDruidAspectSkill
                                 ? 'text-amber-300'
                                 : (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
@@ -22831,7 +22793,7 @@ export function CombatArena({
                     Casting at cap refreshes or replaces the oldest companion.
                   </span>
                 </div>
-                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 items-start">
                   {summonSkills.map((skill, summonIdx) => {
                     const cost = getSkillCostInHeroResource(skill);
                     const hpCost = getSkillHpCostAmount(skill);
@@ -22849,7 +22811,7 @@ export function CombatArena({
                     return (
                       <div
                         key={skill.id}
-                        className={`min-h-[54px] rounded-lg border overflow-hidden flex items-stretch transition-all bg-[#0F1E22]/90 border-teal-500/45 hover:border-teal-400/80 ${
+                        className={`min-h-[60px] rounded-lg border overflow-hidden flex items-stretch transition-all bg-[#0F1E22]/90 border-teal-500/45 hover:border-teal-400/80 ${
                           isGamepadConnected && gpDrawerIdx === summonIdx ? 'gamepad-focus-ring' : ''
                         }`}
                       >
@@ -22872,11 +22834,11 @@ export function CombatArena({
                             )}
                           </div>
                           <div className="min-w-0 flex-1 space-y-0.5">
-                            <span className="text-xs font-semibold leading-snug break-words block text-teal-100">
+                            <span className="text-xs font-semibold leading-snug truncate block text-teal-100">
                               {skill.name}
                             </span>
                             <span
-                              className={`text-[10px] font-mono tabular-nums leading-snug break-words block ${
+                              className={`text-[10px] font-mono tabular-nums leading-snug line-clamp-2 block ${
                                 hpCost > 0 ? 'text-red-300' : 'text-teal-200/80'
                               }`}
                             >

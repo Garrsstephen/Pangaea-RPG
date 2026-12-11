@@ -283,7 +283,7 @@ export function TitleScreen({
   return (
     <div
       onClick={subView === 'press_start' ? handleTapStart : undefined}
-      className={`fixed inset-0 z-50 overflow-y-auto flex flex-col items-center justify-center p-4 sm:p-6 select-none stone-masonry-bg ${
+      className={`fixed inset-0 z-50 h-dvh overflow-y-auto overscroll-contain safe-area-screen flex flex-col items-center justify-center select-none stone-masonry-bg ${
         subView === 'press_start' ? 'cursor-pointer' : ''
       }`}
     >

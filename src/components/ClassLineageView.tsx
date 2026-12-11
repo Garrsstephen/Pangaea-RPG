@@ -642,8 +642,11 @@ export const ClassLineageView = memo(function ClassLineageView({
 
                 const subSpriteKey = getArchetypeTierSpriteKey(selectedLineage, m.tier) as SpriteKey;
                 const isWearingLook =
-                  hero.equippedSpriteSkin === subSpriteKey ||
-                  (isSelectedActive && hero.equippedSpriteSkin === 'class_default' && hero.tier === m.tier);
+                  isUnlocked &&
+                  (hero.equippedSpriteSkin === subSpriteKey ||
+                    (isSelectedActive &&
+                      hero.equippedSpriteSkin === 'class_default' &&
+                      activeLineageProgress.maxTier === m.tier));
                 const soulLabel = formatSoulCostLabel(m.tier, m.soulCost);
 
                 return (
@@ -1042,8 +1045,11 @@ export const ClassLineageView = memo(function ClassLineageView({
 
         const subSpriteKey = getArchetypeTierSpriteKey(selectedLineage, m.tier) as SpriteKey;
         const isWearingLook =
-          hero.equippedSpriteSkin === subSpriteKey ||
-          (isSelectedActive && hero.equippedSpriteSkin === 'class_default' && hero.tier === m.tier);
+          isUnlocked &&
+          (hero.equippedSpriteSkin === subSpriteKey ||
+            (isSelectedActive &&
+              hero.equippedSpriteSkin === 'class_default' &&
+              activeLineageProgress.maxTier === m.tier));
 
         const cardData = buildClassCardData(entry, {
           isLocked: !isUnlocked,

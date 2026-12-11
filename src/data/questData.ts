@@ -1,6 +1,38 @@
 import { HeroBuildState, HeroSpriteSkinId } from '../types/game';
 import { SpriteKey } from '../utils/pixelSprites';
-import { BiomeId, WORLD_NODES, scaleWorldCoord } from './worldData';
+import {
+  BIOMES,
+  BiomeId,
+  WORLD_NODES,
+  applyXpGain,
+  getTierForLevel,
+  scaleWorldCoord,
+} from './worldData';
+
+export type QuestIndicatorState =
+  | 'available'
+  | 'in_progress'
+  | 'ready_to_turn_in'
+  | 'completed'
+  | 'locked';
+
+export const REGION_LORE_FLAVOR: Record<BiomeId, string> = {
+  uk: 'Ancient stone circles hum beneath Albion’s salt-misted cliffs, where Iceni warbands and Celtic spirits still guard the old chalk roads.',
+  scandinavia: 'Rime-crusted fjords echo with bronze war-horns and draugr footsteps beneath the pale fire of the northern sky.',
+  europe: 'Oak-crowned menhirs and sunken Roman roads cross the heartland, holding oaths sworn before empires rose or fell.',
+  southern_europe: 'Marble forums and sunlit olive groves sit atop subterranean catacombs where legionary shades still stand watch.',
+  eastern_europe: 'Iron-pine taiga and mist-choked Carpathian crags shelter forgotten boyar strongholds and nocturnal covens.',
+  greenland: 'Glacial monoliths crack like thunder under auroral sheets, hiding star-forged ruins older than human memory.',
+  north_america: 'Great terraced earthen mounds and star-aligned prairies carry the whispering thunder of primordial guardian spirits.',
+  south_america: 'Emerald canopy and gold-veined Andean terraces conceal sun-temples humming with obsidian resonance.',
+  mediterranean: 'Sunken colonnades and sun-baked Nile sanctuaries preserve the hymns of pharaohs, seers, and river deities.',
+  africa: 'Red savanna monoliths and golden caravan routes bind kingdoms forged in lion-heart courage and ancestral song.',
+  asia: 'Cloud-wrapped passes and terraced monasteries trace the Silk Road, where iron discipline meets celestial alchemy.',
+  japan: 'Crimson torii gates stand between misted cedar slopes and volcanic peaks haunted by yokai and oathbound ronin.',
+  australia: 'Ochre ridges and ancient star-carved songlines pulse across the Outback, whispering dreams from the first dawn.',
+  iceland: 'Black basalt spires and frozen geothermal rifts mark the threshold where mortal Pangaea meets the Pale Bastion.',
+  ancient_greece: 'Sunken Atlantean archipelagos rise from cobalt tides, where bronze automatons and Olympian trials test living legends.',
+};
 
 const TAWERET_NODE = WORLD_NODES.find((n) => n.id === 'taweret-onboarding');
 const TAWERET_POS_LABEL = TAWERET_NODE ? `(${TAWERET_NODE.x}, ${TAWERET_NODE.y})` : '(212, 70)';
@@ -413,6 +445,13 @@ export interface ZoneQuestEvent {
   targetMap?: 'world' | 'ancient_greece';
 }
 
+export interface QuestRewardItemPreview {
+  kind: 'health_potion' | 'mana_potion' | 'boss_rune' | 'skin' | 'class_unlock';
+  label: string;
+  count?: number;
+  skinId?: HeroSpriteSkinId;
+}
+
 export interface ZoneQuestStage {
   stageNumber: 1 | 2 | 3 | 4 | 5;
   title: string;
@@ -424,10 +463,15 @@ export interface ZoneQuestStage {
   targetNodeId?: string;
   targetDuelistId?: string;
   targetCount: number;
+  rewardXp: number;
   rewardGold: number;
   rewardSouls: number;
   rewardPotions?: number;
+  rewardManaPotions?: number;
+  rewardBossRunes?: number;
   rewardSkinId?: HeroSpriteSkinId;
+  rewardSkinName?: string;
+  rewardItems: QuestRewardItemPreview[];
   rewardLabel: string;
 }
 
@@ -474,9 +518,13 @@ interface ZoneQuestConfigSpec {
 
 function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
   const t = Math.max(1, Math.min(10, spec.tierBias));
+  const baseXp = 120 + t * 145;
   const baseGold = 75 + t * 55;
   const baseSouls = 25 + t * 22;
 
+  const s1Items: QuestRewardItemPreview[] = [
+    { kind: 'health_potion', label: 'Health Potion', count: 1 },
+  ];
   const s1: ZoneQuestStage = {
     stageNumber: 1,
     title: spec.stageTitles[0],
@@ -485,13 +533,21 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
     eventKind: 'kill',
     targetBiome: spec.biome,
     targetCount: 3 + Math.min(2, Math.floor(t / 4)),
+    rewardXp: baseXp,
     rewardGold: baseGold,
     rewardSouls: baseSouls,
     rewardPotions: 1,
-    rewardLabel: `+${baseGold}g · +${baseSouls} Souls · +1 Potion`,
+    rewardItems: s1Items,
+    rewardLabel: `+${baseXp} XP · +${baseGold}g · +${baseSouls} Souls · +1 Health Potion`,
   };
 
   const s2Kind: ZoneQuestEventKind = spec.shrineNodeId ? 'shrine' : 'obelisk';
+  const s2Xp = Math.round(baseXp * 1.2);
+  const s2Gold = Math.round(baseGold * 1.15);
+  const s2Souls = Math.round(baseSouls * 1.2);
+  const s2Items: QuestRewardItemPreview[] = [
+    { kind: 'mana_potion', label: 'Mana Draught', count: 1 },
+  ];
   const s2: ZoneQuestStage = {
     stageNumber: 2,
     title: spec.stageTitles[1],
@@ -504,12 +560,21 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
     targetBiome: spec.biome,
     targetNodeId: spec.shrineNodeId ?? spec.obeliskNodeId,
     targetCount: 1,
-    rewardGold: Math.round(baseGold * 1.15),
-    rewardSouls: Math.round(baseSouls * 1.2),
-    rewardLabel: `+${Math.round(baseGold * 1.15)}g · +${Math.round(baseSouls * 1.2)} Souls`,
+    rewardXp: s2Xp,
+    rewardGold: s2Gold,
+    rewardSouls: s2Souls,
+    rewardManaPotions: 1,
+    rewardItems: s2Items,
+    rewardLabel: `+${s2Xp} XP · +${s2Gold}g · +${s2Souls} Souls · +1 Mana Draught`,
   };
 
   const s3Count = 5 + Math.min(3, Math.floor(t / 3));
+  const s3Xp = Math.round(baseXp * 1.45);
+  const s3Gold = Math.round(baseGold * 1.35);
+  const s3Souls = Math.round(baseSouls * 1.4);
+  const s3Items: QuestRewardItemPreview[] = [
+    { kind: 'health_potion', label: 'Health Potion', count: 2 },
+  ];
   const s3: ZoneQuestStage = {
     stageNumber: 3,
     title: spec.stageTitles[2],
@@ -518,10 +583,12 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
     eventKind: 'kill',
     targetBiome: spec.biome,
     targetCount: s3Count,
-    rewardGold: Math.round(baseGold * 1.35),
-    rewardSouls: Math.round(baseSouls * 1.4),
+    rewardXp: s3Xp,
+    rewardGold: s3Gold,
+    rewardSouls: s3Souls,
     rewardPotions: 2,
-    rewardLabel: `+${Math.round(baseGold * 1.35)}g · +${Math.round(baseSouls * 1.4)} Souls · +2 Potions`,
+    rewardItems: s3Items,
+    rewardLabel: `+${s3Xp} XP · +${s3Gold}g · +${s3Souls} Souls · +2 Health Potions`,
   };
 
   const useChest = Boolean(spec.chestNodeId) && !spec.duelistId;
@@ -532,6 +599,12 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
       : spec.obeliskNodeId
         ? 'obelisk'
         : 'spell_shop';
+  const s4Xp = Math.round(baseXp * 1.75);
+  const s4Gold = Math.round(baseGold * 1.65);
+  const s4Souls = Math.round(baseSouls * 1.75);
+  const s4Items: QuestRewardItemPreview[] = [
+    { kind: 'mana_potion', label: 'Mana Draught', count: 2 },
+  ];
   const s4: ZoneQuestStage = {
     stageNumber: 4,
     title: spec.stageTitles[3],
@@ -549,13 +622,30 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
     targetNodeId: s4Kind === 'chest' ? spec.chestNodeId : s4Kind === 'obelisk' ? spec.obeliskNodeId : undefined,
     targetDuelistId: s4Kind === 'duel' ? spec.duelistId : undefined,
     targetCount: 1,
-    rewardGold: Math.round(baseGold * 1.65),
-    rewardSouls: Math.round(baseSouls * 1.75),
-    rewardLabel: `+${Math.round(baseGold * 1.65)}g · +${Math.round(baseSouls * 1.75)} Souls`,
+    rewardXp: s4Xp,
+    rewardGold: s4Gold,
+    rewardSouls: s4Souls,
+    rewardManaPotions: 2,
+    rewardItems: s4Items,
+    rewardLabel: `+${s4Xp} XP · +${s4Gold}g · +${s4Souls} Souls · +2 Mana Draughts`,
   };
 
+  const finalXp = Math.round(baseXp * 2.6);
   const finalGold = Math.round(baseGold * 2.4);
   const finalSouls = Math.round(baseSouls * 2.5);
+  const s5Items: QuestRewardItemPreview[] = spec.finalUsesPortal
+    ? [
+        { kind: 'health_potion', label: 'Health Potion', count: 3 },
+        { kind: 'boss_rune', label: 'Boss Summoning Rune', count: 1 },
+      ]
+    : [
+        { kind: 'health_potion', label: 'Health Potion', count: 2 },
+        { kind: 'boss_rune', label: 'Boss Summoning Rune', count: 1 },
+        ...(spec.finalSkinId && spec.finalSkinName
+          ? [{ kind: 'skin' as const, label: spec.finalSkinName, skinId: spec.finalSkinId }]
+          : []),
+      ];
+
   const s5: ZoneQuestStage = spec.finalUsesPortal
     ? {
         stageNumber: 5,
@@ -565,10 +655,13 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
         eventKind: 'portal',
         targetBiome: spec.biome,
         targetCount: 1,
+        rewardXp: finalXp,
         rewardGold: finalGold,
         rewardSouls: finalSouls,
         rewardPotions: 3,
-        rewardLabel: `+${finalGold}g · +${finalSouls} Souls · +3 Potions`,
+        rewardBossRunes: 1,
+        rewardItems: s5Items,
+        rewardLabel: `+${finalXp} XP · +${finalGold}g · +${finalSouls} Souls · +1 Boss Rune · +3 Potions`,
       }
     : {
         stageNumber: 5,
@@ -579,13 +672,17 @@ function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
         targetBiome: spec.biome,
         targetEnemyId: spec.bossId,
         targetCount: 1,
+        rewardXp: finalXp,
         rewardGold: finalGold,
         rewardSouls: finalSouls,
         rewardPotions: 2,
+        rewardBossRunes: 1,
         rewardSkinId: spec.finalSkinId,
+        rewardSkinName: spec.finalSkinName,
+        rewardItems: s5Items,
         rewardLabel: spec.finalSkinName
-          ? `+${finalGold}g · +${finalSouls} Souls · Skin: ${spec.finalSkinName}`
-          : `+${finalGold}g · +${finalSouls} Souls · +2 Potions`,
+          ? `+${finalXp} XP · +${finalGold}g · +${finalSouls} Souls · +1 Boss Rune · ${spec.finalSkinName}`
+          : `+${finalXp} XP · +${finalGold}g · +${finalSouls} Souls · +1 Boss Rune · +2 Potions`,
       };
 
   return {
@@ -1236,7 +1333,7 @@ export function isZoneStageRetroactivelySatisfied(
 function applyZoneStageReward(
   hero: HeroBuildState,
   stage: ZoneQuestStage
-): HeroBuildState {
+): { hero: HeroBuildState; xpGained: number; leveledUpTo?: number } {
   const prevGrind = hero.grind ?? {
     totalSteps: 0,
     enemiesSlain: 0,
@@ -1249,16 +1346,106 @@ function applyZoneStageReward(
     goldEarnedTotal: 0,
     mapExploredPct: 0,
   };
+  const xpGained = Math.max(0, Math.round(stage.rewardXp ?? 0));
+  const xpResult = applyXpGain(hero.level, hero.xp, xpGained);
+  const nextTier = Math.max(hero.tier, getTierForLevel(xpResult.newLevel));
+
   return {
-    ...hero,
-    gold: hero.gold + stage.rewardGold,
-    souls: (hero.souls ?? 0) + stage.rewardSouls,
-    potions: hero.potions + (stage.rewardPotions ?? 0),
-    grind: {
-      ...prevGrind,
-      goldEarnedTotal: (prevGrind.goldEarnedTotal ?? 0) + stage.rewardGold,
+    xpGained,
+    leveledUpTo: xpResult.levelsGained > 0 ? xpResult.newLevel : undefined,
+    hero: {
+      ...hero,
+      level: xpResult.newLevel,
+      tier: nextTier,
+      xp: xpResult.newXp,
+      gold: hero.gold + stage.rewardGold,
+      souls: (hero.souls ?? 0) + stage.rewardSouls,
+      potions: hero.potions + (stage.rewardPotions ?? 0),
+      manaPotions: (hero.manaPotions ?? 0) + (stage.rewardManaPotions ?? 0),
+      bossRunes: (hero.bossRunes ?? 0) + (stage.rewardBossRunes ?? 0),
+      grind: {
+        ...prevGrind,
+        goldEarnedTotal: (prevGrind.goldEarnedTotal ?? 0) + stage.rewardGold,
+      },
     },
   };
+}
+
+export function isZoneQuestReadyToTurnIn(hero: HeroBuildState, questId: string): boolean {
+  const def = ZONE_QUEST_NPCS_BY_ID[questId];
+  if (!def) return false;
+  const cur = getZoneQuestState(hero, questId);
+  if (!cur.accepted || cur.completed) return false;
+  const stageDef = def.stages[cur.stage - 1];
+  if (!stageDef) return false;
+  return cur.progress >= stageDef.targetCount || isZoneStageRetroactivelySatisfied(hero, stageDef);
+}
+
+export function getZoneQuestIndicatorState(
+  hero: HeroBuildState,
+  questId: string
+): QuestIndicatorState {
+  const cur = getZoneQuestState(hero, questId);
+  if (cur.completed) return 'completed';
+  if (!cur.accepted) return 'available';
+  if (isZoneQuestReadyToTurnIn(hero, questId)) return 'ready_to_turn_in';
+  return 'in_progress';
+}
+
+export function getVanHelsingIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  const vh = hero.vanHelsingQuest;
+  const completed = Boolean(vh?.completed || hero.unlockedSubClasses?.includes('blood_mage_7'));
+  if (completed) return 'completed';
+  if (hero.tier < 7) return 'locked';
+  if (!vh?.accepted) return 'available';
+  if ((vh.vampiresSlain ?? 0) >= VAN_HELSING_QUEST_REQUIREMENT) return 'ready_to_turn_in';
+  return 'in_progress';
+}
+
+export function getTaweretIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  const done =
+    Boolean(hero.taweretTutorial?.completed) ||
+    Boolean(hero.unlockedShrineIds?.includes('taweret-onboarding'));
+  if (done) return 'completed';
+  const tut = hero.taweretTutorial;
+  const started = Boolean(
+    tut?.openedStatusPage ||
+      tut?.inspectedGearOrSkills ||
+      tut?.drillBasicAttack ||
+      tut?.drillCompleted ||
+      tut?.inspectedStrongholdWings ||
+      tut?.openedEncyclopaedia ||
+      tut?.openedRealmPortal
+  );
+  if (!started) return 'available';
+  if (tut?.drillCompleted && tut?.openedEncyclopaedia) return 'ready_to_turn_in';
+  return 'in_progress';
+}
+
+export function getForgeMasterIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  if (!hero.buildGuide?.spokeToLondiniumForgeMaster) return 'available';
+  return 'completed';
+}
+
+export function getHorsemanIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  const active = getActiveCampaignQuest(hero);
+  if (active.isComplete(hero)) return 'completed';
+  if (
+    hero.tier >= 10 &&
+    hero.paleBastionQuest?.visitedWings &&
+    hero.paleBastionQuest?.visitedCrafting &&
+    !hero.paleBastionQuest?.ascensionTrialCompleted
+  ) {
+    return 'ready_to_turn_in';
+  }
+  return hero.tier >= active.tierRequirement ? 'available' : 'in_progress';
+}
+
+export function getAquariusIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  if (hero.astralSpireQuest?.completed) return 'completed';
+  if (hero.tier < 10) return 'locked';
+  if ((hero.gauntletHighestFloor ?? 0) >= 1) return 'ready_to_turn_in';
+  return hero.astralSpireQuest?.spokeToAquarius ? 'in_progress' : 'available';
 }
 
 export function acceptZoneQuest(hero: HeroBuildState, questId: string): HeroBuildState {
@@ -1283,19 +1470,20 @@ export function acceptZoneQuest(hero: HeroBuildState, questId: string): HeroBuil
 export function claimReadyZoneQuestStage(
   hero: HeroBuildState,
   questId: string
-): { hero: HeroBuildState; claimedStage?: ZoneQuestStage } {
+): { hero: HeroBuildState; claimedStage?: ZoneQuestStage; xpGained: number; leveledUpTo?: number } {
   const def = ZONE_QUEST_NPCS_BY_ID[questId];
-  if (!def) return { hero };
+  if (!def) return { hero, xpGained: 0 };
   const cur = getZoneQuestState(hero, questId);
-  if (!cur.accepted || cur.completed) return { hero };
+  if (!cur.accepted || cur.completed) return { hero, xpGained: 0 };
 
   const stageDef = def.stages[cur.stage - 1];
-  if (!stageDef) return { hero };
+  if (!stageDef) return { hero, xpGained: 0 };
   const ready =
     cur.progress >= stageDef.targetCount || isZoneStageRetroactivelySatisfied(hero, stageDef);
-  if (!ready) return { hero };
+  if (!ready) return { hero, xpGained: 0 };
 
-  let nextHero = applyZoneStageReward(hero, stageDef);
+  const rewardResult = applyZoneStageReward(hero, stageDef);
+  let nextHero = rewardResult.hero;
   const isFinal = cur.stage >= 5;
   nextHero = {
     ...nextHero,
@@ -1308,8 +1496,16 @@ export function claimReadyZoneQuestStage(
         completed: isFinal,
       },
     },
+    // Auto-clear tracked pin if the full 5-stage quest line just completed
+    trackedQuestId:
+      isFinal && nextHero.trackedQuestId === questId ? null : nextHero.trackedQuestId,
   };
-  return { hero: nextHero, claimedStage: stageDef };
+  return {
+    hero: nextHero,
+    claimedStage: stageDef,
+    xpGained: rewardResult.xpGained,
+    leveledUpTo: rewardResult.leveledUpTo,
+  };
 }
 
 export function advanceZoneQuestsOnEvent(
@@ -1333,6 +1529,9 @@ export function advanceZoneQuestsOnEvent(
 
     const stage = def.stages[state.stage - 1];
     if (!stage) continue;
+
+    // Already waiting for player turn-in; don't re-notify on extra kills
+    if (state.progress >= stage.targetCount) continue;
 
     let matches = false;
     if (stage.eventKind === event.kind) {
@@ -1358,44 +1557,152 @@ export function advanceZoneQuestsOnEvent(
     if (!matches) continue;
 
     const nextProgress = Math.min(stage.targetCount, state.progress + 1);
-    if (nextProgress >= stage.targetCount) {
-      nextHero = applyZoneStageReward(nextHero, stage);
-      const isFinal = state.stage >= 5;
-      nextHero = {
-        ...nextHero,
-        zoneQuests: {
-          ...(nextHero.zoneQuests ?? {}),
-          [questId]: {
-            accepted: true,
-            stage: isFinal ? 5 : state.stage + 1,
-            progress: isFinal ? stage.targetCount : 0,
-            completed: isFinal,
-          },
+    nextHero = {
+      ...nextHero,
+      zoneQuests: {
+        ...(nextHero.zoneQuests ?? {}),
+        [questId]: {
+          ...state,
+          progress: nextProgress,
         },
-      };
+      },
+    };
+
+    if (nextProgress >= stage.targetCount) {
       notices.push({
         category: 'loot',
-        title: isFinal
-          ? `Zone Quest Completed: ${def.npcName}!`
-          : `${def.npcName} — Stage ${stage.stageNumber}/5 Complete`,
-        detail: `${stage.title} · ${stage.rewardLabel}${
-          isFinal ? ` · ${def.completionText}` : ` · Next: Stage ${stage.stageNumber + 1}`
-        }`,
+        title: `Ready to Turn In: ${def.npcName} (Stage ${stage.stageNumber}/5)`,
+        detail: `${stage.title} complete! Return to ${def.npcName} or open your Quest Tracker to claim ${stage.rewardLabel}.`,
       });
-    } else {
-      nextHero = {
-        ...nextHero,
-        zoneQuests: {
-          ...(nextHero.zoneQuests ?? {}),
-          [questId]: {
-            ...state,
-            progress: nextProgress,
-          },
-        },
-      };
     }
   }
 
   return { hero: nextHero, notices };
 }
+
+export interface TrackedQuestHudSnapshot {
+  questId: string;
+  kind: 'zone' | 'van_helsing' | 'campaign';
+  title: string;
+  subtitle: string;
+  giverName: string;
+  regionLabel: string;
+  sprite: SpriteKey;
+  objectiveText: string;
+  currentCount: number;
+  targetCount: number;
+  progressPct: number;
+  isReadyToTurnIn: boolean;
+  isCompleted: boolean;
+  accentHex: string;
+}
+
+export function resolveTrackedQuestHudSnapshot(
+  hero: HeroBuildState,
+  trackedQuestId?: string | null
+): TrackedQuestHudSnapshot | null {
+  const id = trackedQuestId ?? hero.trackedQuestId ?? null;
+  if (!id) return null;
+
+  // 1. Regional 5-Stage Zone Quest
+  const zDef = ZONE_QUEST_NPCS_BY_ID[id];
+  if (zDef) {
+    const st = getZoneQuestState(hero, id);
+    const biome = BIOMES[zDef.biome];
+    const stageDef = zDef.stages[Math.min(4, Math.max(0, st.stage - 1))];
+    const retroReady = !st.completed && st.accepted && isZoneStageRetroactivelySatisfied(hero, stageDef);
+    const cur = st.completed
+      ? stageDef.targetCount
+      : retroReady
+        ? stageDef.targetCount
+        : Math.min(stageDef.targetCount, st.progress);
+    const target = Math.max(1, stageDef.targetCount);
+    const ready = !st.completed && st.accepted && cur >= target;
+
+    return {
+      questId: id,
+      kind: 'zone',
+      title: `${zDef.npcName}: ${stageDef.title}`,
+      subtitle: st.completed ? 'All 5 Stages Complete' : `Stage ${st.stage}/5`,
+      giverName: zDef.npcName,
+      regionLabel: biome?.countryLabel ?? zDef.npcTitle,
+      sprite: zDef.sprite,
+      objectiveText: !st.accepted
+        ? `Speak with ${zDef.npcName} to accept Stage 1`
+        : ready
+          ? `Turn in to ${zDef.npcName} to claim rewards`
+          : stageDef.objectiveText,
+      currentCount: cur,
+      targetCount: target,
+      progressPct: Math.min(100, Math.round((cur / target) * 100)),
+      isReadyToTurnIn: ready,
+      isCompleted: st.completed,
+      accentHex: biome?.accentHex ?? '#F59E0B',
+    };
+  }
+
+  // 2. Van Helsing Crimson Covenant
+  if (id === VAN_HELSING_BLOOD_MAGE_QUEST.id || id === 'van_helsing') {
+    const vh = hero.vanHelsingQuest;
+    const completed = Boolean(vh?.completed || hero.unlockedSubClasses?.includes('blood_mage_7'));
+    const cur = completed
+      ? VAN_HELSING_QUEST_REQUIREMENT
+      : Math.min(VAN_HELSING_QUEST_REQUIREMENT, vh?.vampiresSlain ?? 0);
+    const ready = !completed && Boolean(vh?.accepted) && hero.tier >= 7 && cur >= VAN_HELSING_QUEST_REQUIREMENT;
+    return {
+      questId: VAN_HELSING_BLOOD_MAGE_QUEST.id,
+      kind: 'van_helsing',
+      title: VAN_HELSING_BLOOD_MAGE_QUEST.title,
+      subtitle: 'Tier 7 Blood Mage Quest',
+      giverName: 'Abraham Van Helsing',
+      regionLabel: `Carpathia ${VAN_HELSING_POS_LABEL}`,
+      sprite: 'npc_van_helsing',
+      objectiveText: ready
+        ? 'Return to Van Helsing to claim Blood Mage'
+        : `Slay Vampires in Eastern Europe & Russia`,
+      currentCount: cur,
+      targetCount: VAN_HELSING_QUEST_REQUIREMENT,
+      progressPct: Math.min(100, Math.round((cur / VAN_HELSING_QUEST_REQUIREMENT) * 100)),
+      isReadyToTurnIn: ready,
+      isCompleted: completed,
+      accentHex: '#F87171',
+    };
+  }
+
+  // 3. Campaign Quest
+  const cQuest = CAMPAIGN_QUESTS.find((q) => q.id === id);
+  if (cQuest) {
+    const done = cQuest.isComplete(hero);
+    const sprite: SpriteKey =
+      cQuest.questGiver === 'taweret'
+        ? 'taweret_hippo_goddess'
+        : cQuest.questGiver === 'forge_master'
+          ? 'warrior_t4_centurion'
+          : 'death_fourth_horseman';
+    return {
+      questId: cQuest.id,
+      kind: 'campaign',
+      title: cQuest.title,
+      subtitle: `Campaign · Tier ${cQuest.tierRequirement}`,
+      giverName:
+        cQuest.questGiver === 'taweret'
+          ? 'Taweret'
+          : cQuest.questGiver === 'forge_master'
+            ? 'Forge Master'
+            : '4th Horseman',
+      regionLabel: TIER_HORSEMAN_LOCATIONS[cQuest.tierRequirement]?.regionName ?? 'Pangaea',
+      sprite,
+      objectiveText: cQuest.objective,
+      currentCount: done ? 1 : 0,
+      targetCount: 1,
+      progressPct: done ? 100 : 0,
+      isReadyToTurnIn: false,
+      isCompleted: done,
+      accentHex: cQuest.questGiver === 'taweret' ? '#2DD4BF' : '#D4A24C',
+    };
+  }
+
+  return null;
+}
+
 

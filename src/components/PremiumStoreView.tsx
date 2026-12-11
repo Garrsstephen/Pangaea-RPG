@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Crown,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -11,10 +12,15 @@ import {
 } from 'lucide-react';
 import {
   getBillingEnvironment,
+  getLastPlaySyncDiagnostics,
+  isStoreDisabledForDesktop,
   purchaseProduct,
   queryProductDetails,
   restorePurchases,
+  subscribePlayTransactionUpdates,
+  syncOwnedPlayPurchases,
   type LocalizedProductQuote,
+  type PlaySyncDiagnostics,
   type PurchaseProductResult,
 } from '../billing/playBilling';
 import {
@@ -207,6 +213,9 @@ export function PremiumStoreView({
   const [pendingProduct, setPendingProduct] = useState<PremiumStoreProduct | null>(null);
   const [busySku, setBusySku] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [playSyncDiag, setPlaySyncDiag] = useState<PlaySyncDiagnostics>(() =>
+    getLastPlaySyncDiagnostics()
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [statusMessage, setStatusMessage] = useState<{
     tone: 'success' | 'info' | 'warning' | 'error';
@@ -228,13 +237,46 @@ export function PremiumStoreView({
 
   useEffect(() => {
     let mounted = true;
-    queryProductDetails().then((map) => {
-      if (mounted) setQuotes(map);
+    const syncStoreWithPlay = async () => {
+      const map = await queryProductDetails();
+      if (!mounted) return;
+      setQuotes(map);
+      setPlaySyncDiag(getLastPlaySyncDiagnostics());
+
+      if (billingEnv.isLiveStore) {
+        const ownedBefore = entitlements?.ownedNonConsumableSkus ?? [];
+        const syncRes = await syncOwnedPlayPurchases(ownedBefore);
+        if (!mounted) return;
+        const newlyDiscovered = syncRes.restoredSkus.filter((s) => !ownedBefore.includes(s));
+        if (syncRes.success && newlyDiscovered.length > 0) {
+          onRestoreStorePurchases?.(syncRes.restoredSkus, syncRes.message);
+          setStatusMessage({
+            tone: 'success',
+            text: syncRes.message,
+          });
+        }
+      }
+    };
+    void syncStoreWithPlay();
+
+    const unsubscribe = subscribePlayTransactionUpdates((product, receipt) => {
+      if (!mounted) return;
+      soundFx.playUiConfirm();
+      setNowMs(Date.now());
+      onGrantStorePurchase?.(product, receipt);
+      setStatusMessage({
+        tone: 'success',
+        text: `${product.title} synced from Google Play (${receipt.orderId ?? receipt.sku}).`,
+      });
     });
+
     return () => {
       mounted = false;
+      unsubscribe();
     };
-  }, []);
+    // Run on Store mount / environment switch so Google Play stays in sync without infinite loops
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billingEnv.isLiveStore]);
 
   const totalStoreSkins = useMemo(
     () => PREMIUM_STORE_CATALOG.filter((p) => p.category === 'founder_skins').length,
@@ -317,10 +359,13 @@ export function PremiumStoreView({
     setIsRestoring(true);
     setStatusMessage(null);
     try {
+      const refreshedQuotes = await queryProductDetails();
+      setQuotes(refreshedQuotes);
+      setPlaySyncDiag(getLastPlaySyncDiagnostics());
       const res = await restorePurchases(entitlements?.ownedNonConsumableSkus ?? []);
       onRestoreStorePurchases?.(res.restoredSkus, res.message);
       setStatusMessage({
-        tone: res.restoredSkus.length > 0 ? 'success' : 'info',
+        tone: res.success ? (res.restoredSkus.length > 0 ? 'success' : 'info') : 'error',
         text: res.message,
       });
     } catch {
@@ -416,6 +461,70 @@ export function PremiumStoreView({
     },
   ];
 
+  const desktopStoreDisabled = isStoreDisabledForDesktop(uiLayout.isDesktop);
+
+  if (desktopStoreDisabled) {
+    return (
+      <div className="rounded-xl bg-[#111624] border border-white/15 p-5 sm:p-6 max-w-2xl mx-auto space-y-4 text-center">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-[#090D16] border border-slate-500/40 flex items-center justify-center">
+          <Lock className="w-7 h-7 text-slate-300" />
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            Google Play Store · {PLAY_STORE_PACKAGE_NAME}
+          </p>
+          <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3]">
+            Store Disabled on Desktop
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto break-words">
+            In-app Store purchases are available exclusively on mobile, tablet, and Android Google
+            Play builds. Any Founder Skins, packs, or timed boosts unlocked on your mobile device
+            sync automatically to your account via cloud save.
+          </p>
+        </div>
+
+        {entitlements &&
+          (entitlements.founderCrestActive ||
+            entitlements.unlockedStoreSkinIds.length > 0 ||
+            boostSnapshot.anyActive) && (
+            <div className="rounded-lg bg-[#090D16] border border-emerald-400/30 p-3 text-xs text-emerald-200 space-y-1">
+              <p className="font-mono font-bold text-[11px] text-emerald-300">
+                Active Synced Account Entitlements
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[11px]">
+                {entitlements.founderCrestActive && <span>Founder Crest Active</span>}
+                {entitlements.unlockedStoreSkinIds.length > 0 && (
+                  <span>{entitlements.unlockedStoreSkinIds.length} Store Skin(s) Unlocked</span>
+                )}
+                {boostSnapshot.xpRemainingMs > 0 && (
+                  <span>XP Boost: {formatBoostRemainingLabel(boostSnapshot.xpRemainingMs)}</span>
+                )}
+                {boostSnapshot.dropRemainingMs > 0 && (
+                  <span>Drop Boost: {formatBoostRemainingLabel(boostSnapshot.dropRemainingMs)}</span>
+                )}
+                {boostSnapshot.soulRemainingMs > 0 && (
+                  <span>Soul Boost: {formatBoostRemainingLabel(boostSnapshot.soulRemainingMs)}</span>
+                )}
+              </div>
+            </div>
+          )}
+
+        {onOpenWardrobe && (entitlements?.unlockedStoreSkinIds.length ?? 0) > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={onOpenWardrobe}
+              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#1D273B] hover:bg-[#273552] border border-sky-400/50 text-xs font-bold text-sky-100 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <PixelWardrobeArmorIcon className="w-4 h-4" />
+              <span>Open Wardrobe</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 min-w-0">
       {/* Header Banner */}
@@ -431,6 +540,21 @@ export function PremiumStoreView({
               <span className={billingEnv.isLiveStore ? 'text-emerald-300' : 'text-sky-300'}>
                 {billingEnv.label}
               </span>
+              {billingEnv.isLiveStore && playSyncDiag.lastSyncedAt && (
+                <>
+                  <span className="text-slate-500">·</span>
+                  <span
+                    className={
+                      playSyncDiag.syncedCount > 0 ? 'text-emerald-300' : 'text-amber-300'
+                    }
+                    title={playSyncDiag.lastError ?? undefined}
+                  >
+                    {playSyncDiag.syncedCount > 0
+                      ? `Play Synced (${playSyncDiag.syncedCount}/${playSyncDiag.totalCount} SKUs)`
+                      : 'Play Catalog Pending Sync'}
+                  </span>
+                </>
+              )}
             </div>
             <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] break-words">
               Pangaea Packs, Founder Skins &amp; Timed Boosts

@@ -18,7 +18,7 @@ import { getEffectiveAscensionId } from '../data/ascensionData';
 import { useSpriteAnimation } from '../hooks/useSpriteAnimation';
 import { CrownAccessoryId, HeroBuildState, HeroSpriteSkinId } from '../types/game';
 import { SpriteKey } from '../utils/pixelSprites';
-import { SpriteManager } from '../utils/SpriteManager';
+import { getPurchasedArchetypeTier, SpriteManager } from '../utils/SpriteManager';
 import { buildCrownAuraCardData, buildSkinCardData } from '../utils/hubCardBuilders';
 import { CardGemTheme, EncyclopaediaCardData, EncyclopaediaCardModal } from './EncyclopaediaCardModal';
 import { PixelSprite } from './PixelSprite';
@@ -126,6 +126,7 @@ export function AppearanceView({
     [hero.unlockedSubClasses]
   );
 
+  const purchasedArchetypeTier = getPurchasedArchetypeTier(hero.archetype, hero.unlockedSubClasses);
   const activeSprite = SpriteManager.resolveActiveSprite(hero);
   const activeCrown: CrownAccessoryId = hero.equippedCrownAccessory ?? 'none';
   const effectiveAscId = getEffectiveAscensionId(hero);
@@ -138,6 +139,7 @@ export function AppearanceView({
     druidForm: hero.druidForm,
     equippedSpecialisationId: hero.equippedSpecialisationId,
     unlockedSpecialisationIds: hero.unlockedSpecialisationIds,
+    unlockedSubClasses: hero.unlockedSubClasses,
     tier: hero.tier,
     defaultDir: previewDir,
     defaultState: animState,
@@ -337,8 +339,8 @@ export function AppearanceView({
                 ascensionId={effectiveAscId}
                 druidForm={hero.druidForm}
                 hpRatio={hero.hp / Math.max(1, hero.maxHp)}
-                showAura={hero.tier >= 3 || hero.equippedSpriteSkin !== 'class_default' || Boolean(effectiveAscId)}
-                showSparkles={hero.tier >= 6 || hero.equippedSpriteSkin.startsWith('regalia_')}
+                showAura={purchasedArchetypeTier >= 3 || hero.equippedSpriteSkin !== 'class_default' || Boolean(effectiveAscId)}
+                showSparkles={purchasedArchetypeTier >= 6 || hero.equippedSpriteSkin.startsWith('regalia_')}
               />
             </div>
             <span className="text-[10px] font-mono text-[#A69C96]">Arena / Map</span>
@@ -349,7 +351,7 @@ export function AppearanceView({
           <div className="space-y-1 min-w-0">
             <p className="text-[11px] font-mono uppercase tracking-wider text-[#D4A24C] flex items-center gap-1.5">
               <Play className="w-3 h-3" />
-              Active Wardrobe · {ARCHETYPE_TREES[hero.archetype].title} (T{hero.tier})
+              Active Wardrobe · {ARCHETYPE_TREES[hero.archetype].title} (T{purchasedArchetypeTier})
             </p>
             <h3 className="text-base sm:text-lg font-bold text-[#F3F4F6] leading-snug break-words">
               {formatSkinDisplayName(hero.equippedSpriteSkin)}
@@ -471,12 +473,12 @@ export function AppearanceView({
                     gemTheme: skin.tier >= 7 ? 'astral' : 'rosegold',
                     unlocked,
                     active: isSelected,
-                    requirementLabel: `Unlock ${skin.title} (Tier ${skin.tier}) in ${archTitle}`,
+                    requirementLabel: `Purchase ${skin.title} (Tier ${skin.tier}) with Souls in ${archTitle}`,
                     progressText: unlocked
                       ? canEquipForCurrentClass
                         ? 'Unlocked and ready to wear'
                         : `Unlocked · Switch class to ${archTitle} to equip`
-                      : `Unlock Tier ${skin.tier} in Classes & Spec`,
+                      : `Locked · Purchase Tier ${skin.tier} with Souls in Classes & Spec`,
                     categoryLabel: 'Class Regalia',
                   }),
                   primaryActionLabel:

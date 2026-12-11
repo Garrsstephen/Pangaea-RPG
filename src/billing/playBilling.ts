@@ -1,14 +1,24 @@
 // Canonical Google Play Billing Controller for Pangaea RPG (com.garrsstudios.pangaea_rpg)
 // Supports:
-//  1) Android WebView / Capacitor native Play Billing plugin (consumePurchase + acknowledgePurchase)
-//  2) Chrome Trusted Web Activity (TWA) W3C Digital Goods API ('https://play.google.com/billing')
-//  3) Safe Sandbox Test Mode outside the Play Store wrapper (never charges real money in preview)
+//  1) Android Capacitor native Play Billing plugin (@capgo/native-purchases / BillingClient 8.x)
+//     - Automatic package-prefix & legacy SKU alias resolution
+//     - Chunked product detail queries (<= 18 SKUs per Play Billing batch) with sequential fallback
+//     - OfferToken forwarding, ITEM_ALREADY_OWNED recovery, explicit consumePurchase / acknowledgePurchase
+//     - Non-interactive startup & Store-mount purchase synchronization + live transactionUpdated listener
+//  2) Safe Sandbox Test Mode outside native Android (Desktop Store remains disabled via isStoreDisabledForDesktop)
 //
 // Combined Pack SKUs:
 //  - pack_boost_bundle_60m  (Consumable / consumePurchase: +15% XP, +10% Drop, +15% Soul for 60m)
 //  - pack_boost_bundle_180m (Consumable / consumePurchase: +15% XP, +10% Drop, +15% Soul for 180m)
 //  - pack_founder_complete  (Non-Consumable / acknowledgePurchase: all 3 Founder Skins + Founder Crest (0 stats) + one-time 120m boost grant)
 
+import { Capacitor } from '@capacitor/core';
+import {
+  NativePurchases,
+  PURCHASE_TYPE,
+  type Product,
+  type Transaction,
+} from '@capgo/native-purchases';
 import {
   BOOST_DURATION_CAP_MINUTES,
   getPremiumStoreProductBySku,
@@ -16,6 +26,10 @@ import {
   PREMIUM_STORE_CATALOG,
   type PremiumStoreProduct,
 } from '../data/premiumStoreData';
+import {
+  getUiLayoutSettings,
+  resolveActiveDeviceProfile,
+} from '../utils/uiLayoutSettings';
 
 export {
   BOOST_DURATION_CAP_MINUTES,
@@ -39,11 +53,26 @@ export interface LocalizedProductQuote {
   formattedPrice: string;
   currencyCode: string;
   source: PlayBillingMode;
+  /** True when the SKU was confirmed live in Google Play Console */
+  syncedWithPlay: boolean;
+  /** Exact Google Play product identifier matched during queryProductDetails */
+  playProductId?: string;
+  /** BillingClient 8.x offerToken associated with the latest product query */
+  offerToken?: string;
+}
+
+export interface PlaySyncDiagnostics {
+  billingSupported: boolean;
+  syncedCount: number;
+  totalCount: number;
+  lastSyncedAt: number | null;
+  lastError: string | null;
 }
 
 export interface PurchaseProductResult {
   success: boolean;
   cancelled?: boolean;
+  pending?: boolean;
   error?: string;
   sku: string;
   orderId?: string;
@@ -61,68 +90,98 @@ export interface RestorePurchasesResult {
   message: string;
 }
 
-interface NativePlayBillingBridge {
-  queryProductDetails?: (
-    skusJson: string
-  ) => Promise<string | { sku: string; formattedPrice?: string; currencyCode?: string }[]> | string;
-  purchaseProduct?: (
-    sku: string,
-    packageName?: string
-  ) => Promise<{
-    success?: boolean;
-    cancelled?: boolean;
-    orderId?: string;
-    purchaseToken?: string;
-    formattedPrice?: string;
-    error?: string;
-  }>;
-  consumePurchase?: (purchaseToken: string, sku?: string) => Promise<{ success?: boolean }>;
-  acknowledgePurchase?: (purchaseToken: string, sku?: string) => Promise<{ success?: boolean }>;
-  restorePurchases?: (
-    packageName?: string
-  ) => Promise<{
-    skus?: string[];
-    purchases?: { sku: string; orderId?: string; purchaseToken?: string }[];
-  }>;
-}
-
-interface DigitalGoodsItemDetail {
-  itemId: string;
-  title?: string;
-  price?: { currency: string; value: string };
-}
-
-interface DigitalGoodsService {
-  getDetails: (itemIds: string[]) => Promise<DigitalGoodsItemDetail[]>;
-  listPurchases: () => Promise<{ itemId: string; purchaseToken?: string }[]>;
-  consume?: (purchaseToken: string) => Promise<void>;
-}
-
-interface BillingWindow extends Window {
-  PangaeaPlayBilling?: NativePlayBillingBridge;
-  AndroidPlayBilling?: NativePlayBillingBridge;
-  Capacitor?: {
-    Plugins?: {
-      PlayBilling?: NativePlayBillingBridge;
-      PangaeaPlayBilling?: NativePlayBillingBridge;
-    };
-  };
-  getDigitalGoodsService?: (serviceProvider: string) => Promise<DigitalGoodsService>;
-}
-
 const SANDBOX_OWNED_KEY = 'pangaea_play_billing_sandbox_owned_v1';
 const SANDBOX_TOKENS_KEY = 'pangaea_play_billing_sandbox_tokens_v1';
+const PLAY_BATCH_SIZE = 18;
 
-function getNativeBridge(): NativePlayBillingBridge | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as BillingWindow;
-  return (
-    w.PangaeaPlayBilling ??
-    w.AndroidPlayBilling ??
-    w.Capacitor?.Plugins?.PangaeaPlayBilling ??
-    w.Capacitor?.Plugins?.PlayBilling ??
-    null
-  );
+interface CachedPlayProductMeta {
+  canonicalSku: string;
+  playProductId: string;
+  formattedPrice: string;
+  currencyCode: string;
+  offerToken?: string;
+  fetchedAt: number;
+}
+
+const playProductCache = new Map<string, CachedPlayProductMeta>();
+let nativeBillingConfigured = false;
+let lastPlaySyncDiagnostics: PlaySyncDiagnostics = {
+  billingSupported: false,
+  syncedCount: 0,
+  totalCount: PREMIUM_STORE_CATALOG.length,
+  lastSyncedAt: null,
+  lastError: null,
+};
+
+function isAndroidNative(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
+async function ensureNativeBillingConfigured(): Promise<void> {
+  if (!isAndroidNative() || nativeBillingConfigured) return;
+  try {
+    await NativePurchases.configure({ autoFinishTransactions: false });
+  } catch {
+    // Older native builds without configure() still work normally
+  }
+  nativeBillingConfigured = true;
+}
+
+/**
+ * Generates all plausible Google Play Console product IDs for a catalog item so
+ * both bare SKUs (e.g. `pack_founder_complete`) and package-prefixed SKUs
+ * (e.g. `com.garrsstudios.pangaea_rpg.pack_founder_complete`) sync seamlessly.
+ */
+export function getCandidatePlaySkusForProduct(product: PremiumStoreProduct): string[] {
+  const candidates = new Set<string>();
+  const prefix = `${PLAY_STORE_PACKAGE_NAME}.`;
+  const addWithVariants = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    candidates.add(trimmed);
+    if (trimmed.startsWith(prefix)) {
+      candidates.add(trimmed.slice(prefix.length));
+    } else {
+      candidates.add(`${prefix}${trimmed}`);
+    }
+  };
+  addWithVariants(product.sku);
+  for (const alias of product.legacySkuAliases ?? []) {
+    addWithVariants(alias);
+  }
+  return Array.from(candidates);
+}
+
+/**
+ * Resolves any Google Play returned productIdentifier (bare, prefixed, or legacy alias)
+ * back to our canonical catalog PremiumStoreProduct.
+ */
+export function resolveCatalogProductFromPlayId(
+  playProductId: string | null | undefined
+): PremiumStoreProduct | undefined {
+  if (!playProductId) return undefined;
+  const direct = getPremiumStoreProductBySku(playProductId);
+  if (direct) return direct;
+  const prefix = `${PLAY_STORE_PACKAGE_NAME}.`;
+  const stripped = playProductId.startsWith(prefix)
+    ? playProductId.slice(prefix.length)
+    : `${prefix}${playProductId}`;
+  const alt = getPremiumStoreProductBySku(stripped);
+  if (alt) return alt;
+  for (const prod of PREMIUM_STORE_CATALOG) {
+    if (getCandidatePlaySkusForProduct(prod).includes(playProductId)) {
+      return prod;
+    }
+  }
+  return undefined;
+}
+
+export function getLastPlaySyncDiagnostics(): PlaySyncDiagnostics {
+  return { ...lastPlaySyncDiagnostics };
 }
 
 function readSandboxOwnedSkus(): string[] {
@@ -162,39 +221,12 @@ function recordSandboxSettledToken(token: string): void {
   }
 }
 
-function formatCurrencyValue(currency: string, value: string): string {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return `${currency} ${value}`;
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(num);
-  } catch {
-    return `${currency} ${num.toFixed(2)}`;
-  }
-}
-
 export function getBillingEnvironment(): PlayBillingEnvironment {
-  const nativeBridge = getNativeBridge();
-  if (nativeBridge && typeof nativeBridge.purchaseProduct === 'function') {
+  if (isAndroidNative()) {
     return {
       mode: 'google_play',
       packageName: PLAY_STORE_PACKAGE_NAME,
-      label: 'Google Play Billing Connected',
-      isLiveStore: true,
-    };
-  }
-  if (
-    typeof window !== 'undefined' &&
-    typeof (window as BillingWindow).getDigitalGoodsService === 'function'
-  ) {
-    return {
-      mode: 'digital_goods',
-      packageName: PLAY_STORE_PACKAGE_NAME,
-      label: 'Google Play Digital Goods Ready',
+      label: 'Google Play Billing',
       isLiveStore: true,
     };
   }
@@ -207,52 +239,41 @@ export function getBillingEnvironment(): PlayBillingEnvironment {
 }
 
 /**
- * Explicit consumable settlement (`consumePurchase`) for timed boost packs & individual boosts.
+ * The Store is disabled for Desktop web users (viewport/profile === 'desktop' outside live Android/Play Billing).
+ * Native Android Google Play builds always retain full Store access.
  */
+export function isStoreDisabledForDesktop(isDesktopProfile?: boolean): boolean {
+  const env = getBillingEnvironment();
+  if (env.isLiveStore) return false;
+  if (typeof isDesktopProfile === 'boolean') return isDesktopProfile;
+  return resolveActiveDeviceProfile(getUiLayoutSettings()) === 'desktop';
+}
+
 export async function consumePurchase(
   sku: string,
   purchaseToken: string
 ): Promise<{ ok: boolean; mode: PlayBillingMode }> {
-  const nativeBridge = getNativeBridge();
-  if (nativeBridge && typeof nativeBridge.consumePurchase === 'function') {
+  if (isAndroidNative()) {
     try {
-      await nativeBridge.consumePurchase(purchaseToken, sku);
+      await ensureNativeBillingConfigured();
+      await NativePurchases.consumePurchase({ purchaseToken });
       return { ok: true, mode: 'google_play' };
     } catch {
       return { ok: false, mode: 'google_play' };
-    }
-  }
-  if (
-    typeof window !== 'undefined' &&
-    typeof (window as BillingWindow).getDigitalGoodsService === 'function'
-  ) {
-    try {
-      const service = await (window as BillingWindow).getDigitalGoodsService?.(
-        'https://play.google.com/billing'
-      );
-      if (service?.consume) {
-        await service.consume(purchaseToken);
-        return { ok: true, mode: 'digital_goods' };
-      }
-    } catch {
-      return { ok: false, mode: 'digital_goods' };
     }
   }
   recordSandboxSettledToken(purchaseToken);
   return { ok: true, mode: 'sandbox' };
 }
 
-/**
- * Explicit non-consumable settlement (`acknowledgePurchase`) for Founder Skins, QoL slots, and `pack_founder_complete`.
- */
 export async function acknowledgePurchase(
   sku: string,
   purchaseToken: string
 ): Promise<{ ok: boolean; mode: PlayBillingMode }> {
-  const nativeBridge = getNativeBridge();
-  if (nativeBridge && typeof nativeBridge.acknowledgePurchase === 'function') {
+  if (isAndroidNative()) {
     try {
-      await nativeBridge.acknowledgePurchase(purchaseToken, sku);
+      await ensureNativeBillingConfigured();
+      await NativePurchases.acknowledgePurchase({ purchaseToken });
       return { ok: true, mode: 'google_play' };
     } catch {
       return { ok: false, mode: 'google_play' };
@@ -263,64 +284,172 @@ export async function acknowledgePurchase(
   return { ok: true, mode: 'sandbox' };
 }
 
+function cacheReturnedPlayProducts(
+  returnedProducts: Product[],
+  quotes: Record<string, LocalizedProductQuote>
+): void {
+  const now = Date.now();
+  for (const item of returnedProducts) {
+    const playId = item?.identifier;
+    if (!playId) continue;
+    const catalogProduct = resolveCatalogProductFromPlayId(playId);
+    if (!catalogProduct) continue;
+
+    // Prefer canonical SKU exact match over alias if multiple variants exist in Play Console
+    const existing = playProductCache.get(catalogProduct.sku);
+    const isExactCanonical = playId === catalogProduct.sku;
+    if (existing && existing.playProductId === catalogProduct.sku && !isExactCanonical) {
+      continue;
+    }
+
+    const formattedPrice = item.priceString || catalogProduct.defaultPriceGbp;
+    const currencyCode = item.currencyCode || 'GBP';
+    const offerToken = item.offerToken || undefined;
+
+    playProductCache.set(catalogProduct.sku, {
+      canonicalSku: catalogProduct.sku,
+      playProductId: playId,
+      formattedPrice,
+      currencyCode,
+      offerToken,
+      fetchedAt: now,
+    });
+
+    if (quotes[catalogProduct.sku]) {
+      quotes[catalogProduct.sku] = {
+        sku: catalogProduct.sku,
+        formattedPrice,
+        currencyCode,
+        source: 'google_play',
+        syncedWithPlay: true,
+        playProductId: playId,
+        offerToken,
+      };
+    }
+  }
+}
+
 export async function queryProductDetails(
   skus: string[] = PREMIUM_STORE_CATALOG.map((p) => p.sku)
 ): Promise<Record<string, LocalizedProductQuote>> {
   const quotes: Record<string, LocalizedProductQuote> = {};
-  const env = getBillingEnvironment();
+  const targetProducts: PremiumStoreProduct[] = [];
 
   for (const sku of skus) {
     const product = getPremiumStoreProductBySku(sku);
+    if (product) {
+      targetProducts.push(product);
+    }
+    const cached = product ? playProductCache.get(product.sku) : undefined;
     quotes[sku] = {
       sku,
-      formattedPrice: product?.defaultPriceGbp ?? '£0.00',
-      currencyCode: 'GBP',
-      source: 'sandbox',
+      formattedPrice: cached?.formattedPrice ?? product?.defaultPriceGbp ?? '£0.00',
+      currencyCode: cached?.currencyCode ?? 'GBP',
+      source: isAndroidNative() ? 'google_play' : 'sandbox',
+      syncedWithPlay: Boolean(cached),
+      playProductId: cached?.playProductId,
+      offerToken: cached?.offerToken,
     };
   }
 
+  if (!isAndroidNative()) {
+    return quotes;
+  }
+
   try {
-    const nativeBridge = getNativeBridge();
-    if (nativeBridge?.queryProductDetails) {
-      const raw = await Promise.resolve(nativeBridge.queryProductDetails(JSON.stringify(skus)));
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (Array.isArray(parsed)) {
-        for (const row of parsed) {
-          if (row && typeof row.sku === 'string' && typeof row.formattedPrice === 'string') {
-            quotes[row.sku] = {
-              sku: row.sku,
-              formattedPrice: row.formattedPrice,
-              currencyCode: typeof row.currencyCode === 'string' ? row.currencyCode : 'GBP',
-              source: 'google_play',
-            };
+    await ensureNativeBillingConfigured();
+    const { isBillingSupported } = await NativePurchases.isBillingSupported();
+    if (!isBillingSupported) {
+      lastPlaySyncDiagnostics = {
+        billingSupported: false,
+        syncedCount: 0,
+        totalCount: targetProducts.length,
+        lastSyncedAt: Date.now(),
+        lastError: 'Google Play Billing is not supported or signed in on this device.',
+      };
+      return quotes;
+    }
+
+    // Build deduplicated candidate list covering canonical SKUs, legacy aliases, and prefixed/bare variants
+    const candidateIdSet = new Set<string>();
+    for (const prod of targetProducts) {
+      for (const candidateId of getCandidatePlaySkusForProduct(prod)) {
+        candidateIdSet.add(candidateId);
+      }
+    }
+    const candidateIds = Array.from(candidateIdSet);
+    const errors: string[] = [];
+
+    // Query Play Billing in safe batches of <= 18 SKUs (Play Billing caps queries at 20)
+    for (let i = 0; i < candidateIds.length; i += PLAY_BATCH_SIZE) {
+      const chunk = candidateIds.slice(i, i + PLAY_BATCH_SIZE);
+      try {
+        const { products } = await NativePurchases.getProducts({
+          productIdentifiers: chunk,
+          productType: PURCHASE_TYPE.INAPP,
+        });
+        cacheReturnedPlayProducts(products ?? [], quotes);
+      } catch (chunkErr: unknown) {
+        const chunkMsg =
+          chunkErr instanceof Error
+            ? chunkErr.message
+            : String((chunkErr as { message?: string })?.message ?? 'Product batch query failed');
+        errors.push(chunkMsg);
+        // Sequential single-product fallback (never Promise.all — native client is non-reentrant)
+        for (const singleId of chunk) {
+          try {
+            const { product } = await NativePurchases.getProduct({
+              productIdentifier: singleId,
+              productType: PURCHASE_TYPE.INAPP,
+            });
+            if (product) {
+              cacheReturnedPlayProducts([product], quotes);
+            }
+          } catch {
+            // Unconfigured alias variant in Play Console — continue checking remaining candidates
           }
         }
-        return quotes;
       }
     }
 
-    if (env.mode === 'digital_goods') {
-      const w = window as BillingWindow;
-      const service = await w.getDigitalGoodsService?.('https://play.google.com/billing');
-      if (service) {
-        const details = await service.getDetails(skus);
-        for (const d of details) {
-          if (d.itemId && d.price) {
-            quotes[d.itemId] = {
-              sku: d.itemId,
-              formattedPrice: formatCurrencyValue(d.price.currency, d.price.value),
-              currencyCode: d.price.currency,
-              source: 'digital_goods',
-            };
-          }
-        }
-      }
-    }
-  } catch {
-    // Gracefully retain default localized GBP catalog pricing
+    const syncedCount = targetProducts.filter((p) => quotes[p.sku]?.syncedWithPlay).length;
+    lastPlaySyncDiagnostics = {
+      billingSupported: true,
+      syncedCount,
+      totalCount: targetProducts.length,
+      lastSyncedAt: Date.now(),
+      lastError:
+        syncedCount === 0
+          ? errors[0] ??
+            'No matching active in-app products were returned by Google Play Console for this package.'
+          : null,
+    };
+  } catch (err: unknown) {
+    lastPlaySyncDiagnostics = {
+      billingSupported: false,
+      syncedCount: 0,
+      totalCount: targetProducts.length,
+      lastSyncedAt: Date.now(),
+      lastError:
+        err instanceof Error
+          ? err.message
+          : String((err as { message?: string })?.message ?? 'Google Play product sync failed.'),
+    };
   }
 
   return quotes;
+}
+
+function extractValidTransactionsForProduct(
+  purchases: Transaction[],
+  product: PremiumStoreProduct
+): Transaction[] {
+  const candidateSet = new Set(getCandidatePlaySkusForProduct(product));
+  return purchases.filter((p) => {
+    if (!p?.productIdentifier) return false;
+    if (p.purchaseState && p.purchaseState !== '1') return false;
+    return candidateSet.has(p.productIdentifier);
+  });
 }
 
 export async function purchaseProduct(
@@ -336,71 +465,168 @@ export async function purchaseProduct(
       success: false,
       sku,
       priceDisplay,
-      mode: 'sandbox',
+      mode: isAndroidNative() ? 'google_play' : 'sandbox',
       purchasedAt: now,
       error: `Unknown store SKU: ${sku}`,
     };
   }
 
-  const settlementAction = product.billingAction;
-  const nativeBridge = getNativeBridge();
+  if (isStoreDisabledForDesktop()) {
+    return {
+      success: false,
+      sku: product.sku,
+      settlementAction: product.billingAction,
+      priceDisplay,
+      mode: 'sandbox',
+      purchasedAt: now,
+      error: 'The Store is disabled on Desktop. Please use the mobile app or Google Play.',
+    };
+  }
 
-  if (nativeBridge && typeof nativeBridge.purchaseProduct === 'function') {
+  const settlementAction = product.billingAction;
+
+  if (isAndroidNative()) {
     try {
-      const res = await nativeBridge.purchaseProduct(product.sku, PLAY_STORE_PACKAGE_NAME);
-      if (res?.cancelled) {
+      await ensureNativeBillingConfigured();
+      const { isBillingSupported } = await NativePurchases.isBillingSupported();
+      if (!isBillingSupported) {
+        return {
+          success: false,
+          sku: product.sku,
+          settlementAction,
+          priceDisplay,
+          mode: 'google_play',
+          purchasedAt: now,
+          error: 'Google Play Billing is not available on this device.',
+        };
+      }
+
+      // Ensure we have freshly queried Play Console details & offerToken for this SKU
+      let cached = playProductCache.get(product.sku);
+      if (!cached || now - cached.fetchedAt > 5 * 60 * 1000) {
+        await queryProductDetails([product.sku]);
+        cached = playProductCache.get(product.sku);
+      }
+
+      const resolvedPlayProductId = cached?.playProductId ?? product.sku;
+      const resolvedPriceDisplay = cached?.formattedPrice ?? priceDisplay;
+
+      // Disable auto-acknowledge/auto-consume so we settle explicitly via consumePurchase or acknowledgePurchase
+      const tx = await NativePurchases.purchaseProduct({
+        productIdentifier: resolvedPlayProductId,
+        productType: PURCHASE_TYPE.INAPP,
+        ...(cached?.offerToken ? { offerToken: cached.offerToken } : {}),
+        isConsumable: false,
+        autoAcknowledgePurchases: false,
+      });
+
+      if (tx.purchaseState === '0') {
+        return {
+          success: false,
+          pending: true,
+          sku: product.sku,
+          orderId: tx.orderId || undefined,
+          purchaseToken: tx.purchaseToken || undefined,
+          settlementAction,
+          priceDisplay: resolvedPriceDisplay,
+          mode: 'google_play',
+          purchasedAt: now,
+          error:
+            'Your Google Play payment is pending approval. Your items will sync automatically once Play confirms the payment.',
+        };
+      }
+
+      const purchaseToken = tx.purchaseToken || tx.transactionId || '';
+      if (!purchaseToken) {
         return {
           success: false,
           cancelled: true,
           sku: product.sku,
           settlementAction,
-          priceDisplay: res.formattedPrice ?? priceDisplay,
+          priceDisplay: resolvedPriceDisplay,
           mode: 'google_play',
           purchasedAt: now,
         };
       }
-      if (res?.success) {
-        const purchaseToken =
-          res.purchaseToken ?? `gpa_tok_${product.sku}_${now.toString(36)}`;
-        if (settlementAction === 'consumePurchase') {
-          await consumePurchase(product.sku, purchaseToken);
-        } else {
-          await acknowledgePurchase(product.sku, purchaseToken);
-        }
-        return {
-          success: true,
-          sku: product.sku,
-          orderId: res.orderId ?? `GPA.${now}`,
-          purchaseToken,
-          settlementAction,
-          priceDisplay: res.formattedPrice ?? priceDisplay,
-          mode: 'google_play',
-          purchasedAt: now,
-        };
+
+      if (settlementAction === 'consumePurchase') {
+        await consumePurchase(product.sku, purchaseToken);
+      } else {
+        await acknowledgePurchase(product.sku, purchaseToken);
       }
+
       return {
-        success: false,
+        success: true,
         sku: product.sku,
+        orderId: tx.orderId || tx.transactionId || `GPA.${now}`,
+        purchaseToken,
         settlementAction,
-        priceDisplay,
+        priceDisplay: resolvedPriceDisplay,
         mode: 'google_play',
         purchasedAt: now,
-        error: res?.error ?? 'Google Play purchase could not be completed.',
       };
-    } catch (err) {
+    } catch (err: unknown) {
+      const errObj = err as { code?: string; message?: string; userCancelled?: boolean };
+      const errCode = String(errObj?.code ?? '');
+      const message =
+        err instanceof Error
+          ? err.message
+          : String(errObj?.message ?? 'Google Play Billing error.');
+      const cancelled =
+        Boolean(errObj?.userCancelled) ||
+        errCode === 'USER_CANCELED' ||
+        /cancel/i.test(message);
+
+      // Recover cleanly if Play reports ITEM_ALREADY_OWNED (e.g., interrupted acknowledgment/consumption)
+      if (!cancelled && (errCode === 'ITEM_ALREADY_OWNED' || /already.?owned/i.test(message))) {
+        try {
+          const { purchases } = await NativePurchases.getPurchases({
+            productType: PURCHASE_TYPE.INAPP,
+          });
+          const matching = extractValidTransactionsForProduct(purchases ?? [], product);
+          const ownedTx = matching[0];
+          const ownedToken = ownedTx?.purchaseToken || ownedTx?.transactionId || '';
+          if (ownedTx && ownedToken) {
+            if (settlementAction === 'consumePurchase') {
+              await consumePurchase(product.sku, ownedToken);
+            } else if (!ownedTx.isAcknowledged) {
+              await acknowledgePurchase(product.sku, ownedToken);
+            }
+            return {
+              success: true,
+              sku: product.sku,
+              orderId: ownedTx.orderId || ownedTx.transactionId || `GPA.SYNC.${now}`,
+              purchaseToken: ownedToken,
+              settlementAction,
+              priceDisplay,
+              mode: 'google_play',
+              purchasedAt: now,
+            };
+          }
+        } catch {
+          // Fall through to returning the original error message
+        }
+      }
+
+      const friendlyError =
+        errCode === 'PRODUCT_NOT_FOUND' || errCode === 'ITEM_UNAVAILABLE'
+          ? `Google Play product "${product.sku}" is not active in Play Console yet. Ensure the SKU is active and published to your testing track.`
+          : message;
+
       return {
         success: false,
+        cancelled,
         sku: product.sku,
         settlementAction,
         priceDisplay,
         mode: 'google_play',
         purchasedAt: now,
-        error: err instanceof Error ? err.message : 'Google Play Billing error.',
+        error: cancelled ? undefined : friendlyError,
       };
     }
   }
 
-  // Safe Web Preview / Sandbox Test Mode outside the Play Store wrapper
+  // Sandbox mode ONLY outside native Android (e.g., web browser preview)
   await new Promise((resolve) => window.setTimeout(resolve, 240));
   const purchaseToken = `sandbox_tok_${product.sku}_${now.toString(36)}_${Math.random()
     .toString(36)
@@ -412,11 +638,10 @@ export async function purchaseProduct(
     await acknowledgePurchase(product.sku, purchaseToken);
   }
 
-  const orderId = `SANDBOX.${PLAY_STORE_PACKAGE_NAME}.${now.toString(36).toUpperCase()}`;
   return {
     success: true,
     sku: product.sku,
-    orderId,
+    orderId: `SANDBOX.${PLAY_STORE_PACKAGE_NAME}.${now.toString(36).toUpperCase()}`,
     purchaseToken,
     settlementAction,
     priceDisplay,
@@ -426,20 +651,19 @@ export async function purchaseProduct(
 }
 
 /**
- * Restores ONLY non-consumable permanent skins, Founder packs, and QoL expansions.
- * Consumable boost packs (`pack_boost_bundle_60m`, `pack_boost_bundle_180m`, `boost_*`)
- * are strictly excluded from restore so one-time or consumed boosts are never re-granted.
+ * Non-interactive Google Play ownership sync suitable for running automatically
+ * whenever the Store opens. Reconciles owned non-consumables & acknowledges any
+ * unacknowledged purchases so Google Play never auto-refunds them after 3 days.
  */
-export async function restorePurchases(
+export async function syncOwnedPlayPurchases(
   alreadyOwnedSkus: string[] = []
 ): Promise<RestorePurchasesResult> {
-  const env = getBillingEnvironment();
   const discovered = new Set<string>(alreadyOwnedSkus);
 
   const filterNonConsumables = (skus: Iterable<string>): string[] => {
     const valid = new Set<string>();
     for (const s of skus) {
-      const prod = getPremiumStoreProductBySku(s);
+      const prod = resolveCatalogProductFromPlayId(s);
       if (prod && prod.purchaseType === 'one_time') {
         valid.add(prod.sku);
       } else if (!prod && s.startsWith(`${PLAY_STORE_PACKAGE_NAME}.`)) {
@@ -449,15 +673,25 @@ export async function restorePurchases(
     return Array.from(valid);
   };
 
-  try {
-    const nativeBridge = getNativeBridge();
-    if (nativeBridge && typeof nativeBridge.restorePurchases === 'function') {
-      const res = await nativeBridge.restorePurchases(PLAY_STORE_PACKAGE_NAME);
-      for (const sku of res?.skus ?? []) {
-        if (typeof sku === 'string') discovered.add(sku);
-      }
-      for (const p of res?.purchases ?? []) {
-        if (p && typeof p.sku === 'string') discovered.add(p.sku);
+  if (isAndroidNative()) {
+    try {
+      await ensureNativeBillingConfigured();
+      const { purchases } = await NativePurchases.getPurchases({
+        productType: PURCHASE_TYPE.INAPP,
+      });
+      for (const p of purchases ?? []) {
+        if (!p?.productIdentifier) continue;
+        if (p.purchaseState && p.purchaseState !== '1') continue;
+        const catalogProd = resolveCatalogProductFromPlayId(p.productIdentifier);
+        const token = p.purchaseToken || p.transactionId || '';
+        if (catalogProd && catalogProd.purchaseType === 'one_time') {
+          discovered.add(catalogProd.sku);
+          if (token && !p.isAcknowledged) {
+            await acknowledgePurchase(catalogProd.sku, token);
+          }
+        } else {
+          discovered.add(p.productIdentifier);
+        }
       }
       const restoredSkus = filterNonConsumables(discovered);
       return {
@@ -466,47 +700,102 @@ export async function restorePurchases(
         mode: 'google_play',
         message:
           restoredSkus.length > 0
-            ? `Synced ${restoredSkus.length} permanent Google Play entitlement${restoredSkus.length === 1 ? '' : 's'} (one-time boost grants protected against duplicate reissue).`
-            : 'No prior permanent Google Play purchases found on this account.',
+            ? `Synced ${restoredSkus.length} permanent Google Play entitlement${restoredSkus.length === 1 ? '' : 's'}.`
+            : 'Google Play Store synced. No prior permanent purchases found on this account.',
+      };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        restoredSkus: filterNonConsumables(alreadyOwnedSkus),
+        mode: 'google_play',
+        message:
+          err instanceof Error ? err.message : 'Failed to sync owned Google Play purchases.',
       };
     }
-
-    if (env.mode === 'digital_goods') {
-      const w = window as BillingWindow;
-      const service = await w.getDigitalGoodsService?.('https://play.google.com/billing');
-      if (service) {
-        const purchases = await service.listPurchases();
-        for (const p of purchases) {
-          if (p.itemId) discovered.add(p.itemId);
-        }
-        const restoredSkus = filterNonConsumables(discovered);
-        return {
-          success: true,
-          restoredSkus,
-          mode: 'digital_goods',
-          message:
-            restoredSkus.length > 0
-              ? `Restored ${restoredSkus.length} permanent Play Digital Goods entitlement${restoredSkus.length === 1 ? '' : 's'}.`
-              : 'No prior Play Digital Goods purchases found.',
-        };
-      }
-    }
-  } catch {
-    // Fall through to sandbox + cloud restore
   }
 
   for (const sku of readSandboxOwnedSkus()) {
     discovered.add(sku);
   }
   const restoredSkus = filterNonConsumables(discovered);
-
   return {
     success: true,
     restoredSkus,
     mode: 'sandbox',
     message:
       restoredSkus.length > 0
-        ? `Restored ${restoredSkus.length} permanent entitlement${restoredSkus.length === 1 ? '' : 's'} (skins/packs restored without re-granting consumable boosts).`
+        ? `Restored ${restoredSkus.length} permanent entitlement${restoredSkus.length === 1 ? '' : 's'}.`
         : `No prior permanent Store purchases found (boost cap: ${BOOST_DURATION_CAP_MINUTES}m).`,
+  };
+}
+
+export async function restorePurchases(
+  alreadyOwnedSkus: string[] = []
+): Promise<RestorePurchasesResult> {
+  if (isAndroidNative()) {
+    try {
+      await ensureNativeBillingConfigured();
+      await NativePurchases.restorePurchases();
+    } catch {
+      // Proceed to getPurchases even if restorePurchases throws a benign warning
+    }
+    // Also refresh product quotes while restoring so live Play prices stay in sync
+    await queryProductDetails();
+  }
+  return syncOwnedPlayPurchases(alreadyOwnedSkus);
+}
+
+/**
+ * Subscribes to live Google Play `transactionUpdated` events (for delayed/pending
+ * purchases that finalize asynchronously in the background).
+ */
+export function subscribePlayTransactionUpdates(
+  onSettledPurchase: (product: PremiumStoreProduct, receipt: PurchaseProductResult) => void
+): () => void {
+  if (!isAndroidNative()) return () => {};
+  let disposed = false;
+  let removeHandle: (() => Promise<void>) | null = null;
+
+  void ensureNativeBillingConfigured().then(() => {
+    if (disposed) return;
+    return NativePurchases.addListener('transactionUpdated', async (tx: Transaction) => {
+      if (disposed || !tx?.productIdentifier) return;
+      if (tx.purchaseState && tx.purchaseState !== '1') return;
+      const product = resolveCatalogProductFromPlayId(tx.productIdentifier);
+      if (!product) return;
+      const purchaseToken = tx.purchaseToken || tx.transactionId || '';
+      if (!purchaseToken) return;
+
+      if (product.billingAction === 'consumePurchase') {
+        await consumePurchase(product.sku, purchaseToken);
+      } else if (!tx.isAcknowledged) {
+        await acknowledgePurchase(product.sku, purchaseToken);
+      }
+
+      const cached = playProductCache.get(product.sku);
+      onSettledPurchase(product, {
+        success: true,
+        sku: product.sku,
+        orderId: tx.orderId || tx.transactionId || `GPA.LIVE.${Date.now()}`,
+        purchaseToken,
+        settlementAction: product.billingAction,
+        priceDisplay: cached?.formattedPrice ?? product.defaultPriceGbp,
+        mode: 'google_play',
+        purchasedAt: Date.now(),
+      });
+    }).then((handle) => {
+      if (disposed) {
+        void handle.remove();
+      } else {
+        removeHandle = () => handle.remove();
+      }
+    });
+  });
+
+  return () => {
+    disposed = true;
+    if (removeHandle) {
+      void removeHandle();
+    }
   };
 }

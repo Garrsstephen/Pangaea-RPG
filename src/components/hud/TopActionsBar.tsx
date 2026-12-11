@@ -13,6 +13,11 @@ import { ELEMENT_VISUALS } from '../../utils/elementVisuals';
 import { ElementType } from '../../data/classData';
 import { BiomeDefinition, BIOMES, WorldPort } from '../../data/worldData';
 import { WORLD_EVENT_CURRENCY_NAME } from '../../data/worldEventData';
+import {
+  ZONE_QUEST_NPCS,
+  getVanHelsingIndicatorState,
+  isZoneQuestReadyToTurnIn,
+} from '../../data/questData';
 import { HeroBuildState, RoamingEntity } from '../../types/game';
 import {
   BASE_OVERWORLD_ZOOM,
@@ -63,6 +68,7 @@ interface TopActionsBarProps {
   onOpenTaweretMechanics?: () => void;
   onOpenZoneQuest?: (questId: string) => void;
   onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onToggleTrackQuest?: (questId: string) => void;
   onChangeZoom: (nextZoom: number) => void;
   onReturnToPlayer: () => void;
   onOpenAtlas: () => void;
@@ -99,6 +105,7 @@ export function TopActionsBar({
   onOpenTaweretMechanics,
   onOpenZoneQuest,
   onOpenBuildGuide,
+  onToggleTrackQuest,
   onChangeZoom,
   onReturnToPlayer,
   onOpenAtlas,
@@ -466,31 +473,47 @@ export function TopActionsBar({
         )}
 
         {/* 7:00 Clock Position: Pixel Scroll & Quill Quest Log Toggle */}
-        <button
-          type="button"
-          onClick={handleQuestToggleClick}
-          aria-expanded={isQuestLogOpen}
-          aria-label="Toggle Campaign Quest Log"
-          title={
-            hero.buildGuide?.spokeToLondiniumForgeMaster
-              ? 'Campaign Quest Log (Scroll & Quill)'
-              : 'Starting Quest Active: Talk to the Forge Master in Londinium!'
-          }
-          className={`pointer-events-auto absolute top-[78px] left-[36px] z-20 w-10 h-10 rounded-full border-2 ring-2 ring-[#090708] flex items-center justify-center shadow-xl transition-all cursor-pointer ${
-            isQuestLogOpen
-              ? 'rpg-btn-sage border-teal-300'
-              : !hero.buildGuide?.spokeToLondiniumForgeMaster
-              ? 'rpg-btn-bronze border-amber-400 hover:border-amber-200'
-              : 'rpg-btn-stone border-teal-500/75 hover:border-teal-300'
-          }`}
-        >
-          <PixelScrollQuillIcon className="w-[18px] h-[18px]" />
-          {!hero.buildGuide?.spokeToLondiniumForgeMaster && (
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-[#090708] font-mono text-[10px] font-extrabold leading-none flex items-center justify-center border border-[#090708]">
-              !
-            </span>
-          )}
-        </button>
+        {(() => {
+          const hasReadyTurnIn =
+            ZONE_QUEST_NPCS.some((zq) => isZoneQuestReadyToTurnIn(hero, zq.id)) ||
+            getVanHelsingIndicatorState(hero) === 'ready_to_turn_in';
+          const needsForgeStart = !hero.buildGuide?.spokeToLondiniumForgeMaster;
+          return (
+            <button
+              type="button"
+              onClick={handleQuestToggleClick}
+              aria-expanded={isQuestLogOpen}
+              aria-label="Toggle Campaign Quest Log"
+              title={
+                hasReadyTurnIn
+                  ? 'Quest Ready to Turn In! Open Quest Log to claim rewards.'
+                  : needsForgeStart
+                    ? 'Starting Quest Active: Talk to the Forge Master in Londinium!'
+                    : 'Campaign Quest Log (Scroll & Quill)'
+              }
+              className={`pointer-events-auto absolute top-[78px] left-[36px] z-20 w-10 h-10 rounded-full border-2 ring-2 ring-[#090708] flex items-center justify-center shadow-xl transition-all cursor-pointer ${
+                isQuestLogOpen
+                  ? 'rpg-btn-sage border-teal-300'
+                  : hasReadyTurnIn
+                    ? 'rpg-btn-sage border-emerald-300 hover:border-emerald-200'
+                    : needsForgeStart
+                      ? 'rpg-btn-bronze border-amber-400 hover:border-amber-200'
+                      : 'rpg-btn-stone border-teal-500/75 hover:border-teal-300'
+              }`}
+            >
+              <PixelScrollQuillIcon className="w-[18px] h-[18px]" />
+              {hasReadyTurnIn ? (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-400 text-[#04140D] font-mono text-[10px] font-extrabold leading-none flex items-center justify-center border border-[#090708] shadow-[0_0_8px_rgba(52,211,153,0.8)]">
+                  ?
+                </span>
+              ) : needsForgeStart ? (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-[#090708] font-mono text-[10px] font-extrabold leading-none flex items-center justify-center border border-[#090708]">
+                  !
+                </span>
+              ) : null}
+            </button>
+          );
+        })()}
 
         {/* 5:45 Clock Position: Magnifying Glass / Camera Zoom */}
         <button
@@ -772,6 +795,7 @@ export function TopActionsBar({
             onOpenTaweretMechanics={onOpenTaweretMechanics}
             onOpenZoneQuest={onOpenZoneQuest}
             onOpenBuildGuide={onOpenBuildGuide}
+            onToggleTrackQuest={onToggleTrackQuest}
           />
         </div>
       )}

@@ -1636,6 +1636,293 @@ class ProceduralCombatAudioEngine {
 
     window.setTimeout(voice.cleanup, 1200);
   }
+
+  /**
+   * Dedicated Summon Companion Web Audio cues:
+   * - conjure: resonant ethereal summoning chord + shimmer
+   * - attack: brisk companion/pack strike flavored by summon element
+   * - intercept: protective aether-shield clang + harmonic bell when absorbing/blocking hits
+   * - expire: soft descending spirit chime when a summon departs
+   */
+  public playSummonCue(
+    kind: 'conjure' | 'attack' | 'intercept' | 'expire',
+    element?: ElementType | string,
+    opts?: { isEnemy?: boolean; volumeScale?: number }
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const isEnemy = Boolean(opts?.isEnemy);
+    if (!this.canTrigger(`summon:${kind}:${isEnemy ? 'e' : 'h'}`)) return;
+
+    const t = ctx.currentTime + 0.004;
+    const scale = Math.max(0.25, Math.min(1.25, opts?.volumeScale ?? (isEnemy ? 0.78 : 0.92)));
+    const pan = isEnemy ? 0.24 : -0.22;
+    const voice = this.createVoiceOutput(ctx, pan, 0.36);
+    const dest = voice.input;
+    const pitchBase = isEnemy ? 0.86 : 1.0;
+
+    if (kind === 'conjure') {
+      // Ethereal summoning swell + rising harmonic triad
+      this.playNoiseLayer(ctx, dest, {
+        startTime: t,
+        duration: 0.24,
+        gain: 0.14 * scale,
+        noiseType: 'pink',
+        filterType: 'bandpass',
+        freqStart: 620 * pitchBase,
+        freqEnd: 2400 * pitchBase,
+        q: 2.2,
+        attack: 0.02,
+      });
+      const chord = isEnemy ? [220, 277.18, 329.63, 440] : [293.66, 369.99, 440, 587.33];
+      chord.forEach((f, idx) => {
+        this.playTone(ctx, dest, {
+          type: idx % 2 === 0 ? 'triangle' : 'sine',
+          startTime: t + idx * 0.036,
+          duration: 0.32,
+          freqStart: f * 0.96,
+          freqEnd: f * 1.02,
+          gain: (0.12 - idx * 0.014) * scale,
+          attack: 0.01,
+        });
+      });
+      this.playTone(ctx, dest, {
+        type: 'sine',
+        startTime: t,
+        duration: 0.28,
+        freqStart: 120 * pitchBase,
+        freqEnd: 82 * pitchBase,
+        gain: 0.16 * scale,
+        attack: 0.012,
+      });
+    } else if (kind === 'attack') {
+      // Snappy companion volley lunge + elemental spark
+      this.playNoiseLayer(ctx, dest, {
+        startTime: t,
+        duration: 0.085,
+        gain: 0.18 * scale,
+        noiseType: 'white',
+        filterType: 'bandpass',
+        freqStart: 1900 * pitchBase,
+        freqEnd: 740 * pitchBase,
+        q: 2.0,
+        attack: 0.002,
+      });
+      this.playDetunedBody(ctx, dest, {
+        type: 'triangle',
+        startTime: t,
+        duration: 0.15,
+        freqStart: 420 * pitchBase,
+        freqEnd: 175 * pitchBase,
+        gain: 0.18 * scale,
+        detuneSpread: 14,
+        filterFreq: 1600,
+        subStart: 105,
+        subEnd: 58,
+        subGain: 0.14 * scale,
+      });
+      const elProfile = element ? this.resolveProfile({ element }) : 'physical';
+      const elFreq =
+        elProfile === 'fire'
+          ? 520
+          : elProfile === 'ice'
+            ? 1240
+            : elProfile === 'lightning'
+              ? 1560
+              : elProfile === 'shadow'
+                ? 280
+                : elProfile === 'astral'
+                  ? 1046
+                  : elProfile === 'poison'
+                    ? 660
+                    : elProfile === 'earth'
+                      ? 210
+                      : 780;
+      this.playTone(ctx, dest, {
+        type: elProfile === 'lightning' || elProfile === 'fire' ? 'sawtooth' : 'sine',
+        startTime: t + 0.015,
+        duration: 0.14,
+        freqStart: elFreq * pitchBase,
+        freqEnd: elFreq * 0.72 * pitchBase,
+        gain: 0.11 * scale,
+        attack: 0.003,
+        filterType: 'lowpass',
+        filterFreq: 2400,
+      });
+    } else if (kind === 'intercept') {
+      // Protective shield-catch metallic resonance + spirit ward chime
+      this.playFmMetallic(ctx, dest, {
+        startTime: t,
+        duration: 0.19,
+        carrierFreq: 740 * pitchBase,
+        modFreq: 1120,
+        modIndex: 260,
+        gain: 0.18 * scale,
+      });
+      this.playTone(ctx, dest, {
+        type: 'triangle',
+        startTime: t + 0.012,
+        duration: 0.24,
+        freqStart: 587.33 * pitchBase,
+        freqEnd: 880 * pitchBase,
+        gain: 0.12 * scale,
+        attack: 0.004,
+      });
+    } else {
+      // Expire / depart: soft descending spirit bell
+      [587.33, 440, 329.63].forEach((f, idx) => {
+        this.playTone(ctx, dest, {
+          type: 'sine',
+          startTime: t + idx * 0.045,
+          duration: 0.24,
+          freqStart: f * pitchBase,
+          freqEnd: f * 0.92 * pitchBase,
+          gain: (0.1 - idx * 0.018) * scale,
+          attack: 0.008,
+        });
+      });
+    }
+
+    window.setTimeout(voice.cleanup, 700);
+  }
+
+  /**
+   * Dedicated Companion Pet Web Audio cues:
+   * - attack: lively nimble pet strike + bright elemental zip
+   * - buff: uplifting twin bell chime
+   * - heal: gentle restorative water/sparkle trill
+   * - debuff: sharp staccato hex whistle
+   * - tame: celebratory golden bond arpeggio
+   */
+  public playPetCue(
+    kind: 'attack' | 'buff' | 'heal' | 'debuff' | 'tame',
+    element?: ElementType | string,
+    opts?: { isEnemy?: boolean; volumeScale?: number }
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const isEnemy = Boolean(opts?.isEnemy);
+    if (!this.canTrigger(`pet:${kind}:${isEnemy ? 'e' : 'h'}`)) return;
+
+    const t = ctx.currentTime + 0.004;
+    const scale = Math.max(0.25, Math.min(1.2, opts?.volumeScale ?? (isEnemy ? 0.72 : 0.88)));
+    const pan = isEnemy ? 0.28 : -0.26;
+    const voice = this.createVoiceOutput(ctx, pan, 0.28);
+    const dest = voice.input;
+    const pitchBase = isEnemy ? 0.88 : 1.04;
+
+    if (kind === 'attack') {
+      // Quick companion chirp-snap + agile nip
+      this.playTone(ctx, dest, {
+        type: 'triangle',
+        startTime: t,
+        duration: 0.075,
+        freqStart: 640 * pitchBase,
+        freqEnd: 1140 * pitchBase,
+        gain: 0.13 * scale,
+        attack: 0.002,
+      });
+      this.playNoiseLayer(ctx, dest, {
+        startTime: t + 0.02,
+        duration: 0.06,
+        gain: 0.14 * scale,
+        noiseType: 'white',
+        filterType: 'bandpass',
+        freqStart: 2800 * pitchBase,
+        freqEnd: 1100 * pitchBase,
+        q: 2.4,
+        attack: 0.001,
+      });
+      const elProfile = element ? this.resolveProfile({ element }) : 'physical';
+      const accentFreq =
+        elProfile === 'fire'
+          ? 740
+          : elProfile === 'ice'
+            ? 1480
+            : elProfile === 'lightning'
+              ? 1760
+              : elProfile === 'shadow'
+                ? 410
+                : elProfile === 'astral'
+                  ? 1318
+                  : elProfile === 'poison'
+                    ? 860
+                    : 960;
+      this.playTone(ctx, dest, {
+        type: 'sine',
+        startTime: t + 0.032,
+        duration: 0.12,
+        freqStart: accentFreq * pitchBase,
+        freqEnd: accentFreq * 0.68 * pitchBase,
+        gain: 0.12 * scale,
+        attack: 0.002,
+      });
+    } else if (kind === 'heal') {
+      // Warm emerald restorative trill
+      [659.25, 783.99, 1046.5].forEach((f, idx) => {
+        this.playTone(ctx, dest, {
+          type: 'sine',
+          startTime: t + idx * 0.042,
+          duration: 0.22,
+          freqStart: f * pitchBase,
+          freqEnd: f * 1.015 * pitchBase,
+          gain: (0.12 - idx * 0.015) * scale,
+          attack: 0.006,
+        });
+      });
+    } else if (kind === 'buff') {
+      // Crisp twin rising companion blessing bell
+      [523.25, 783.99, 1046.5].forEach((f, idx) => {
+        this.playTone(ctx, dest, {
+          type: 'triangle',
+          startTime: t + idx * 0.045,
+          duration: 0.2,
+          freqStart: f * pitchBase,
+          freqEnd: f * 1.01 * pitchBase,
+          gain: (0.11 - idx * 0.012) * scale,
+          attack: 0.005,
+        });
+      });
+    } else if (kind === 'debuff') {
+      // Sharp descending companion hex whistle
+      this.playTone(ctx, dest, {
+        type: 'sawtooth',
+        startTime: t,
+        duration: 0.14,
+        freqStart: 920 * pitchBase,
+        freqEnd: 410 * pitchBase,
+        gain: 0.1 * scale,
+        attack: 0.004,
+        filterType: 'lowpass',
+        filterFreq: 1650,
+      });
+      this.playTone(ctx, dest, {
+        type: 'triangle',
+        startTime: t + 0.04,
+        duration: 0.14,
+        freqStart: 620 * pitchBase,
+        freqEnd: 310 * pitchBase,
+        gain: 0.09 * scale,
+        attack: 0.004,
+      });
+    } else {
+      // Celebratory pet taming bond fanfare
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+        this.playTone(ctx, dest, {
+          type: idx % 2 === 0 ? 'triangle' : 'sine',
+          startTime: t + idx * 0.05,
+          duration: 0.34,
+          freqStart: f,
+          freqEnd: f * 1.01,
+          gain: (0.13 - idx * 0.014) * scale,
+          attack: 0.006,
+        });
+      });
+    }
+
+    window.setTimeout(voice.cleanup, 720);
+  }
 }
 
 export const combatAudio = new ProceduralCombatAudioEngine();
+

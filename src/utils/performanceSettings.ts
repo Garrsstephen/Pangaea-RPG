@@ -7,6 +7,7 @@ export interface PerformanceSettings {
   reduceAnimations: boolean;
   vfxQuality: VfxQuality;
   disableWeatherOverlays: boolean;
+  showOverworldPet: boolean;
 }
 
 export type PerformancePresetId = 'high' | 'balanced' | 'performance';
@@ -18,6 +19,7 @@ const DEFAULT_SETTINGS: PerformanceSettings = {
   reduceAnimations: false,
   vfxQuality: 'high',
   disableWeatherOverlays: false,
+  showOverworldPet: true,
 };
 
 let cachedSettings: PerformanceSettings = readSettingsFromStorage();
@@ -39,6 +41,7 @@ function readSettingsFromStorage(): PerformanceSettings {
       reduceAnimations: Boolean(parsed.reduceAnimations),
       vfxQuality,
       disableWeatherOverlays: Boolean(parsed.disableWeatherOverlays),
+      showOverworldPet: parsed.showOverworldPet !== false,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -88,12 +91,14 @@ export function updatePerformanceSettings(patch: Partial<PerformanceSettings>): 
 }
 
 export function applyPerformancePreset(preset: PerformancePresetId): PerformanceSettings {
+  const keepOverworldPet = cachedSettings.showOverworldPet;
   if (preset === 'high') {
     const next: PerformanceSettings = {
       reduceCameraShake: false,
       reduceAnimations: false,
       vfxQuality: 'high',
       disableWeatherOverlays: false,
+      showOverworldPet: keepOverworldPet,
     };
     commitSettings(next);
     return next;
@@ -104,6 +109,7 @@ export function applyPerformancePreset(preset: PerformancePresetId): Performance
       reduceAnimations: false,
       vfxQuality: 'balanced',
       disableWeatherOverlays: false,
+      showOverworldPet: keepOverworldPet,
     };
     commitSettings(next);
     return next;
@@ -113,6 +119,7 @@ export function applyPerformancePreset(preset: PerformancePresetId): Performance
     reduceAnimations: true,
     vfxQuality: 'minimal',
     disableWeatherOverlays: true,
+    showOverworldPet: keepOverworldPet,
   };
   commitSettings(next);
   return next;
@@ -153,6 +160,18 @@ export function isMotionReduced(settings: PerformanceSettings = cachedSettings):
     typeof window !== 'undefined' &&
     Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   return osReduced || settings.reduceAnimations;
+}
+
+/**
+ * Returns true when lightweight overworld ambient particles, wildlife critters,
+ * swaying grass, and torch flicker should animate (disabled by Reduced Motion /
+ * Battery Saver or Minimal VFX quality to keep mobile frame rates smooth).
+ */
+export function isAmbientImmersionEnabled(
+  settings: PerformanceSettings = cachedSettings
+): boolean {
+  if (settings.reduceAnimations || settings.vfxQuality === 'minimal') return false;
+  return !isMotionReduced(settings);
 }
 
 function subscribe(listener: () => void): () => void {

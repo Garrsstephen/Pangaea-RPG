@@ -392,7 +392,7 @@ export function LogArchiveOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[#05070C]/84 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5"
+      className="fixed inset-0 z-[60] bg-[#05070C]/84 backdrop-blur-sm flex items-center justify-center safe-area-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -400,9 +400,9 @@ export function LogArchiveOverlay({
       aria-modal="true"
       aria-label="Chronicle Log and Battle History Archive"
     >
-      <div className="w-full max-w-5xl h-[90dvh] sm:h-[85dvh] rpg-frame-bronze rounded-xl flex flex-col overflow-hidden animate-overlay-pop">
+      <div className="w-full max-w-5xl h-[92dvh] sm:h-[88dvh] rpg-frame-bronze rounded-xl flex flex-col overflow-hidden animate-overlay-pop">
         {/* Top Modal Header & Primary Tab Switcher */}
-        <header className="shrink-0 px-3 sm:px-5 py-3 bg-[#141822] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+        <header className="shrink-0 px-3 sm:px-4 py-2 bg-[#141822] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-lg rpg-panel-recessed border-[#D4A24C]/45 flex items-center justify-center shrink-0">
               <PixelChronicleLogIcon className="w-5 h-5" />
@@ -461,7 +461,7 @@ export function LogArchiveOverlay({
           {activeTab === 'feed' ? (
             <>
               {/* Live Action Feed Filter Bar */}
-              <div className="shrink-0 px-3.5 sm:px-5 py-2.5 border-b border-white/10 bg-[#111520] space-y-2">
+              <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-white/10 bg-[#111520] space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1 bg-[#090C12] border border-white/10 rounded-lg p-0.5">
                     {(
@@ -542,7 +542,7 @@ export function LogArchiveOverlay({
               </div>
 
               {/* Chronological Live Feed + Dedicated Wild Pet Taming Sub-Section */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 space-y-3">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2">
                 {(feedFilter === 'all' || feedFilter === 'pet_taming') && (
                   <section
                     aria-label="Wild Pet Taming Events"
@@ -682,7 +682,7 @@ export function LogArchiveOverlay({
                           animationDelay: `${Math.min(idx, 10) * 24}ms`,
                           ...(dmgStyle ? { borderLeftColor: dmgStyle.accentHex } : {}),
                         }}
-                        className={`animate-log-entry-in rpg-panel-recessed rounded-lg px-3.5 py-2.5 border border-white/10 flex flex-col gap-1 ${
+                        className={`animate-log-entry-in rpg-panel-recessed rounded-lg px-3 py-1.5 border border-white/10 flex flex-col gap-0.5 ${
                           dmgStyle ? 'border-l-[3px]' : ''
                         }`}
                       >
@@ -753,7 +753,7 @@ export function LogArchiveOverlay({
               ) : (
                 <>
                   {/* Encounter Header + Telemetry Summary Grid */}
-                  <div className="shrink-0 p-3.5 sm:p-5 border-b border-white/10 bg-[#111520] space-y-3">
+                  <div className="shrink-0 p-3 sm:p-3.5 border-b border-white/10 bg-[#111520] space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
@@ -802,40 +802,40 @@ export function LogArchiveOverlay({
                     </div>
 
                     {/* 6-Metric Battle Telemetry Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                      <div className="rpg-panel-recessed rounded-lg px-3 py-2">
-                        <p className="text-[11px] text-[#9AA4B2]">Damage Dealt</p>
-                        <p className="text-base font-mono font-bold tabular-nums text-[#8CE0B4]">
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      <div className="rpg-panel-recessed rounded-lg px-2.5 py-1.5">
+                        <p className="text-[10px] text-[#9AA4B2] truncate">Damage Dealt</p>
+                        <p className="text-sm font-mono font-bold tabular-nums text-[#8CE0B4]">
                           {displayedBattle.totalDamageDealt.toLocaleString()}
                         </p>
                       </div>
-                      <div className="rpg-panel-recessed rounded-lg px-3 py-2">
-                        <p className="text-[11px] text-[#9AA4B2]">Damage Taken</p>
-                        <p className="text-base font-mono font-bold tabular-nums text-[#FCA5A5]">
+                      <div className="rpg-panel-recessed rounded-lg px-2.5 py-1.5">
+                        <p className="text-[10px] text-[#9AA4B2] truncate">Damage Taken</p>
+                        <p className="text-sm font-mono font-bold tabular-nums text-[#FCA5A5]">
                           {displayedBattle.totalDamageTaken.toLocaleString()}
                         </p>
                       </div>
-                      <div className="rpg-panel-recessed rounded-lg px-3 py-2">
-                        <p className="text-[11px] text-[#9AA4B2]">Total Healing</p>
-                        <p className="text-base font-mono font-bold tabular-nums text-[#34D399]">
+                      <div className="rpg-panel-recessed rounded-lg px-2.5 py-1.5">
+                        <p className="text-[10px] text-[#9AA4B2] truncate">Total Healing</p>
+                        <p className="text-sm font-mono font-bold tabular-nums text-[#34D399]">
                           +{displayedBattle.totalHealingDone.toLocaleString()}
                         </p>
                       </div>
-                      <div className="rpg-panel-recessed rounded-lg px-3 py-2">
-                        <p className="text-[11px] text-[#9AA4B2]">Critical Hits</p>
-                        <p className="text-base font-mono font-bold tabular-nums text-[#FBBF24]">
+                      <div className="rpg-panel-recessed rounded-lg px-2.5 py-1.5">
+                        <p className="text-[10px] text-[#9AA4B2] truncate">Critical Hits</p>
+                        <p className="text-sm font-mono font-bold tabular-nums text-[#FBBF24]">
                           {displayedBattle.criticalHits.toLocaleString()}
                         </p>
                       </div>
-                      <div className="rpg-panel-recessed rounded-lg px-3 py-2">
-                        <p className="text-[11px] text-[#9AA4B2]">Intercepts / Blocks</p>
-                        <p className="text-base font-mono font-bold tabular-nums text-[#14B8A6]">
+                      <div className="rpg-panel-recessed rounded-lg px-2.5 py-1.5">
+                        <p className="text-[10px] text-[#9AA4B2] truncate">Intercepts</p>
+                        <p className="text-sm font-mono font-bold tabular-nums text-[#14B8A6]">
                           {displayedBattle.interceptsAndBlocks.toLocaleString()}
                         </p>
                       </div>
-                      <div className="rpg-panel-recessed rounded-lg px-3 py-2">
-                        <p className="text-[11px] text-[#9AA4B2]">Synergies</p>
-                        <p className="text-base font-mono font-bold tabular-nums text-[#F6E2B3]">
+                      <div className="rpg-panel-recessed rounded-lg px-2.5 py-1.5">
+                        <p className="text-[10px] text-[#9AA4B2] truncate">Synergies</p>
+                        <p className="text-sm font-mono font-bold tabular-nums text-[#F6E2B3]">
                           {displayedBattle.synergiesTriggered.toLocaleString()}
                         </p>
                       </div>

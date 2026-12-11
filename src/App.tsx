@@ -4,7 +4,7 @@ import { CombatArena, CombatArenaCoopConfig } from './components/CombatArena';
 import { CombatInviteBanner, MultiplayerConnectionBar } from './components/MultiplayerOverlay';
 import { useMultiplayerPeer } from './hooks/useMultiplayerPeer';
 import { computeCoopScaledEnemyHp } from './utils/coopCombatHelper';
-import { resolveHeroVisualKey } from './utils/tileArtRenderer';
+import { isTierClassSkinPurchased, SpriteManager } from './utils/SpriteManager';
 import type {
   CombatInviteInfo,
   CoopCombatPlayerAction,
@@ -169,8 +169,18 @@ import {
   writeOuterRealmProgress,
 } from './data/realmImmortalData';
 import { TaweretGuideModal } from './components/TaweretGuideModal';
-import { VanHelsingQuestModal } from './components/VanHelsingQuestModal';
+import {
+  VAN_HELSING_REWARD_BOSS_RUNES,
+  VAN_HELSING_REWARD_GOLD,
+  VAN_HELSING_REWARD_SOULS,
+  VAN_HELSING_REWARD_XP,
+  VanHelsingQuestModal,
+} from './components/VanHelsingQuestModal';
 import { ZoneQuestModal } from './components/ZoneQuestModal';
+import {
+  QuestRewardCelebrationBanner,
+  QuestRewardCelebrationData,
+} from './components/QuestRewardCelebrationBanner';
 import { NpcDuelistModal } from './components/NpcDuelistModal';
 import { ChestRewardModal, ChestRewardPayload } from './components/ChestRewardModal';
 import { BuildGuideModal, BuildGuideTab } from './components/BuildGuideModal';
@@ -199,6 +209,9 @@ import {
 } from './data/dungeonData';
 import {
   TIER_HORSEMAN_LOCATIONS,
+  TrackedQuestHudSnapshot,
+  VAN_HELSING_BLOOD_MAGE_QUEST,
+  VAN_HELSING_POS_LABEL,
   VAN_HELSING_QUEST_REQUIREMENT,
   ZONE_QUEST_NPCS_BY_ID,
   ZoneQuestProgressState,
@@ -255,6 +268,7 @@ import {
 } from './components/BastionTrainingEncounterView';
 import {
   ActiveShrineBuffs,
+  ActivityLoadoutId,
   AstralConstellationState,
   AstralGlyphId,
   BeelzebubReckoningResult,
@@ -308,6 +322,14 @@ import {
   saveSupportSocketsForArchetype,
 } from './data/supportRuneData';
 import {
+  ACTIVITY_LOADOUT_META,
+  type ApplyActivityLoadoutResult,
+  applyActivityLoadoutToHero,
+  sanitizeActiveActivityLoadoutId,
+  sanitizeActivityLoadouts,
+  saveActivityLoadoutToHero,
+} from './utils/activityLoadouts';
+import {
   ASTRAL_CONSTELLATION_NODE_MAP,
   ASTRAL_GLYPH_BY_ID,
   canRefundConstellationNode,
@@ -335,8 +357,10 @@ import {
   auditEntityAtCoordinate,
   auditTerrainContext,
   collectWalkablePerimeterTiles,
+  isRandomTreasureChestId,
   rollCoastalHippocampusSpawn,
   rollVerifiedMobAtTile,
+  spawnRandomTreasureChests,
 } from './utils/spawnEngine';
 import { soundFx } from './utils/soundFx';
 import {
@@ -2284,6 +2308,12 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
         return cleanMap;
       })(),
       zodiacConstellation: sanitizeZodiacConstellationState(parsed.zodiacConstellation),
+      activityLoadouts: sanitizeActivityLoadouts(parsed.activityLoadouts),
+      activeActivityLoadoutId: sanitizeActiveActivityLoadoutId(parsed.activeActivityLoadoutId),
+      trackedQuestId:
+        typeof parsed.trackedQuestId === 'string' && parsed.trackedQuestId.trim().length > 0
+          ? parsed.trackedQuestId.trim().slice(0, 80)
+          : null,
       taweretTutorial:
         parsed.taweretTutorial && typeof parsed.taweretTutorial === 'object'
           ? parsed.taweretTutorial
@@ -2409,6 +2439,13 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       },
     };
     delete (merged as unknown as Record<string, unknown>).equippedArtifactIds;
+    if (
+      merged.equippedSpriteSkin &&
+      merged.equippedSpriteSkin !== 'class_default' &&
+      !isTierClassSkinPurchased(merged.equippedSpriteSkin, merged.unlockedSubClasses)
+    ) {
+      merged.equippedSpriteSkin = 'class_default';
+    }
     const totals = computeHeroTotalStats(merged);
     const maxResource = totals.maxResource;
     return {
@@ -2449,10 +2486,48 @@ export default function App() {
   activeMapIdRef.current = activeMapId;
 
   const activeMapGrid = activeMapId === 'ancient_greece' ? greeceMapGrid : mapGrid;
-  const activeNodes = activeMapId === 'ancient_greece' ? GREECE_NODES : WORLD_NODES;
+  const baseActiveNodes = activeMapId === 'ancient_greece' ? GREECE_NODES : WORLD_NODES;
   const activePorts = activeMapId === 'ancient_greece' ? GREECE_PORTS : WORLD_PORTS;
   const activeWalkablePools =
     activeMapId === 'ancient_greece' ? greeceWalkablePools : worldWalkablePools;
+
+  const [dynamicWorldChests, setDynamicWorldChests] = useState<WorldNode[]>(() =>
+    spawnRandomTreasureChests({
+      mapGrid,
+      mapId: 'world',
+      walkablePools: worldWalkablePools,
+      existingNodes: WORLD_NODES,
+      existingDynamicChests: [],
+      heroPos: DEFAULT_SPAWN,
+      currentBiome: 'uk',
+      targetCount: 28,
+      maxPerBiome: 3,
+    })
+  );
+  const [dynamicGreeceChests, setDynamicGreeceChests] = useState<WorldNode[]>(() =>
+    spawnRandomTreasureChests({
+      mapGrid: greeceMapGrid,
+      mapId: 'ancient_greece',
+      walkablePools: greeceWalkablePools,
+      existingNodes: GREECE_NODES,
+      existingDynamicChests: [],
+      heroPos: GREECE_DEFAULT_SPAWN,
+      currentBiome: 'ancient_greece',
+      targetCount: 10,
+      maxPerBiome: 10,
+    })
+  );
+  const openedRandomChestSessionRef = useRef<Set<string>>(new Set());
+  const portArrivalCooldownUntilRef = useRef<number>(0);
+  const lastPortSailAtRef = useRef<number>(0);
+  const [portVoyageLockedUntil, setPortVoyageLockedUntil] = useState<number>(0);
+
+  const activeDynamicChests =
+    activeMapId === 'ancient_greece' ? dynamicGreeceChests : dynamicWorldChests;
+  const activeNodes = useMemo(
+    () => [...baseActiveNodes, ...activeDynamicChests],
+    [baseActiveNodes, activeDynamicChests]
+  );
 
   const [saveSlotSummaries, setSaveSlotSummaries] = useState<SaveSlotSummary[]>(() => {
     migrateLegacySaveToSlot1(mapGrid, sanitizeLoadedHero);
@@ -2548,6 +2623,7 @@ export default function App() {
     tab: BuildGuideTab;
   }>({ open: false, tab: 'forge_helper' });
   const [activeZoneQuestId, setActiveZoneQuestId] = useState<string | null>(null);
+  const [questCelebration, setQuestCelebration] = useState<QuestRewardCelebrationData | null>(null);
   const [activeDuelistId, setActiveDuelistId] = useState<string | null>(null);
   const [activeChestReward, setActiveChestReward] = useState<ChestRewardPayload | null>(null);
   const [dungeonPrompt, setDungeonPrompt] = useState<{
@@ -3383,15 +3459,7 @@ export default function App() {
       ascensionId: getEffectiveAscensionId(curHero) ?? null,
       level: curHero.level,
       tier: curHero.tier,
-      spriteKey: resolveHeroVisualKey(
-        curHero.archetype,
-        curHero.equippedSpriteSkin,
-        curHero.tier,
-        getEffectiveAscensionId(curHero),
-        curHero.druidForm,
-        curHero.equippedSpecialisationId,
-        curHero.unlockedSpecialisationIds
-      ),
+      spriteKey: SpriteManager.resolveVisualKey(curHero),
       crownAccessory: curHero.equippedCrownAccessory,
       mapId: activeMapIdRef.current,
       townId: activeTownIdRef.current,
@@ -4555,7 +4623,7 @@ export default function App() {
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        setCloudError('Google sign-in could not complete. Please allow popups and try again.');
+        const rawMsg = (err as { message?: string })?.message ?? String(err); setCloudError(`Google sign-in failed (${code || "native"}): ${rawMsg}`);
       }
     } finally {
       setCloudAuthLoading(false);
@@ -6049,9 +6117,115 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (screenState !== 'playing' || activeCombatEntity || activeTownId) return;
+    const timer = window.setInterval(() => {
+      const curMap = activeMapIdRef.current;
+      const curPos = heroPosRef.current;
+      const curGrid = curMap === 'ancient_greece' ? greeceMapGrid : mapGrid;
+      const curBiome = curGrid[curPos.y]?.[curPos.x]?.biome;
+      if (curMap === 'ancient_greece') {
+        setDynamicGreeceChests((prev) => {
+          const retained =
+            prev.length >= 10
+              ? prev.filter(
+                  (c, idx) =>
+                    idx !== 0 ||
+                    Math.max(Math.abs(c.x - curPos.x), Math.abs(c.y - curPos.y)) <= 24
+                )
+              : prev;
+          return spawnRandomTreasureChests({
+            mapGrid: greeceMapGrid,
+            mapId: 'ancient_greece',
+            walkablePools: greeceWalkablePools,
+            existingNodes: GREECE_NODES,
+            existingDynamicChests: retained,
+            heroPos: curPos,
+            currentBiome: 'ancient_greece',
+            targetCount: 10,
+            maxPerBiome: 10,
+          });
+        });
+      } else {
+        setDynamicWorldChests((prev) => {
+          const farIdx = prev.findIndex(
+            (c) =>
+              c.biome !== curBiome &&
+              Math.max(Math.abs(c.x - curPos.x), Math.abs(c.y - curPos.y)) > 36
+          );
+          const retained =
+            farIdx >= 0 && prev.length >= 28
+              ? prev.filter((_, idx) => idx !== farIdx)
+              : prev;
+          return spawnRandomTreasureChests({
+            mapGrid,
+            mapId: 'world',
+            walkablePools: worldWalkablePools,
+            existingNodes: WORLD_NODES,
+            existingDynamicChests: retained,
+            heroPos: curPos,
+            currentBiome: curBiome,
+            targetCount: 28,
+            maxPerBiome: 3,
+          });
+        });
+      }
+    }, 75_000);
+    return () => window.clearInterval(timer);
+  }, [
+    screenState,
+    activeCombatEntity,
+    activeTownId,
+    mapGrid,
+    greeceMapGrid,
+    worldWalkablePools,
+    greeceWalkablePools,
+  ]);
+
   const handleOpenChest = useCallback(
     (chestId: string, label: string, biomeId: BiomeId) => {
-      if ((heroRef.current.openedChestIds ?? []).includes(chestId)) return;
+      const isRandomChest = isRandomTreasureChestId(chestId);
+      if (isRandomChest) {
+        if (openedRandomChestSessionRef.current.has(chestId)) return;
+        openedRandomChestSessionRef.current.add(chestId);
+        if (openedRandomChestSessionRef.current.size > 160) {
+          openedRandomChestSessionRef.current.clear();
+          openedRandomChestSessionRef.current.add(chestId);
+        }
+        const curPos = heroPosRef.current;
+        if (activeMapIdRef.current === 'ancient_greece') {
+          setDynamicGreeceChests((prev) =>
+            spawnRandomTreasureChests({
+              mapGrid: greeceMapGrid,
+              mapId: 'ancient_greece',
+              walkablePools: greeceWalkablePools,
+              existingNodes: GREECE_NODES,
+              existingDynamicChests: prev.filter((c) => c.id !== chestId),
+              heroPos: curPos,
+              currentBiome: biomeId,
+              targetCount: 10,
+              maxPerBiome: 10,
+            })
+          );
+        } else {
+          setDynamicWorldChests((prev) =>
+            spawnRandomTreasureChests({
+              mapGrid,
+              mapId: 'world',
+              walkablePools: worldWalkablePools,
+              existingNodes: WORLD_NODES,
+              existingDynamicChests: prev.filter((c) => c.id !== chestId),
+              heroPos: curPos,
+              currentBiome: biomeId,
+              targetCount: 28,
+              maxPerBiome: 3,
+            })
+          );
+        }
+      } else if ((heroRef.current.openedChestIds ?? []).includes(chestId)) {
+        return;
+      }
+
       const zoneMaxTier = BIOMES[biomeId]?.maxTier ?? heroRef.current.tier;
       const spoils = rollTreasureChestLoot(zoneMaxTier, heroRef.current.archetype);
       const soulsGained = Math.round(spoils.souls * computeSoulMultiplier(heroRef.current));
@@ -6076,7 +6250,7 @@ export default function App() {
       });
 
       setHero((prev) => {
-        if ((prev.openedChestIds ?? []).includes(chestId)) return prev;
+        if (!isRandomChest && (prev.openedChestIds ?? []).includes(chestId)) return prev;
         const cap = Math.min(500, strongholdBonuses.inventoryCapacity);
         const salvageRes = partitionSalvageThresholdLoot(
           spoils.gearDrops,
@@ -6098,7 +6272,9 @@ export default function App() {
             : null;
         const baseDraft: HeroBuildState = {
           ...prev,
-          openedChestIds: [...(prev.openedChestIds ?? []), chestId],
+          openedChestIds: isRandomChest
+            ? (prev.openedChestIds ?? [])
+            : [...(prev.openedChestIds ?? []), chestId],
           gold: prev.gold + spoils.gold + salvageRes.salvagedGold,
           souls: (prev.souls ?? 150) + soulsGained,
           potions: prev.potions + spoils.consumables.healthPotions,
@@ -6239,7 +6415,14 @@ export default function App() {
         });
       }
     },
-    [appendLiveFeed, setWorldMessage]
+    [
+      appendLiveFeed,
+      setWorldMessage,
+      mapGrid,
+      greeceMapGrid,
+      worldWalkablePools,
+      greeceWalkablePools,
+    ]
   );
 
   const handleEnterPaleBastionRealm = useCallback(
@@ -6738,6 +6921,10 @@ export default function App() {
   };
 
   const handleEnterPort = (port: WorldPort) => {
+    const now = Date.now();
+    if (now < portArrivalCooldownUntilRef.current) {
+      return;
+    }
     setShowPortsDirectory(false);
     setActivePortModal(port);
     // Automated Save Trigger #4: Save immediately upon entering a port / safe zone
@@ -6746,6 +6933,10 @@ export default function App() {
   };
 
   const handleSailToPort = (destPort: WorldPort): boolean => {
+    const now = Date.now();
+    if (now - lastPortSailAtRef.current < 1200) {
+      return false;
+    }
     const gate = checkMaritimeTierGate(
       heroRef.current.tier,
       destPort.biome
@@ -6758,6 +6949,12 @@ export default function App() {
       );
       return false;
     }
+
+    lastPortSailAtRef.current = now;
+    // Prevent accidental instant dock re-entry or rapid port-to-port double jumps after arrival
+    portArrivalCooldownUntilRef.current = now + 2200;
+    setPortVoyageLockedUntil(now + 1200);
+    window.setTimeout(() => setPortVoyageLockedUntil(0), 1250);
 
     const nextPos = { x: destPort.x, y: destPort.y };
     if (activeMapIdRef.current === 'ancient_greece' && destPort.biome !== 'ancient_greece') {
@@ -8365,6 +8562,43 @@ export default function App() {
       setWorldMessage(feedbackMsg);
     }
   };
+
+  const handleSaveActivityLoadout = useCallback(
+    (presetId: ActivityLoadoutId) => {
+      const snap = heroRef.current;
+      const { hero: updatedHero, preset } = saveActivityLoadoutToHero(snap, presetId);
+      soundFx.playObelisk();
+      setHero(updatedHero);
+      heroRef.current = updatedHero;
+      persistGameState('inventory_change', updatedHero);
+      const gearCount = Object.keys(preset.equippedSlots).length;
+      const skillCount = preset.equippedActiveSkillIds.length;
+      setWorldMessage(
+        `Saved current setup to ${ACTIVITY_LOADOUT_META[presetId].label} (${gearCount} gear, ${skillCount} skills${
+          preset.equippedPetId ? ', Pet' : ''
+        }${preset.activeDuelistDeckId ? ', Deck' : ''}).`
+      );
+    },
+    [persistGameState]
+  );
+
+  const handleApplyActivityLoadout = useCallback(
+    (presetId: ActivityLoadoutId): ApplyActivityLoadoutResult => {
+      const snap = heroRef.current;
+      const result = applyActivityLoadoutToHero(snap, presetId, forgeEndgameRef.current);
+      if (!result.applied) {
+        setWorldMessage(result.summary);
+        return result;
+      }
+      soundFx.playObelisk();
+      setHero(result.hero);
+      heroRef.current = result.hero;
+      persistGameState('inventory_change', result.hero);
+      setWorldMessage(result.summary);
+      return result;
+    },
+    [persistGameState]
+  );
 
   const handleSalvageLootItem = (instanceId: string) => {
     const snap = heroRef.current;
@@ -10036,6 +10270,16 @@ export default function App() {
   };
 
   const handleEquipSpriteSkin = (skinId: HeroSpriteSkinId) => {
+    if (
+      skinId !== 'class_default' &&
+      !isTierClassSkinPurchased(skinId, heroRef.current.unlockedSubClasses)
+    ) {
+      soundFx.playHit();
+      setWorldMessage(
+        'Tier Class sprite locked: purchase this Tier Class with Souls in Classes & Spec before equipping its appearance.'
+      );
+      return;
+    }
     soundFx.playObelisk();
     setHero((prev) => ({
       ...prev,
@@ -12419,6 +12663,31 @@ export default function App() {
     initiateCombat({ ...existing, defeated: false }, { closeModals: true });
   };
 
+  const handleToggleTrackQuest = (questId: string) => {
+    soundFx.playUiConfirm();
+    const snap = heroRef.current;
+    const nextTracked = snap.trackedQuestId === questId ? null : questId;
+    const nextHero: HeroBuildState = {
+      ...snap,
+      trackedQuestId: nextTracked,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+  };
+
+  const handleOpenTrackedQuest = (snapshot: TrackedQuestHudSnapshot) => {
+    soundFx.playUiConfirm();
+    if (snapshot.kind === 'zone') {
+      setActiveZoneQuestId(snapshot.questId);
+    } else if (snapshot.kind === 'van_helsing') {
+      setShowVanHelsingModal(true);
+    } else {
+      setFocusedQuestId(snapshot.questId);
+      setIsQuestLogOpen(true);
+    }
+  };
+
   const handleAcceptVanHelsingQuest = () => {
     const snap = heroRef.current;
     if (snap.tier < 7) {
@@ -12426,14 +12695,18 @@ export default function App() {
       return;
     }
     soundFx.playObelisk();
-    setHero((prev) => ({
-      ...prev,
+    const nextHero: HeroBuildState = {
+      ...snap,
+      trackedQuestId: snap.trackedQuestId ?? VAN_HELSING_BLOOD_MAGE_QUEST.id,
       vanHelsingQuest: {
         accepted: true,
-        vampiresSlain: prev.vanHelsingQuest?.vampiresSlain ?? 0,
-        completed: Boolean(prev.vanHelsingQuest?.completed),
+        vampiresSlain: snap.vanHelsingQuest?.vampiresSlain ?? 0,
+        completed: Boolean(snap.vanHelsingQuest?.completed),
       },
-    }));
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     appendLiveFeed({
       category: 'overworld',
       title: 'The Crimson Covenant Accepted',
@@ -12459,28 +12732,58 @@ export default function App() {
     soundFx.playBloodMageUnlockChime();
     setBloodMageAccountUnlocked(true);
     setBloodMageUnlocked(true);
-    setHero((prev) => {
-      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
-      const nextUnlocked = unlocked.includes('blood_mage_7') ? unlocked : [...unlocked, 'blood_mage_7'];
-      const nextSouls = (prev.souls ?? 0) + 750;
-      const nextGold = prev.gold + 1500;
-      const draft: HeroBuildState = {
-        ...prev,
-        souls: nextSouls,
-        gold: nextGold,
-        unlockedSubClasses: nextUnlocked,
-        vanHelsingQuest: {
-          accepted: true,
-          vampiresSlain: Math.max(VAN_HELSING_QUEST_REQUIREMENT, prev.vanHelsingQuest?.vampiresSlain ?? 0),
-          completed: true,
-        },
-      };
-      return draft;
+
+    const unlocked = snap.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+    const nextUnlocked = unlocked.includes('blood_mage_7') ? unlocked : [...unlocked, 'blood_mage_7'];
+    const xpRes = applyXpGain(snap.level, snap.xp, VAN_HELSING_REWARD_XP);
+    const nextTier = Math.max(snap.tier, getTierForLevel(xpRes.newLevel));
+    const draftBase: HeroBuildState = {
+      ...snap,
+      level: xpRes.newLevel,
+      tier: nextTier,
+      xp: xpRes.newXp,
+      souls: (snap.souls ?? 0) + VAN_HELSING_REWARD_SOULS,
+      gold: snap.gold + VAN_HELSING_REWARD_GOLD,
+      bossRunes: (snap.bossRunes ?? 0) + VAN_HELSING_REWARD_BOSS_RUNES,
+      unlockedSubClasses: nextUnlocked,
+      trackedQuestId:
+        snap.trackedQuestId === VAN_HELSING_BLOOD_MAGE_QUEST.id ? null : snap.trackedQuestId,
+      vanHelsingQuest: {
+        accepted: true,
+        vampiresSlain: Math.max(VAN_HELSING_QUEST_REQUIREMENT, snap.vanHelsingQuest?.vampiresSlain ?? 0),
+        completed: true,
+      },
+    };
+    const totals = computeHeroTotalStats(draftBase, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...draftBase,
+      maxHp: totals.maxHp,
+      hp: xpRes.levelsGained > 0 ? totals.maxHp : Math.min(totals.maxHp, draftBase.hp),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+
+    setQuestCelebration({
+      id: `vh-${Date.now()}`,
+      headline: 'Crimson Covenant Completed!',
+      questTitle: VAN_HELSING_BLOOD_MAGE_QUEST.title,
+      giverName: 'Abraham Van Helsing',
+      regionLabel: `Carpathia ${VAN_HELSING_POS_LABEL}`,
+      sprite: 'npc_van_helsing',
+      isGrandFinale: true,
+      xpGained: VAN_HELSING_REWARD_XP,
+      goldGained: VAN_HELSING_REWARD_GOLD,
+      soulsGained: VAN_HELSING_REWARD_SOULS,
+      itemRewards: ['Blood Mage T7–T10', `${VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune`],
+      leveledUpTo: xpRes.levelsGained > 0 ? xpRes.newLevel : undefined,
+      nextStageHint: 'Blood Mage (Tier 7–10) is now permanently unlocked across your lineage.',
     });
+
     appendLiveFeed({
       category: 'overworld',
       title: 'Blood Mage Unlocked!',
-      detail: 'Van Helsing’s Crimson Covenant is fulfilled. Blood Mage T7–T10, +750 Souls, and +1,500 Gold awarded.',
+      detail: `Van Helsing’s Crimson Covenant is fulfilled. Blood Mage T7–T10, +${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, and +${VAN_HELSING_REWARD_BOSS_RUNES} Boss Rune awarded.`,
       biomeLabel: BIOMES.eastern_europe.name,
     });
     setShowVanHelsingModal(false);
@@ -12488,7 +12791,7 @@ export default function App() {
       window.setTimeout(() => handleChangeArchetype('blood_mage'), 0);
     } else {
       setWorldMessage(
-        'The Crimson Covenant Complete! Blood Mage (Tier 7–10) unlocked (+750 Souls, +1,500g).'
+        `The Crimson Covenant Complete! Blood Mage (Tier 7–10) unlocked (+${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g).`
       );
     }
   };
@@ -12497,7 +12800,15 @@ export default function App() {
     const def = ZONE_QUEST_NPCS_BY_ID[questId];
     if (!def) return;
     soundFx.playObelisk();
-    setHero((prev) => acceptZoneQuest(prev, questId));
+    const snap = heroRef.current;
+    const acceptedHero = acceptZoneQuest(snap, questId);
+    const nextHero: HeroBuildState = {
+      ...acceptedHero,
+      trackedQuestId: acceptedHero.trackedQuestId ?? questId,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     appendLiveFeed({
       category: 'overworld',
       title: `Quest Accepted: ${def.npcName}`,
@@ -12512,26 +12823,74 @@ export default function App() {
   const handleClaimZoneQuestStage = (questId: string) => {
     const def = ZONE_QUEST_NPCS_BY_ID[questId];
     if (!def) return;
-    const preview = claimReadyZoneQuestStage(heroRef.current, questId);
-    if (!preview.claimedStage) return;
+    const res = claimReadyZoneQuestStage(heroRef.current, questId);
+    if (!res.claimedStage) return;
     soundFx.playVictory();
-    setHero((prev) => claimReadyZoneQuestStage(prev, questId).hero);
-    const completedAll = preview.claimedStage.stageNumber >= 5;
+
+    const totals = computeHeroTotalStats(res.hero, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...res.hero,
+      maxHp: totals.maxHp,
+      hp: res.leveledUpTo ? totals.maxHp : Math.min(totals.maxHp, res.hero.hp),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+
+    const stage = res.claimedStage;
+    const completedAll = stage.stageNumber >= 5;
+    const nextStageDef = completedAll
+      ? undefined
+      : def.stages.find((s) => s.stageNumber === stage.stageNumber + 1);
+    const itemLabels = stage.rewardItems.map((it) =>
+      it.count && it.count > 1 ? `${it.count}× ${it.label}` : it.label
+    );
+
+    setQuestCelebration({
+      id: `zq-${questId}-s${stage.stageNumber}-${Date.now()}`,
+      headline: completedAll
+        ? 'Regional Quest Complete!'
+        : `Stage ${stage.stageNumber} of 5 Claimed!`,
+      questTitle: `${def.npcName}: ${stage.title}`,
+      giverName: def.npcName,
+      regionLabel: BIOMES[def.biome]?.countryLabel ?? def.npcTitle,
+      sprite: def.sprite,
+      isGrandFinale: completedAll,
+      xpGained: res.xpGained,
+      goldGained: stage.rewardGold,
+      soulsGained: stage.rewardSouls,
+      itemRewards: itemLabels,
+      leveledUpTo: res.leveledUpTo,
+      nextStageHint: completedAll
+        ? def.completionText
+        : nextStageDef
+          ? `Next Stage (${nextStageDef.stageNumber}/5): ${nextStageDef.objectiveText}`
+          : undefined,
+    });
+
     appendLiveFeed({
       category: 'loot',
       title: completedAll
         ? `Zone Quest Completed: ${def.npcName}!`
-        : `${def.npcName} — Stage ${preview.claimedStage.stageNumber}/5 Claimed`,
-      detail: `${preview.claimedStage.title} · ${preview.claimedStage.rewardLabel}${
-        completedAll && def.stages[4]?.rewardSkinId ? ' · Wardrobe Skin Unlocked!' : ''
+        : `${def.npcName} — Stage ${stage.stageNumber}/5 Claimed`,
+      detail: `${stage.title} · ${stage.rewardLabel}${
+        completedAll && stage.rewardSkinId ? ' · Wardrobe Skin Unlocked!' : ''
       }`,
       biomeLabel: BIOMES[def.biome]?.name,
     });
     setWorldMessage(
       completedAll
-        ? `${def.npcName} Quest Completed! ${preview.claimedStage.rewardLabel}`
-        : `Stage ${preview.claimedStage.stageNumber}/5 Claimed (${preview.claimedStage.rewardLabel})!`
+        ? `${def.npcName} Quest Completed! ${stage.rewardLabel}`
+        : `Stage ${stage.stageNumber}/5 Claimed (${stage.rewardLabel})!`
     );
+  };
+
+  const handleClaimTrackedQuest = (snapshot: TrackedQuestHudSnapshot) => {
+    if (snapshot.kind === 'zone') {
+      handleClaimZoneQuestStage(snapshot.questId);
+    } else if (snapshot.kind === 'van_helsing') {
+      setShowVanHelsingModal(true);
+    }
   };
 
   const handleUnlockSubClass = (subClassId: string, cost: number) => {
@@ -13732,7 +14091,7 @@ export default function App() {
   }
 
   return (
-    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#090C12] text-[#E6E8EE] select-none">
+    <div className="fixed inset-0 w-full h-dvh overflow-hidden overscroll-none bg-[#090C12] text-[#E6E8EE] select-none">
       <GamepadGlobalBridge
         isInCombat={Boolean(activeCombatEntity)}
         isOverworldFree={!isOverworldModalOpen}
@@ -13875,6 +14234,9 @@ export default function App() {
             setIsQuestLogOpen(false);
             setActiveZoneQuestId(qId);
           }}
+          onToggleTrackQuest={handleToggleTrackQuest}
+          onOpenTrackedQuest={handleOpenTrackedQuest}
+          onClaimTrackedQuest={handleClaimTrackedQuest}
           onChangeZoom={setCameraZoom}
           onReturnToPlayer={handleReturnToPlayer}
           onStep={(dx, dy) => stepMoveRef.current?.(dx, dy)}
@@ -14018,6 +14380,8 @@ export default function App() {
       <VanHelsingQuestModal
         isOpen={showVanHelsingModal}
         hero={hero}
+        isTracked={hero.trackedQuestId === VAN_HELSING_BLOOD_MAGE_QUEST.id}
+        onToggleTrackQuest={handleToggleTrackQuest}
         onClose={() => setShowVanHelsingModal(false)}
         onAcceptQuest={handleAcceptVanHelsingQuest}
         onCompleteQuest={handleCompleteVanHelsingQuest}
@@ -14029,11 +14393,19 @@ export default function App() {
         <ZoneQuestModal
           questId={activeZoneQuestId}
           hero={hero}
+          isTracked={hero.trackedQuestId === activeZoneQuestId}
+          onToggleTrackQuest={handleToggleTrackQuest}
           onAcceptQuest={handleAcceptZoneQuest}
           onClaimReadyStage={handleClaimZoneQuestStage}
           onClose={() => setActiveZoneQuestId(null)}
         />
       )}
+
+      {/* CLAIM REWARD CELEBRATION BANNER */}
+      <QuestRewardCelebrationBanner
+        celebration={questCelebration}
+        onDismiss={() => setQuestCelebration(null)}
+      />
 
       {/* FORGE MASTER TIER 1-10 BUILD HELPER & GUILD MASTER CLASS BUILD CRAFTING MODAL */}
       <BuildGuideModal
@@ -14066,6 +14438,8 @@ export default function App() {
         onSelectPreset={handleSelectDuelistDeck}
         onRecordOutcome={handleRecordDuelistOutcome}
         onEquipUnlockedCosmetic={handleEquipDuelistRewardCosmetic}
+        onSaveActivityLoadout={handleSaveActivityLoadout}
+        onApplyActivityLoadout={handleApplyActivityLoadout}
       />
 
       {/* OVERWORLD TREASURE CHEST LOOT POP-UP */}
@@ -14102,6 +14476,8 @@ export default function App() {
               returnTo: { label: 'Dungeon Briefing', closeToOverlay: true },
             })
           }
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
         />
       )}
 
@@ -14125,6 +14501,8 @@ export default function App() {
                 returnTo: { label: 'Dungeon Sanctum', closeToOverlay: true },
               })
             }
+            onSaveActivityLoadout={handleSaveActivityLoadout}
+            onApplyActivityLoadout={handleApplyActivityLoadout}
           />
         );
       })()}
@@ -14215,14 +14593,19 @@ export default function App() {
 
                       <button
                         type="button"
+                        disabled={portVoyageLockedUntil > Date.now()}
                         onClick={() => handleSailToPort(dest)}
-                        className={`w-full py-2 rounded-lg border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                          gate.allowed
-                            ? 'bg-[#22D3EE] hover:bg-[#38BDF8] border-[#A5F3FC]/60 text-[#09111A]'
-                            : 'bg-[#181D27] hover:bg-[#222836] border-white/15 text-[#94A3B8]'
+                        className={`w-full py-2 rounded-lg border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                          portVoyageLockedUntil > Date.now()
+                            ? 'bg-[#151B26] border-white/10 text-[#64748B] cursor-not-allowed'
+                            : gate.allowed
+                              ? 'bg-[#22D3EE] hover:bg-[#38BDF8] border-[#A5F3FC]/60 text-[#09111A] cursor-pointer'
+                              : 'bg-[#181D27] hover:bg-[#222836] border-white/15 text-[#94A3B8] cursor-pointer'
                         }`}
                       >
-                        {gate.allowed ? (
+                        {portVoyageLockedUntil > Date.now() ? (
+                          <span>Setting Sail...</span>
+                        ) : gate.allowed ? (
                           <>
                             <PixelGalleonShipIcon className="w-3.5 h-3.5 shrink-0" /> Set Sail
                           </>
@@ -14244,7 +14627,7 @@ export default function App() {
       {/* LAYER 2: Physical Zone Spell & Skill Shop Modal */}
       {activeShopBiome && !playerScreenOpen && !activeCombatEntity && (
         <div
-          className="fixed inset-0 z-30 bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-30 bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center safe-area-modal-backdrop"
           onClick={(e) => {
             if (e.target === e.currentTarget) setActiveShopBiome(null);
           }}
@@ -14252,7 +14635,7 @@ export default function App() {
           aria-modal="true"
           aria-label="Regional Spell and Skill Shop"
         >
-          <div className="w-full max-w-[920px] max-h-[88vh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden">
+          <div className="w-full max-w-[1040px] max-h-[92dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 bg-[#1E191B] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-mono text-[#D8B4FE] flex items-center gap-1.5">
@@ -14352,6 +14735,8 @@ export default function App() {
         onSelectMonkMastery={handleSelectMonkMastery}
         onSelectSwordDancerMastery={handleSelectSwordDancerMastery}
         onAssignEquipmentSlot={handleAssignEquipmentSlot}
+        onSaveActivityLoadout={handleSaveActivityLoadout}
+        onApplyActivityLoadout={handleApplyActivityLoadout}
         onSalvageLootItem={handleSalvageLootItem}
         forgeEndgame={forgeEndgame}
         activeStygianRift={activeStygianRift}
@@ -14504,6 +14889,8 @@ export default function App() {
           onChooseSanctuaryBoon={handleChooseSanctuaryBoon}
           onAbandonRun={handleAbandonGauntletRun}
           onClose={() => setShowGauntletModal(false)}
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
         />
       )}
 
@@ -14570,11 +14957,11 @@ export default function App() {
 
       {showAetherReliquaryModal && !activeCombatEntity && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm safe-area-modal-backdrop"
           onClick={() => setShowAetherReliquaryModal(false)}
         >
           <div
-            className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-[#100D16] border border-rose-500/45 shadow-2xl overflow-hidden"
+            className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-xl bg-[#100D16] border border-rose-500/45 shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 px-4 py-3 bg-[#181120] border-b border-rose-500/30">
@@ -14618,22 +15005,28 @@ export default function App() {
           onClose={() => setActiveColosseumArenaId(null)}
           onStartTournament={handleStartColosseumTournament}
           onFightCurrentRound={() => handleFightColosseumRound()}
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
         />
       )}
 
       <StygianRiftModal
         isOpen={showStygianRiftModal && !activeCombatEntity}
+        hero={hero}
         rift={activeStygianRift}
         hadesDefeated={forgeEndgame.hadesDefeated}
         stygianRiftsClosed={forgeEndgame.stygianRiftsClosed}
         isAscended={Boolean(getEffectiveAscensionId(hero))}
         onClose={() => setShowStygianRiftModal(false)}
         onEnterRiftStage={handleEnterStygianRiftStage}
+        onSaveActivityLoadout={handleSaveActivityLoadout}
+        onApplyActivityLoadout={handleApplyActivityLoadout}
       />
 
       {activeOuterRealmSanctuaryId && !activeCombatEntity && (
         <RealmThroneRoomModal
           realmId={activeOuterRealmSanctuaryId}
+          hero={hero}
           heroTier={hero.tier}
           currentUid={cloudUser?.uid ?? null}
           outerRealmProgress={outerRealmProgress}
@@ -14661,6 +15054,8 @@ export default function App() {
               handleEnterAstralSpireRealm();
             }
           }}
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
         />
       )}
 

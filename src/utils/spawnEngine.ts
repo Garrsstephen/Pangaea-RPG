@@ -9,6 +9,7 @@ import {
   MapTileCell,
   TileType,
   WORLD_NODES,
+  WorldNode,
   getGreeceIslandAt,
   getTierForLevel,
   getTierLevelBounds,
@@ -630,4 +631,166 @@ export function auditEntityAtCoordinate(
     terrainTile: entity.terrainTile ?? ctx.tile,
     spawnTime: entity.spawnTime ?? tpl?.spawnTime ?? 'any',
   };
+}
+
+const RANDOM_CHEST_LABELS_BY_BIOME: Partial<Record<BiomeId, string[]>> = {
+  uk: ['Mossy Reliquary', 'Barrow Strongbox', 'Hidden Cairn Chest', 'Wayfarer Coffer'],
+  scandinavia: ['Runic Strongbox', 'Frostbound Coffer', 'Longship Cache', 'Jarl Treasure Chest'],
+  europe: ['Chateau Lockbox', 'Pilgrim Reliquary', 'Forest Clearing Chest', 'Gilded Coffer'],
+  southern_europe: ['Marble Amphora Chest', 'Legionary Strongbox', 'Sunlit Cache', 'Senatorial Coffer'],
+  eastern_europe: ['Steppe Nomad Chest', 'Carpathian Reliquary', 'Taiga Strongbox', 'Amber Lockbox'],
+  greenland: ['Glacier Strongbox', 'Permafrost Coffer', 'Ice-Rime Cache', 'Aurora Reliquary'],
+  north_america: ['Canyon Strongbox', 'Frontier Reliquary', 'Pinewood Cache', 'Sun-Gold Coffer'],
+  south_america: ['Obsidian Reliquary', 'Rainforest Cache', 'Temple Strongbox', 'Golden Coffer'],
+  mediterranean: ['Dune Reliquary', 'Caravan Treasure Chest', 'Oasis Strongbox', 'Sunken Vault Coffer'],
+  africa: ['Savanna Reliquary', 'Golden Caravan Chest', 'Baobab Strongbox', 'Pharaoh Supply Coffer'],
+  asia: ['Jade Reliquary', 'Monsoon Strongbox', 'Dynasty Coffer', 'Mountain Shrine Chest'],
+  japan: ['Bamboo Grove Chest', 'Shogunate Strongbox', 'Sakura Reliquary', 'Lantern Coffer'],
+  australia: ['Coral Reef Chest', 'Outback Reliquary', 'Lagoon Strongbox', 'Navigator Coffer'],
+  ancient_greece: ['Aegean Reliquary', 'Argonaut Strongbox', 'Olive Grove Chest', 'Olympian Coffer'],
+  iceland: ['Glacial Reliquary', 'Basalt Strongbox', 'Skaldic Cache', 'Volcanic Coffer'],
+};
+
+const FALLBACK_RANDOM_CHEST_LABELS = [
+  'Wilderness Treasure Chest',
+  'Hidden Reliquary',
+  'Forgotten Strongbox',
+  'Wandering Coffer',
+];
+
+const EXCLUDED_CHEST_TILES = new Set<TileType>([
+  'water',
+  'port',
+  'portal',
+  'town',
+  'building',
+  'obelisk',
+  'shrine',
+  'spell_shop',
+  'astral_spire',
+  'pale_bastion',
+  'gates_tartarus',
+  'colosseum',
+]);
+
+export function isRandomTreasureChestId(nodeId: string): boolean {
+  return nodeId.startsWith('rand-chest-');
+}
+
+export interface SpawnRandomChestsParams {
+  mapGrid: MapTileCell[][];
+  mapId: 'world' | 'ancient_greece';
+  walkablePools: Partial<Record<BiomeId, { x: number; y: number }[]>>;
+  existingNodes: WorldNode[];
+  existingDynamicChests: WorldNode[];
+  heroPos: { x: number; y: number };
+  currentBiome?: BiomeId;
+  targetCount: number;
+  maxPerBiome?: number;
+  rng?: () => number;
+}
+
+/**
+ * Randomly spawns walkable overworld treasure chests across biomes while avoiding
+ * water, ports, safe towns, fixed world nodes, other chests, and the hero's immediate tiles.
+ */
+export function spawnRandomTreasureChests({
+  mapGrid,
+  mapId,
+  walkablePools,
+  existingNodes,
+  existingDynamicChests,
+  heroPos,
+  currentBiome,
+  targetCount,
+  maxPerBiome = 3,
+  rng = Math.random,
+}: SpawnRandomChestsParams): WorldNode[] {
+  const result: WorldNode[] = [...existingDynamicChests];
+  if (result.length >= targetCount) return result;
+
+  const availableBiomes = (Object.keys(walkablePools) as BiomeId[]).filter(
+    (b) => (walkablePools[b]?.length ?? 0) > 0
+  );
+  if (availableBiomes.length === 0) return result;
+
+  const countByBiome = new Map<BiomeId, number>();
+  for (const ch of result) {
+    countByBiome.set(ch.biome, (countByBiome.get(ch.biome) ?? 0) + 1);
+  }
+
+  const isTileValidForChest = (x: number, y: number): boolean => {
+    const cell = mapGrid[y]?.[x];
+    if (!cell || !cell.walkable) return false;
+    if (EXCLUDED_CHEST_TILES.has(cell.tile)) return false;
+    if (isCoordInSafeTown(x, y, cell.biome)) return false;
+    if (Math.max(Math.abs(x - heroPos.x), Math.abs(y - heroPos.y)) <= 3) return false;
+    for (const node of existingNodes) {
+      if (Math.max(Math.abs(x - node.x), Math.abs(y - node.y)) <= 2) return false;
+    }
+    for (const ch of result) {
+      if (Math.max(Math.abs(x - ch.x), Math.abs(y - ch.y)) <= 4) return false;
+    }
+    return true;
+  };
+
+  const pickLabel = (biome: BiomeId): string => {
+    const labels = RANDOM_CHEST_LABELS_BY_BIOME[biome] ?? FALLBACK_RANDOM_CHEST_LABELS;
+    return labels[Math.floor(rng() * labels.length)] ?? 'Wilderness Treasure Chest';
+  };
+
+  let safety = 0;
+  while (result.length < targetCount && safety < targetCount * 8) {
+    safety++;
+    // Prioritize player's active biome first if it has fewer than 2 random chests
+    let chosenBiome: BiomeId | null = null;
+    if (
+      currentBiome &&
+      walkablePools[currentBiome]?.length &&
+      (countByBiome.get(currentBiome) ?? 0) < Math.min(2, maxPerBiome)
+    ) {
+      chosenBiome = currentBiome;
+    } else {
+      const underCap = availableBiomes.filter(
+        (b) => (countByBiome.get(b) ?? 0) < maxPerBiome
+      );
+      if (underCap.length === 0) break;
+      // Prefer biomes with the lowest current chest count for balanced world coverage
+      underCap.sort(
+        (a, b) => (countByBiome.get(a) ?? 0) - (countByBiome.get(b) ?? 0)
+      );
+      const minCount = countByBiome.get(underCap[0]) ?? 0;
+      const tied = underCap.filter((b) => (countByBiome.get(b) ?? 0) === minCount);
+      chosenBiome = tied[Math.floor(rng() * tied.length)] ?? underCap[0];
+    }
+
+    const pool = walkablePools[chosenBiome];
+    if (!pool || pool.length === 0) continue;
+
+    let placed = false;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const candidate = pool[Math.floor(rng() * pool.length)];
+      if (!candidate) continue;
+      if (!isTileValidForChest(candidate.x, candidate.y)) continue;
+      const nonce = Math.floor(rng() * 1_000_000).toString(36);
+      result.push({
+        id: `rand-chest-${mapId}-${chosenBiome}-${candidate.x}-${candidate.y}-${nonce}`,
+        x: candidate.x,
+        y: candidate.y,
+        kind: 'chest',
+        biome: chosenBiome,
+        label: pickLabel(chosenBiome),
+      });
+      countByBiome.set(chosenBiome, (countByBiome.get(chosenBiome) ?? 0) + 1);
+      placed = true;
+      break;
+    }
+
+    if (!placed) {
+      // Mark this biome saturated for this pass so we don't spin indefinitely
+      countByBiome.set(chosenBiome, maxPerBiome);
+    }
+  }
+
+  return result;
 }

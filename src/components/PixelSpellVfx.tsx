@@ -49,6 +49,10 @@ export interface PixelStatusVfxProps {
   statuses: ActiveStatusEffect[];
   windEvadeActive: boolean;
   useCanvasVfx?: boolean;
+  hasActiveBuffs?: boolean;
+  hasActiveDebuffs?: boolean;
+  hasRegen?: boolean;
+  hasWardShield?: boolean;
 }
 
 export interface PixelPetBarrierProps {
@@ -2406,17 +2410,24 @@ export function PixelUnitStatusVfx({
   statuses,
   windEvadeActive,
   useCanvasVfx = false,
+  hasActiveBuffs = false,
+  hasActiveDebuffs = false,
+  hasRegen = false,
+  hasWardShield = false,
 }: PixelStatusVfxProps) {
   const has = (id: StatusEffectId) => statuses.some((s) => s.id === id);
   const isBurning = has('burning');
   const isDrenched = has('drenched');
   const isVenom = has('venom');
   const isStunned = has('stunned');
+  const isSuspended = has('suspended');
   const isBleeding = has('bleeding') || has('maimed');
   const isCursed = has('cursed');
   const isOiled = has('oiled');
   const isSlowed = has('slowed');
-  const isShielded = has('shielded');
+  const isShielded = has('shielded') || hasWardShield;
+  const isArmorBreak = has('armor_break');
+  const isBlind = has('blind');
 
   if (
     !windEvadeActive &&
@@ -2424,26 +2435,68 @@ export function PixelUnitStatusVfx({
     !isDrenched &&
     !isVenom &&
     !isStunned &&
+    !isSuspended &&
     !isBleeding &&
     !isCursed &&
     !isOiled &&
     !isSlowed &&
-    !isShielded
+    !isShielded &&
+    !isArmorBreak &&
+    !isBlind &&
+    !hasActiveBuffs &&
+    !hasActiveDebuffs &&
+    !hasRegen
   ) {
     return null;
   }
 
+  // Determine primary sprite tint pulse color by highest-impact active condition
+  const tintHex = isStunned
+    ? '#FACC15'
+    : isSuspended
+      ? '#C084FC'
+      : isBurning
+        ? '#F97316'
+        : isVenom
+          ? '#22C55E'
+          : isBleeding
+            ? '#EF4444'
+            : isSlowed || isDrenched
+              ? '#38BDF8'
+              : isCursed || isArmorBreak || isBlind || hasActiveDebuffs
+                ? '#A855F7'
+                : hasRegen
+                  ? '#22C55E'
+                  : isShielded
+                    ? '#38BDF8'
+                    : hasActiveBuffs
+                      ? '#FBBF24'
+                      : undefined;
+
   return (
     <div aria-hidden="true" className="pointer-events-none absolute -inset-4 z-10 overflow-visible">
+      {/* Direct Sprite Tint Pulse Overlay */}
+      {tintHex && (
+        <div
+          className="vfx-status-tint-pulse absolute inset-1 rounded-full"
+          style={{
+            background: `radial-gradient(ellipse at center, ${tintHex}42 0%, ${tintHex}1C 52%, transparent 76%)`,
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {/* Wind Evade Veil */}
       {windEvadeActive && (
         <div className="vfx-status-wind-evade absolute -inset-2 flex items-center justify-center">
           <svg
             viewBox="0 0 96 96"
-            className="w-full h-full overflow-visible"
+            shapeRendering="crispEdges"
+            className="w-full h-full overflow-visible pixelated"
             style={{ filter: 'drop-shadow(0 0 7px rgba(45,212,191,0.75))' }}
           >
-            <circle cx="48" cy="48" r="42" fill="none" stroke="#5EEAD4" strokeWidth="1.6" strokeDasharray="16 9" strokeOpacity="0.82" />
-            <path d="M20 16 Q48 4 76 16" fill="none" stroke="#CCFBF1" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.88" />
+            <circle cx="48" cy="48" r="42" fill="none" stroke="#5EEAD4" strokeWidth="1.8" strokeDasharray="16 9" strokeOpacity="0.85" />
+            <path d="M20 16 Q48 4 76 16" fill="none" stroke="#CCFBF1" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.9" />
             <path d="M20 80 Q48 92 76 80" fill="none" stroke="#2DD4BF" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.85" />
           </svg>
           {!useCanvasVfx && (
@@ -2460,135 +2513,303 @@ export function PixelUnitStatusVfx({
         </div>
       )}
 
+      {/* Shield / Ward Hexagonal Crystal Prism */}
       {isShielded && (
         <svg
           viewBox="0 0 96 96"
-          className="vfx-status-shield-prism absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] overflow-visible"
-          style={{ filter: 'drop-shadow(0 0 10px rgba(56,189,248,0.55))' }}
+          shapeRendering="crispEdges"
+          className="vfx-status-shield-prism absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] overflow-visible pixelated"
+          style={{ filter: 'drop-shadow(0 0 10px rgba(56,189,248,0.6))' }}
         >
           <polygon
             points="22,6 74,6 90,22 90,74 74,90 22,90 6,74 6,22"
             fill="#38BDF8"
-            fillOpacity="0.11"
-            stroke="#7DD3FC"
-            strokeWidth="1.6"
+            fillOpacity="0.12"
+            stroke="#38BDF8"
+            strokeWidth="2"
             strokeOpacity="0.85"
           />
           <polygon
-            points="25,11 71,11 85,25 85,71 71,85 25,85 11,71 11,25"
+            points="26,12 70,12 84,26 84,70 70,84 26,84 12,70 12,26"
             fill="none"
             stroke="#E0F2FE"
-            strokeWidth="0.9"
-            strokeOpacity="0.65"
+            strokeWidth="1"
+            strokeOpacity="0.7"
           />
+          <rect x="20" y="5" width="4" height="4" fill="#E0F2FE" />
+          <rect x="72" y="5" width="4" height="4" fill="#E0F2FE" />
+          <rect x="87" y="46" width="4" height="4" fill="#7DD3FC" />
+          <rect x="5" y="46" width="4" height="4" fill="#7DD3FC" />
         </svg>
       )}
 
+      {/* Orbiting Golden Pixel Runes for Active Buffs */}
+      {hasActiveBuffs && (
+        <div className="vfx-status-buff-orbit absolute -inset-2 flex items-center justify-center">
+          <svg
+            viewBox="0 0 96 96"
+            shapeRendering="crispEdges"
+            className="w-full h-full overflow-visible pixelated"
+            style={{ filter: 'drop-shadow(0 0 6px rgba(251,191,36,0.75))' }}
+          >
+            {/* Top-left golden diamond rune */}
+            <polygon points="18,16 23,21 18,26 13,21" fill="#FBBF24" stroke="#090B11" strokeWidth="1.2" />
+            <rect x="17" y="20" width="2" height="2" fill="#FEF9C3" />
+            {/* Right-bottom golden diamond rune */}
+            <polygon points="78,70 83,75 78,80 73,75" fill="#FBBF24" stroke="#090B11" strokeWidth="1.2" />
+            <rect x="77" y="74" width="2" height="2" fill="#FEF9C3" />
+            {/* Top-right golden rune */}
+            <polygon points="79,22 83,26 79,30 75,26" fill="#FDE047" stroke="#090B11" strokeWidth="1" />
+            <rect x="78" y="25" width="2" height="2" fill="#FFFBEB" />
+          </svg>
+        </div>
+      )}
+
+      {/* Rising Emerald-Gold Pixel + Motes for Regen / HoT */}
+      {hasRegen && (
+        <>
+          <svg
+            viewBox="0 0 16 16"
+            shapeRendering="crispEdges"
+            className="vfx-status-regen-rise absolute bottom-4 left-2 w-4 h-4 pixelated"
+            style={{ filter: 'drop-shadow(0 0 4px rgba(34,197,94,0.8))' }}
+          >
+            <rect x="6" y="2" width="4" height="12" fill="#22C55E" stroke="#090B11" strokeWidth="1" />
+            <rect x="2" y="6" width="12" height="4" fill="#22C55E" stroke="#090B11" strokeWidth="1" />
+            <rect x="7" y="4" width="2" height="8" fill="#BBF7D0" />
+            <rect x="4" y="7" width="8" height="2" fill="#BBF7D0" />
+          </svg>
+          <svg
+            viewBox="0 0 16 16"
+            shapeRendering="crispEdges"
+            className="vfx-status-regen-rise absolute bottom-6 right-2 w-3.5 h-3.5 pixelated"
+            style={{ animationDelay: '0.65s', filter: 'drop-shadow(0 0 4px rgba(34,197,94,0.8))' }}
+          >
+            <rect x="6" y="2" width="4" height="12" fill="#4ADE80" stroke="#090B11" strokeWidth="1" />
+            <rect x="2" y="6" width="12" height="4" fill="#4ADE80" stroke="#090B11" strokeWidth="1" />
+            <rect x="7" y="4" width="2" height="8" fill="#FDE68A" />
+          </svg>
+        </>
+      )}
+
+      {/* Burn (#F97316): 64-bit Rising Pixel Flames & Embers */}
       {isBurning && (
         <>
           <div
-            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-28 h-6 rounded-full opacity-85"
+            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-28 h-6 rounded-full opacity-90"
             style={{
               background:
-                'radial-gradient(ellipse, rgba(251,191,36,0.45) 0%, rgba(249,115,22,0.34) 48%, transparent 82%)',
+                'radial-gradient(ellipse, rgba(250,204,21,0.5) 0%, rgba(249,115,22,0.4) 48%, transparent 82%)',
             }}
           />
+          <svg
+            viewBox="0 0 20 24"
+            shapeRendering="crispEdges"
+            className="vfx-status-pixel-flame absolute bottom-2 left-2 w-5 h-6 pixelated"
+            style={{ filter: 'drop-shadow(0 0 5px rgba(249,115,22,0.85))' }}
+          >
+            <rect x="8" y="2" width="4" height="4" fill="#F97316" />
+            <rect x="6" y="6" width="8" height="6" fill="#F97316" />
+            <rect x="4" y="12" width="12" height="8" fill="#EA580C" />
+            <rect x="8" y="10" width="4" height="8" fill="#FACC15" />
+            <rect x="9" y="14" width="2" height="4" fill="#FFFBEB" />
+          </svg>
+          <svg
+            viewBox="0 0 20 24"
+            shapeRendering="crispEdges"
+            className="vfx-status-pixel-flame absolute bottom-3 right-2 w-4.5 h-5.5 pixelated"
+            style={{ animationDelay: '0.45s', filter: 'drop-shadow(0 0 5px rgba(249,115,22,0.85))' }}
+          >
+            <rect x="8" y="3" width="4" height="4" fill="#FACC15" />
+            <rect x="6" y="7" width="8" height="6" fill="#F97316" />
+            <rect x="4" y="13" width="12" height="7" fill="#EA580C" />
+            <rect x="8" y="12" width="4" height="6" fill="#FDE047" />
+          </svg>
           {!useCanvasVfx && (
-            <>
-              <GlowMote color="#FACC15" sizeClass="w-2 h-2" className="vfx-status-ember absolute bottom-5 left-3" />
-              <GlowMote
-                color="#FB923C"
-                sizeClass="w-2 h-2"
-                className="vfx-status-ember absolute bottom-7 right-4"
-                style={{ animationDelay: '0.5s' }}
-              />
-            </>
+            <GlowMote color="#F97316" sizeClass="w-2 h-2" className="vfx-status-ember absolute bottom-8 left-1/2" />
           )}
         </>
       )}
 
+      {/* Poison (#22C55E): Dripping Emerald Bubbles & Toxic Pool */}
+      {isVenom && (
+        <>
+          <div
+            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-26 h-5 rounded-full opacity-85"
+            style={{
+              background:
+                'radial-gradient(ellipse, rgba(34,197,94,0.48) 0%, rgba(21,128,61,0.28) 55%, transparent 86%)',
+            }}
+          />
+          <svg
+            viewBox="0 0 20 24"
+            shapeRendering="crispEdges"
+            className="vfx-status-poison-drip absolute top-5 left-2.5 w-4 h-5 pixelated"
+            style={{ filter: 'drop-shadow(0 0 4px rgba(34,197,94,0.8))' }}
+          >
+            <rect x="6" y="2" width="6" height="6" fill="#22C55E" stroke="#090B11" strokeWidth="1" />
+            <rect x="7" y="3" width="2" height="2" fill="#DCFCE7" />
+            <rect x="8" y="10" width="4" height="6" fill="#16A34A" />
+            <rect x="9" y="17" width="2" height="4" fill="#4ADE80" />
+          </svg>
+          <svg
+            viewBox="0 0 20 24"
+            shapeRendering="crispEdges"
+            className="vfx-status-poison-drip absolute top-6 right-2.5 w-4 h-5 pixelated"
+            style={{ animationDelay: '0.6s', filter: 'drop-shadow(0 0 4px rgba(34,197,94,0.8))' }}
+          >
+            <rect x="7" y="3" width="6" height="6" fill="#4ADE80" stroke="#090B11" strokeWidth="1" />
+            <rect x="8" y="4" width="2" height="2" fill="#ECFDF5" />
+            <rect x="9" y="11" width="3" height="6" fill="#22C55E" />
+          </svg>
+        </>
+      )}
+
+      {/* Freeze / Chill / Slow (#38BDF8): Crystalline 64-bit Frost Shards & Ice Ring */}
+      {isSlowed && (
+        <>
+          <svg
+            viewBox="0 0 96 28"
+            shapeRendering="crispEdges"
+            className="vfx-status-frost-shard absolute bottom-0 left-1/2 -translate-x-1/2 w-28 h-6 overflow-visible pixelated"
+            style={{ filter: 'drop-shadow(0 0 7px rgba(56,189,248,0.75))' }}
+          >
+            <ellipse cx="48" cy="15" rx="42" ry="9" fill="#38BDF8" fillOpacity="0.14" stroke="#38BDF8" strokeWidth="1.8" strokeDasharray="10 5" />
+            <polygon points="14,18 19,5 24,18" fill="#7DD3FC" stroke="#090B11" strokeWidth="1.2" />
+            <polygon points="72,18 77,4 82,18" fill="#BAE6FD" stroke="#090B11" strokeWidth="1.2" />
+            <polygon points="44,21 48,10 52,21" fill="#E0F2FE" stroke="#090B11" strokeWidth="1" />
+          </svg>
+          <svg
+            viewBox="0 0 18 18"
+            shapeRendering="crispEdges"
+            className="vfx-status-frost-shard absolute top-4 right-2 w-4 h-4 pixelated"
+            style={{ animationDelay: '0.4s' }}
+          >
+            <polygon points="9,1 13,9 9,17 5,9" fill="#38BDF8" stroke="#090B11" strokeWidth="1.2" />
+            <rect x="8" y="6" width="2" height="6" fill="#F0F9FF" />
+          </svg>
+        </>
+      )}
+
+      {/* Drenched Water Ripple */}
       {isDrenched && (
         <div
           className="vfx-status-ripple absolute bottom-0 left-1/2 -translate-x-1/2 w-24 h-5 rounded-full"
           style={{
             background:
-              'radial-gradient(ellipse, rgba(56,189,248,0.34) 0%, rgba(14,165,233,0.18) 58%, transparent 86%)',
-            boxShadow: '0 0 10px rgba(56,189,248,0.28)',
+              'radial-gradient(ellipse, rgba(56,189,248,0.38) 0%, rgba(14,165,233,0.2) 58%, transparent 86%)',
+            boxShadow: '0 0 10px rgba(56,189,248,0.32)',
           }}
         />
       )}
 
-      {isVenom && (
+      {/* Stun / Shock (#FACC15 / #38BDF8): Orbiting Stun Stars + Crackling Electric Arcs */}
+      {isStunned && (
         <>
-          <div
-            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-26 h-5 rounded-full opacity-80"
-            style={{
-              background:
-                'radial-gradient(ellipse, rgba(74,222,128,0.42) 0%, rgba(22,163,74,0.24) 55%, transparent 86%)',
-            }}
-          />
-          {!useCanvasVfx && (
-            <>
-              <GlowMote color="#4ADE80" sizeClass="w-2 h-2" className="vfx-status-venom-bubble absolute bottom-2 left-3" />
-              <GlowMote
-                color="#A3E635"
-                sizeClass="w-1.5 h-1.5"
-                className="vfx-status-venom-bubble absolute bottom-3 right-3.5"
-                style={{ animationDelay: '0.55s' }}
-              />
-            </>
-          )}
+          <div className="vfx-status-stun absolute -top-3 left-1/2 -translate-x-1/2 w-20 h-7">
+            <StarSpark color="#FACC15" coreColor="#FEF08A" className="absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4" />
+            <StarSpark color="#FDE047" coreColor="#FFFFFF" className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4" />
+            <StarSpark color="#FEF08A" coreColor="#FFFFFF" className="absolute left-1/2 -top-0.5 -translate-x-1/2 w-3.5 h-3.5" />
+          </div>
+          <svg
+            viewBox="0 0 96 96"
+            shapeRendering="crispEdges"
+            className="vfx-status-shock-arc absolute inset-0 w-full h-full overflow-visible pixelated"
+            style={{ filter: 'drop-shadow(0 0 7px rgba(250,204,21,0.85))' }}
+          >
+            <polyline points="14,34 26,42 20,52 34,62" fill="none" stroke="#FACC15" strokeWidth="2.4" />
+            <polyline points="14,34 26,42 20,52 34,62" fill="none" stroke="#FEF9C3" strokeWidth="1" />
+            <polyline points="82,28 70,38 78,48 64,58" fill="none" stroke="#38BDF8" strokeWidth="2.4" />
+            <polyline points="82,28 70,38 78,48 64,58" fill="none" stroke="#F0F9FF" strokeWidth="1" />
+          </svg>
         </>
       )}
 
-      {isStunned && (
-        <div className="vfx-status-stun absolute -top-3 left-1/2 -translate-x-1/2 w-20 h-7">
-          <StarSpark color="#FACC15" coreColor="#FEF08A" className="absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4" />
-          <StarSpark color="#FDE047" coreColor="#FFFFFF" className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4" />
-          <StarSpark color="#FEF08A" coreColor="#FFFFFF" className="absolute left-1/2 -top-0.5 -translate-x-1/2 w-3.5 h-3.5" />
-        </div>
+      {/* Astral Suspend Stasis Ring */}
+      {isSuspended && (
+        <svg
+          viewBox="0 0 96 96"
+          shapeRendering="crispEdges"
+          className="vfx-status-wind-evade absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] overflow-visible pixelated"
+          style={{ filter: 'drop-shadow(0 0 8px rgba(192,132,252,0.8))' }}
+        >
+          <ellipse cx="48" cy="48" rx="42" ry="18" fill="none" stroke="#C084FC" strokeWidth="2" strokeDasharray="8 5" />
+          <ellipse cx="48" cy="48" rx="18" ry="42" fill="none" stroke="#38BDF8" strokeWidth="1.5" strokeDasharray="6 6" />
+        </svg>
       )}
 
+      {/* Bleed / Maimed (#EF4444): Arterial Slash & Crimson Blood Drops */}
       {isBleeding && (
         <svg
           viewBox="0 0 64 64"
-          className="vfx-status-bleed-gash absolute inset-2 w-[calc(100%-16px)] h-[calc(100%-16px)] opacity-80 overflow-visible"
-          style={{ filter: 'drop-shadow(0 0 6px rgba(225,29,72,0.7))' }}
+          shapeRendering="crispEdges"
+          className="vfx-status-bleed-gash absolute inset-2 w-[calc(100%-16px)] h-[calc(100%-16px)] opacity-90 overflow-visible pixelated"
+          style={{ filter: 'drop-shadow(0 0 6px rgba(239,68,68,0.8))' }}
         >
-          <path d="M12 18 L52 44 M20 42 L48 16" stroke="#E11D48" strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.85" />
-          <path d="M14 19 L50 43 M22 40 L46 18" stroke="#FDA4AF" strokeWidth="0.95" strokeLinecap="round" />
+          <path d="M12 18 L52 44 M20 42 L48 16" stroke="#EF4444" strokeWidth="2.6" strokeLinecap="square" />
+          <path d="M14 19 L50 43 M22 40 L46 18" stroke="#FECACA" strokeWidth="1" strokeLinecap="square" />
+          <rect x="48" y="46" width="3" height="5" fill="#EF4444" />
+          <rect x="16" y="42" width="3" height="4" fill="#DC2626" />
         </svg>
       )}
 
+      {/* Cursed Hex Sigil */}
       {isCursed && (
         <svg
           viewBox="0 0 96 96"
-          className="vfx-status-curse-sigil absolute inset-0 w-full h-full overflow-visible"
-          style={{ filter: 'drop-shadow(0 0 8px rgba(168,85,247,0.65))' }}
+          shapeRendering="crispEdges"
+          className="vfx-status-curse-sigil absolute inset-0 w-full h-full overflow-visible pixelated"
+          style={{ filter: 'drop-shadow(0 0 8px rgba(168,85,247,0.7))' }}
         >
-          <circle cx="48" cy="48" r="42" fill="none" stroke="#C084FC" strokeWidth="1.5" strokeDasharray="10 6" opacity="0.82" />
-          <polygon points="48,10 82,68 14,68" fill="none" stroke="#A855F7" strokeWidth="1.3" opacity="0.65" />
-          <polygon points="48,86 82,28 14,28" fill="none" stroke="#E9D5FF" strokeWidth="1.1" opacity="0.52" />
+          <circle cx="48" cy="48" r="42" fill="none" stroke="#C084FC" strokeWidth="1.6" strokeDasharray="10 6" opacity="0.85" />
+          <polygon points="48,10 82,68 14,68" fill="none" stroke="#A855F7" strokeWidth="1.4" opacity="0.7" />
+          <polygon points="48,86 82,28 14,28" fill="none" stroke="#E9D5FF" strokeWidth="1.1" opacity="0.55" />
         </svg>
       )}
 
-      {isOiled && (
+      {/* Armor Break Fracture Emblem */}
+      {isArmorBreak && (
+        <svg
+          viewBox="0 0 24 24"
+          shapeRendering="crispEdges"
+          className="vfx-status-debuff-sink absolute top-3 left-2 w-5 h-5 pixelated"
+          style={{ filter: 'drop-shadow(0 0 5px rgba(251,113,133,0.8))' }}
+        >
+          <path d="M5 4H19V11.5C19 16.2 12 20.5 12 20.5C12 20.5 5 16.2 5 11.5V4Z" fill="#FB7185" fillOpacity="0.85" stroke="#090B11" strokeWidth="1.5" />
+          <polyline points="12,4.5 10.5,10 13.5,12.5 11,18.5" fill="none" stroke="#090B11" strokeWidth="2.2" />
+        </svg>
+      )}
+
+      {/* Blind Shadow Visor */}
+      {isBlind && (
         <div
-          className="vfx-status-oil-shimmer absolute bottom-0.5 left-1/2 -translate-x-1/2 w-24 h-4 rounded-full opacity-80"
+          className="vfx-status-tint-pulse absolute top-4 left-1/2 -translate-x-1/2 w-16 h-4 rounded-full"
           style={{
-            background:
-              'radial-gradient(ellipse, rgba(168,85,247,0.34) 0%, rgba(146,64,14,0.42) 45%, rgba(28,25,23,0.6) 80%, transparent 100%)',
+            background: 'linear-gradient(90deg, transparent, rgba(15,23,42,0.88), rgba(100,116,139,0.5), rgba(15,23,42,0.88), transparent)',
           }}
         />
       )}
 
-      {isSlowed && (
+      {/* Oiled Slick */}
+      {isOiled && (
+        <div
+          className="vfx-status-oil-shimmer absolute bottom-0.5 left-1/2 -translate-x-1/2 w-24 h-4 rounded-full opacity-85"
+          style={{
+            background:
+              'radial-gradient(ellipse, rgba(168,85,247,0.34) 0%, rgba(146,64,14,0.45) 45%, rgba(28,25,23,0.62) 80%, transparent 100%)',
+          }}
+        />
+      )}
+
+      {/* Downward Debuff Rune Marker (when unit has stat debuffs without another primary debuff visual) */}
+      {hasActiveDebuffs && !isCursed && !isArmorBreak && (
         <svg
-          viewBox="0 0 96 28"
-          className="vfx-status-shield-prism absolute bottom-0 left-1/2 -translate-x-1/2 w-28 h-5 overflow-visible"
-          style={{ filter: 'drop-shadow(0 0 6px rgba(125,211,252,0.55))' }}
+          viewBox="0 0 16 16"
+          shapeRendering="crispEdges"
+          className="vfx-status-debuff-sink absolute top-4 right-2 w-4 h-4 pixelated"
+          style={{ filter: 'drop-shadow(0 0 4px rgba(251,113,133,0.8))' }}
         >
-          <ellipse cx="48" cy="14" rx="42" ry="9" fill="none" stroke="#7DD3FC" strokeWidth="1.8" strokeDasharray="10 6" strokeOpacity="0.85" />
+          <polygon points="8,14 14,7 10,7 10,2 6,2 6,7 2,7" fill="#FB7185" stroke="#090B11" strokeWidth="1.2" />
         </svg>
       )}
     </div>

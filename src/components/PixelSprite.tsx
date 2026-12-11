@@ -28,6 +28,7 @@ interface PixelSpriteProps {
   reaveChargePct?: number;
   animateAscension?: boolean;
   awakeningRank?: number;
+  flipX?: boolean;
 }
 
 export const PixelSprite = memo(function PixelSprite({
@@ -44,6 +45,7 @@ export const PixelSprite = memo(function PixelSprite({
   reaveChargePct,
   animateAscension = true,
   awakeningRank = 0,
+  flipX = false,
 }: PixelSpriteProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hdRev, setHdRev] = useState(0);
@@ -110,6 +112,9 @@ export const PixelSprite = memo(function PixelSprite({
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, renderSize, renderSize);
+      if (flipX) {
+        ctx.setTransform(-1, 0, 0, 1, renderSize, 0);
+      }
       drawPixelSprite(ctx, effectiveSprite, 0, 0, renderSize, crownAccessory, {
         showAura,
         showSparkles,
@@ -119,6 +124,9 @@ export const PixelSprite = memo(function PixelSprite({
         spiritBladesCount,
         reaveChargePct,
       });
+      if (flipX) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
     };
 
     paint();
@@ -152,6 +160,7 @@ export const PixelSprite = memo(function PixelSprite({
     showSparkles,
     hdRev,
     reduceAnimations,
+    flipX,
   ]);
 
   const clampedAwakening = Math.max(0, Math.min(3, Math.floor(awakeningRank || 0)));

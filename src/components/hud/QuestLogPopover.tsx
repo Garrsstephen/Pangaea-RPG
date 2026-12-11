@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Pin,
+  PinOff,
   X,
 } from 'lucide-react';
 import {
@@ -14,6 +16,7 @@ import {
   ZONE_QUEST_NPCS,
   getActiveCampaignQuest,
   getZoneQuestState,
+  isZoneQuestReadyToTurnIn,
 } from '../../data/questData';
 import { BIOMES } from '../../data/worldData';
 import { HeroBuildState } from '../../types/game';
@@ -34,6 +37,7 @@ interface QuestLogPopoverProps {
   onOpenTaweretMechanics?: () => void;
   onOpenZoneQuest?: (questId: string) => void;
   onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onToggleTrackQuest?: (questId: string) => void;
 }
 
 export function QuestLogPopover({
@@ -44,6 +48,7 @@ export function QuestLogPopover({
   onOpenTaweretMechanics,
   onOpenZoneQuest,
   onOpenBuildGuide,
+  onToggleTrackQuest,
 }: QuestLogPopoverProps) {
   const activeQuest = getActiveCampaignQuest(hero);
   const [expandedId, setExpandedId] = useState<string>(focusedQuestId ?? activeQuest.id);
@@ -279,6 +284,30 @@ export function QuestLogPopover({
                     </p>
                   </div>
 
+                  {onToggleTrackQuest && !isDone && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrackQuest(quest.id)}
+                      className={`w-full py-1.5 px-2.5 rounded-lg border text-[10.5px] font-mono font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        hero.trackedQuestId === quest.id
+                          ? 'bg-amber-500/20 border-amber-300/75 text-amber-200'
+                          : 'bg-[#161C2A] hover:bg-[#1E2638] border-white/15 text-[#CBD5E1]'
+                      }`}
+                    >
+                      {hero.trackedQuestId === quest.id ? (
+                        <>
+                          <PinOff className="w-3 h-3 shrink-0" />
+                          <span>Pinned to Overworld HUD</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pin className="w-3 h-3 shrink-0" />
+                          <span>Track Quest on HUD</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
                   {isTutorial && (
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
                       {!onboardingClaimed && onCompleteOnboarding && (
@@ -334,15 +363,25 @@ export function QuestLogPopover({
                 startedZoneQuests.map((zq) => {
                   const st = getZoneQuestState(hero, zq.id);
                   const curStage = zq.stages[Math.min(4, Math.max(0, st.stage - 1))];
+                  const readyToClaim = isZoneQuestReadyToTurnIn(hero, zq.id);
+                  const isPinned = hero.trackedQuestId === zq.id;
                   const biomeColor = BIOMES[zq.biome].accentHex;
                   return (
-                    <button
+                    <div
                       key={zq.id}
-                      type="button"
-                      onClick={() => onOpenZoneQuest?.(zq.id)}
-                      className="w-full rounded-xl border border-white/10 bg-[#10141E] hover:border-amber-400/45 px-2.5 py-2 flex items-start justify-between gap-2 text-left transition-colors cursor-pointer"
+                      className={`w-full rounded-xl border px-2.5 py-2 flex items-start justify-between gap-2 transition-colors ${
+                        readyToClaim
+                          ? 'border-emerald-400/70 bg-[#0E1E19]'
+                          : isPinned
+                            ? 'border-amber-400/60 bg-[#171622]'
+                            : 'border-white/10 bg-[#10141E] hover:border-amber-400/45'
+                      }`}
                     >
-                      <div className="flex items-start gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenZoneQuest?.(zq.id)}
+                        className="flex items-start gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                      >
                         <div
                           className="w-7 h-7 rounded-lg bg-[#0B0E14] border flex items-center justify-center shrink-0"
                           style={{ borderColor: `${biomeColor}55` }}
@@ -350,24 +389,53 @@ export function QuestLogPopover({
                           <PixelSprite sprite={zq.sprite} size={22} />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#F5F1ED] leading-snug break-words">
-                            {zq.npcName}
-                          </p>
-                          <p className="text-[10px] text-[#9AA4B2] leading-snug break-words">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-xs font-bold text-[#F5F1ED] leading-snug break-words">
+                              {zq.npcName}
+                            </p>
+                            {readyToClaim && (
+                              <span className="text-[9.5px] font-mono font-bold uppercase text-emerald-300">
+                                Ready to Turn In
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-[#9AA4B2] leading-snug break-words tabular-nums">
                             {st.completed
                               ? 'All 5 Stages Complete'
                               : `Stage ${st.stage}/5: ${curStage.objectiveText} (${Math.min(curStage.targetCount, st.progress)}/${curStage.targetCount})`}
                           </p>
                         </div>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onToggleTrackQuest && !st.completed && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleTrackQuest(zq.id)}
+                            title={isPinned ? 'Unpin from Overworld HUD' : 'Track on Overworld HUD'}
+                            aria-label={isPinned ? `Unpin ${zq.npcName}` : `Track ${zq.npcName}`}
+                            className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                              isPinned
+                                ? 'bg-amber-500/20 border-amber-300/75 text-amber-200'
+                                : 'bg-[#141A26] border-white/12 text-[#94A3B8] hover:text-white'
+                            }`}
+                          >
+                            {isPinned ? (
+                              <PinOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Pin className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                        <span
+                          className={`text-[9.5px] font-mono font-bold uppercase tabular-nums ${
+                            st.completed || readyToClaim ? 'text-emerald-300' : 'text-amber-300'
+                          }`}
+                        >
+                          {st.completed ? 'Done' : readyToClaim ? 'Claim' : `${st.stage}/5`}
+                        </span>
                       </div>
-                      <span
-                        className={`text-[9.5px] font-mono font-bold uppercase shrink-0 ${
-                          st.completed ? 'text-emerald-400' : 'text-amber-300'
-                        }`}
-                      >
-                        {st.completed ? 'Done' : `${st.stage}/5`}
-                      </span>
-                    </button>
+                    </div>
                   );
                 })
               )}

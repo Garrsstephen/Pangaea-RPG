@@ -1,0 +1,7 @@
+.aistudio/
+.git/
+android/
+*.aab
+*.apk
+*.log
+.DS_Store

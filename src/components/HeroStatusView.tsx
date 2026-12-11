@@ -395,12 +395,12 @@ export const HeroStatusView = memo(function HeroStatusView({
     : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Compact Character Identity Header */}
-      <div className="bg-[#141822] border border-[#D4A24C]/30 rounded-2xl p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-16 h-16 rounded-2xl bg-[#0D1017] border border-[#D4A24C]/60 flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(212,162,76,0.18)]">
+      <div className="bg-[#141822] border border-[#D4A24C]/30 rounded-xl p-3 sm:p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-14 h-14 rounded-xl bg-[#0D1017] border border-[#D4A24C]/60 flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(212,162,76,0.18)]">
               <div style={{ imageRendering: 'pixelated' }} className="pixelated">
                 <PixelSprite
                   sprite={SpriteManager.resolveActiveSprite(hero) as SpriteKey}
@@ -566,11 +566,11 @@ export const HeroStatusView = memo(function HeroStatusView({
       </div>
 
       {/* Sub-Menu Navigation */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-white/10 pb-2">
         <button
           type="button"
           onClick={() => setSubTab('attributes')}
-          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+          className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             subTab === 'attributes'
               ? 'bg-[#D4A24C]/20 border-[#D4A24C] text-[#F6E2B3]'
               : 'bg-[#0C1018] border-white/10 text-[#8892A0] hover:text-white'
@@ -602,122 +602,49 @@ export const HeroStatusView = memo(function HeroStatusView({
         </button>
       </div>
 
-      {/* Vertical Character Stat Ledger */}
+      {/* Responsive 2-Column Character Sheet on Wide Viewports (Stacked Compactly on Portrait/Mobile) */}
       {subTab === 'attributes' && (
-        <div className="space-y-4">
-          <div className="max-w-3xl mx-auto rounded-2xl bg-[#10141D] border border-[#D4A24C]/30 shadow-[0_18px_48px_rgba(0,0,0,0.5)] overflow-hidden">
-            {/* Progression Section */}
-            <div className="px-4 sm:px-5 py-2 bg-[#161B26] border-b border-white/10 flex items-center justify-between">
-              <span className="text-[10.5px] font-mono uppercase tracking-[0.16em] text-[#D4A24C]">
-                Progression
-              </span>
-              <span className="text-[10.5px] font-mono tabular-nums text-[#7C8798]">
-                Level {hero.level} / {MAX_HERO_LEVEL}
-              </span>
-            </div>
-
-            <div className="divide-y divide-white/[0.07]">
-              {/* Row 1: EXPERIENCE (Total Cumulative XP) */}
-              <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-[13px] font-semibold tracking-[0.08em] uppercase text-[#DCE3EE]">
-                    EXPERIENCE
-                  </div>
-                  <div className="text-[10.5px] font-mono text-[#7C8798]">
-                    Total Cumulative XP Earned
-                  </div>
-                </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="font-mono font-bold tabular-nums text-sm sm:text-[15px] text-[#F6E2B3]">
-                    {totalCumulativeXp.toLocaleString()}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveHelpKey('experience')}
-                    aria-label="Inspect Experience breakdown"
-                    className="w-7 h-7 rounded-full border border-[#38BDF8]/35 bg-[#152030] hover:border-[#D4A24C] hover:bg-[#1D2B3F] text-[#7DD3FC] hover:text-[#F6E2B3] font-mono text-xs font-bold flex items-center justify-center cursor-pointer transition-colors"
-                  >
-                    ?
-                  </button>
-                </div>
-              </div>
-
-              {/* Row 2: NEXT LEVEL (Remaining XP + Progress Bar) */}
-              <div className="px-4 sm:px-5 py-3 space-y-2 hover:bg-white/[0.02] transition-colors">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-[13px] font-semibold tracking-[0.08em] uppercase text-[#DCE3EE]">
-                      NEXT LEVEL
-                    </div>
-                    <div className="text-[10.5px] font-mono tabular-nums text-[#7C8798]">
-                      {hero.level >= MAX_HERO_LEVEL
-                        ? 'Maximum Hero Level Reached'
-                        : `${hero.xp.toLocaleString()} / ${xpRequired.toLocaleString()} XP (${xpPct}%)`}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <span className="font-mono font-bold tabular-nums text-sm sm:text-[15px] text-[#7DD3FC]">
-                      {hero.level >= MAX_HERO_LEVEL ? 'MAX' : xpRemaining.toLocaleString()}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveHelpKey('next_level')}
-                      aria-label="Inspect Next Level XP breakdown"
-                      className="w-7 h-7 rounded-full border border-[#38BDF8]/35 bg-[#152030] hover:border-[#D4A24C] hover:bg-[#1D2B3F] text-[#7DD3FC] hover:text-[#F6E2B3] font-mono text-xs font-bold flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      ?
-                    </button>
-                  </div>
-                </div>
-                <div className="h-1.5 rounded-[2px] bg-[#090C12] border border-white/10 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#D4A24C] transition-all"
-                    style={{ width: `${xpPct}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Core Combat & Utility Header */}
-            <div className="px-4 sm:px-5 py-2 bg-[#161B26] border-y border-white/10 flex items-center justify-between">
-              <span className="text-[10.5px] font-mono uppercase tracking-[0.16em] text-[#7DD3FC]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+          {/* Primary Pane: Compact 2-Column Combat & Utility Attribute Grid */}
+          <div className="lg:col-span-7 rounded-xl bg-[#10141D] border border-[#D4A24C]/30 shadow-[0_14px_36px_rgba(0,0,0,0.45)] overflow-hidden">
+            <div className="px-3.5 py-2 bg-[#161B26] border-b border-white/10 flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-[10.5px] font-mono uppercase tracking-[0.14em] text-[#7DD3FC]">
                 Combat &amp; Utility Attributes
               </span>
-              <span className="text-[10.5px] font-mono text-[#7C8798]">
+              <span className="text-[10px] font-mono text-[#7C8798]">
                 <span className="text-emerald-400">(+Bonus)</span> Total · Tap ? for Formula
               </span>
             </div>
 
-            {/* 12 Vertical Stat Rows */}
-            <div className="divide-y divide-white/[0.07]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 divide-white/[0.07]">
               {combatLedgerRows.map((row) => {
                 const entry = breakdown.rows[row.key];
                 const showBonus = entry.bonus > 0;
                 return (
                   <div
                     key={row.key}
-                    className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.025] transition-colors"
+                    className="px-3.5 py-2 sm:border-b sm:odd:border-r border-white/[0.07] flex items-center justify-between gap-2 hover:bg-white/[0.025] transition-colors"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs sm:text-[13px] font-semibold tracking-[0.08em] uppercase text-[#DCE3EE]">
+                      <div className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-[#DCE3EE] leading-tight">
                         {row.label}
                       </div>
                       {row.scopeHint && (
-                        <div className="text-[10.5px] font-mono text-[#7C8798] leading-snug">
+                        <div className="text-[10px] font-mono text-[#7C8798] leading-tight truncate">
                           {row.scopeHint}
                         </div>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <div className="flex items-baseline gap-1.5 text-right font-mono tabular-nums">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-baseline gap-1 text-right font-mono tabular-nums">
                         {showBonus && (
-                          <span className="text-xs sm:text-[13px] font-semibold text-emerald-400">
+                          <span className="text-[11px] font-semibold text-emerald-400">
                             {row.formatBonus(entry.bonus)}
                           </span>
                         )}
                         <span
-                          className="text-sm sm:text-[15px] font-bold"
+                          className="text-[13px] sm:text-sm font-bold"
                           style={{ color: row.valueAccentHex ?? '#F6E2B3' }}
                         >
                           {row.formatValue(entry.total)}
@@ -727,7 +654,7 @@ export const HeroStatusView = memo(function HeroStatusView({
                         type="button"
                         onClick={() => setActiveHelpKey(row.key)}
                         aria-label={`Inspect ${row.label} formula and breakdown`}
-                        className="w-7 h-7 rounded-full border border-[#38BDF8]/35 bg-[#152030] hover:border-[#D4A24C] hover:bg-[#1D2B3F] text-[#7DD3FC] hover:text-[#F6E2B3] font-mono text-xs font-bold flex items-center justify-center cursor-pointer transition-colors"
+                        className="w-6 h-6 rounded-full border border-[#38BDF8]/35 bg-[#152030] hover:border-[#D4A24C] hover:bg-[#1D2B3F] text-[#7DD3FC] hover:text-[#F6E2B3] font-mono text-[11px] font-bold flex items-center justify-center cursor-pointer transition-colors"
                       >
                         ?
                       </button>
@@ -738,109 +665,184 @@ export const HeroStatusView = memo(function HeroStatusView({
             </div>
           </div>
 
-          {/* Zodiac Constellation Tree Flat Stat Summary Card */}
-          {(() => {
-            const zBonuses = computeZodiacConstellationBonuses(hero);
-            const zPts = computeAvailableZodiacStarPoints(hero);
-            return (
-              <div className="max-w-3xl mx-auto bg-[#111521] border border-[#D4A24C]/40 rounded-2xl p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Secondary Pane: Progression, Zodiac Constellation Bonuses & Active Blessings */}
+          <div className="lg:col-span-5 space-y-3">
+            {/* Progression Card */}
+            <div className="rounded-xl bg-[#10141D] border border-[#D4A24C]/30 overflow-hidden">
+              <div className="px-3.5 py-2 bg-[#161B26] border-b border-white/10 flex items-center justify-between">
+                <span className="text-[10.5px] font-mono uppercase tracking-[0.14em] text-[#D4A24C]">
+                  Progression
+                </span>
+                <span className="text-[10.5px] font-mono tabular-nums text-[#7C8798]">
+                  Level {hero.level} / {MAX_HERO_LEVEL}
+                </span>
+              </div>
+
+              <div className="divide-y divide-white/[0.07]">
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-white/[0.02] transition-colors">
                   <div className="min-w-0">
-                    <h4 className="text-xs font-mono uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5 flex-wrap">
-                      <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
-                      <span>Zodiac Constellation Tree ({zBonuses.unlockedStarCount}/{TOTAL_ZODIAC_STARS} Stars)</span>
-                    </h4>
-                    <p className="text-[11px] font-mono text-[#9AA4B2] break-words">
-                      {zBonuses.completedSignIds.length}/12 Zodiac Capstones · {zPts.available} Star Point{zPts.available === 1 ? '' : 's'} Ready
-                    </p>
+                    <div className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-[#DCE3EE]">
+                      EXPERIENCE
+                    </div>
+                    <div className="text-[10px] font-mono text-[#7C8798]">
+                      Total Cumulative XP Earned
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono font-bold tabular-nums text-sm text-[#F6E2B3]">
+                      {totalCumulativeXp.toLocaleString()}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => onNavigateTab('astral_web')}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#231B12] hover:bg-[#332718] border border-[#D4A24C]/60 text-[11px] font-bold text-[#FDE68A] cursor-pointer transition-colors"
+                      onClick={() => setActiveHelpKey('experience')}
+                      aria-label="Inspect Experience breakdown"
+                      className="w-6 h-6 rounded-full border border-[#38BDF8]/35 bg-[#152030] hover:border-[#D4A24C] hover:bg-[#1D2B3F] text-[#7DD3FC] hover:text-[#F6E2B3] font-mono text-[11px] font-bold flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      Open Zodiac Tree →
+                      ?
                     </button>
-                    {onOpenEncyclopaedia && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenEncyclopaedia({
-                            tab: 'guide',
-                            chapterId: 'classes_ascensions',
-                            articleId: 'zodiac_constellation_tree',
-                            returnTo: { label: 'STATUS', playerTab: 'status' },
-                          })
-                        }
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-[11px] font-mono font-bold text-sky-200 cursor-pointer transition-colors"
-                      >
-                        ? Guide
-                      </button>
-                    )}
                   </div>
                 </div>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center font-mono tabular-nums">
-                  {[
-                    { label: 'HP', val: zBonuses.flat.hp, cls: 'text-emerald-300' },
-                    { label: 'ATK', val: zBonuses.flat.atk, cls: 'text-rose-300' },
-                    { label: 'MAG', val: zBonuses.flat.mag, cls: 'text-violet-300' },
-                    { label: 'DEF', val: zBonuses.flat.def, cls: 'text-amber-300' },
-                    { label: 'RES', val: zBonuses.flat.res, cls: 'text-cyan-300' },
-                    { label: 'SPD', val: zBonuses.flat.spd, cls: 'text-sky-300' },
-                  ].map((item) => (
-                    <div
-                      key={item.label}
-                      className="rounded-lg bg-[#0A0E16] border border-white/10 px-2 py-1.5"
-                    >
-                      <div className="text-[9.5px] text-[#7C8798]">FLAT {item.label}</div>
-                      <div className={`text-xs font-bold ${item.val > 0 ? item.cls : 'text-[#64748B]'}`}>
-                        +{item.val}
+
+                <div className="px-3.5 py-2.5 space-y-1.5 hover:bg-white/[0.02] transition-colors">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-semibold tracking-[0.06em] uppercase text-[#DCE3EE]">
+                        NEXT LEVEL
                       </div>
+                      <div className="text-[10px] font-mono tabular-nums text-[#7C8798]">
+                        {hero.level >= MAX_HERO_LEVEL
+                          ? 'Maximum Hero Level Reached'
+                          : `${hero.xp.toLocaleString()} / ${xpRequired.toLocaleString()} XP (${xpPct}%)`}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-bold tabular-nums text-sm text-[#7DD3FC]">
+                        {hero.level >= MAX_HERO_LEVEL ? 'MAX' : xpRemaining.toLocaleString()}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveHelpKey('next_level')}
+                        aria-label="Inspect Next Level XP breakdown"
+                        className="w-6 h-6 rounded-full border border-[#38BDF8]/35 bg-[#152030] hover:border-[#D4A24C] hover:bg-[#1D2B3F] text-[#7DD3FC] hover:text-[#F6E2B3] font-mono text-[11px] font-bold flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        ?
+                      </button>
+                    </div>
+                  </div>
+                  <div className="h-1.5 rounded-[2px] bg-[#090C12] border border-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#D4A24C] transition-all"
+                      style={{ width: `${xpPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Zodiac Constellation Tree Flat Stat Summary Card */}
+            {(() => {
+              const zBonuses = computeZodiacConstellationBonuses(hero);
+              const zPts = computeAvailableZodiacStarPoints(hero);
+              return (
+                <div className="bg-[#111521] border border-[#D4A24C]/40 rounded-xl p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-[11px] font-mono uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5 flex-wrap">
+                        <PixelStygianRiftIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>Zodiac Tree ({zBonuses.unlockedStarCount}/{TOTAL_ZODIAC_STARS})</span>
+                      </h4>
+                      <p className="text-[10px] font-mono text-[#9AA4B2] break-words">
+                        {zBonuses.completedSignIds.length}/12 Capstones · {zPts.available} Star Pt{zPts.available === 1 ? '' : 's'} Ready
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('astral_web')}
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#231B12] hover:bg-[#332718] border border-[#D4A24C]/60 text-[10.5px] font-bold text-[#FDE68A] cursor-pointer transition-colors"
+                      >
+                        Open →
+                      </button>
+                      {onOpenEncyclopaedia && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenEncyclopaedia({
+                              tab: 'guide',
+                              chapterId: 'classes_ascensions',
+                              articleId: 'zodiac_constellation_tree',
+                              returnTo: { label: 'STATUS', playerTab: 'status' },
+                            })
+                          }
+                          className="min-h-[30px] px-2 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-[10.5px] font-mono font-bold text-sky-200 cursor-pointer transition-colors"
+                        >
+                          ?
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-1.5 text-center font-mono tabular-nums">
+                    {[
+                      { label: 'HP', val: zBonuses.flat.hp, cls: 'text-emerald-300' },
+                      { label: 'ATK', val: zBonuses.flat.atk, cls: 'text-rose-300' },
+                      { label: 'MAG', val: zBonuses.flat.mag, cls: 'text-violet-300' },
+                      { label: 'DEF', val: zBonuses.flat.def, cls: 'text-amber-300' },
+                      { label: 'RES', val: zBonuses.flat.res, cls: 'text-cyan-300' },
+                      { label: 'SPD', val: zBonuses.flat.spd, cls: 'text-sky-300' },
+                    ].map((item) => (
+                      <div
+                        key={item.label}
+                        className="rounded-lg bg-[#0A0E16] border border-white/10 px-1.5 py-1"
+                      >
+                        <div className="text-[9px] text-[#7C8798]">{item.label}</div>
+                        <div className={`text-[11px] font-bold ${item.val > 0 ? item.cls : 'text-[#64748B]'}`}>
+                          +{item.val}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {activeBuffs.length > 0 && (
+              <div className="bg-[#111917] border border-[#34D399]/35 rounded-xl p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-[11px] font-mono uppercase tracking-wider text-[#34D399] flex items-center gap-1.5">
+                    <PixelBuffAuraIcon className="w-3.5 h-3.5 shrink-0" />
+                    Active Blessings ({activeBuffs.length})
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('deck_builder')}
+                    className="text-[10.5px] font-mono text-[#7DD3FC] hover:underline cursor-pointer"
+                  >
+                    Deck Builder
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                  {activeBuffs.map((buff) => (
+                    <div
+                      key={buff.id}
+                      className="rounded-lg bg-[#0D1311] border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11.5px] font-bold text-[#ECFDF5] leading-tight truncate">
+                          {buff.title}
+                        </p>
+                        <p className="text-[10px] font-mono text-[#6EE7B7]">
+                          +{buff.pct}% {formatBuffStatLabel(buff.stat)} · {buff.sourceDuelistName.split(' ')[0]}
+                        </p>
+                      </div>
+                      <span className="text-[10.5px] font-mono tabular-nums text-[#D4A24C] shrink-0">
+                        {formatRemainingBuffTime(buff.remainingSec)}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
-            );
-          })()}
-
-          {activeBuffs.length > 0 && (
-            <div className="max-w-3xl mx-auto bg-[#111917] border border-[#34D399]/35 rounded-2xl p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-mono uppercase tracking-wider text-[#34D399] flex items-center gap-1.5">
-                  <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
-                  Active Soulbound Chronicles Blessings ({activeBuffs.length})
-                </h4>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('deck_builder')}
-                  className="text-[11px] font-mono text-[#7DD3FC] hover:underline cursor-pointer"
-                >
-                  Open Deck Builder
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {activeBuffs.map((buff) => (
-                  <div
-                    key={buff.id}
-                    className="rounded-xl bg-[#0D1311] border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#ECFDF5] leading-snug break-words">
-                        {buff.title}
-                      </p>
-                      <p className="text-[11px] font-mono text-[#6EE7B7]">
-                        +{buff.pct}% {formatBuffStatLabel(buff.stat)} · {buff.sourceDuelistName.split(' ')[0]}
-                      </p>
-                    </div>
-                    <span className="text-[11px] font-mono tabular-nums text-[#D4A24C] shrink-0">
-                      {formatRemainingBuffTime(buff.remainingSec)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 

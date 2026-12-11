@@ -1698,3 +1698,148 @@ export function drawFloatingPixelBadgeWithIcon(
   ctx.fillText(opts.label, bx + padX + iconSlotW, by + bh / 2 + 0.15);
   ctx.textAlign = prevAlign;
 }
+
+const QUEST_MARKER_EXCLAMATION_GRID: readonly string[] = [
+  '0022200',
+  '0021100',
+  '0021100',
+  '0011100',
+  '0011100',
+  '0001000',
+  '0000000',
+  '0021100',
+  '0011100',
+];
+
+const QUEST_MARKER_QUESTION_GRID: readonly string[] = [
+  '0222200',
+  '2211120',
+  '2100110',
+  '0001110',
+  '0021100',
+  '0011000',
+  '0000000',
+  '0021000',
+  '0011000',
+];
+
+export type OverworldQuestMarkerVisualState =
+  | 'available'
+  | 'in_progress'
+  | 'ready_to_turn_in'
+  | 'completed'
+  | 'locked';
+
+export function drawOverworldQuestMarker(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    cx: number;
+    cy: number;
+    state: OverworldQuestMarkerVisualState;
+    nowMs: number;
+    prefersReducedMotion?: boolean;
+  }
+) {
+  const { state, nowMs, prefersReducedMotion } = opts;
+  if (state !== 'available' && state !== 'in_progress' && state !== 'ready_to_turn_in') {
+    return;
+  }
+
+  const isExclamation = state === 'available';
+  const isReady = state === 'ready_to_turn_in';
+  const isSilver = state === 'in_progress';
+
+  const wave = prefersReducedMotion ? 0.5 : (Math.sin(nowMs * (isReady ? 0.0068 : 0.0052)) + 1) * 0.5;
+  const bobY = prefersReducedMotion ? 0 : isSilver ? 0 : -Math.sin(nowMs * 0.0046) * 1.35;
+  const scale = prefersReducedMotion
+    ? 1
+    : isExclamation
+      ? 0.96 + wave * 0.14
+      : isReady
+        ? 0.98 + wave * 0.14
+        : 1;
+
+  const px = 1.05 * scale;
+  const grid = isExclamation ? QUEST_MARKER_EXCLAMATION_GRID : QUEST_MARKER_QUESTION_GRID;
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const w = cols * px;
+  const h = rows * px;
+  const centerX = opts.cx;
+  const centerY = opts.cy + bobY;
+  const startX = centerX - w / 2;
+  const startY = centerY - h / 2;
+
+  ctx.save();
+
+  // Radial glow aura
+  const glowRadius = isSilver ? 6.5 : 8.5 + wave * 3.8;
+  const glowGrad = ctx.createRadialGradient(centerX, centerY, 0.8, centerX, centerY, glowRadius);
+  if (isExclamation) {
+    glowGrad.addColorStop(0, `rgba(250, 204, 21, ${(0.55 + wave * 0.32).toFixed(3)})`);
+    glowGrad.addColorStop(0.55, `rgba(245, 158, 11, ${(0.22 + wave * 0.22).toFixed(3)})`);
+    glowGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  } else if (isReady) {
+    glowGrad.addColorStop(0, `rgba(52, 211, 153, ${(0.62 + wave * 0.32).toFixed(3)})`);
+    glowGrad.addColorStop(0.55, `rgba(16, 185, 129, ${(0.28 + wave * 0.24).toFixed(3)})`);
+    glowGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+  } else {
+    glowGrad.addColorStop(0, 'rgba(203, 213, 225, 0.30)');
+    glowGrad.addColorStop(0.65, 'rgba(148, 163, 184, 0.10)');
+    glowGrad.addColorStop(1, 'rgba(148, 163, 184, 0)');
+  }
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, glowRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pulsing outer ring for available (!) and ready-to-turn-in (green ?)
+  if (!isSilver) {
+    ctx.strokeStyle = isExclamation
+      ? `rgba(254, 240, 138, ${(0.3 + wave * 0.45).toFixed(3)})`
+      : `rgba(167, 243, 208, ${(0.35 + wave * 0.5).toFixed(3)})`;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, 5.4 + wave * 2.1, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Crisp dark pixel outline pass (1px halo around every lit pixel)
+  ctx.fillStyle = '#09070B';
+  for (let r = 0; r < rows; r++) {
+    const line = grid[r];
+    for (let c = 0; c < cols; c++) {
+      if (line[c] === '0') continue;
+      const x = startX + c * px;
+      const y = startY + r * px;
+      ctx.fillRect(x - 0.85, y - 0.85, px + 1.7, px + 1.7);
+    }
+  }
+
+  // Primary & highlight fill pass
+  const primaryHex = isExclamation ? '#FACC15' : isReady ? '#34D399' : '#CBD5E1';
+  const highlightHex = isExclamation ? '#FEF9C3' : isReady ? '#ECFDF5' : '#F8FAFC';
+
+  for (let r = 0; r < rows; r++) {
+    const line = grid[r];
+    for (let c = 0; c < cols; c++) {
+      const ch = line[c];
+      if (ch === '0') continue;
+      ctx.fillStyle = ch === '2' ? highlightHex : primaryHex;
+      ctx.fillRect(startX + c * px, startY + r * px, px + 0.12, px + 0.12);
+    }
+  }
+
+  // Subtle sparkle glints on pulsing gold ! and glowing green ?
+  if (!isSilver && wave > 0.45) {
+    const glintAlpha = ((wave - 0.45) / 0.55) * 0.9;
+    ctx.fillStyle = isExclamation
+      ? `rgba(254, 249, 195, ${glintAlpha.toFixed(3)})`
+      : `rgba(209, 250, 229, ${glintAlpha.toFixed(3)})`;
+    ctx.fillRect(centerX - 5.2, centerY - 4.4, 1.2, 1.2);
+    ctx.fillRect(centerX + 4.2, centerY - 3.0, 1.1, 1.1);
+  }
+
+  ctx.restore();
+}
+

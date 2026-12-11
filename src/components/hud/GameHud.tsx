@@ -28,6 +28,8 @@ import { MovementPad } from './MovementPad';
 import { PlayerDock } from './PlayerDock';
 import { TopActionsBar } from './TopActionsBar';
 import { CompactBuffsPill, TopVitalsPanel } from './TopVitalsPanel';
+import { TrackedQuestHudWidget } from './TrackedQuestHudWidget';
+import type { TrackedQuestHudSnapshot } from '../../data/questData';
 import type { PlayerMenuTab } from '../PlayerScreenModal';
 
 interface GameHudProps {
@@ -60,6 +62,9 @@ interface GameHudProps {
   onOpenTaweretMechanics?: () => void;
   onOpenZoneQuest?: (questId: string) => void;
   onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onToggleTrackQuest?: (questId: string) => void;
+  onOpenTrackedQuest?: (snapshot: TrackedQuestHudSnapshot) => void;
+  onClaimTrackedQuest?: (snapshot: TrackedQuestHudSnapshot) => void;
   onChangeZoom: (nextZoom: number) => void;
   onReturnToPlayer: () => void;
   onStep: (dx: number, dy: number) => void;
@@ -119,6 +124,9 @@ export function GameHud({
   onOpenTaweretMechanics,
   onOpenZoneQuest,
   onOpenBuildGuide,
+  onToggleTrackQuest,
+  onOpenTrackedQuest,
+  onClaimTrackedQuest,
   onChangeZoom,
   onReturnToPlayer,
   onStep,
@@ -181,8 +189,8 @@ export function GameHud({
             }
           : undefined
       }
-      className={`fixed inset-0 z-10 pointer-events-none flex flex-col justify-between overflow-hidden ${
-        useCompactChrome ? 'p-1.5 sm:p-2.5' : uiLayout.isTablet ? 'p-2.5 sm:p-3' : 'p-2.5 sm:p-4'
+      className={`fixed inset-0 z-10 pointer-events-none flex flex-col justify-between overflow-hidden safe-area-hud ${
+        useCompactChrome ? '' : uiLayout.isTablet ? 'sm:p-3' : 'sm:p-3.5'
       }`}
     >
       {/* TOP BAR: Compact 2-Row Region & Utility Strip + Right Weather Circle & Actions */}
@@ -405,6 +413,18 @@ export function GameHud({
 
             {(!useCompactChrome || mobileToolsOpen) && multiplayerHudSlot}
           </div>
+
+          {onOpenTrackedQuest && onToggleTrackQuest && (
+            <TrackedQuestHudWidget
+              hero={hero}
+              compact={useCompactChrome}
+              onOpenTrackedQuest={onOpenTrackedQuest}
+              onClaimTrackedQuest={onClaimTrackedQuest}
+              onUnpinQuest={() => {
+                if (hero.trackedQuestId) onToggleTrackQuest(hero.trackedQuestId);
+              }}
+            />
+          )}
         </div>
 
         <TopActionsBar
@@ -428,6 +448,7 @@ export function GameHud({
           onOpenTaweretMechanics={onOpenTaweretMechanics}
           onOpenZoneQuest={onOpenZoneQuest}
           onOpenBuildGuide={onOpenBuildGuide}
+          onToggleTrackQuest={onToggleTrackQuest}
           onChangeZoom={onChangeZoom}
           onReturnToPlayer={onReturnToPlayer}
           onOpenAtlas={() => onOpenPlayerTab('atlas')}

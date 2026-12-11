@@ -1,3 +1,11 @@
+import {
+  applyProceduralRoadNetwork,
+  resolveRoadStyleForCell,
+  type RoadStyle,
+} from '../utils/overworldRoadNetwork';
+
+export type { RoadStyle };
+
 export type BiomeId =
   | 'uk'
   | 'scandinavia'
@@ -979,6 +987,7 @@ export interface MapTileCell {
   biome: BiomeId;
   tile: TileType;
   walkable: boolean;
+  roadStyle?: RoadStyle;
 }
 
 /**
@@ -1759,6 +1768,31 @@ export function generateWorldMap(): MapTileCell[][] {
     grid.push(row);
   }
 
+  // Connect Towns, Strongholds/Bastions, Shrines, Quest Givers, Portals, Ports & Dungeon Entrances
+  applyProceduralRoadNetwork(grid, {
+    civicHubs: SAFE_TOWN_FOOTPRINTS.map((t) => ({
+      x: t.centerX,
+      y: t.centerY,
+      biome: t.biomeId,
+    })),
+    pois: [
+      ...WORLD_NODES.map((n) => ({
+        x: n.x,
+        y: n.y,
+        biome: n.biome,
+        priority: 'poi' as const,
+      })),
+      ...WORLD_PORTS.map((p) => ({
+        x: p.x,
+        y: p.y,
+        biome: p.biome,
+        priority: 'poi' as const,
+      })),
+    ],
+    connectDungeonEntrances: true,
+    maxBridgeSpan: 3,
+  });
+
   return grid;
 }
 
@@ -2267,6 +2301,31 @@ export function generateAncientGreeceMap(): MapTileCell[][] {
       row.push({ x, y, biome, tile, walkable });
     }
     grid.push(row);
+  }
+
+  // Connect Atlantis sanctuaries, portals, ports & Labyrinth entrances with marble-cobble causeways
+  applyProceduralRoadNetwork(grid, {
+    civicHubs: GREECE_PORTS.map((p) => ({
+      x: p.x,
+      y: p.y,
+      biome: 'ancient_greece' as BiomeId,
+    })),
+    pois: GREECE_NODES.map((n) => ({
+      x: n.x,
+      y: n.y,
+      biome: 'ancient_greece' as BiomeId,
+      priority: 'poi' as const,
+    })),
+    connectDungeonEntrances: true,
+    maxBridgeSpan: 2,
+  });
+
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < grid[y].length; x++) {
+      if (grid[y][x].tile === 'road') {
+        grid[y][x].roadStyle = resolveRoadStyleForCell(grid[y][x], grid, []);
+      }
+    }
   }
 
   return grid;
