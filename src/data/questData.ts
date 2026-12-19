@@ -1,0 +1,1703 @@
+import { HeroBuildState, HeroSpriteSkinId } from '../types/game';
+import { SpriteKey } from '../utils/pixelSprites';
+import {
+  BIOMES,
+  BiomeId,
+  WORLD_NODES,
+  applyXpGain,
+  getTierForLevel,
+  scaleWorldCoord,
+} from './worldData';
+
+export type QuestIndicatorState =
+  | 'available'
+  | 'in_progress'
+  | 'ready_to_turn_in'
+  | 'completed'
+  | 'locked';
+
+export const REGION_LORE_FLAVOR: Record<BiomeId, string> = {
+  uk: 'Ancient stone circles hum beneath Albion’s salt-misted cliffs, where Iceni warbands and Celtic spirits still guard the old chalk roads.',
+  scandinavia: 'Rime-crusted fjords echo with bronze war-horns and draugr footsteps beneath the pale fire of the northern sky.',
+  europe: 'Oak-crowned menhirs and sunken Roman roads cross the heartland, holding oaths sworn before empires rose or fell.',
+  southern_europe: 'Marble forums and sunlit olive groves sit atop subterranean catacombs where legionary shades still stand watch.',
+  eastern_europe: 'Iron-pine taiga and mist-choked Carpathian crags shelter forgotten boyar strongholds and nocturnal covens.',
+  greenland: 'Glacial monoliths crack like thunder under auroral sheets, hiding star-forged ruins older than human memory.',
+  north_america: 'Great terraced earthen mounds and star-aligned prairies carry the whispering thunder of primordial guardian spirits.',
+  south_america: 'Emerald canopy and gold-veined Andean terraces conceal sun-temples humming with obsidian resonance.',
+  mediterranean: 'Sunken colonnades and sun-baked Nile sanctuaries preserve the hymns of pharaohs, seers, and river deities.',
+  africa: 'Red savanna monoliths and golden caravan routes bind kingdoms forged in lion-heart courage and ancestral song.',
+  asia: 'Cloud-wrapped passes and terraced monasteries trace the Silk Road, where iron discipline meets celestial alchemy.',
+  japan: 'Crimson torii gates stand between misted cedar slopes and volcanic peaks haunted by yokai and oathbound ronin.',
+  australia: 'Ochre ridges and ancient star-carved songlines pulse across the Outback, whispering dreams from the first dawn.',
+  iceland: 'Black basalt spires and frozen geothermal rifts mark the threshold where mortal Pangaea meets the Pale Bastion.',
+  ancient_greece: 'Sunken Atlantean archipelagos rise from cobalt tides, where bronze automatons and Olympian trials test living legends.',
+};
+
+const TAWERET_NODE = WORLD_NODES.find((n) => n.id === 'taweret-onboarding');
+const TAWERET_POS_LABEL = TAWERET_NODE ? `(${TAWERET_NODE.x}, ${TAWERET_NODE.y})` : '(212, 70)';
+export const VAN_HELSING_NODE = WORLD_NODES.find((n) => n.id === 'van-helsing-quest');
+export const VAN_HELSING_POS_LABEL = VAN_HELSING_NODE ? `(${VAN_HELSING_NODE.x}, ${VAN_HELSING_NODE.y})` : '(288, 59)';
+export const VAN_HELSING_QUEST_REQUIREMENT = 10;
+
+export function isVampireEnemyId(enemyId: string): boolean {
+  const id = enemyId.toLowerCase();
+  return (
+    id.includes('vampire') ||
+    id.includes('strigoi') ||
+    id.includes('nosferatu') ||
+    id === 'dracul_sovereign_boss'
+  );
+}
+
+export type QuestGiverId =
+  | 'taweret'
+  | 'horseman'
+  | 'van_helsing'
+  | 'forge_master'
+  | 'guild_master';
+
+export interface CampaignQuest {
+  id: string;
+  questGiver: QuestGiverId;
+  tierRequirement: number;
+  title: string;
+  subtitle: string;
+  description: string;
+  objective: string;
+  isComplete: (hero: HeroBuildState) => boolean;
+  rewardText: string;
+}
+
+export const STARTING_FORGE_MASTER_QUEST_ID = 'quest_t0_londinium_forgemaster';
+
+export const VAN_HELSING_BLOOD_MAGE_QUEST: CampaignQuest = {
+  id: 'quest_t7_van_helsing_blood_mage',
+  questGiver: 'van_helsing',
+  tierRequirement: 1,
+  title: 'The Crimson Covenant',
+  subtitle: 'Abraham Van Helsing · Carpathian Vampire Hunt',
+  description:
+    'Seek vampire hunter Abraham Van Helsing in Carpathia (Eastern Europe & Russia). Purge 10 Vampire, Strigoi, or Nosferatu coven-fiends to earn Van Helsing’s bounty of Souls and Gold.',
+  objective: `Speak with Van Helsing at Carpathia ${VAN_HELSING_POS_LABEL} and slay ${VAN_HELSING_QUEST_REQUIREMENT} Vampires across Eastern Europe & Russia.`,
+  isComplete: (hero) => Boolean(hero.vanHelsingQuest?.completed),
+  rewardText: '+750 Souls & 1,500 Gold',
+};
+
+export const CAMPAIGN_QUESTS: CampaignQuest[] = [
+  {
+    id: STARTING_FORGE_MASTER_QUEST_ID,
+    questGiver: 'forge_master',
+    tierRequirement: 1,
+    title: 'Talk to the Forge Master in Londinium',
+    subtitle: 'Starting Quest · Forge Master Tier 1–10 Build Helper',
+    description:
+      'Enter Londinium Sanctuary in Albion (United Kingdom) and speak with the Town Forgemaster at the Anvil (9, 12) to unlock your Tier 1–10 Build Helper Quests and Rune crafting briefing.',
+    objective: 'Enter Londinium and talk to the Forge Master at the Forge & Anvil (9, 12).',
+    isComplete: (hero) => Boolean(hero.buildGuide?.spokeToLondiniumForgeMaster),
+    rewardText: 'Unlocks Tier 1–10 Build Helper Quests + 75 Gold',
+  },
+  {
+    id: 'quest_t0_onboarding',
+    questGiver: 'taweret',
+    tierRequirement: 1,
+    title: '0. Taweret’s 3-Phase Rite of Rebirth',
+    subtitle: 'Hands-On Tutorial · Loadout, Combat Drill & Realms',
+    description:
+      'Follow Taweret through three hands-on phases: (1) check your STATUS medallion, starter gear & skills, (2) run a guided Combat Drill practicing basic strikes, class skills/Guard/Ward, and finishers, and (3) preview Stronghold Wings, open the Encyclopedia (+150 Gold & +25 Aether Marks), and open Realm Portals.',
+    objective: `Complete Taweret’s 3-Phase Tutorial Guide or speak with Taweret at Port of Dover ${TAWERET_POS_LABEL}.`,
+    isComplete: (hero) =>
+      Boolean(hero.taweretTutorial?.completed) ||
+      (hero.unlockedShrineIds?.includes('taweret-onboarding') ?? false),
+    rewardText: '+150 Gold, +25 Aether Marks Almanac Bonus & +150 Souls',
+  },
+  {
+    id: 'quest_t1_albion',
+    questGiver: 'horseman',
+    tierRequirement: 1,
+    title: '1. Awakening in Albion',
+    subtitle: 'Taweret’s Blessing & Celtic Threshold',
+    description: 'Begin your journey in the mist-shrouded shores of the United Kingdom. Hunt Celtic patrols and learn potion preservation.',
+    objective: 'Reach Level 5 or defeat 5 enemies in Albion.',
+    isComplete: (hero) => hero.level >= 5 || (hero.grind?.enemiesSlain ?? 0) >= 5,
+    rewardText: '+150 Gold & Unlocks Regional Bounties',
+  },
+  {
+    id: 'quest_t2_norse',
+    questGiver: 'horseman',
+    tierRequirement: 2,
+    title: '2. Frost Over Scandinavia',
+    subtitle: 'Norse Raiding & Draugr Barrows',
+    description: 'Sail across the North Sea to Scandinavia. Brave freezing fjords and test your mettle against Norse raiders.',
+    objective: 'Reach Tier 2 (Level 25) or visit a port outside the UK.',
+    isComplete: (hero) => hero.tier >= 2 || (hero.level >= 25),
+    rewardText: 'Unlocks Tier 2 Sub-Classes & Rune Gear',
+  },
+  {
+    id: 'quest_t3_mediterranean',
+    questGiver: 'horseman',
+    tierRequirement: 3,
+    title: '3. Sun of the Mediterranean',
+    subtitle: 'Greek Hoplites & Ancestral Echoes',
+    description: 'Sail southward to the Mediterranean sun. Face hoplites and unlock Ancestral Echoes to inherit cross-class skills.',
+    objective: 'Reach Tier 3 and equip at least 4 gear slots.',
+    isComplete: (hero) => {
+      const equippedCount = Object.keys(hero.equippedSlots ?? {}).length;
+      return hero.tier >= 3 && equippedCount >= 4;
+    },
+    rewardText: 'Unlocks Tier 3 Specialisations & Ancestral Echoes',
+  },
+  {
+    id: 'quest_t4_mesopotamia',
+    questGiver: 'horseman',
+    tierRequirement: 4,
+    title: '4. Ziggurats of Mesopotamia',
+    subtitle: 'Echoes of Uruk & Flood Wards',
+    description: 'Journey to the ancient river valleys of Mesopotamia. Unearth primordial clay tablets and master arcane spells.',
+    objective: 'Reach Tier 4 and purchase or equip 2 active spells.',
+    isComplete: (hero) => hero.tier >= 4 && (hero.purchasedSkillIds?.length ?? 0) >= 1,
+    rewardText: '+300 Souls & Tier 4–7 Specialisation Window',
+  },
+  {
+    id: 'quest_t5_americas',
+    questGiver: 'horseman',
+    tierRequirement: 5,
+    title: '5. Jungles of the New World',
+    subtitle: 'Jaguar Stalkers & Obsidian Blades',
+    description: 'Cross the Atlantic ocean to South and North American rainforests. Hunt apex predators and forge obsidian gear.',
+    objective: 'Reach Tier 5 and defeat 20 total enemies.',
+    isComplete: (hero) => hero.tier >= 5 && (hero.grind?.enemiesSlain ?? 0) >= 20,
+    rewardText: 'Unlocks Tier 5 Mastery & Obsidian Forge',
+  },
+  {
+    id: 'quest_t6_africa',
+    questGiver: 'horseman',
+    tierRequirement: 6,
+    title: '6. Sands of the Nile',
+    subtitle: 'Apep’s Lair & Underworld Tides',
+    description: 'Venture into the heart of African deserts and Nile riverbanks. Face divine manifestations and collect funerary tithes.',
+    objective: 'Reach Tier 6 and awaken any Obelisk or Shrine.',
+    isComplete: (hero) => hero.tier >= 6 && ((hero.activatedObeliskIds?.length ?? 0) > 0 || (hero.unlockedShrineIds?.length ?? 0) > 0),
+    rewardText: 'Unlocks Obelisk Fog-Lifting & Soul Tithes',
+  },
+  {
+    id: 'quest_t7_asia',
+    questGiver: 'horseman',
+    tierRequirement: 7,
+    title: '7. Plateaus of the Orient & Carpathia',
+    subtitle: 'Monsoon Monasteries & The Crimson Covenant',
+    description: 'Ascend the Silk Road passes of Asia or march east from Europe into Carpathia & Russia, where Van Helsing hunts the Vampire Covenant.',
+    objective: 'Reach Tier 7 and reach 30% map exploration.',
+    isComplete: (hero) => hero.tier >= 7 && (hero.grind?.mapExploredPct ?? 0) >= 30,
+    rewardText: 'Unlocks Eastern Regalia, Carpathian Hunt & Qi Mastery',
+  },
+  {
+    id: 'quest_t8_japan',
+    questGiver: 'horseman',
+    tierRequirement: 8,
+    title: '8. Isles of the Rising Sun',
+    subtitle: 'Samurai Honor & Cherry Blossom Shrines',
+    description: 'Sail to the island realm of Japan. Test your blade against legendary ronin and purify sacred cherry blossom groves.',
+    objective: 'Reach Tier 8 and have at least 6 equipped gear slots.',
+    isComplete: (hero) => {
+      const equippedCount = Object.keys(hero.equippedSlots ?? {}).length;
+      return hero.tier >= 8 && equippedCount >= 6;
+    },
+    rewardText: 'Unlocks Mythic Katana & T8 Loadout Expansion',
+  },
+  {
+    id: 'quest_t9_australia',
+    questGiver: 'horseman',
+    tierRequirement: 9,
+    title: '9. Dreamtime of the Outback',
+    subtitle: 'Ancient Songlines & Outback Trials',
+    description: 'Traverse the ancient red sands and coral coasts of Australia. Tune your spirit to the primordial Songlines of creation.',
+    objective: 'Reach Tier 9 and collect over 500 Souls.',
+    isComplete: (hero) => hero.tier >= 9 && (hero.souls ?? 0) >= 500,
+    rewardText: 'Unlocks Songline Ward & Soul Resonance',
+  },
+  {
+    id: 'quest_t10_hades',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '10. The Duat & Hades Showdown',
+    subtitle: 'Raid-Style Underworld Finale',
+    description: 'The final trial has arrived. Descend into the deep underworld of the Duat to challenge Hades, Lord of the Underworld.',
+    objective: 'Reach Tier 10 and defeat Hades (hades_raid_boss).',
+    isComplete: (hero) => {
+      const defeatedHades = hero.defeatedBossIds?.includes('hades_raid_boss');
+      return hero.tier >= 10 && Boolean(defeatedHades);
+    },
+    rewardText: 'Scythe of the Underworld King (+200% Soul Rate) & Endgame Raids',
+  },
+  {
+    id: 'quest_t10_pale_bastion_throne',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '11. Audience at the Pale Throne',
+    subtitle: '4th Horseman · Tier 10 Pale Bastion Opening',
+    description:
+      'Having proven yourself at Tier 10, journey north to the Teleport Gate in Iceland (196, 28) and step inside The Pale Bastion. Approach Death, the 4th Horseman, seated upon his Throne before the North Keep.',
+    objective:
+      'Travel through the Iceland Teleport Gate (196, 28) into The Pale Bastion and speak with Death on His Throne.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.spokeToDeath) ||
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+    rewardText: 'Begins Death’s Pale Bastion Endgame Briefing',
+  },
+  {
+    id: 'quest_t10_pale_bastion_buildings',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '12. Halls of Crucible & Runic Craft',
+    subtitle: '4th Horseman · Bastion Architecture Mastery',
+    description:
+      'Learn the two pillars of the Bastion: enter the Stronghold Wings Hall (West Building) to oversee Soul-Crucible brewing and Vault growth, then visit the Runic Affix Crafting Forge (East Building) to lock, reroll, and augment Tier 10 gear.',
+    objective:
+      'Inspect both the Stronghold Wings Hall and the Runic Affix Crafting Forge inside The Pale Bastion, then claim Death’s Pale Seal.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+    rewardText: 'Unlocks the Pale Altar Sanctuary & Class Ascensions (+250 Reaped Souls)',
+  },
+  {
+    id: 'quest_t10_pale_bastion_ascension',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '13. Rite of Class Ascension',
+    subtitle: '4th Horseman · Tier 12 Endgame Awakening',
+    description:
+      'With Death’s Pale Seal in hand, enter the central Pale Altar Sanctuary building inside The Pale Bastion and ascend your class. Ascended heroes awaken Tier 12 (Lv. 300+) Bosses, Raids, Gauntlet Floors, Colosseums, and Stygian Rifts.',
+    objective:
+      'Kneel at the Pale Altar Sanctuary inside The Pale Bastion to claim a Class Ascension.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+    rewardText: 'Unlocks Ascended Form & Tier 12 Endgame Challenges',
+  },
+  {
+    id: 'quest_t10_astral_spire_aquarius',
+    questGiver: 'horseman',
+    tierRequirement: 10,
+    title: '14. Starlight of the Astral Archive',
+    subtitle: 'Aquarius · Tier 10 Astral Spire & Shattered Gauntlet',
+    description:
+      'Step through the Astral Spire Teleport Gate in northern Japan (410, 58) into the Craglorn Astral Archive realm. Speak with Aquarius at the North Observatory, attune to the Shattered Gauntlet, and ascend at least Floor 1 to claim Aquarius’s Archive Seal.',
+    objective:
+      'Enter the Japan Teleport Gate (410, 58), speak with Aquarius, and clear at least Floor 1 of the Shattered Gauntlet.',
+    isComplete: (hero) => Boolean(hero.astralSpireQuest?.completed),
+    rewardText: '+300 Reaped Souls, +6 Astral Dust & +1,000 Gold',
+  },
+];
+
+export interface DeathBastionStepInfo {
+  step: 1 | 2 | 3 | 4;
+  title: string;
+  subtitle: string;
+  summary: string;
+  isComplete: (hero: HeroBuildState) => boolean;
+}
+
+export const DEATH_BASTION_QUEST_STEPS: DeathBastionStepInfo[] = [
+  {
+    step: 1,
+    title: 'I. Audience at the Pale Throne',
+    subtitle: 'Enter The Pale Bastion via Iceland (196, 28)',
+    summary: 'Speak with Death, 4th Horseman, seated on his Throne before the North Keep to learn the Bastion’s purpose.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.spokeToDeath) ||
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+  {
+    step: 2,
+    title: 'II. Inspect the Stronghold Wings Hall (West)',
+    subtitle: 'West Sanctum Building (6, 6)',
+    summary: 'Enter the Stronghold Wings Hall to brew Soul-Crucible potions, empower Trophy Pedestals, and expand Vault slots up to 500.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.visitedWings) ||
+      Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+  {
+    step: 3,
+    title: 'III. Inspect the Runic Affix Crafting Forge (East)',
+    subtitle: 'East Sanctum Building (17, 6)',
+    summary: 'Enter the Runic Affix Crafting Forge to lock desired Prefixes/Suffixes, reforge unlocked stats, and augment open slots.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.visitedCrafting) ||
+      Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+  {
+    step: 4,
+    title: 'IV. Claim Death’s Seal & Ascend at the Pale Altar',
+    subtitle: 'Central Sanctum Building (12, 9) · Unlocks Tier 12 Endgame',
+    summary: 'Receive Death’s Pale Seal on his Throne to unlock Class Ascension, then kneel at the Pale Altar Sanctuary.',
+    isComplete: (hero) =>
+      Boolean(hero.paleBastionQuest?.completed) ||
+      Boolean(hero.ascensionId) ||
+      Boolean(hero.classAscensions?.[hero.archetype]),
+  },
+];
+
+export interface AquariusSpireStepInfo {
+  step: 1 | 2 | 3;
+  title: string;
+  subtitle: string;
+  summary: string;
+  isComplete: (hero: HeroBuildState) => boolean;
+}
+
+export const AQUARIUS_SPIRE_QUEST_STEPS: AquariusSpireStepInfo[] = [
+  {
+    step: 1,
+    title: 'I. Audience at the Astral Observatory',
+    subtitle: 'Enter The Astral Archive via Japan (410, 58)',
+    summary:
+      'Step through the Tier 10 purple starlight gate in Japan and meet Aquarius before the North Star-Citadel.',
+    isComplete: (hero) =>
+      Boolean(hero.astralSpireQuest?.spokeToAquarius) ||
+      Boolean(hero.astralSpireQuest?.completed),
+  },
+  {
+    step: 2,
+    title: 'II. Study the Constellation Web & Gauntlet Obelisk',
+    subtitle: 'West Observatory (6, 6) & Central Spire (12, 9)',
+    summary:
+      'Learn how persistent HP/Mana/Ward carry across Floors 1–100+, with 5th-Floor Sanctuary Choices, 10th-Floor Bosses, and Checkpoints.',
+    isComplete: (hero) =>
+      Boolean(hero.astralSpireQuest?.visitedGauntlet) ||
+      (hero.gauntletHighestFloor ?? 0) >= 1 ||
+      Boolean(hero.astralSpireQuest?.completed),
+  },
+  {
+    step: 3,
+    title: 'III. Clear a Shattered Gauntlet Floor & Claim Reward',
+    subtitle: 'Return to Aquarius · +300 Souls & +6 Astral Dust',
+    summary:
+      'Clear Floor 1+ inside the Shattered Gauntlet Spire and return to Aquarius to seal the Archive’s astral star-chart.',
+    isComplete: (hero) => Boolean(hero.astralSpireQuest?.completed),
+  },
+];
+
+export function getActiveCampaignQuest(hero: HeroBuildState): CampaignQuest {
+  for (const quest of CAMPAIGN_QUESTS) {
+    if (!quest.isComplete(hero)) {
+      return quest;
+    }
+  }
+  return CAMPAIGN_QUESTS[CAMPAIGN_QUESTS.length - 1];
+}
+
+export function getActiveHorsemanQuest(hero: HeroBuildState): CampaignQuest {
+  const horsemanQuests = CAMPAIGN_QUESTS.filter((q) => q.questGiver === 'horseman');
+  for (const quest of horsemanQuests) {
+    if (!quest.isComplete(hero)) {
+      return quest;
+    }
+  }
+  return horsemanQuests[horsemanQuests.length - 1];
+}
+
+export const TIER_HORSEMAN_LOCATIONS: Record<number, { x: number; y: number; regionName: string }> = {
+  1: { x: scaleWorldCoord(90), y: scaleWorldCoord(24), regionName: 'United Kingdom (Stonehenge)' },
+  2: { x: scaleWorldCoord(106), y: scaleWorldCoord(14), regionName: 'Scandinavia (Fjords)' },
+  3: { x: scaleWorldCoord(110), y: scaleWorldCoord(26), regionName: 'Continental Europe (Carnac)' },
+  4: { x: scaleWorldCoord(66), y: scaleWorldCoord(12), regionName: 'Greenland (Thule)' },
+  5: { x: scaleWorldCoord(34), y: scaleWorldCoord(30), regionName: 'North America (Cahokia)' },
+  6: { x: scaleWorldCoord(120), y: 88, regionName: 'Mediterranean & Nile' },
+  7: { x: scaleWorldCoord(128), y: scaleWorldCoord(26), regionName: 'Eastern Europe & Russia (Carpathia · Van Helsing)' },
+  8: { x: scaleWorldCoord(164), y: scaleWorldCoord(32), regionName: 'Asia (Silk Road)' },
+  9: { x: scaleWorldCoord(182), y: scaleWorldCoord(32), regionName: 'Japan (Mount Fuji)' },
+  10: { x: scaleWorldCoord(164), y: scaleWorldCoord(82), regionName: 'Australia & The Duat (Hades)' },
+};
+
+// ==================== REGIONAL 5-STAGE ZONE QUEST NPCS ====================
+
+export type ZoneQuestEventKind =
+  | 'kill'
+  | 'boss'
+  | 'shrine'
+  | 'obelisk'
+  | 'chest'
+  | 'duel'
+  | 'portal'
+  | 'spell_shop';
+
+export interface ZoneQuestEvent {
+  kind: ZoneQuestEventKind;
+  biome?: BiomeId;
+  enemyId?: string;
+  nodeId?: string;
+  duelistId?: string;
+  targetMap?: 'world' | 'ancient_greece';
+}
+
+export interface QuestRewardItemPreview {
+  kind: 'health_potion' | 'mana_potion' | 'boss_rune' | 'skin' | 'class_unlock';
+  label: string;
+  count?: number;
+  skinId?: HeroSpriteSkinId;
+}
+
+export interface ZoneQuestStage {
+  stageNumber: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  description: string;
+  objectiveText: string;
+  eventKind: ZoneQuestEventKind;
+  targetBiome?: BiomeId;
+  targetEnemyId?: string;
+  targetNodeId?: string;
+  targetDuelistId?: string;
+  targetCount: number;
+  rewardXp: number;
+  rewardGold: number;
+  rewardSouls: number;
+  rewardPotions?: number;
+  rewardManaPotions?: number;
+  rewardBossRunes?: number;
+  rewardSkinId?: HeroSpriteSkinId;
+  rewardSkinName?: string;
+  rewardItems: QuestRewardItemPreview[];
+  rewardLabel: string;
+}
+
+export interface ZoneQuestNpcDef {
+  id: string;
+  npcName: string;
+  npcTitle: string;
+  biome: BiomeId;
+  sprite: SpriteKey;
+  greeting: string;
+  completionText: string;
+  stages: [ZoneQuestStage, ZoneQuestStage, ZoneQuestStage, ZoneQuestStage, ZoneQuestStage];
+}
+
+export interface ZoneQuestProgressState {
+  accepted: boolean;
+  stage: number; // 1..5
+  progress: number;
+  completed: boolean;
+}
+
+interface ZoneQuestConfigSpec {
+  id: string;
+  npcName: string;
+  npcTitle: string;
+  biome: BiomeId;
+  sprite: SpriteKey;
+  tierBias: number;
+  greeting: string;
+  completionText: string;
+  bossId: string;
+  bossLabel: string;
+  duelistId?: string;
+  duelistLabel?: string;
+  shrineNodeId?: string;
+  obeliskNodeId?: string;
+  chestNodeId?: string;
+  stageTitles: [string, string, string, string, string];
+  stageStories: [string, string, string, string, string];
+  finalSkinId?: HeroSpriteSkinId;
+  finalSkinName?: string;
+  finalUsesPortal?: boolean;
+}
+
+function makeFiveStageZoneQuest(spec: ZoneQuestConfigSpec): ZoneQuestNpcDef {
+  const t = Math.max(1, Math.min(10, spec.tierBias));
+  const baseXp = 120 + t * 145;
+  const baseGold = 75 + t * 55;
+  const baseSouls = 25 + t * 22;
+
+  const s1Items: QuestRewardItemPreview[] = [
+    { kind: 'health_potion', label: 'Health Potion', count: 1 },
+  ];
+  const s1: ZoneQuestStage = {
+    stageNumber: 1,
+    title: spec.stageTitles[0],
+    description: spec.stageStories[0],
+    objectiveText: `Defeat ${3 + Math.min(2, Math.floor(t / 4))} foes in ${spec.npcTitle.split('·')[0].trim()}`,
+    eventKind: 'kill',
+    targetBiome: spec.biome,
+    targetCount: 3 + Math.min(2, Math.floor(t / 4)),
+    rewardXp: baseXp,
+    rewardGold: baseGold,
+    rewardSouls: baseSouls,
+    rewardPotions: 1,
+    rewardItems: s1Items,
+    rewardLabel: `+${baseXp} XP · +${baseGold}g · +${baseSouls} Souls · +1 Health Potion`,
+  };
+
+  const s2Kind: ZoneQuestEventKind = spec.shrineNodeId ? 'shrine' : 'obelisk';
+  const s2Xp = Math.round(baseXp * 1.2);
+  const s2Gold = Math.round(baseGold * 1.15);
+  const s2Souls = Math.round(baseSouls * 1.2);
+  const s2Items: QuestRewardItemPreview[] = [
+    { kind: 'mana_potion', label: 'Mana Draught', count: 1 },
+  ];
+  const s2: ZoneQuestStage = {
+    stageNumber: 2,
+    title: spec.stageTitles[1],
+    description: spec.stageStories[1],
+    objectiveText:
+      s2Kind === 'shrine'
+        ? 'Commune at a Regional Shrine or Fountain'
+        : 'Awaken a Regional Obelisk to lift the fog',
+    eventKind: s2Kind,
+    targetBiome: spec.biome,
+    targetNodeId: spec.shrineNodeId ?? spec.obeliskNodeId,
+    targetCount: 1,
+    rewardXp: s2Xp,
+    rewardGold: s2Gold,
+    rewardSouls: s2Souls,
+    rewardManaPotions: 1,
+    rewardItems: s2Items,
+    rewardLabel: `+${s2Xp} XP · +${s2Gold}g · +${s2Souls} Souls · +1 Mana Draught`,
+  };
+
+  const s3Count = 5 + Math.min(3, Math.floor(t / 3));
+  const s3Xp = Math.round(baseXp * 1.45);
+  const s3Gold = Math.round(baseGold * 1.35);
+  const s3Souls = Math.round(baseSouls * 1.4);
+  const s3Items: QuestRewardItemPreview[] = [
+    { kind: 'health_potion', label: 'Health Potion', count: 2 },
+  ];
+  const s3: ZoneQuestStage = {
+    stageNumber: 3,
+    title: spec.stageTitles[2],
+    description: spec.stageStories[2],
+    objectiveText: `Clear ${s3Count} regional threats across the zone`,
+    eventKind: 'kill',
+    targetBiome: spec.biome,
+    targetCount: s3Count,
+    rewardXp: s3Xp,
+    rewardGold: s3Gold,
+    rewardSouls: s3Souls,
+    rewardPotions: 2,
+    rewardItems: s3Items,
+    rewardLabel: `+${s3Xp} XP · +${s3Gold}g · +${s3Souls} Souls · +2 Health Potions`,
+  };
+
+  const useChest = Boolean(spec.chestNodeId) && !spec.duelistId;
+  const s4Kind: ZoneQuestEventKind = useChest
+    ? 'chest'
+    : spec.duelistId
+      ? 'duel'
+      : spec.obeliskNodeId
+        ? 'obelisk'
+        : 'spell_shop';
+  const s4Xp = Math.round(baseXp * 1.75);
+  const s4Gold = Math.round(baseGold * 1.65);
+  const s4Souls = Math.round(baseSouls * 1.75);
+  const s4Items: QuestRewardItemPreview[] = [
+    { kind: 'mana_potion', label: 'Mana Draught', count: 2 },
+  ];
+  const s4: ZoneQuestStage = {
+    stageNumber: 4,
+    title: spec.stageTitles[3],
+    description: spec.stageStories[3],
+    objectiveText:
+      s4Kind === 'chest'
+        ? 'Recover the regional Treasure Strongbox'
+        : s4Kind === 'duel'
+          ? `Defeat ${spec.duelistLabel ?? 'the Regional Champion'} in Soulbound Chronicles`
+          : s4Kind === 'obelisk'
+            ? 'Awaken the regional Obelisk'
+            : 'Visit the regional Spell Shop archive',
+    eventKind: s4Kind,
+    targetBiome: spec.biome,
+    targetNodeId: s4Kind === 'chest' ? spec.chestNodeId : s4Kind === 'obelisk' ? spec.obeliskNodeId : undefined,
+    targetDuelistId: s4Kind === 'duel' ? spec.duelistId : undefined,
+    targetCount: 1,
+    rewardXp: s4Xp,
+    rewardGold: s4Gold,
+    rewardSouls: s4Souls,
+    rewardManaPotions: 2,
+    rewardItems: s4Items,
+    rewardLabel: `+${s4Xp} XP · +${s4Gold}g · +${s4Souls} Souls · +2 Mana Draughts`,
+  };
+
+  const finalXp = Math.round(baseXp * 2.6);
+  const finalGold = Math.round(baseGold * 2.4);
+  const finalSouls = Math.round(baseSouls * 2.5);
+  const s5Items: QuestRewardItemPreview[] = spec.finalUsesPortal
+    ? [
+        { kind: 'health_potion', label: 'Health Potion', count: 3 },
+        { kind: 'boss_rune', label: 'Boss Summoning Rune', count: 1 },
+      ]
+    : [
+        { kind: 'health_potion', label: 'Health Potion', count: 2 },
+        { kind: 'boss_rune', label: 'Boss Summoning Rune', count: 1 },
+        ...(spec.finalSkinId && spec.finalSkinName
+          ? [{ kind: 'skin' as const, label: spec.finalSkinName, skinId: spec.finalSkinId }]
+          : []),
+      ];
+
+  const s5: ZoneQuestStage = spec.finalUsesPortal
+    ? {
+        stageNumber: 5,
+        title: spec.stageTitles[4],
+        description: spec.stageStories[4],
+        objectiveText: 'Step through the Aegean Rift Archway into Atlantis',
+        eventKind: 'portal',
+        targetBiome: spec.biome,
+        targetCount: 1,
+        rewardXp: finalXp,
+        rewardGold: finalGold,
+        rewardSouls: finalSouls,
+        rewardPotions: 3,
+        rewardBossRunes: 1,
+        rewardItems: s5Items,
+        rewardLabel: `+${finalXp} XP · +${finalGold}g · +${finalSouls} Souls · +1 Boss Rune · +3 Potions`,
+      }
+    : {
+        stageNumber: 5,
+        title: spec.stageTitles[4],
+        description: spec.stageStories[4],
+        objectiveText: `Defeat ${spec.bossLabel}`,
+        eventKind: 'boss',
+        targetBiome: spec.biome,
+        targetEnemyId: spec.bossId,
+        targetCount: 1,
+        rewardXp: finalXp,
+        rewardGold: finalGold,
+        rewardSouls: finalSouls,
+        rewardPotions: 2,
+        rewardBossRunes: 1,
+        rewardSkinId: spec.finalSkinId,
+        rewardSkinName: spec.finalSkinName,
+        rewardItems: s5Items,
+        rewardLabel: spec.finalSkinName
+          ? `+${finalXp} XP · +${finalGold}g · +${finalSouls} Souls · +1 Boss Rune · ${spec.finalSkinName}`
+          : `+${finalXp} XP · +${finalGold}g · +${finalSouls} Souls · +1 Boss Rune · +2 Potions`,
+      };
+
+  return {
+    id: spec.id,
+    npcName: spec.npcName,
+    npcTitle: spec.npcTitle,
+    biome: spec.biome,
+    sprite: spec.sprite,
+    greeting: spec.greeting,
+    completionText: spec.completionText,
+    stages: [s1, s2, s3, s4, s5],
+  };
+}
+
+const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
+  {
+    id: 'zq_uk_boudica',
+    npcName: 'Queen Boudica',
+    npcTitle: 'Albion Warband Commander · United Kingdom',
+    biome: 'uk',
+    sprite: 'iceni_chariot_spearmaiden',
+    tierBias: 1,
+    greeting: 'The mist thickens over Iceni hillforts, warrior. Prove your blade so Albion stands unbroken.',
+    completionText: 'The war-horns sing of your deeds across Stonehenge and Dover alike!',
+    bossId: 'cernunnos_boss',
+    bossLabel: 'Cernunnos',
+    shrineNodeId: 'sh-uk',
+    chestNodeId: 'chest-uk-cairn',
+    stageTitles: ['Clear the Watch-Paths', 'Sanctify the Well', 'Break the Feral Raiders', 'Claim the Cairn Coffers', 'Horned Lord of the Weald'],
+    stageStories: [
+      'Scouts report prowlers blocking the Dover road.',
+      'Reclaim the ancient waters of Avalon Shrine before sunset.',
+      'Drive the remaining warbands out of the standing-stone clearings.',
+      'Recover our buried Iceni strongbox before looters seize it.',
+      'Challenge Cernunnos himself beneath the oak canopy.',
+    ],
+  },
+  {
+    id: 'zq_uk_merlin',
+    npcName: 'Taliesin the Druid',
+    npcTitle: 'Avalon Stone-Keeper · United Kingdom',
+    biome: 'uk',
+    sprite: 'mage_t3_hierophant',
+    tierBias: 1,
+    greeting: 'The Ogham stones hum out of tune. Help me restore the ley-lines of the British Isles.',
+    completionText: 'Stonehenge rings clear once more—carry Albion’s light into the northern seas.',
+    bossId: 'balor_boss',
+    bossLabel: 'Balor of the Evil Eye',
+    obeliskNodeId: 'ob-uk',
+    duelistId: 'duelist-uk',
+    duelistLabel: 'Rowena of Stonehenge',
+    stageTitles: ['Quiet the Barrow', 'Awaken Stonehenge', 'Cull the Bog-Fiends', 'Test Rowena’s Deck', 'Quench the Baleful Eye'],
+    stageStories: [
+      'Banish the spirits haunting the border barrows.',
+      'Touch the Stonehenge Obelisk to pierce the island fog.',
+      'Clear kelpies and wicker-stalkers around the druid ring.',
+      'Prove tactical wisdom against Rowena in Soulbound Chronicles.',
+      'Topple Balor of the Evil Eye in the northern highlands.',
+    ],
+  },
+  {
+    id: 'zq_greenland_tornaq',
+    npcName: 'Elder Tornaq',
+    npcTitle: 'Thule Hearth-Keeper · Greenland',
+    biome: 'greenland',
+    sprite: 'duelist_aurora_seer',
+    tierBias: 3,
+    greeting: 'Ice cracks loudly under winter stars. Aid our sled-hunters along the Thule coast.',
+    completionText: 'The aurora shines gentler tonight thanks to your courage, outlander.',
+    bossId: 'torngarsuk_boss',
+    bossLabel: 'Torngarsuk',
+    shrineNodeId: 'sh-greenland',
+    chestNodeId: 'chest-greenland-ice',
+    stageTitles: ['Thin the Frost Pack', 'Light the Aurora Basin', 'Hunt the Glacier Stalkers', 'Salvage the Drift-Cache', 'Face Torngarsuk'],
+    stageStories: [
+      'Clear frost-stalkers prowling outside our whalebone huts.',
+      'Reignite the Aurora Shrine so lost hunters find shore.',
+      'Sweep the frozen pass of tupilaqs and wights.',
+      'Open the ice-locked drift cache on the eastern ridge.',
+      'Calm the raging spirit Torngarsuk upon the high glacier.',
+    ],
+  },
+  {
+    id: 'zq_scand_eyvind',
+    npcName: 'Skald Eyvind',
+    npcTitle: 'Fjord Saga-Teller · Scandinavia',
+    biome: 'scandinavia',
+    sprite: 'duelist_skald_champion',
+    tierBias: 3,
+    greeting: 'No saga writes itself without iron and salt spray! Lend your strength to the fjords.',
+    completionText: 'Every mead-hall from Bergen to Uppsala will chant this five-verse saga!',
+    bossId: 'fenrir_boss',
+    bossLabel: 'Fenrir',
+    shrineNodeId: 'sh-scand',
+    chestNodeId: 'chest-scand-fjord',
+    stageTitles: ['Blood the First Verse', 'Drink at Odin’s Spring', 'Scatter the Draugr', 'Plunder the Sunken Longship', 'Bind the Great Wolf'],
+    stageStories: [
+      'Strike down draugr mariners haunting the southern inlet.',
+      'Seek Odin’s Wisdom Spring to sharpen mind and steel.',
+      'Break the berserker packs along the pine-lined fjord.',
+      'Claim the ancient Viking chest stranded in the cove.',
+      'Confront Fenrir before his chains snap completely.',
+    ],
+  },
+  {
+    id: 'zq_scand_sigrid',
+    npcName: 'Shieldmaiden Sigrid',
+    npcTitle: 'Uppsala Vanguard · Scandinavia',
+    biome: 'scandinavia',
+    sprite: 'valkyrie_shieldmaiden',
+    tierBias: 3,
+    greeting: 'Hold the shield-wall, traveler. The world-serpent stirs beneath the northern waters.',
+    completionText: 'A true shield-sibling of Uppsala—you are worthy of the Bifrost road.',
+    bossId: 'jormungandr_boss',
+    bossLabel: 'Jörmungandr',
+    obeliskNodeId: 'ob-scand',
+    duelistId: 'duelist-scand',
+    duelistLabel: 'Astrid Runecaster',
+    stageTitles: ['Hold the Mountain Pass', 'Read the Fjord Runes', 'Break the Troll Column', 'Best Astrid at the Table', 'Repel Jörmungandr'],
+    stageStories: [
+      'Push back runestone trolls descending toward Uppsala.',
+      'Awaken the Runestone Obelisk overlooking the ice sea.',
+      'Drive off lingering raiding parties across Scandinavia.',
+      'Challenge Astrid Runecaster in Soulbound Chronicles.',
+      'Strike Jörmungandr back into the abyssal deep.',
+    ],
+  },
+  {
+    id: 'zq_europe_vercingetorix',
+    npcName: 'Vercingetorix',
+    npcTitle: 'Gallic Forge-Lord · Continental Europe',
+    biome: 'europe',
+    sprite: 'gaul_iron_chieftain',
+    tierBias: 4,
+    greeting: 'From the stones of Carnac to the Rhine forests, wild beasts trample our highways.',
+    completionText: 'The Gallic forges burn bright and the roads south to Italy lie open!',
+    bossId: 'hercynian_boar_boss',
+    bossLabel: 'Erymanthian Boar',
+    shrineNodeId: 'sh-europe',
+    chestNodeId: 'chest-europe-alpine',
+    stageTitles: ['Sweep the Forest Road', 'Bless the Healing Well', 'Crush the Forest Stalkers', 'Open the Alpine Strongbox', 'Slay the Hercynian Boar'],
+    stageStories: [
+      'Clear raiders blocking the trade road out of Gaul.',
+      'Draw sacred water from the Continental Shrine.',
+      'Hunt leshys and rogue legion-constructs across the woods.',
+      'Unlock the Alpine strongbox hidden near the passes.',
+      'Bring down the monstrous Boar tearing up the forest.',
+    ],
+  },
+  {
+    id: 'zq_europe_hildegard',
+    npcName: 'Magistra Sabina',
+    npcTitle: 'Alpine Road Archivist · Continental Europe',
+    biome: 'europe',
+    sprite: 'duelist_legion_tactician',
+    tierBias: 4,
+    greeting: 'Travelers crossing from Gaul toward the Italian peninsula report strange chimeric shadows.',
+    completionText: 'Our charts are intact—follow the Appian passes south into Roman Italy!',
+    bossId: 'chimera_boss',
+    bossLabel: 'Chimera',
+    obeliskNodeId: 'ob-europe',
+    duelistId: 'duelist-europe',
+    duelistLabel: 'Aurelius of Lugdunum',
+    stageTitles: ['Guard the Survey Team', 'Raise the Carnac Beacon', 'Clear the Alpine Ridge', 'Outsmart Aurelius', 'Banish the Chimera'],
+    stageStories: [
+      'Protect our road surveyors from hostile patrols.',
+      'Activate the Carnac Obelisk to reveal the passes.',
+      'Cull packs roaming near the southern alpine border.',
+      'Defeat Aurelius of Lugdunum in Soulbound Chronicles.',
+      'Slay the three-headed Chimera nesting on the eastern crag.',
+    ],
+  },
+  {
+    id: 'zq_seurope_praetor',
+    npcName: 'Praetor Marcus Cassius',
+    npcTitle: 'Via Appia Legate · Southern Europe',
+    biome: 'southern_europe',
+    sprite: 'warrior_t4_centurion',
+    tierBias: 5,
+    greeting: 'Salve, traveler! Rogue constructs and Vesuvian ash-beasts threaten Rome’s sacred Appian Way.',
+    completionText: 'Roma Victor! Take the Senate’s gratitude across every sea and province.',
+    bossId: 'mars_champion_boss',
+    bossLabel: 'Centurion Maximus',
+    shrineNodeId: 'sh-southern-europe',
+    duelistId: 'duelist-southern-europe',
+    duelistLabel: 'Tullia of Capua',
+    stageTitles: ['Patrol the Via Appia', 'Visit the Vestal Fountain', 'Purge the Rogue Cohorts', 'Duel Tullia of Capua', 'Duel Centurion Maximus'],
+    stageStories: [
+      'Drive Etruscan mystics and arena renegades off the Roman road.',
+      'Honor the Vestal Eternal Fountain within the Forum.',
+      'Sweep the remaining Roman province threats to restore order.',
+      'Best Tullia of Capua in Chronicles of Aether: Soulbound.',
+      'Defeat the cursed Praetorian Champion, Centurion Maximus.',
+    ],
+  },
+  {
+    id: 'zq_seurope_sibyl',
+    npcName: 'Sibyl Octavia',
+    npcTitle: 'Aegean Rift Seer · Southern Europe',
+    biome: 'southern_europe',
+    sprite: 'greece_delphic_oracle',
+    tierBias: 5,
+    greeting: 'Beyond the heel of Italy pulses a sunken bronze rift leading straight into sunken Atlantis.',
+    completionText: 'The rift answers your step—the sunken Archipelago of Atlantis awaits your legend!',
+    bossId: 'vulcan_titan_boss',
+    bossLabel: 'Vesuvian Forge-Titan',
+    obeliskNodeId: 'ob-southern-europe',
+    finalUsesPortal: true,
+    stageTitles: ['Read the Ash Omens', 'Awaken the Circus Pillar', 'Quell the Campanian Wilds', 'Open the Senate Vault', 'Step Into Atlantis'],
+    stageStories: [
+      'Subdue creatures stirred by Vesuvian tremors.',
+      'Activate the Circus Maximus Triumphal Pillar.',
+      'Gather ash-shards by clearing Southern European foes.',
+      'Wait—check the Forum chest or visit Ostia before crossing.',
+      'Walk into the glowing Aegean Rift Archway to enter Atlantis!',
+    ],
+  },
+  {
+    id: 'zq_eeurope_ivan',
+    npcName: 'Boyar Dobrynya',
+    npcTitle: 'Carpathian Bastion · Eastern Europe & Russia',
+    biome: 'eastern_europe',
+    sprite: 'boyar_iron_halberdier',
+    tierBias: 7,
+    greeting: 'Night falls early over the taiga and Carpathian crags. Keep your lantern lit and steel ready.',
+    completionText: 'The steppe bells ring free of the dark coven’s shadow!',
+    bossId: 'dracul_sovereign_boss',
+    bossLabel: 'Voivode Dracul',
+    shrineNodeId: 'sh-eastern-europe',
+    duelistId: 'duelist-eastern-europe',
+    duelistLabel: 'Mirela of Sibiu',
+    stageTitles: ['Push Back the Coven', 'Hallow the Taiga Shrine', 'Break the Frost Strigoi', 'Challenge Mirela of Sibiu', 'Cast Down Voivode Dracul'],
+    stageStories: [
+      'Clear vampire stalkers along the borderlands.',
+      'Cleanse the ancestral shrine in the eastern valleys.',
+      'Endure the Carpathian wilds and slay coven beasts.',
+      'Prove your deck against Mirela of Sibiu.',
+      'Storm Voivode Dracul’s bastion and break his reign.',
+    ],
+  },
+  {
+    id: 'zq_na_hiawatha',
+    npcName: 'Hiawatha',
+    npcTitle: 'Great River Peacemaker · North America',
+    biome: 'north_america',
+    sprite: 'iroquois_warclub_scout',
+    tierBias: 4,
+    greeting: 'Welcome to the Great River valleys, stranger. Help calm the storm-wings darkening the prairie.',
+    completionText: 'Peace returns to the riverbanks—may swift winds carry your steps.',
+    bossId: 'piasa_thunderbird_boss',
+    bossLabel: 'Piasa Thunderbird',
+    shrineNodeId: 'sh-na',
+    duelistId: 'duelist-na',
+    duelistLabel: 'Tecumseh Sky-Watcher',
+    stageTitles: ['Clear the Riverbank', 'Honor the Great Spirit Shrine', 'Sweep the Mound Paths', 'Duel Tecumseh Sky-Watcher', 'Calm the Piasa Thunderbird'],
+    stageStories: [
+      'Defeat hostile spirits unsettling the river settlements.',
+      'Seek blessing at the North American Shrine.',
+      'Clear wendigo and cliff stalkers along the trails.',
+      'Face Tecumseh Sky-Watcher in Soulbound Chronicles.',
+      'Defeat the colossal Piasa Thunderbird above the bluffs.',
+    ],
+  },
+  {
+    id: 'zq_na_itzamna',
+    npcName: 'Scribe Itzamna',
+    npcTitle: 'Cenote Astronomer · North America',
+    biome: 'north_america',
+    sprite: 'aztec_eagle_champion',
+    tierBias: 5,
+    greeting: 'Deep in the limestone cenotes, night-wings blot out the calendar glyphs.',
+    completionText: 'The solar glyphs align once more—the fifth sun shines unclouded!',
+    bossId: 'camazotz_boss',
+    bossLabel: 'Camazotz',
+    obeliskNodeId: 'ob-na',
+    chestNodeId: 'chest-na-cahokia',
+    stageTitles: ['Drive Out the Cave Scouts', 'Awaken Cahokia Obelisk', 'Clear the Cenote Steps', 'Recover the Mound Strongbox', 'Banish Camazotz'],
+    stageStories: [
+      'Fend off ambushers near the southern glyphs.',
+      'Awaken the Cahokia Obelisk to chart the continent.',
+      'Clear nocturnal hunters across North America.',
+      'Claim the treasure chest hidden near the mounds.',
+      'Defeat Camazotz, Death-Bat of the deep cavern.',
+    ],
+  },
+  {
+    id: 'zq_sa_pachacuti',
+    npcName: 'Pachacuti',
+    npcTitle: 'Cusco Sun-Builder · South America',
+    biome: 'south_america',
+    sprite: 'inca_sinchi_maceman',
+    tierBias: 5,
+    greeting: 'High above the cloud-line, ancient terrace guardians have turned restless.',
+    completionText: 'Qorikancha gleams with golden harmony—walk the cloud-roads in safety.',
+    bossId: 'inti_sentinel_boss',
+    bossLabel: 'Viracocha Sun-Sentinel',
+    shrineNodeId: 'sh-sa',
+    duelistId: 'duelist-sa',
+    duelistLabel: 'Inti-Killa Star-Reader',
+    stageTitles: ['Clear the Terrace Trail', 'Visit the Cloud Shrine', 'Pacify the Jungle Ridge', 'Match Inti-Killa’s Cards', 'Best the Sun-Sentinel'],
+    stageStories: [
+      'Subdue jungle predators prowling the lower terraces.',
+      'Commune at the South American Cloud Shrine.',
+      'Push back rogue condors and golems along the peaks.',
+      'Challenge Inti-Killa Star-Reader in Soulbound Chronicles.',
+      'Defeat the towering Viracocha Sun-Sentinel.',
+    ],
+  },
+  {
+    id: 'zq_sa_yacana',
+    npcName: 'Chaski Yacana',
+    npcTitle: 'Nazca Courier · South America',
+    biome: 'south_america',
+    sprite: 'duelist_obsidian_oracle',
+    tierBias: 5,
+    greeting: 'The desert geoglyphs shimmer beneath storm clouds—a sky-serpent blocks every courier.',
+    completionText: 'Every relay stone along the Andes sings your name!',
+    bossId: 'amaru_sovereign_boss',
+    bossLabel: 'Cloud Amaru',
+    obeliskNodeId: 'ob-sa',
+    chestNodeId: 'chest-sa-qorikancha',
+    stageTitles: ['Escort the Relay', 'Awaken Qorikancha Obelisk', 'Sweep the High Basin', 'Open Qorikancha’s Vault', 'Subdue Cloud Amaru'],
+    stageStories: [
+      'Defeat geoglyph wisps disrupting the courier road.',
+      'Awaken the South American Obelisk.',
+      'Clear storms and serpents across the plateau.',
+      'Secure the treasure coffer in Qorikancha.',
+      'Defeat Cloud Amaru coiled above the cloud forest.',
+    ],
+  },
+  {
+    id: 'zq_med_imhotep',
+    npcName: 'Imhotep',
+    npcTitle: 'Grand Architect of the Nile · Mediterranean',
+    biome: 'mediterranean',
+    sprite: 'duelist_serapeum_scholar',
+    tierBias: 6,
+    greeting: 'The river bends bleed shadow as Apep stirs beneath the reeds. Aid our temple wardens.',
+    completionText: 'The Nile flows serene under Ra’s gaze thanks to your wisdom.',
+    bossId: 'apep_boss',
+    bossLabel: 'Apep',
+    shrineNodeId: 'sh-med',
+    duelistId: 'duelist-med',
+    duelistLabel: 'Hypatia of Alexandria',
+    stageTitles: ['Clear the Delta Reeds', 'Draw from the Nile Shrine', 'Break the Desert Stalkers', 'Debate Hypatia at Cards', 'Slay Apep'],
+    stageStories: [
+      'Cleanse Duat jackals emerging along the riverbank.',
+      'Seek blessing at the Mediterranean Shrine.',
+      'Push back temple constructs and desert raiders.',
+      'Defeat Hypatia of Alexandria in Soulbound Chronicles.',
+      'Cast down Apep before the solar barge capsizes.',
+    ],
+  },
+  {
+    id: 'zq_med_enheduanna',
+    npcName: 'Enheduanna',
+    npcTitle: 'Eridu Poet-Priestess · Mediterranean',
+    biome: 'mediterranean',
+    sprite: 'mage_t4_invoker',
+    tierBias: 6,
+    greeting: 'Primordial clay tablets warn of rising floodwaters around Uruk and Eridu.',
+    completionText: 'The stars of Mesopotamia shine gently over your journey.',
+    bossId: 'tiamat_abzu_boss',
+    bossLabel: 'Tiamat of the Abzu',
+    obeliskNodeId: 'ob-med',
+    chestNodeId: 'chest-med-nile',
+    stageTitles: ['Silence the Ziggurat Guards', 'Touch the Nile Obelisk', 'Sweep the Mesopotamian Plain', 'Claim the Nile Strongbox', 'Calm Tiamat of the Abzu'],
+    stageStories: [
+      'Fend off clay golems and siege immortals.',
+      'Awaken the Mediterranean Obelisk.',
+      'Clear hostile sea-kin along the ancient coast.',
+      'Recover the funerary chest along the Nile.',
+      'Defeat Tiamat of the Abzu in battle.',
+    ],
+  },
+  {
+    id: 'zq_africa_sundiata',
+    npcName: 'Griot Balla',
+    npcTitle: 'Sankoré Chronicler · Africa',
+    biome: 'africa',
+    sprite: 'duelist_duat_croupier',
+    tierBias: 7,
+    greeting: 'Caravans bound for Timbuktu need bold escorts across the golden savanna.',
+    completionText: 'Your tale joins the gilded scrolls of Sankoré Library forever!',
+    bossId: 'apedemak_boss',
+    bossLabel: 'Apedemak',
+    shrineNodeId: 'sh-africa',
+    duelistId: 'duelist-africa',
+    duelistLabel: 'Mansa Tariq of Timbuktu',
+    stageTitles: ['Secure the Caravan Trail', 'Visit the Savanna Shrine', 'Scatter the Storm-Birds', 'Duel Mansa Tariq', 'Face Lion-God Apedemak'],
+    stageStories: [
+      'Defeat savanna predators threatening the salt caravans.',
+      'Commune at the African Shrine.',
+      'Clear storm-kin and royal spears in the south.',
+      'Defeat Mansa Tariq in Soulbound Chronicles.',
+      'Prove yourself against Apedemak, Lion of Kush.',
+    ],
+  },
+  {
+    id: 'zq_africa_makhado',
+    npcName: 'Warden Makhado',
+    npcTitle: 'Great Zimbabwe Mason · Africa',
+    biome: 'africa',
+    sprite: 'zimbabwe_stone_guardian',
+    tierBias: 7,
+    greeting: 'Ancient dry-stone walls tremble above the Zambezi gorge. Stand with our masons.',
+    completionText: 'Not a single monolith shall fall while you walk Pangaea!',
+    bossId: 'nyaminyami_boss',
+    bossLabel: 'Nyaminyami',
+    obeliskNodeId: 'ob-africa',
+    chestNodeId: 'chest-africa-savanna',
+    stageTitles: ['Guard the Quarry', 'Awaken the Great Obelisk', 'Clear the Gorge', 'Retrieve the Gold Chest', 'Appease Nyaminyami'],
+    stageStories: [
+      'Repel rogue stone guardians at the quarry rim.',
+      'Awaken the African Obelisk.',
+      'Defeat threats across the southern cliffs.',
+      'Recover the Savanna Treasury strongbox.',
+      'Confront Nyaminyami of the roaring river.',
+    ],
+  },
+  {
+    id: 'zq_asia_chanakya',
+    npcName: 'Sage Chanakya',
+    npcTitle: 'Stepwell Strategist · Asia',
+    biome: 'asia',
+    sprite: 'monk_t3_jade_acolyte',
+    tierBias: 7,
+    greeting: 'Along the Silk Road and monsoon stepwells, drought-serpents hoard the sacred rains.',
+    completionText: 'Wisdom and monsoon waters flow freely across every highway!',
+    bossId: 'vrtra_boss',
+    bossLabel: 'Vritra',
+    shrineNodeId: 'sh-asia',
+    duelistId: 'duelist-asia',
+    duelistLabel: 'Aryabhata of Nalanda',
+    stageTitles: ['Open the Stepwell Stairs', 'Draw from the Lotus Shrine', 'Clear the Silk Pass', 'Challenge Aryabhata', 'Slay Vritra'],
+    stageStories: [
+      'Clear yakshas and astral nagas around the stepwell.',
+      'Meditate at the Asian Lotus Shrine.',
+      'Defeat riders and duelists along the Silk Road.',
+      'Best Aryabhata of Nalanda in Soulbound Chronicles.',
+      'Defeat Vritra to loose the monsoon rains.',
+    ],
+  },
+  {
+    id: 'zq_asia_fuhao',
+    npcName: 'General Fu Hao',
+    npcTitle: 'Nine Cauldron Commander · Asia',
+    biome: 'asia',
+    sprite: 'jade_general',
+    tierBias: 8,
+    greeting: 'Terracotta columns march untethered from the high passes—help me restore command.',
+    completionText: 'Nine bronze cauldrons chime victory in your honor, commander.',
+    bossId: 'jiuding_general_boss',
+    bossLabel: 'Jiuding General',
+    obeliskNodeId: 'ob-asia',
+    chestNodeId: 'chest-asia-steppe',
+    stageTitles: ['Break the Vanguard', 'Awaken the Silk Obelisk', 'Smash the Jade Patrols', 'Claim the Steppe Coffer', 'Defeat the Jiuding General'],
+    stageStories: [
+      'Shatter the outer terracotta pickets.',
+      'Awaken the Asian Obelisk.',
+      'Rout armoured cataphracts across the plateau.',
+      'Open the Silk-Road Bronze Strongbox.',
+      'Duels await—overthrow the Jiuding General.',
+    ],
+  },
+  {
+    id: 'zq_japan_himiko',
+    npcName: 'Queen Himiko',
+    npcTitle: 'Yamatai Oracle · Japan',
+    biome: 'japan',
+    sprite: 'duelist_kurama_onmyo',
+    tierBias: 8,
+    greeting: 'Cherry petals drift past darkened torii gates. Assist our shrine maidens of Yamatai.',
+    completionText: 'Mount Fuji glows crimson at dawn—Japan bows to your spirit!',
+    bossId: 'yamata_orochi_boss',
+    bossLabel: 'Yamata-no-Orochi',
+    shrineNodeId: 'sh-japan',
+    duelistId: 'duelist-japan',
+    duelistLabel: 'Abe no Seimei',
+    stageTitles: ['Purify the Torii Path', 'Pray at Sakura Shrine', 'Subdue Oni & Tengu', 'Outwit Abe no Seimei', 'Slay Yamata-no-Orochi'],
+    stageStories: [
+      'Calm restless clay dogu and shrine shadows.',
+      'Visit the Japanese Cherry Blossom Shrine.',
+      'Defeat oni and tengu roaming Mount Fuji.',
+      'Challenge Abe no Seimei in Soulbound Chronicles.',
+      'Sever the eight heads of Yamata-no-Orochi.',
+    ],
+  },
+  {
+    id: 'zq_aus_tjilbruke',
+    npcName: 'Elder Tjilbruke',
+    npcTitle: 'Ochre Songline Keeper · Australia',
+    biome: 'australia',
+    sprite: 'duelist_dreamtime_sovereign',
+    tierBias: 9,
+    greeting: 'Walk gently on red sand, traveler. The Songline echoes through every billabong.',
+    completionText: 'The ochre earth remembers your footsteps with warmth.',
+    bossId: 'baiame_avatar_boss',
+    bossLabel: 'Baiame Avatar',
+    shrineNodeId: 'sh-aus',
+    duelistId: 'duelist-aus',
+    duelistLabel: 'Kaelen of Uluru',
+    stageTitles: ['Walk the Red Sand', 'Rest at the Billabong Shrine', 'Guard the Ochre Ridge', 'Challenge Kaelen of Uluru', 'Face Baiame’s Trial'],
+    stageStories: [
+      'Subdue fierce dingoes and bunyips by the waterhole.',
+      'Commune at the Australian Billabong Shrine.',
+      'Clear red-ridge titans across the outback.',
+      'Best Kaelen of Uluru in Soulbound Chronicles.',
+      'Stand firm in Baiame Avatar’s sacred trial.',
+    ],
+  },
+  {
+    id: 'zq_aus_waramurungundi',
+    npcName: 'Custodian Mirri',
+    npcTitle: 'Rainbow Basin Guardian · Australia',
+    biome: 'australia',
+    sprite: 'wandjina_spirit',
+    tierBias: 10,
+    greeting: 'The Rainbow Serpent coils beneath Uluru’s shadow. Only the stoutest hero survives its wake.',
+    completionText: 'You carry the storm-rainbow safely across the world’s edge!',
+    bossId: 'yurlunggur_boss',
+    bossLabel: 'Yurlunggur',
+    obeliskNodeId: 'ob-aus',
+    chestNodeId: 'chest-aus-billabong',
+    stageTitles: ['Follow the Songline', 'Awaken Uluru Obelisk', 'Master the Red Outback', 'Recover the Songline Chest', 'Confront Yurlunggur'],
+    stageStories: [
+      'Clear apex rock-art shadows from the basin.',
+      'Awaken the Uluru Obelisk.',
+      'Survive high-tier guardians of the red desert.',
+      'Claim the Ochre Songline Strongbox.',
+      'Defeat Yurlunggur, Rainbow Serpent of the Dreamtime.',
+    ],
+  },
+  {
+    id: 'zq_greece_eurycleia',
+    npcName: 'Eurycleia',
+    npcTitle: 'Ithacan Elder · Atlantis (T1–T3 Isles)',
+    biome: 'ancient_greece',
+    sprite: 'greece_athenian_strategos',
+    tierBias: 3,
+    greeting: 'Welcome across the Aegean Rift! Sunken hoplites and abyssal tide-callers guard the coral plazas of Atlantis.',
+    completionText: 'Poseidon’s tides part before you—wear the Atlantean Strategos crest across every sunken isle!',
+    bossId: 'greek_boss_t3_palladium',
+    bossLabel: 'Athenian Palladium Sentinel',
+    shrineNodeId: 'sh-greece-ithaca',
+    duelistId: 'duelist-greece',
+    duelistLabel: 'Nikias of the Stoa',
+    finalSkinId: 'greece_athenian_strategos',
+    finalSkinName: 'Athenian Strategos Skin',
+    stageTitles: ['Clear Ithaca’s Harbor', 'Olive Spring of Athena', 'Sail to Delos & Atlantis Plaza', 'Best Nikias of the Stoa', 'Test the Palladium Sentinel'],
+    stageStories: [
+      'Drive Abyssal Hoplites and coral sirens from the landing.',
+      'Receive blessing at the Sunken Sanctuary Spring on Ithaca.',
+      'Clear sunken guardians across Delos and the Atlantean coast.',
+      'Defeat Nikias of the Stoa in Soulbound Chronicles.',
+      'Defeat the Palladium Sentinel on Tier 3 Sunken Athens!',
+    ],
+  },
+  {
+    id: 'zq_greece_chiron',
+    npcName: 'Chiron the Centaur',
+    npcTitle: 'Trainer of Heroes · Atlantis (T4–T10 Isles)',
+    biome: 'ancient_greece',
+    sprite: 'chiron_centaur_sage',
+    tierBias: 6,
+    greeting: 'Hold fast, hero. From Sparta’s pass to Nemea’s lion and Olympus, only true discipline endures.',
+    completionText: 'Not even Heracles stood taller! Claim the Nemean Champion hide with honor.',
+    bossId: 'greek_boss_t6_nemean_lion',
+    bossLabel: 'The Nemean Lion',
+    obeliskNodeId: 'ob-greece-delos',
+    chestNodeId: 'chest-greece-sparta',
+    finalSkinId: 'greece_nemean_champion',
+    finalSkinName: 'Nemean Champion Skin',
+    stageTitles: ['Trial of Discipline', 'Sun-Obelisk of Apollo', 'Slay the Mythic Beasts', 'Open the Spartan Armory', 'Best the Nemean Lion'],
+    stageStories: [
+      'Vanquish harpies, spartoi, and bronze beasts across the Aegean.',
+      'Awaken Apollo’s Obelisk on Delos or Knossos.',
+      'Prove your endurance against mythic island guardians.',
+      'Claim the Agema Armory Strongbox on Tier 5 Sparta.',
+      'Defeat the impenetrable Nemean Lion on Tier 6 Nemea!',
+    ],
+  },
+];
+
+// Keep Sibyl Octavia's stage 4 aligned with chest-southern-europe-forum (real chest in Southern Europe)
+const sibylSpec = ZONE_QUEST_SPECS.find((s) => s.id === 'zq_seurope_sibyl');
+if (sibylSpec) {
+  sibylSpec.chestNodeId = 'chest-southern-europe-forum';
+  sibylSpec.stageStories[3] = 'Open the Senate Treasury Strongbox in the Roman Forum.';
+}
+
+export const ZONE_QUEST_NPCS: ZoneQuestNpcDef[] = ZONE_QUEST_SPECS.map((spec) => {
+  const def = makeFiveStageZoneQuest(spec);
+  if (spec.id === 'zq_seurope_sibyl') {
+    def.stages[3] = {
+      ...def.stages[3],
+      eventKind: 'chest',
+      targetNodeId: 'chest-southern-europe-forum',
+      objectiveText: 'Open the Senate Treasury Strongbox in Southern Europe',
+    };
+  }
+  return def;
+});
+
+export const ZONE_QUEST_NPCS_BY_ID: Record<string, ZoneQuestNpcDef> = Object.fromEntries(
+  ZONE_QUEST_NPCS.map((q) => [q.id, q])
+);
+
+export function getZoneQuestDef(questId: string): ZoneQuestNpcDef | undefined {
+  return ZONE_QUEST_NPCS_BY_ID[questId];
+}
+
+export function getZoneQuestState(hero: HeroBuildState, questId: string): ZoneQuestProgressState {
+  const raw = hero.zoneQuests?.[questId];
+  if (!raw) {
+    return { accepted: false, stage: 1, progress: 0, completed: false };
+  }
+  return {
+    accepted: Boolean(raw.accepted),
+    stage: Math.max(1, Math.min(5, Math.floor(raw.stage || 1))),
+    progress: Math.max(0, Math.floor(raw.progress || 0)),
+    completed: Boolean(raw.completed),
+  };
+}
+
+export function isZoneStageRetroactivelySatisfied(
+  hero: HeroBuildState,
+  stage: ZoneQuestStage
+): boolean {
+  if (stage.eventKind === 'boss' && stage.targetEnemyId) {
+    return (hero.defeatedBossIds ?? []).includes(stage.targetEnemyId);
+  }
+  if (stage.eventKind === 'duel' && stage.targetDuelistId) {
+    return (hero.duelistWins?.[stage.targetDuelistId] ?? 0) > 0;
+  }
+  if (stage.eventKind === 'shrine' && stage.targetNodeId) {
+    return (hero.unlockedShrineIds ?? []).includes(stage.targetNodeId);
+  }
+  if (stage.eventKind === 'obelisk' && stage.targetNodeId) {
+    return (hero.activatedObeliskIds ?? []).includes(stage.targetNodeId);
+  }
+  if (stage.eventKind === 'chest' && stage.targetNodeId) {
+    return (hero.openedChestIds ?? []).includes(stage.targetNodeId);
+  }
+  return false;
+}
+
+function applyZoneStageReward(
+  hero: HeroBuildState,
+  stage: ZoneQuestStage
+): { hero: HeroBuildState; xpGained: number; leveledUpTo?: number } {
+  const prevGrind = hero.grind ?? {
+    totalSteps: 0,
+    enemiesSlain: 0,
+    synergiesDetonated: 0,
+    ancestralEchoesTriggered: 0,
+    damageDealtTotal: 0,
+    shrinesVisited: 0,
+    apepSlainCount: 0,
+    talosSlainCount: 0,
+    goldEarnedTotal: 0,
+    mapExploredPct: 0,
+  };
+  const xpGained = Math.max(0, Math.round(stage.rewardXp ?? 0));
+  const xpResult = applyXpGain(hero.level, hero.xp, xpGained);
+  const nextTier = Math.max(hero.tier, getTierForLevel(xpResult.newLevel));
+
+  return {
+    xpGained,
+    leveledUpTo: xpResult.levelsGained > 0 ? xpResult.newLevel : undefined,
+    hero: {
+      ...hero,
+      level: xpResult.newLevel,
+      tier: nextTier,
+      xp: xpResult.newXp,
+      gold: hero.gold + stage.rewardGold,
+      souls: (hero.souls ?? 0) + stage.rewardSouls,
+      potions: hero.potions + (stage.rewardPotions ?? 0),
+      manaPotions: (hero.manaPotions ?? 0) + (stage.rewardManaPotions ?? 0),
+      bossRunes: (hero.bossRunes ?? 0) + (stage.rewardBossRunes ?? 0),
+      grind: {
+        ...prevGrind,
+        goldEarnedTotal: (prevGrind.goldEarnedTotal ?? 0) + stage.rewardGold,
+      },
+    },
+  };
+}
+
+export function isZoneQuestReadyToTurnIn(hero: HeroBuildState, questId: string): boolean {
+  const def = ZONE_QUEST_NPCS_BY_ID[questId];
+  if (!def) return false;
+  const cur = getZoneQuestState(hero, questId);
+  if (!cur.accepted || cur.completed) return false;
+  const stageDef = def.stages[cur.stage - 1];
+  if (!stageDef) return false;
+  return cur.progress >= stageDef.targetCount || isZoneStageRetroactivelySatisfied(hero, stageDef);
+}
+
+export function getZoneQuestIndicatorState(
+  hero: HeroBuildState,
+  questId: string
+): QuestIndicatorState {
+  const cur = getZoneQuestState(hero, questId);
+  if (cur.completed) return 'completed';
+  if (!cur.accepted) return 'available';
+  if (isZoneQuestReadyToTurnIn(hero, questId)) return 'ready_to_turn_in';
+  return 'in_progress';
+}
+
+export function getVanHelsingIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  const vh = hero.vanHelsingQuest;
+  if (vh?.completed) return 'completed';
+  if (!vh?.accepted) return 'available';
+  if ((vh.vampiresSlain ?? 0) >= VAN_HELSING_QUEST_REQUIREMENT) return 'ready_to_turn_in';
+  return 'in_progress';
+}
+
+export function getTaweretIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  const done =
+    Boolean(hero.taweretTutorial?.completed) ||
+    Boolean(hero.unlockedShrineIds?.includes('taweret-onboarding'));
+  if (done) return 'completed';
+  const tut = hero.taweretTutorial;
+  const started = Boolean(
+    tut?.openedStatusPage ||
+      tut?.inspectedGearOrSkills ||
+      tut?.drillBasicAttack ||
+      tut?.drillCompleted ||
+      tut?.inspectedStrongholdWings ||
+      tut?.openedEncyclopaedia ||
+      tut?.openedRealmPortal
+  );
+  if (!started) return 'available';
+  if (tut?.drillCompleted && tut?.openedEncyclopaedia) return 'ready_to_turn_in';
+  return 'in_progress';
+}
+
+export function getForgeMasterIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  if (!hero.buildGuide?.spokeToLondiniumForgeMaster) return 'available';
+  return 'completed';
+}
+
+export function getHorsemanIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  const active = getActiveCampaignQuest(hero);
+  if (active.isComplete(hero)) return 'completed';
+  if (
+    hero.tier >= 10 &&
+    hero.paleBastionQuest?.visitedWings &&
+    hero.paleBastionQuest?.visitedCrafting &&
+    !hero.paleBastionQuest?.ascensionTrialCompleted
+  ) {
+    return 'ready_to_turn_in';
+  }
+  return hero.tier >= active.tierRequirement ? 'available' : 'in_progress';
+}
+
+export function getAquariusIndicatorState(hero: HeroBuildState): QuestIndicatorState {
+  if (hero.astralSpireQuest?.completed) return 'completed';
+  if (hero.tier < 10) return 'locked';
+  if ((hero.gauntletHighestFloor ?? 0) >= 1) return 'ready_to_turn_in';
+  return hero.astralSpireQuest?.spokeToAquarius ? 'in_progress' : 'available';
+}
+
+export function acceptZoneQuest(hero: HeroBuildState, questId: string): HeroBuildState {
+  const def = ZONE_QUEST_NPCS_BY_ID[questId];
+  if (!def) return hero;
+  const cur = getZoneQuestState(hero, questId);
+  if (cur.accepted) return hero;
+  return {
+    ...hero,
+    zoneQuests: {
+      ...(hero.zoneQuests ?? {}),
+      [questId]: {
+        accepted: true,
+        stage: 1,
+        progress: 0,
+        completed: false,
+      },
+    },
+  };
+}
+
+export function claimReadyZoneQuestStage(
+  hero: HeroBuildState,
+  questId: string
+): { hero: HeroBuildState; claimedStage?: ZoneQuestStage; xpGained: number; leveledUpTo?: number } {
+  const def = ZONE_QUEST_NPCS_BY_ID[questId];
+  if (!def) return { hero, xpGained: 0 };
+  const cur = getZoneQuestState(hero, questId);
+  if (!cur.accepted || cur.completed) return { hero, xpGained: 0 };
+
+  const stageDef = def.stages[cur.stage - 1];
+  if (!stageDef) return { hero, xpGained: 0 };
+  const ready =
+    cur.progress >= stageDef.targetCount || isZoneStageRetroactivelySatisfied(hero, stageDef);
+  if (!ready) return { hero, xpGained: 0 };
+
+  const rewardResult = applyZoneStageReward(hero, stageDef);
+  let nextHero = rewardResult.hero;
+  const isFinal = cur.stage >= 5;
+  nextHero = {
+    ...nextHero,
+    zoneQuests: {
+      ...(nextHero.zoneQuests ?? {}),
+      [questId]: {
+        accepted: true,
+        stage: isFinal ? 5 : cur.stage + 1,
+        progress: isFinal ? stageDef.targetCount : 0,
+        completed: isFinal,
+      },
+    },
+    // Auto-clear tracked pin if the full 5-stage quest line just completed
+    trackedQuestId:
+      isFinal && nextHero.trackedQuestId === questId ? null : nextHero.trackedQuestId,
+  };
+  return {
+    hero: nextHero,
+    claimedStage: stageDef,
+    xpGained: rewardResult.xpGained,
+    leveledUpTo: rewardResult.leveledUpTo,
+  };
+}
+
+export function advanceZoneQuestsOnEvent(
+  hero: HeroBuildState,
+  event: ZoneQuestEvent
+): {
+  hero: HeroBuildState;
+  notices: { category: 'loot' | 'system'; title: string; detail: string }[];
+} {
+  const zqMap = hero.zoneQuests;
+  if (!zqMap) return { hero, notices: [] };
+
+  let nextHero = hero;
+  const notices: { category: 'loot' | 'system'; title: string; detail: string }[] = [];
+
+  for (const questId of Object.keys(zqMap)) {
+    const def = ZONE_QUEST_NPCS_BY_ID[questId];
+    if (!def) continue;
+    const state = getZoneQuestState(nextHero, questId);
+    if (!state.accepted || state.completed) continue;
+
+    const stage = def.stages[state.stage - 1];
+    if (!stage) continue;
+
+    // Already waiting for player turn-in; don't re-notify on extra kills
+    if (state.progress >= stage.targetCount) continue;
+
+    let matches = false;
+    if (stage.eventKind === event.kind) {
+      if (event.kind === 'kill') {
+        matches = !stage.targetBiome || !event.biome || stage.targetBiome === event.biome;
+      } else if (event.kind === 'boss') {
+        matches =
+          (!stage.targetEnemyId || stage.targetEnemyId === event.enemyId) &&
+          (!stage.targetBiome || !event.biome || stage.targetBiome === event.biome);
+      } else if (event.kind === 'duel') {
+        matches =
+          (!stage.targetDuelistId || stage.targetDuelistId === event.duelistId) &&
+          (!stage.targetBiome || !event.biome || stage.targetBiome === event.biome);
+      } else if (event.kind === 'portal') {
+        matches = !event.targetMap || event.targetMap === 'ancient_greece';
+      } else {
+        matches =
+          (!stage.targetNodeId || stage.targetNodeId === event.nodeId) ||
+          (!stage.targetBiome || !event.biome || stage.targetBiome === event.biome);
+      }
+    }
+
+    if (!matches) continue;
+
+    const nextProgress = Math.min(stage.targetCount, state.progress + 1);
+    nextHero = {
+      ...nextHero,
+      zoneQuests: {
+        ...(nextHero.zoneQuests ?? {}),
+        [questId]: {
+          ...state,
+          progress: nextProgress,
+        },
+      },
+    };
+
+    if (nextProgress >= stage.targetCount) {
+      notices.push({
+        category: 'loot',
+        title: `Ready to Turn In: ${def.npcName} (Stage ${stage.stageNumber}/5)`,
+        detail: `${stage.title} complete! Return to ${def.npcName} or open your Quest Tracker to claim ${stage.rewardLabel}.`,
+      });
+    }
+  }
+
+  return { hero: nextHero, notices };
+}
+
+export interface TrackedQuestHudSnapshot {
+  questId: string;
+  kind: 'zone' | 'van_helsing' | 'campaign';
+  title: string;
+  subtitle: string;
+  giverName: string;
+  regionLabel: string;
+  sprite: SpriteKey;
+  objectiveText: string;
+  currentCount: number;
+  targetCount: number;
+  progressPct: number;
+  isReadyToTurnIn: boolean;
+  isCompleted: boolean;
+  accentHex: string;
+}
+
+export function resolveTrackedQuestHudSnapshot(
+  hero: HeroBuildState,
+  trackedQuestId?: string | null
+): TrackedQuestHudSnapshot | null {
+  const id = trackedQuestId ?? hero.trackedQuestId ?? null;
+  if (!id) return null;
+
+  // 1. Regional 5-Stage Zone Quest
+  const zDef = ZONE_QUEST_NPCS_BY_ID[id];
+  if (zDef) {
+    const st = getZoneQuestState(hero, id);
+    const biome = BIOMES[zDef.biome];
+    const stageDef = zDef.stages[Math.min(4, Math.max(0, st.stage - 1))];
+    const retroReady = !st.completed && st.accepted && isZoneStageRetroactivelySatisfied(hero, stageDef);
+    const cur = st.completed
+      ? stageDef.targetCount
+      : retroReady
+        ? stageDef.targetCount
+        : Math.min(stageDef.targetCount, st.progress);
+    const target = Math.max(1, stageDef.targetCount);
+    const ready = !st.completed && st.accepted && cur >= target;
+
+    return {
+      questId: id,
+      kind: 'zone',
+      title: `${zDef.npcName}: ${stageDef.title}`,
+      subtitle: st.completed ? 'All 5 Stages Complete' : `Stage ${st.stage}/5`,
+      giverName: zDef.npcName,
+      regionLabel: biome?.countryLabel ?? zDef.npcTitle,
+      sprite: zDef.sprite,
+      objectiveText: !st.accepted
+        ? `Speak with ${zDef.npcName} to accept Stage 1`
+        : ready
+          ? `Turn in to ${zDef.npcName} to claim rewards`
+          : stageDef.objectiveText,
+      currentCount: cur,
+      targetCount: target,
+      progressPct: Math.min(100, Math.round((cur / target) * 100)),
+      isReadyToTurnIn: ready,
+      isCompleted: st.completed,
+      accentHex: biome?.accentHex ?? '#F59E0B',
+    };
+  }
+
+  // 2. Van Helsing Crimson Covenant
+  if (id === VAN_HELSING_BLOOD_MAGE_QUEST.id || id === 'van_helsing') {
+    const vh = hero.vanHelsingQuest;
+    const completed = Boolean(vh?.completed);
+    const cur = completed
+      ? VAN_HELSING_QUEST_REQUIREMENT
+      : Math.min(VAN_HELSING_QUEST_REQUIREMENT, vh?.vampiresSlain ?? 0);
+    const ready = !completed && Boolean(vh?.accepted) && cur >= VAN_HELSING_QUEST_REQUIREMENT;
+    return {
+      questId: VAN_HELSING_BLOOD_MAGE_QUEST.id,
+      kind: 'van_helsing',
+      title: VAN_HELSING_BLOOD_MAGE_QUEST.title,
+      subtitle: 'Carpathian Vampire Hunt',
+      giverName: 'Abraham Van Helsing',
+      regionLabel: `Carpathia ${VAN_HELSING_POS_LABEL}`,
+      sprite: 'npc_van_helsing',
+      objectiveText: ready
+        ? 'Return to Van Helsing for +750 Souls & 1,500 Gold'
+        : `Slay Vampires in Eastern Europe & Russia`,
+      currentCount: cur,
+      targetCount: VAN_HELSING_QUEST_REQUIREMENT,
+      progressPct: Math.min(100, Math.round((cur / VAN_HELSING_QUEST_REQUIREMENT) * 100)),
+      isReadyToTurnIn: ready,
+      isCompleted: completed,
+      accentHex: '#F87171',
+    };
+  }
+
+  // 3. Campaign Quest
+  const cQuest = CAMPAIGN_QUESTS.find((q) => q.id === id);
+  if (cQuest) {
+    const done = cQuest.isComplete(hero);
+    const sprite: SpriteKey =
+      cQuest.questGiver === 'taweret'
+        ? 'taweret_hippo_goddess'
+        : cQuest.questGiver === 'forge_master'
+          ? 'warrior_t4_centurion'
+          : 'death_fourth_horseman';
+    return {
+      questId: cQuest.id,
+      kind: 'campaign',
+      title: cQuest.title,
+      subtitle: `Campaign · Tier ${cQuest.tierRequirement}`,
+      giverName:
+        cQuest.questGiver === 'taweret'
+          ? 'Taweret'
+          : cQuest.questGiver === 'forge_master'
+            ? 'Forge Master'
+            : '4th Horseman',
+      regionLabel: TIER_HORSEMAN_LOCATIONS[cQuest.tierRequirement]?.regionName ?? 'Pangaea',
+      sprite,
+      objectiveText: cQuest.objective,
+      currentCount: done ? 1 : 0,
+      targetCount: 1,
+      progressPct: done ? 100 : 0,
+      isReadyToTurnIn: false,
+      isCompleted: done,
+      accentHex: cQuest.questGiver === 'taweret' ? '#2DD4BF' : '#D4A24C',
+    };
+  }
+
+  return null;
+}
+
+

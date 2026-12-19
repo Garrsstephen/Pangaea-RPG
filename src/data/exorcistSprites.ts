@@ -1,0 +1,16 @@
+export const EXORCIST_SPRITE_MAP: Record<string, string> = {
+  exorcist_t1_hedge_initiate: '/assets/sprites/exorcist/class_exorcist_hedge_initiate.webp',
+  exorcist_t2_salt_circle_acolyte: '/assets/sprites/exorcist/class_exorcist_salt_circle_acolyte.webp',
+  exorcist_t3_reliquary_binder: '/assets/sprites/exorcist/class_exorcist_reliquary_binder.webp',
+  exorcist_t4_hexbreaker: '/assets/sprites/exorcist/class_exorcist_hexbreaker.webp',
+  exorcist_t5_sigil_warden: '/assets/sprites/exorcist/class_exorcist_sigil_warden.webp',
+  exorcist_t6_inquisitor_of_ash: '/assets/sprites/exorcist/class_exorcist_inquisitor_of_ash.webp',
+  exorcist_t7_hellfire_exorcist: '/assets/sprites/exorcist/class_exorcist_hellfire_exorcist.webp',
+  exorcist_t8_covenant_arbiter: '/assets/sprites/exorcist/class_exorcist_covenant_arbiter.webp',
+  exorcist_t9_arch_banisher: '/assets/sprites/exorcist/class_exorcist_arch_banisher.webp',
+  exorcist_t10_sovereign_of_the_veil: '/assets/sprites/exorcist/class_exorcist_sovereign_of_the_veil.webp',
+  asc_exorcist_grace: '/assets/sprites/exorcist/asc_exorcist_vessel_of_grace.webp',
+  exorcist_grace_t10_seraph_arbiter: '/assets/sprites/exorcist/asc_exorcist_vessel_of_grace.webp',
+  asc_exorcist_damnation: '/assets/sprites/exorcist/asc_exorcist_vessel_of_damnation.webp',
+  exorcist_damnation_t10_hellbrand_sovereign: '/assets/sprites/exorcist/asc_exorcist_vessel_of_damnation.webp',
+};

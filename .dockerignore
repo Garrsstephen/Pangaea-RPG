@@ -1,0 +1,12 @@
+.aistudio/
+.git/
+android/
+node_modules/.vite/
+node_modules/.vite-temp/
+bun.lock
+*.aab
+*.apk
+*.log
+*.map
+.DS_Store
+docs/

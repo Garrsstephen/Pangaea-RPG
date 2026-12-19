@@ -1,0 +1,16376 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Users, Wifi, WifiOff, X } from 'lucide-react';
+import { CombatArena, CombatArenaCoopConfig } from './components/CombatArena';
+import { CombatInviteBanner, MultiplayerConnectionBar } from './components/MultiplayerOverlay';
+import { useMultiplayerPeer } from './hooks/useMultiplayerPeer';
+import { computeCoopScaledEnemyHp } from './utils/coopCombatHelper';
+import {
+  getAutoTransformationSkinForLevel,
+  isTierClassSkinPurchased,
+  isTransformationSkinUnlocked,
+  SpriteManager,
+} from './utils/SpriteManager';
+import type {
+  CombatInviteInfo,
+  CoopCombatPlayerAction,
+  CoopCombatStateSyncPayload,
+  CoopSummonSyncPayload,
+  PeerWireMessage,
+  PlayerDeathAggroResetPayload,
+  RemotePlayerPresence,
+  SyncedPeerSummon,
+} from './types/multiplayer';
+import {
+  PixelFloppyIcon,
+  PixelGalleonShipIcon,
+  PixelLockPadlockIcon,
+  PixelPortAnchorIcon,
+  PixelShieldAlertIcon,
+  PixelStoreStallIcon,
+} from './components/PixelUiIcons';
+import {
+  DEFAULT_OVERWORLD_ZOOM,
+  MAX_OVERWORLD_ZOOM,
+  MIN_OVERWORLD_ZOOM,
+  OverworldCanvas,
+} from './components/OverworldCanvas';
+import { GamepadGlobalBridge } from './components/GamepadGlobalBridge';
+import {
+  dispatchInputFlush,
+  hasOpenDialogInDom,
+  shouldPreventMenuDefaultKey,
+} from './utils/inputFlush';
+import {
+  EncyclopaediaFocusTarget,
+  EncyclopaediaReturnContext,
+} from './components/EncyclopaediaView';
+import { AchievementsSubTab } from './components/BountyBoardView';
+import { BagConsumableType } from './components/ConsumablesBagView';
+import { PlayerMenuTab, PlayerScreenModal } from './components/PlayerScreenModal';
+import {
+  applyRestoredStoreEntitlements,
+  applyStoreProductGrant,
+  getActiveStoreBoostSnapshot,
+  mergePremiumStoreEntitlements,
+  sanitizePremiumStoreEntitlements,
+  type PremiumStoreProduct,
+} from './data/premiumStoreData';
+import type { PurchaseProductResult } from './billing/playBilling';
+import { SpellShopView, VendorProvisionId } from './components/SpellShopView';
+import { GameHud } from './components/hud/GameHud';
+import { ActiveBattleSnapshot, LogArchiveOverlay } from './components/LogArchiveOverlay';
+import { ScreenEdgeWeatherVfx } from './components/hud/ScreenEdgeWeatherVfx';
+import {
+  evaluateAllAchievementUnlocks,
+} from './data/achievementData';
+import { Direction4 } from './data/artSpecData';
+import {
+  ARCHETYPE_TREES,
+  ArchetypeId,
+  DRUID_MORPH_SKILLS_BY_FORM,
+  MONK_MASTERY_BRANCHES,
+  SKILL_CATALOG,
+  SWORD_DANCER_MASTERY_BRANCHES,
+  getActiveSkillSlotCap,
+  getClassManaPotionConfig,
+  getMaxEchoSlots,
+  getMaxUnlockedTier,
+  getSkillEquipPartition,
+  getTier5BridgedUnlocksOnMilestone,
+  isSkillAllowedForClass,
+  formatSkillAllowedClasses,
+  isSkillEligibleForFlexEchoSlot,
+  isSkillNativeToHeroClass,
+  normalizeArchetypeId,
+  normalizeLegacySkillId,
+  sanitizeEquippedActiveSkillIds,
+} from './data/classData';
+import {
+  MAX_SKILL_SOUL_RANK,
+  clampSkillSoulRank,
+  getSkillRankUpgradeCost,
+  getSkillSoulRank,
+  isSkillRankableWithSouls,
+} from './data/soulSkillLeveling';
+import {
+  ANCESTRAL_ECHO_CATALOG,
+  DEFAULT_STARTER_ECHO_IDS,
+  ECHO_FLAVOR_CATEGORY_LABELS,
+  getFragmentByMilestoneId,
+  isAncestralFragmentUnlocked,
+  sanitizeInheritedEchoIds,
+} from './data/lineageData';
+import { BIOME_SPELL_SHOPS, SHOP_SKILLS } from './data/shopSkillsData';
+import {
+  SPECIALISATION_BY_ID,
+  getActiveSpecialisationSkills,
+  getEquippedSpecialisation,
+  getSpecialisationById,
+  isSpecialisationSkillId,
+  normalizeSpecialisationId,
+  normalizeUnlockedSpecialisationIds,
+  stripInactiveSpecialisationSkills,
+} from './data/specialisationData';
+import {
+  CombatWeatherId,
+  ENEMY_BESTIARY,
+  EnemyTemplate,
+  WEATHER_CATALOG,
+  WeatherDefinition,
+  rollBossRuneSummonSpec,
+  rollDynamicRegionalWeather,
+  scaleEnemyForHeroTier,
+} from './data/combatData';
+import {
+  ConsumableDrops,
+  EQUIPMENT_LOOT_POOL,
+  RARITY_CONFIG,
+  applyAutoEquipForHero,
+  canEquipTemplateInSlot,
+  canPairOffHandWithWeapon,
+  computeHeroTotalStats,
+  computeHeroViewDistanceBreakdown,
+  computeSoulMultiplier,
+  createStarterInventory,
+  getDualWieldStatInfo,
+  getHeroMaxResource,
+  getItemEquipBlockReason,
+  getLootTemplate,
+  hasNativeClassAffinity,
+  isBowWeapon,
+  isCrossbowWeapon,
+  isItemUsableByClass,
+  isQuarterstaffWeapon,
+  isQuiverOffHand,
+  isShieldEquipment,
+  isSwordWeapon,
+  isTwoHandedWeapon,
+  partitionSalvageThresholdLoot,
+  resolveEncounterLoot,
+  resolveLootInstanceTemplate,
+  rollTreasureChestLoot,
+} from './data/lootData';
+import {
+  ASCENSION_RESPEC_COST,
+  ASCENSION_UNLOCK_LEVEL,
+  DRUID_FORM_DEFS,
+  getAscensionDef,
+  getEffectiveAscensionId,
+  isEndgameAscensionUnlocked,
+  isSkillForbiddenByAscension,
+} from './data/ascensionData';
+import { preloadCoreHdSpriteSheets } from './utils/sprites/hdHeroSprites';
+import { LEGACY_MYTHIC_TEMPLATE_ALIASES } from './data/mythicRosterData';
+import {
+  WORLD_EVENT_CURRENCY_NAME,
+  WORLD_EVENT_EXCHANGE_OFFERS,
+  WORLD_EVENTS,
+  syncBloodMoonNightBossSpawns,
+  syncWorldEventEntitiesForWeather,
+} from './data/worldEventData';
+import {
+  MIDWINTER_BOOSTER_CARD_POOL,
+  MIDWINTER_RIME_ENEMY_IDS,
+  PLAYER_TITLE_CATALOG,
+  SEASONAL_BOSS_COOLDOWN_MS,
+  SEASONAL_EVENT_BY_ID,
+  SEASONAL_RAID_COOLDOWN_MS,
+  type SeasonalEventId,
+  advanceSeasonalProgressForActiveEvents,
+  countClaimableSeasonalQuests,
+  evaluateSeasonalQuestStatus,
+  formatCooldownMmSs,
+  getHeroSeasonalProgress,
+  getSafeCooldownRemainingMs,
+  normalizeSeasonalEventProgressMap,
+} from './data/seasonalEventsData';
+import { useSeasonalEventsState } from './utils/seasonalRemoteConfig';
+import { SeasonalEventHubModal } from './components/SeasonalEventHubModal';
+import {
+  PET_BY_ID,
+  PET_TYPE_META,
+  canHeroUsePets,
+  getPetById,
+  getPetDisplayName,
+  sanitizePetCustomName,
+} from './data/petData';
+import {
+  RAID_BOSSES,
+  RAID_INTENSITY_CONFIG,
+  computeRaidWorldEventMarks,
+  createInitialRaidState,
+  rollAutomatedRaidRuneSummon,
+  rollRandomRaidBossForTier,
+} from './data/raidData';
+import {
+  IMMORTAL_ENCOUNTERS,
+  ImmortalId,
+  OUTER_REALM_MAP,
+  OuterRealmId,
+  OuterRealmProgressState,
+  buildImmortalEnemyTemplate,
+  createEmptyOuterRealmProgress,
+  isImmortalEnemyId,
+  readOuterRealmProgress,
+  writeOuterRealmProgress,
+} from './data/realmImmortalData';
+import { TaweretGuideModal } from './components/TaweretGuideModal';
+import {
+  VAN_HELSING_REWARD_BOSS_RUNES,
+  VAN_HELSING_REWARD_GOLD,
+  VAN_HELSING_REWARD_SOULS,
+  VAN_HELSING_REWARD_XP,
+  VanHelsingQuestModal,
+} from './components/VanHelsingQuestModal';
+import { ZoneQuestModal } from './components/ZoneQuestModal';
+import {
+  QuestRewardCelebrationBanner,
+  QuestRewardCelebrationData,
+} from './components/QuestRewardCelebrationBanner';
+import { NpcDuelistModal } from './components/NpcDuelistModal';
+import { ChestRewardModal, ChestRewardPayload } from './components/ChestRewardModal';
+import { BuildGuideModal, BuildGuideTab } from './components/BuildGuideModal';
+import {
+  GUILD_MASTER_CLASS_CURRICULA,
+  LONDINIUM_FORGE_QUEST_REWARD_GOLD,
+  TIER_BUILD_HELPER_GUIDES,
+  createInitialBuildGuideState,
+  getClassGuildQuestState,
+  sanitizeBuildGuideState,
+  switchBuildGuideClass,
+} from './data/buildGuideData';
+import {
+  DUELIST_CARDS_BY_ID,
+  NPC_DUELISTS_BY_ID,
+  createInitialDuelistDecks,
+  formatBuffStatLabel,
+} from './data/duelistCardData';
+import { DungeonModal } from './components/DungeonModal';
+import {
+  ActiveDungeonRunState,
+  DUNGEON_TOTAL_WAVES,
+  STONEHENGE_DUNGEONS,
+  StonehengeDungeonDef,
+  buildDungeonWaveEntity,
+  findDungeonAt,
+} from './data/dungeonData';
+import {
+  TIER_HORSEMAN_LOCATIONS,
+  TrackedQuestHudSnapshot,
+  VAN_HELSING_BLOOD_MAGE_QUEST,
+  VAN_HELSING_POS_LABEL,
+  VAN_HELSING_QUEST_REQUIREMENT,
+  ZONE_QUEST_NPCS_BY_ID,
+  ZoneQuestProgressState,
+  acceptZoneQuest,
+  advanceZoneQuestsOnEvent,
+  claimReadyZoneQuestStage,
+  getActiveHorsemanQuest,
+  isVampireEnemyId,
+} from './data/questData';
+import {
+  ANCIENT_GREECE_ISLANDS,
+  BIOMES,
+  BiomeId,
+  GREECE_MAP_HEIGHT,
+  GREECE_MAP_WIDTH,
+  GREECE_NODES,
+  GREECE_PORTS,
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  MapTileCell,
+  MaritimeGateStatus,
+  TileType,
+  WORLD_NODES,
+  WORLD_PORTS,
+  WorldNode,
+  WorldPort,
+  applyXpGain,
+  checkMaritimeTierGate,
+  generateAncientGreeceMap,
+  generateWorldMap,
+  getBiomePort,
+  getGreeceIslandAt,
+  getPortAt,
+  getTierForLevel,
+  getTierLevelBounds,
+  isCoordInSafeTown,
+  resolveDefeatRespawnLocation,
+} from './data/worldData';
+import {
+  ASTRAL_SPIRE_REALM_ID,
+  ASTRAL_SPIRE_RETURN_POS,
+  ASTRAL_SPIRE_SPAWN_POS,
+  PALE_BASTION_REALM_ID,
+  PALE_BASTION_RETURN_POS,
+  PALE_BASTION_SPAWN_POS,
+  TOWN_SPAWN_POS,
+  getTownAreaById,
+} from './data/townData';
+import {
+  DEFAULT_BASTION_TRAINING_CONFIG,
+  TRAINING_ENCOUNTER_PROFILES,
+  buildTrainingEnemyTemplate,
+  type BastionTrainingConfig,
+} from './components/BastionTrainingEncounterView';
+import {
+  ActiveShrineBuffs,
+  ActivityLoadoutId,
+  AstralConstellationState,
+  AstralGlyphId,
+  BeelzebubReckoningResult,
+  BountyQuest,
+  CaravanAmbushState,
+  ClassAscensionId,
+  CombatCarryoverSnapshot,
+  CombatLogEntry,
+  CrownAccessoryId,
+  DruidFormId,
+  DuelistDeckPreset,
+  DuelistTempBuff,
+  EquipmentSlot,
+  FOUNTAIN_COOLDOWN_MS,
+  GauntletRunState,
+  HeroBuildState,
+  HeroSpriteSkinId,
+  LastBattleArchive,
+  LiveActionFeedEntry,
+  LiveFeedCategory,
+  LootItemInstance,
+  LootRarity,
+  MobAiStance,
+  MonkMasteryBranchId,
+  PersistentRaidState,
+  PetTameLogEntry,
+  RaidConsumableTier,
+  RaidIntensity,
+  RoamingEntity,
+  ShrineBuffId,
+  SkillSupportSocketState,
+  SupportRuneId,
+  SwordDancerMasteryBranchId,
+  WanderingMerchantState,
+} from './types/game';
+import {
+  CraftingActionKind,
+  canAffordCraftingCost,
+  executeCraftingBenchAction,
+  getCraftingActionCost,
+  resolveItemAffixes,
+  toggleAffixLockOnItem,
+} from './data/affixCraftingData';
+import {
+  ALL_SUPPORT_RUNE_IDS,
+  SUPPORT_RUNE_BY_ID,
+  getSupportSocketUnlockCost,
+  rollSupportRuneDrop,
+  sanitizeSkillSupportSocketMap,
+  sanitizeSkillSupportSocketState,
+  saveSupportSocketsForArchetype,
+} from './data/supportRuneData';
+import {
+  ACTIVITY_LOADOUT_META,
+  type ApplyActivityLoadoutResult,
+  applyActivityLoadoutToHero,
+  sanitizeActiveActivityLoadoutId,
+  sanitizeActivityLoadouts,
+  saveActivityLoadoutToHero,
+} from './utils/activityLoadouts';
+import {
+  HOROSCOPE_BY_ID,
+  LOOM_CONSTELLATION_BY_SIGN,
+  LOOM_NODE_BY_ID,
+  canRefundLoomNode,
+  canUnlockLoomNode,
+  computeAstralLoomBonuses,
+  createDefaultZodiacAstralLoomState,
+  formatLoomNodeBonuses,
+  getClassOriginNodeId,
+  getLoomNodePointCost,
+  migrateAndSanitizeAstralLoomState,
+  rollHoroscopeDrop,
+  sanitizeAstralLoomState,
+} from './data/zodiacAstralLoomData';
+import {
+  TAWERET_ALMANAC_REWARD,
+  TaweretTutorialStepId,
+} from './data/encyclopediaManualData';
+import { SpriteKey } from './utils/pixelSprites';
+import {
+  auditEntityAtCoordinate,
+  auditTerrainContext,
+  collectWalkablePerimeterTiles,
+  isFrostboundChestId,
+  isRandomTreasureChestId,
+  rollCoastalHippocampusSpawn,
+  rollVerifiedMobAtTile,
+  spawnRandomTreasureChests,
+  syncMidwinterOverworldEntities,
+} from './utils/spawnEngine';
+import { soundFx } from './utils/soundFx';
+import { setBloodMageAccountUnlocked } from './data/classCodexData';
+import { regionalMusic } from './utils/regionalMusic';
+import { OptionsModal, type OptionsTab } from './components/OptionsModal';
+import { EventShopView } from './components/EventShopView';
+import { StartupVideoIntro } from './components/StartupVideoIntro';
+import { TitleScreen } from './components/TitleScreen';
+import { CharacterSelectScreen } from './components/CharacterSelectScreen';
+import { DeveloperModeModal, DevWarpTarget } from './components/DeveloperModeModal';
+import {
+  DevSessionState,
+  applyDeveloperFullUnlock,
+  buildFullUnlockedFogGrid,
+  equipBestClassMythicGear,
+  verifyDevSession,
+} from './utils/developerMode';
+import {
+  type AuthUser,
+  loginWithGoogle,
+  logoutPlayer,
+  watchAuthState,
+} from './authService';
+import {
+  buildShopSku,
+  executeInGamePurchase,
+  onShopTransaction,
+} from './shopService';
+import {
+  CloudPlayerGameStateSummary,
+  applyCloudInventoryToHero,
+  collectClientSettings,
+  deleteCloudSlot,
+  readStoredAudioBoolean,
+  saveSlotToCloud,
+  syncAndHydrateCloudProfile,
+  syncSettingsToCloud,
+  writeStoredAudioBoolean,
+} from './utils/cloudSaveService';
+import {
+  ActiveWorldMapId,
+  PRE_DEFEAT_SAVE_KEY,
+  SaveSlotId,
+  SaveSlotSummary,
+  SavedMapState,
+  createEmptyFogGrid,
+  deleteSaveSlot,
+  exportSoulKey,
+  getStoredActiveSlot,
+  hydrateLocalSavesFromNativeStorage,
+  importSoulKey,
+  listSaveSlotSummaries,
+  migrateLegacySaveToSlot1,
+  migrateMapStateToCurrentDimensions,
+  readSaveSlotRecord,
+  setStoredActiveSlot,
+  writeSaveSlotRecord,
+} from './utils/saveSystem';
+import {
+  CaravanAmbushModal,
+  SanctuaryBoonChoice,
+  ShatteredGauntletModal,
+  ShrineChoiceModal,
+  TownInnkeeperModal,
+  TownProvisionerModal,
+  TownWaystoneModal,
+  WanderingPeddlerModal,
+} from './components/OverworldLandmarkModals';
+import {
+  AquariusSpireQuestModal,
+  ColosseumSessionState,
+  ColosseumTournamentModal,
+  DeathsBastionQuestModal,
+  DeathsLedgerHadesModal,
+  PaleBastionModal,
+  PaleBastionTrainingDummyModal,
+  StygianRiftModal,
+} from './components/EndgameWorldModals';
+import {
+  RealmThroneRoomModal,
+  type RealmBattleMode,
+} from './components/RealmThroneRoomModal';
+import {
+  CharacterNamePromptModal,
+  LeaderboardsModal,
+} from './components/LeaderboardsModal';
+import { RealmShrinesTrackerModal } from './components/RealmShrinesTrackerModal';
+import { getRealmTheme, type ThroneRealmId } from './data/realmThemes';
+import {
+  getRealmShrineByRealmId,
+  hasDefeatedAllStandardRealms,
+} from './data/realmShrinesData';
+import {
+  flushPendingLeaderboardScores,
+  renamePlayerOnLeaderboards,
+  resolveRealmIdFromImmortal,
+  submitRealmDamageScore,
+} from './leaderboardService';
+import { validateCharacterName } from './utils/nameFilter';
+import { combatAudio } from './audio/combatAudio';
+import {
+  ASTRAL_SPIRE_COORDS,
+  SAFE_TOWNS,
+  SHRINE_BLESSING_CATALOG,
+  SHRINE_BUFF_DURATION_MS,
+  SHRINE_NODE_COOLDOWN_MS,
+  SafeTownDef,
+  WANDERING_PEDDLER_STOCK,
+  buildGauntletEncounterSpec,
+  createCaravanAmbushEvent,
+  createWanderingMerchantEvent,
+  getBlockedZoneAt,
+  getGauntletBossTemplateFallback,
+  getGauntletEnemySprite,
+  getLoreObeliskByNodeId,
+  getSafeTownAt,
+  getShrineNodeLabel,
+  isSafeTownTile,
+  loadGauntletAndWorldExtras,
+  pickCaravanWaveEnemyId,
+  pickEuropeanMerchantCandidateTiles,
+  saveGauntletAndWorldExtras,
+} from './data/explorationGauntletData';
+import {
+  CUSTOM_ENDGAME_BESTIARY,
+  ColosseumArenaDef,
+  EUROPEAN_COLOSSEUMS,
+  GATES_OF_TARTARUS_COORDS,
+  LocalForgeEndgameSave,
+  PALE_BASTION_COORDS,
+  RUNE_BY_ID,
+  SALVAGE_MATERIALS,
+  SalvageMaterialId,
+  StygianRiftState,
+  TARTARUS_SOUL_REQUIREMENT,
+  buildColosseumRoundEnemyTemplate,
+  computeSalvageYield,
+  computeStrongholdBonuses,
+  computeStrongholdCruciblePending,
+  createDefaultForgeEndgameSave,
+  createStygianRiftEvent,
+  getStrongholdUpgradeCost,
+  inferItemDropBiome,
+  loadForgeEndgameExtras,
+  rollRarityRollPct,
+  saveForgeEndgameExtras,
+  scaleCustomEndgameTemplateForAscension,
+} from './data/forgeEndgameData';
+
+export const DAY_PHASE_MS = 15 * 60 * 1000; // 15 minutes Day
+export const NIGHT_PHASE_MS = 5 * 60 * 1000; // 5 minutes Night
+export const DAY_NIGHT_CYCLE_MS = DAY_PHASE_MS + NIGHT_PHASE_MS; // 20 minutes total (15m Day, 5m Night)
+export const DAY_OR_NIGHT_PHASE_MS = DAY_PHASE_MS;
+
+export interface DayNightCycleInfo {
+  timeOfDay: 'day' | 'night';
+  remainingMs: number;
+  remainingSec: number;
+  phaseProgress: number; // 0..1 within current phase (15m Day or 5m Night)
+}
+
+export function getDayNightCycleInfo(nowMs: number = Date.now()): DayNightCycleInfo {
+  const cyclePosMs = ((nowMs % DAY_NIGHT_CYCLE_MS) + DAY_NIGHT_CYCLE_MS) % DAY_NIGHT_CYCLE_MS;
+  const isNight = cyclePosMs >= DAY_PHASE_MS;
+  const phaseDurationMs = isNight ? NIGHT_PHASE_MS : DAY_PHASE_MS;
+  const phaseElapsedMs = isNight ? cyclePosMs - DAY_PHASE_MS : cyclePosMs;
+  const remainingMs = Math.max(0, phaseDurationMs - phaseElapsedMs);
+  return {
+    timeOfDay: isNight ? 'night' : 'day',
+    remainingMs,
+    remainingSec: Math.ceil(remainingMs / 1000),
+    phaseProgress: Math.min(1, Math.max(0, phaseElapsedMs / phaseDurationMs)),
+  };
+}
+
+export function getTimeOfDay(_totalSteps = 0, nowMs: number = Date.now()): 'day' | 'night' {
+  return getDayNightCycleInfo(nowMs).timeOfDay;
+}
+
+const getBiomeMobPool = (biomeId: BiomeId): (keyof typeof ENEMY_BESTIARY)[] =>
+  Object.values(ENEMY_BESTIARY)
+    .filter((e) => !e.isBoss && e.biome === biomeId)
+    .map((e) => e.id);
+
+const REGION_GRIND_QUOTAS: Record<
+  BiomeId,
+  { count: number; pool: (keyof typeof ENEMY_BESTIARY)[] }
+> = {
+  uk: { count: 160, pool: getBiomeMobPool('uk') },
+  iceland: { count: 0, pool: [] },
+  greenland: { count: 210, pool: getBiomeMobPool('greenland') },
+  scandinavia: { count: 200, pool: getBiomeMobPool('scandinavia') },
+  europe: { count: 240, pool: getBiomeMobPool('europe') },
+  southern_europe: { count: 220, pool: getBiomeMobPool('southern_europe') },
+  ancient_greece: { count: 240, pool: getBiomeMobPool('ancient_greece') },
+  eastern_europe: { count: 260, pool: getBiomeMobPool('eastern_europe') },
+  north_america: { count: 420, pool: getBiomeMobPool('north_america') },
+  south_america: { count: 360, pool: getBiomeMobPool('south_america') },
+  mediterranean: { count: 270, pool: getBiomeMobPool('mediterranean') },
+  africa: { count: 340, pool: getBiomeMobPool('africa') },
+  asia: { count: 440, pool: getBiomeMobPool('asia') },
+  japan: { count: 150, pool: getBiomeMobPool('japan') },
+  australia: { count: 330, pool: getBiomeMobPool('australia') },
+};
+
+const ALL_NON_BOSS_ENEMIES = Object.values(ENEMY_BESTIARY).filter((e) => !e.isBoss);
+
+function randomIntInclusive(min: number, max: number, rng: () => number): number {
+  const lo = Math.ceil(Math.min(min, max));
+  const hi = Math.floor(Math.max(min, max));
+  return lo + Math.floor(rng() * (hi - lo + 1));
+}
+
+export function rollRandomMobForBiome(
+  biomeId: BiomeId,
+  heroTier = 1,
+  timeOfDay: 'day' | 'night' = 'day',
+  rng: () => number = Math.random
+): {
+  enemyId: string;
+  sprite: RoamingEntity['sprite'];
+  name: string;
+  biome: BiomeId;
+  tier: number;
+  level: number;
+} {
+  const cfg = REGION_GRIND_QUOTAS[biomeId];
+  const zoneDef = BIOMES[biomeId];
+  const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
+
+  // Strict biome lock & day/night schedule: night mobs never spawn in day
+  const rawBiomePool = cfg.pool.map((k) => ENEMY_BESTIARY[k]).filter(Boolean);
+  const timeFiltered =
+    timeOfDay === 'day'
+      ? rawBiomePool.filter((e) => e.spawnTime !== 'night')
+      : rawBiomePool;
+  const biomePool = timeFiltered.length > 0 ? timeFiltered : rawBiomePool;
+  const tierCappedPool = biomePool.filter(
+    (e) => e.tier >= zoneDef.minTier && e.tier <= zoneDef.maxTier
+  );
+  const fallbackPool = biomePool.filter((e) => e.tier <= zoneDef.maxTier);
+  const selectedPool =
+    tierCappedPool.length > 0
+      ? tierCappedPool
+      : fallbackPool.length > 0
+      ? fallbackPool
+      : biomePool.length > 0
+      ? biomePool
+      : ALL_NON_BOSS_ENEMIES;
+
+  let activeCapTier: number;
+  let activeFloorTier: number;
+  if (clampedHeroTier >= zoneDef.minTier && clampedHeroTier <= zoneDef.maxTier) {
+    activeCapTier = clampedHeroTier;
+    activeFloorTier = clampedHeroTier;
+  } else if (clampedHeroTier < zoneDef.minTier) {
+    activeFloorTier = zoneDef.minTier;
+    activeCapTier = randomIntInclusive(zoneDef.minTier, zoneDef.maxTier, rng);
+  } else {
+    activeFloorTier = zoneDef.minTier;
+    activeCapTier = zoneDef.maxTier;
+  }
+
+  const alignedCandidates = selectedPool.filter(
+    (e) => e.tier >= activeFloorTier && e.tier <= activeCapTier
+  );
+  const finalPool = alignedCandidates.length > 0 ? alignedCandidates : selectedPool;
+  const tpl = finalPool[Math.floor(rng() * finalPool.length)] ?? selectedPool[0];
+
+  const { minLevel: zoneMinLvl } = getTierLevelBounds(zoneDef.minTier);
+  const { maxLevel: zoneMaxLvl } = getTierLevelBounds(zoneDef.maxTier);
+  const tplBounds = getTierLevelBounds(Math.min(zoneDef.maxTier, Math.max(zoneDef.minTier, tpl.tier)));
+  const bandMin = Math.max(zoneMinLvl, tplBounds.minLevel);
+  const bandMax = Math.min(zoneMaxLvl, tplBounds.maxLevel);
+  const rolledLevel = randomIntInclusive(bandMin, bandMax, rng);
+  const verifiedTier = Math.min(
+    zoneDef.maxTier,
+    Math.max(zoneDef.minTier, getTierForLevel(rolledLevel))
+  );
+
+  return {
+    enemyId: tpl.id,
+    sprite: tpl.id as RoamingEntity['sprite'],
+    name: tpl.name,
+    biome: biomeId,
+    tier: verifiedTier,
+    level: rolledLevel,
+  };
+}
+
+export function collectWalkableBiomeTiles(
+  mapGrid: ReturnType<typeof generateWorldMap>
+): Record<BiomeId, { x: number; y: number }[]> {
+  const reserved = new Set<string>();
+  for (const node of [...WORLD_NODES, ...GREECE_NODES]) {
+    reserved.add(`${node.x},${node.y}`);
+  }
+  for (const port of [...WORLD_PORTS, ...GREECE_PORTS]) {
+    reserved.add(`${port.x},${port.y}`);
+  }
+  for (const b of Object.values(BIOMES)) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        reserved.add(`${b.spawnTile.x + dx},${b.spawnTile.y + dy}`);
+      }
+    }
+  }
+  for (const loc of Object.values(TIER_HORSEMAN_LOCATIONS)) {
+    reserved.add(`${loc.x},${loc.y}`);
+  }
+
+  const pools = {} as Record<BiomeId, { x: number; y: number }[]>;
+  for (const biomeId of Object.keys(REGION_GRIND_QUOTAS) as BiomeId[]) {
+    if (biomeId === 'iceland' || REGION_GRIND_QUOTAS[biomeId].count <= 0) {
+      pools[biomeId] = [];
+      continue;
+    }
+    const start = BIOMES[biomeId].spawnTile;
+    const port = getBiomePort(biomeId);
+    const visited = new Set<string>();
+    const queue: [number, number][] = [];
+    const candidates: { x: number; y: number }[] = [];
+
+    for (const seed of [start, { x: port.x, y: port.y }]) {
+      const seedCell = mapGrid[seed.y]?.[seed.x];
+      const seedKey = `${seed.x},${seed.y}`;
+      if (seedCell && seedCell.walkable && seedCell.biome === biomeId && !visited.has(seedKey)) {
+        visited.add(seedKey);
+        queue.push([seed.x, seed.y]);
+      }
+    }
+
+    const roadFallback: { x: number; y: number }[] = [];
+    while (queue.length > 0) {
+      const [cx, cy] = queue.shift()!;
+      const key = `${cx},${cy}`;
+      if (!reserved.has(key)) {
+        const cell = mapGrid[cy]?.[cx];
+        const inSafeZone =
+          isSafeTownTile(cx, cy, 'world') ||
+          Boolean(getBlockedZoneAt(cx, cy)) ||
+          isCoordInSafeTown(cx, cy, cell?.biome);
+        if (!inSafeZone) {
+          if (cell?.tile === 'road') {
+            roadFallback.push({ x: cx, y: cy });
+          } else {
+            candidates.push({ x: cx, y: cy });
+          }
+        }
+      }
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        const nKey = `${nx},${ny}`;
+        if (visited.has(nKey)) continue;
+        const cell = mapGrid[ny]?.[nx];
+        if (cell && cell.walkable && cell.biome === biomeId) {
+          visited.add(nKey);
+          queue.push([nx, ny]);
+        }
+      }
+    }
+
+    pools[biomeId] = candidates.length >= 20 ? candidates : [...candidates, ...roadFallback];
+  }
+
+  return pools;
+}
+
+function hasNearbySpawn(
+  x: number,
+  y: number,
+  placed: { x: number; y: number }[],
+  minDistSq: number
+): boolean {
+  for (let i = 0; i < placed.length; i++) {
+    const dx = placed[i].x - x;
+    const dy = placed[i].y - y;
+    if (dx * dx + dy * dy < minDistSq) return true;
+  }
+  return false;
+}
+
+function pickRandomFreeTile(
+  candidates: { x: number; y: number }[],
+  occupied: Set<string>,
+  rng: () => number = Math.random
+): { x: number; y: number } | null {
+  if (candidates.length === 0) return null;
+  const occupiedList: { x: number; y: number }[] = [];
+  occupied.forEach((key) => {
+    const [ox, oy] = key.split(',').map(Number);
+    if (!Number.isNaN(ox) && !Number.isNaN(oy)) occupiedList.push({ x: ox, y: oy });
+  });
+  // Prefer natural spacing (at least 2 tiles from other spawns), relaxing to any free cell if dense
+  for (const minDistSq of [5, 2, 1]) {
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const pick = candidates[Math.floor(rng() * candidates.length)];
+      if (!occupied.has(`${pick.x},${pick.y}`) && !hasNearbySpawn(pick.x, pick.y, occupiedList, minDistSq)) {
+        return pick;
+      }
+    }
+  }
+  const available = candidates.filter((c) => !occupied.has(`${c.x},${c.y}`));
+  if (available.length === 0) return null;
+  return available[Math.floor(rng() * available.length)];
+}
+
+function createOrganicMobMeta(
+  mapGrid: ReturnType<typeof generateWorldMap>,
+  x: number,
+  y: number,
+  rng: () => number = Math.random
+): Pick<RoamingEntity, 'jitterX' | 'jitterY' | 'aiStance' | 'bobSpeed' | 'bobPhase' | 'idleDelayMs'> {
+  const angle = rng() * Math.PI * 2;
+  const dist = 0.08 + rng() * 0.30;
+  let jx = Math.cos(angle) * dist * (0.85 + rng() * 0.35);
+  let jy = Math.sin(angle) * dist * (0.85 + rng() * 0.35);
+
+  const isWalkable = (tx: number, ty: number) => Boolean(mapGrid[ty]?.[tx]?.walkable);
+  if (jx > 0.14 && !isWalkable(x + 1, y)) jx *= 0.25;
+  else if (jx < -0.14 && !isWalkable(x - 1, y)) jx *= 0.25;
+  if (jy > 0.14 && !isWalkable(x, y + 1)) jy *= 0.25;
+  else if (jy < -0.14 && !isWalkable(x, y - 1)) jy *= 0.25;
+
+  const stanceRoll = rng();
+  const aiStance: MobAiStance =
+    stanceRoll < 0.24
+      ? 'static'
+      : stanceRoll < 0.54
+      ? 'breathe'
+      : stanceRoll < 0.80
+      ? 'patrol'
+      : 'prowl';
+
+  return {
+    jitterX: Math.round(jx * 1000) / 1000,
+    jitterY: Math.round(jy * 1000) / 1000,
+    aiStance,
+    bobSpeed: Math.round((0.55 + rng() * 0.95) * 100) / 100,
+    bobPhase: Math.round(rng() * Math.PI * 2 * 1000) / 1000,
+    idleDelayMs: Math.round(800 + rng() * 2900),
+  };
+}
+
+function createNocturnalPacksForWorld(
+  mapGrid: ReturnType<typeof generateWorldMap>,
+  walkablePools: Record<BiomeId, { x: number; y: number }[]>,
+  occupied: Set<string>,
+  heroTier = 1,
+  heroLevel?: number,
+  heroPos: { x: number; y: number } | null = null,
+  rng: () => number = Math.random
+): RoamingEntity[] {
+  const extra: RoamingEntity[] = [];
+  const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
+  for (const biomeId of Object.keys(REGION_GRIND_QUOTAS) as BiomeId[]) {
+    if (
+      biomeId === 'ancient_greece' ||
+      biomeId === 'iceland' ||
+      REGION_GRIND_QUOTAS[biomeId].count <= 0
+    ) {
+      continue;
+    }
+    const zoneDef = BIOMES[biomeId];
+    const nightTpls = Object.values(ENEMY_BESTIARY).filter(
+      (e) => !e.isBoss && e.biome === biomeId && e.spawnTime === 'night' && e.tier <= zoneDef.maxTier + 1
+    );
+    const candidates = [...(walkablePools[biomeId] ?? [])];
+    if (nightTpls.length === 0 || candidates.length === 0) continue;
+
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    const targetNightCount = Math.min(18, nightTpls.length, candidates.length);
+    let spawnedForBiome = 0;
+    for (let i = 0; i < candidates.length && spawnedForBiome < targetNightCount; i++) {
+      const pos = candidates[i];
+      const key = `${pos.x},${pos.y}`;
+      if (occupied.has(key)) continue;
+      if (
+        isSafeTownTile(pos.x, pos.y, 'world') ||
+        getBlockedZoneAt(pos.x, pos.y) ||
+        isCoordInSafeTown(pos.x, pos.y, biomeId)
+      ) {
+        continue;
+      }
+      if (heroPos && Math.hypot(pos.x - heroPos.x, pos.y - heroPos.y) < 3) continue;
+      const rolled = rollVerifiedMobAtTile(
+        mapGrid,
+        pos.x,
+        pos.y,
+        heroTier,
+        heroPos,
+        rng,
+        effectiveHeroLevel,
+        'night'
+      );
+      const forcedNightTpl =
+        ENEMY_BESTIARY[rolled.enemyId]?.spawnTime === 'night'
+          ? ENEMY_BESTIARY[rolled.enemyId]
+          : nightTpls[spawnedForBiome % nightTpls.length];
+      occupied.add(key);
+      spawnedForBiome++;
+      extra.push({
+        id: `night-${biomeId}-${spawnedForBiome}`,
+        enemyId: forcedNightTpl.id,
+        sprite: forcedNightTpl.id as RoamingEntity['sprite'],
+        name: forcedNightTpl.name,
+        x: pos.x,
+        y: pos.y,
+        biome: biomeId,
+        terrainTile: rolled.terrainTile,
+        tier: Math.max(zoneDef.minTier, Math.min(zoneDef.maxTier, forcedNightTpl.tier)),
+        level: rolled.level,
+        isBoss: false,
+        defeated: false,
+        spawnTime: 'night',
+        ...createOrganicMobMeta(mapGrid, pos.x, pos.y, rng),
+      });
+    }
+  }
+  return extra;
+}
+
+function createNocturnalPacksForGreece(
+  greeceGrid: ReturnType<typeof generateAncientGreeceMap>,
+  occupied: Set<string>,
+  heroTier = 1,
+  heroLevel?: number,
+  heroPos: { x: number; y: number } | null = null,
+  rng: () => number = Math.random
+): RoamingEntity[] {
+  const extra: RoamingEntity[] = [];
+  const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
+  const nightTpls = Object.values(ENEMY_BESTIARY).filter(
+    (e) => !e.isBoss && e.biome === 'ancient_greece' && e.spawnTime === 'night'
+  );
+  if (nightTpls.length === 0) return extra;
+
+  let tplIdx = 0;
+  for (const island of ANCIENT_GREECE_ISLANDS) {
+    const candidates: { x: number; y: number }[] = [];
+    for (let y = island.y1; y <= island.y2; y++) {
+      for (let x = island.x1; x <= island.x2; x++) {
+        const key = `${x},${y}`;
+        if (occupied.has(key)) continue;
+        const cell = greeceGrid[y]?.[x];
+        if (!cell || !cell.walkable || cell.biome !== 'ancient_greece') continue;
+        if (getGreeceIslandAt(x, y).id !== island.id) continue;
+        candidates.push({ x, y });
+      }
+    }
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    let spawned = 0;
+    for (let i = 0; i < candidates.length && spawned < 3; i++) {
+      const pos = candidates[i];
+      if (heroPos && Math.hypot(pos.x - heroPos.x, pos.y - heroPos.y) < 3) continue;
+      const tpl = nightTpls[tplIdx++ % nightTpls.length];
+      const rolled = rollVerifiedMobAtTile(
+        greeceGrid,
+        pos.x,
+        pos.y,
+        heroTier,
+        heroPos,
+        rng,
+        effectiveHeroLevel,
+        'night'
+      );
+      occupied.add(`${pos.x},${pos.y}`);
+      spawned++;
+      extra.push({
+        id: `night-greece-${island.id}-${spawned}`,
+        enemyId: tpl.id,
+        sprite: tpl.id as RoamingEntity['sprite'],
+        name: tpl.name,
+        x: pos.x,
+        y: pos.y,
+        biome: 'ancient_greece',
+        terrainTile: rolled.terrainTile,
+        tier: Math.max(1, Math.min(10, island.tier)),
+        level: rolled.level,
+        isBoss: false,
+        defeated: false,
+        spawnTime: 'night',
+        ...createOrganicMobMeta(greeceGrid, pos.x, pos.y, rng),
+      });
+    }
+  }
+  return extra;
+}
+
+export function syncEntitiesForTimeOfDay(
+  currentEntities: RoamingEntity[],
+  mapId: ActiveWorldMapId,
+  mapGrid: MapTileCell[][],
+  walkablePools: Record<BiomeId, { x: number; y: number }[]>,
+  heroTier: number,
+  heroLevel: number,
+  heroPos: { x: number; y: number },
+  timeOfDay: 'day' | 'night',
+  defeatedBossIds: string[],
+  isAscended = false
+): RoamingEntity[] {
+  if (timeOfDay === 'day') {
+    const dayFiltered: RoamingEntity[] = [];
+    for (const e of currentEntities) {
+      if (e.isRaid || e.isDungeonEncounter) {
+        dayFiltered.push(e);
+        continue;
+      }
+      if (e.isBloodMoonBossSpawn) {
+        continue;
+      }
+      const tpl = ENEMY_BESTIARY[e.enemyId];
+      const isNocturnal = tpl?.spawnTime === 'night' || e.spawnTime === 'night' || e.id.startsWith('night-');
+      if (e.isBoss || e.isWorldEvent) {
+        if (isNocturnal) {
+          // Despawn nocturnal bosses and night world events during Day time
+          continue;
+        }
+        dayFiltered.push(e);
+        continue;
+      }
+      if (e.id.startsWith('night-')) {
+        // Despawn dedicated nocturnal prowler packs at Day time
+        continue;
+      }
+      if (isNocturnal) {
+        // Reroll ambient mob slot to a valid daytime enemy
+        const rerolled = rollVerifiedMobAtTile(
+          mapGrid,
+          e.x,
+          e.y,
+          heroTier,
+          heroPos,
+          Math.random,
+          heroLevel,
+          'day'
+        );
+        dayFiltered.push({
+          ...e,
+          enemyId: rerolled.enemyId,
+          sprite: rerolled.sprite,
+          name: rerolled.name,
+          biome: rerolled.biome,
+          terrainTile: rerolled.terrainTile,
+          tier: rerolled.tier,
+          level: rerolled.level,
+          spawnTime: rerolled.spawnTime,
+        });
+        continue;
+      }
+      dayFiltered.push(e);
+    }
+    return dayFiltered;
+  }
+
+  // timeOfDay === 'night': ensure nocturnal node bosses + dedicated night packs are spawned
+  const nextEntities = [...currentEntities];
+  const existingIds = new Set(nextEntities.map((e) => e.id));
+  const existingBossIds = new Set(nextEntities.filter((e) => e.isBoss && !e.isRaid).map((e) => e.enemyId));
+  const occupied = new Set<string>([`${heroPos.x},${heroPos.y}`]);
+  for (const e of nextEntities) {
+    if (!e.defeated || e.isBoss) occupied.add(`${e.x},${e.y}`);
+  }
+
+  const nodes = mapId === 'ancient_greece' ? GREECE_NODES : WORLD_NODES;
+  for (const node of nodes) {
+    occupied.add(`${node.x},${node.y}`);
+    if (node.kind === 'boss' && node.enemyId) {
+      const tpl = ENEMY_BESTIARY[node.enemyId];
+      if (tpl && tpl.spawnTime === 'night' && !existingIds.has(node.id) && !existingBossIds.has(tpl.id)) {
+        nextEntities.push(
+          auditEntityAtCoordinate(
+            {
+              id: node.id,
+              enemyId: tpl.id,
+              sprite: tpl.id as RoamingEntity['sprite'],
+              name: tpl.name,
+              x: node.x,
+              y: node.y,
+              biome: mapId === 'ancient_greece' ? 'ancient_greece' : tpl.biome,
+              tier: tpl.tier,
+              level: tpl.level,
+              isBoss: true,
+              defeated: defeatedBossIds.includes(tpl.id),
+              spawnTime: 'night',
+              aiStance: 'breathe',
+              bobSpeed: 0.75,
+              bobPhase: Math.random() * Math.PI * 2,
+              idleDelayMs: 1400 + Math.round(Math.random() * 1400),
+            },
+            mapGrid,
+            heroTier,
+            heroPos,
+            heroLevel,
+            'night',
+            { isAscended }
+          )
+        );
+        existingIds.add(node.id);
+        existingBossIds.add(tpl.id);
+      }
+    }
+  }
+
+  const hasNightPacks = nextEntities.some((e) => e.id.startsWith('night-'));
+  if (!hasNightPacks) {
+    const packs =
+      mapId === 'ancient_greece'
+        ? createNocturnalPacksForGreece(greeceMapGridRefCache ?? mapGrid, occupied, heroTier, heroLevel, heroPos)
+        : createNocturnalPacksForWorld(mapGrid, walkablePools, occupied, heroTier, heroLevel, heroPos);
+    nextEntities.push(...packs);
+  }
+
+  return nextEntities;
+}
+
+let greeceMapGridRefCache: ReturnType<typeof generateAncientGreeceMap> | null = null;
+
+export function createInitialEntities(
+  mapGrid: ReturnType<typeof generateWorldMap>,
+  heroTier = 1,
+  rng: () => number = Math.random,
+  heroLevel?: number,
+  timeOfDay: 'day' | 'night' = getTimeOfDay(),
+  isAscended = false
+): RoamingEntity[] {
+  const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
+  const entities: RoamingEntity[] = [];
+  const occupied = new Set<string>();
+
+  for (const loc of Object.values(TIER_HORSEMAN_LOCATIONS)) {
+    occupied.add(`${loc.x},${loc.y}`);
+  }
+  for (const node of WORLD_NODES) {
+    occupied.add(`${node.x},${node.y}`);
+    if (node.kind === 'boss' && node.enemyId) {
+      const tpl =
+        ENEMY_BESTIARY[node.enemyId] ??
+        (isImmortalEnemyId(node.enemyId)
+          ? buildImmortalEnemyTemplate(node.enemyId, isAscended)
+          : undefined);
+      if (tpl) {
+        if (tpl.spawnTime === 'night' && timeOfDay === 'day') {
+          continue;
+        }
+        entities.push(
+          auditEntityAtCoordinate(
+            {
+              id: node.id,
+              enemyId: tpl.id,
+              sprite: tpl.id as RoamingEntity['sprite'],
+              name: tpl.name,
+              x: node.x,
+              y: node.y,
+              biome: tpl.biome,
+              tier: tpl.tier,
+              level: tpl.level,
+              isBoss: true,
+              defeated: false,
+              spawnTime: tpl.spawnTime ?? 'any',
+              aiStance: 'breathe',
+              bobSpeed: 0.75,
+              bobPhase: rng() * Math.PI * 2,
+              idleDelayMs: 1400 + Math.round(rng() * 1400),
+            },
+            mapGrid,
+            heroTier,
+            null,
+            effectiveHeroLevel,
+            timeOfDay,
+            { isAscended }
+          )
+        );
+      }
+    }
+  }
+
+  // Spawn The Hippocampus on a verified Mediterranean coastal/maritime reef tile
+  const medHippocampus = rollCoastalHippocampusSpawn(mapGrid, heroTier, rng, {
+    targetBiome: 'mediterranean',
+    occupied,
+    isAscended,
+  });
+  if (medHippocampus) {
+    occupied.add(`${medHippocampus.x},${medHippocampus.y}`);
+    entities.push(medHippocampus);
+  }
+
+  const walkablePools = collectWalkableBiomeTiles(mapGrid);
+
+  for (const [biomeId, cfg] of Object.entries(REGION_GRIND_QUOTAS) as [
+    BiomeId,
+    { count: number; pool: (keyof typeof ENEMY_BESTIARY)[] }
+  ][]) {
+    if (biomeId === 'iceland' || cfg.count <= 0) continue;
+    const candidates = [...(walkablePools[biomeId] ?? [])];
+    if (candidates.length === 0) continue;
+
+    // Organic Fisher-Yates shuffle
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+
+    const targetCount = Math.min(cfg.count, candidates.length);
+    const picked: { x: number; y: number }[] = [];
+
+    // Pass 1: Dense organic scouting clusters (natural packs of 2-4 nearby mobs)
+    const clusterQuota = Math.floor(targetCount * 0.52);
+    let seedCursor = 0;
+    while (picked.length < clusterQuota && seedCursor < candidates.length) {
+      const seed = candidates[seedCursor++];
+      const seedKey = `${seed.x},${seed.y}`;
+      if (occupied.has(seedKey) || hasNearbySpawn(seed.x, seed.y, picked, 3)) continue;
+
+      occupied.add(seedKey);
+      picked.push(seed);
+      const packSize = 1 + (rng() < 0.55 ? 1 : 2);
+      const nearby = candidates.filter((c) => {
+        if (occupied.has(`${c.x},${c.y}`)) return false;
+        const d2 = (c.x - seed.x) * (c.x - seed.x) + (c.y - seed.y) * (c.y - seed.y);
+        return d2 >= 1 && d2 <= 9;
+      });
+      for (let k = 0; k < packSize && nearby.length > 0 && picked.length < clusterQuota; k++) {
+        const idx = Math.floor(rng() * nearby.length);
+        const mate = nearby.splice(idx, 1)[0];
+        occupied.add(`${mate.x},${mate.y}`);
+        picked.push(mate);
+      }
+    }
+
+    // Pass 2: Jittered multi-radius dispersal for remaining lone prowlers
+    for (const minDistSq of [4, 2, 1]) {
+      for (let i = 0; i < candidates.length && picked.length < targetCount; i++) {
+        const c = candidates[i];
+        const key = `${c.x},${c.y}`;
+        if (occupied.has(key)) continue;
+        if (minDistSq > 1 && rng() < 0.2) continue;
+        if (!hasNearbySpawn(c.x, c.y, picked, minDistSq)) {
+          occupied.add(key);
+          picked.push(c);
+        }
+      }
+    }
+
+    picked.forEach((pos, idx) => {
+      const rolled = rollVerifiedMobAtTile(
+        mapGrid,
+        pos.x,
+        pos.y,
+        heroTier,
+        null,
+        rng,
+        effectiveHeroLevel,
+        timeOfDay
+      );
+      const organicMeta = createOrganicMobMeta(mapGrid, pos.x, pos.y, rng);
+      entities.push({
+        id: `mob-${biomeId}-${idx + 1}`,
+        enemyId: rolled.enemyId,
+        sprite: rolled.sprite,
+        name: rolled.name,
+        x: pos.x,
+        y: pos.y,
+        biome: rolled.biome,
+        terrainTile: rolled.terrainTile,
+        tier: rolled.tier,
+        level: rolled.level,
+        isBoss: false,
+        defeated: false,
+        spawnTime: rolled.spawnTime,
+        ...organicMeta,
+      });
+    });
+  }
+
+  if (timeOfDay === 'night') {
+    entities.push(
+      ...createNocturnalPacksForWorld(
+        mapGrid,
+        walkablePools,
+        occupied,
+        heroTier,
+        effectiveHeroLevel,
+        null,
+        rng
+      )
+    );
+  }
+
+  return entities;
+}
+
+export function createInitialGreeceEntities(
+  greeceGrid: ReturnType<typeof generateAncientGreeceMap>,
+  heroTier = 1,
+  rng: () => number = Math.random,
+  heroLevel?: number,
+  timeOfDay: 'day' | 'night' = getTimeOfDay(),
+  isAscended = false
+): RoamingEntity[] {
+  greeceMapGridRefCache = greeceGrid;
+  const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
+  const entities: RoamingEntity[] = [];
+  const occupied = new Set<string>();
+
+  for (const port of GREECE_PORTS) {
+    occupied.add(`${port.x},${port.y}`);
+  }
+  for (const node of GREECE_NODES) {
+    occupied.add(`${node.x},${node.y}`);
+    if (node.kind === 'boss' && node.enemyId) {
+      const tpl =
+        ENEMY_BESTIARY[node.enemyId] ??
+        (isImmortalEnemyId(node.enemyId)
+          ? buildImmortalEnemyTemplate(node.enemyId, isAscended)
+          : undefined);
+      if (tpl) {
+        if (tpl.spawnTime === 'night' && timeOfDay === 'day') {
+          continue;
+        }
+        entities.push(
+          auditEntityAtCoordinate(
+            {
+              id: node.id,
+              enemyId: tpl.id,
+              sprite: tpl.id as RoamingEntity['sprite'],
+              name: tpl.name,
+              x: node.x,
+              y: node.y,
+              biome: 'ancient_greece',
+              tier: tpl.tier,
+              level: tpl.level,
+              isBoss: true,
+              defeated: false,
+              spawnTime: tpl.spawnTime ?? 'any',
+              aiStance: 'breathe',
+              bobSpeed: 0.75,
+              bobPhase: rng() * Math.PI * 2,
+              idleDelayMs: 1400 + Math.round(rng() * 1400),
+            },
+            greeceGrid,
+            heroTier,
+            null,
+            effectiveHeroLevel,
+            timeOfDay,
+            { isAscended }
+          )
+        );
+      }
+    }
+  }
+
+  for (const island of ANCIENT_GREECE_ISLANDS) {
+    const candidates: { x: number; y: number }[] = [];
+    const roadFallback: { x: number; y: number }[] = [];
+    for (let y = island.y1; y <= island.y2; y++) {
+      for (let x = island.x1; x <= island.x2; x++) {
+        const key = `${x},${y}`;
+        if (occupied.has(key)) continue;
+        const cell = greeceGrid[y]?.[x];
+        if (!cell || !cell.walkable || cell.biome !== 'ancient_greece') continue;
+        if (getGreeceIslandAt(x, y).id !== island.id) continue;
+        if (cell.tile === 'road') {
+          roadFallback.push({ x, y });
+        } else {
+          candidates.push({ x, y });
+        }
+      }
+    }
+    const pool = candidates.length >= 20 ? candidates : [...candidates, ...roadFallback];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const picked: { x: number; y: number }[] = [];
+    const quota = Math.min(24, pool.length);
+    for (const minDistSq of [5, 2, 1]) {
+      for (let i = 0; i < pool.length && picked.length < quota; i++) {
+        const c = pool[i];
+        const key = `${c.x},${c.y}`;
+        if (occupied.has(key)) continue;
+        if (!hasNearbySpawn(c.x, c.y, picked, minDistSq)) {
+          occupied.add(key);
+          picked.push(c);
+        }
+      }
+    }
+    picked.forEach((pos, idx) => {
+      const rolled = rollVerifiedMobAtTile(
+        greeceGrid,
+        pos.x,
+        pos.y,
+        heroTier,
+        null,
+        rng,
+        effectiveHeroLevel,
+        timeOfDay
+      );
+      const organicMeta = createOrganicMobMeta(greeceGrid, pos.x, pos.y, rng);
+      entities.push({
+        id: `mob-${island.id}-${idx + 1}`,
+        enemyId: rolled.enemyId,
+        sprite: rolled.sprite,
+        name: rolled.name,
+        x: pos.x,
+        y: pos.y,
+        biome: 'ancient_greece',
+        terrainTile: rolled.terrainTile,
+        tier: rolled.tier,
+        level: rolled.level,
+        isBoss: false,
+        defeated: false,
+        spawnTime: rolled.spawnTime,
+        ...organicMeta,
+      });
+    });
+  }
+
+  if (timeOfDay === 'night') {
+    entities.push(
+      ...createNocturnalPacksForGreece(
+        greeceGrid,
+        occupied,
+        heroTier,
+        effectiveHeroLevel,
+        null,
+        rng
+      )
+    );
+  }
+
+  return entities;
+}
+
+function createEmptyFog(width = MAP_WIDTH, height = MAP_HEIGHT): number[][] {
+  return createEmptyFogGrid(width, height);
+}
+
+function revealFogAtPos(
+  grid: number[][],
+  px: number,
+  py: number,
+  radius = 8
+): number[][] {
+  const ceilR = Math.ceil(radius + 0.35);
+  const r2 = (radius + 0.35) * (radius + 0.35);
+  return grid.map((row, y) => {
+    const dy = y - py;
+    const inBand = Math.abs(dy) <= ceilR;
+    const has2 = row.indexOf(2) !== -1;
+    if (!inBand && !has2) return row;
+    let changed = false;
+    const nextRow = row.map((cell, x) => {
+      const dx = x - px;
+      const nextVal = inBand && dx * dx + dy * dy <= r2 ? 2 : cell > 0 ? 1 : 0;
+      if (nextVal !== cell) changed = true;
+      return nextVal;
+    });
+    return changed ? nextRow : row;
+  });
+}
+
+function createInitialBounties(): BountyQuest[] {
+  return [
+    {
+      id: 'bounty_uk_1',
+      title: 'Albion Woad Extermination',
+      biome: 'uk',
+      targetCount: 3,
+      currentCount: 0,
+      rewardSouls: 120,
+      completed: false,
+    },
+    {
+      id: 'bounty_scand_1',
+      title: 'Norse Raiding Party Quota',
+      biome: 'scandinavia',
+      targetCount: 4,
+      currentCount: 0,
+      rewardSouls: 250,
+      completed: false,
+    },
+    {
+      id: 'bounty_med_1',
+      title: 'Mediterranean Incursion Quota',
+      biome: 'mediterranean',
+      targetCount: 3,
+      currentCount: 0,
+      rewardSouls: 350,
+      completed: false,
+    },
+    {
+      id: 'bounty_americas_1',
+      title: 'Jaguar Stalker Purge',
+      biome: 'north_america',
+      targetCount: 3,
+      currentCount: 0,
+      rewardSouls: 400,
+      completed: false,
+    },
+  ];
+}
+
+const BASE_UNLOCKED_SUBCLASSES = [
+  'warrior_1',
+  'mage_1',
+  'rogue_1',
+  'warden_1',
+  'shadowmancer_1',
+  'monk_1',
+  'sword_dancer_1',
+  'blood_mage_7',
+];
+
+function computeActiveHeroTier(level: number, archetype: ArchetypeId, unlockedSubClasses: string[]): number {
+  const levelTier = Math.min(10, Math.floor(level / 25) + 1);
+  let archMaxTier = 1;
+  for (const id of unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES) {
+    if (id.startsWith(`${archetype}_`)) {
+      const parts = id.split('_');
+      const t = parseInt(parts[parts.length - 1] ?? '0', 10);
+      if (!isNaN(t) && t > archMaxTier) {
+        archMaxTier = t;
+      }
+    }
+  }
+  return Math.max(levelTier, archMaxTier);
+}
+
+const DEFAULT_ARCHETYPE_HERO_NAMES: Record<ArchetypeId, string> = {
+  warrior: 'Aethric Warden',
+  mage: 'Khemite Magus',
+  rogue: 'Ashur Shadowrunner',
+  warden: 'Sylvan Spiritkeeper',
+  blood_mage: 'Vladislav Hemomancer',
+
+  exorcist: 'Occult Banisher',
+  shadowmancer: 'Nyx Veilbinder',
+  monk: 'Sifu Kai',
+  sword_dancer: 'Amina Al-Shehai',
+};
+
+const DEFAULT_STARTER_SKILL_BY_ARCHETYPE: Record<ArchetypeId, string> = {
+  warrior: 'warrior_bone_crusher_slam',
+  mage: 'omnimancer_cinder_lance',
+  rogue: 'rogue_decoy_feint',
+  warden: 'warden_spirit_hound_lunge',
+  blood_mage: 'bm_nosferatu_fang',
+
+  exorcist: 'exorcist_hexed_chalk_sigil',
+  shadowmancer: 'shadowmancer_rift_edge_slash',
+  monk: 'monk_tiger_storm_stance',
+  sword_dancer: 'sd_conjure_twin_blades',
+};
+
+const getLineageDefaultSkillKit = (archetype: ArchetypeId): string[] => {
+  const ids = SKILL_CATALOG.filter((s) => s.archetype === archetype).map((s) => s.id);
+  return ids.length > 0 ? ids.slice(0, 9) : [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[archetype]];
+};
+
+const MONK_STARTER_SKILL_KIT = getLineageDefaultSkillKit('monk');
+
+const SWORD_DANCER_STARTER_SKILL_KIT = getLineageDefaultSkillKit('sword_dancer');
+
+const DEFAULT_ECHOES_BY_ARCHETYPE: Record<ArchetypeId, string[]> = {
+  warrior: ['echo_colossus_bastion', 'echo_solar_zenith'],
+  mage: ['echo_solar_zenith', 'echo_rogue_windrunner'],
+  rogue: ['echo_rogue_windrunner', 'echo_solar_zenith'],
+  warden: ['echo_worldroot_pack', 'echo_solar_zenith'],
+  blood_mage: ['echo_revenant_7_sanguimancer', 'echo_solar_zenith'],
+
+  exorcist: ['echo_revenant_7_sanguimancer', 'echo_solar_zenith'],
+  shadowmancer: ['echo_shadowmancer_1_acolyte', 'echo_rogue_windrunner'],
+  monk: ['echo_monk_1_initiate', 'echo_solar_zenith'],
+  sword_dancer: ['echo_sword_dancer_1_initiate', 'echo_solar_zenith'],
+};
+
+function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: string): HeroBuildState {
+  const starter = createStarterInventory();
+  const baseEquipped: Partial<Record<EquipmentSlot, string>> = {};
+  for (const [slotKey, instId] of Object.entries(starter.equippedSlots) as [
+    EquipmentSlot,
+    string | undefined
+  ][]) {
+    if (!instId) continue;
+    const inst = starter.lootInventory.find((i) => i.instanceId === instId);
+    const tpl = inst ? getLootTemplate(inst.templateId) : undefined;
+    if (
+      tpl &&
+      isItemUsableByClass(tpl, archetype) &&
+      ((slotKey !== 'Weapon' && slotKey !== 'Off-Hand') ||
+        hasNativeClassAffinity(tpl, archetype))
+    ) {
+      baseEquipped[slotKey] = instId;
+    }
+  }
+  if (!baseEquipped.Weapon) {
+    const preferredRogueBow =
+      archetype === 'rogue'
+        ? starter.lootInventory.find((i) => {
+            const tpl = getLootTemplate(i.templateId);
+            return (
+              tpl &&
+              tpl.slot === 'Weapon' &&
+              isBowWeapon(tpl) &&
+              isItemUsableByClass(tpl, archetype)
+            );
+          })
+        : undefined;
+    const preferredMonkStaff =
+      archetype === 'monk'
+        ? starter.lootInventory.find((i) => {
+            const tpl = getLootTemplate(i.templateId);
+            return (
+              tpl &&
+              tpl.slot === 'Weapon' &&
+              isQuarterstaffWeapon(tpl) &&
+              isItemUsableByClass(tpl, archetype)
+            );
+          })
+        : undefined;
+    const nativeClassWeapon = starter.lootInventory.find((i) => {
+      const tpl = getLootTemplate(i.templateId);
+      return (
+        tpl &&
+        tpl.slot === 'Weapon' &&
+        hasNativeClassAffinity(tpl, archetype) &&
+        isItemUsableByClass(tpl, archetype)
+      );
+    });
+    const classWeapon =
+      preferredRogueBow ??
+      preferredMonkStaff ??
+      nativeClassWeapon ??
+      starter.lootInventory.find((i) => {
+        const tpl = getLootTemplate(i.templateId);
+        return tpl && tpl.slot === 'Weapon' && isItemUsableByClass(tpl, archetype);
+      });
+    if (classWeapon) {
+      baseEquipped.Weapon = classWeapon.instanceId;
+    }
+  }
+  if (archetype === 'rogue' && !baseEquipped['Off-Hand']) {
+    const starterQuiver = starter.lootInventory.find((i) => {
+      const tpl = getLootTemplate(i.templateId);
+      return tpl && tpl.slot === 'Off-Hand' && isQuiverOffHand(tpl) && isItemUsableByClass(tpl, archetype);
+    });
+    if (starterQuiver) {
+      baseEquipped['Off-Hand'] = starterQuiver.instanceId;
+    }
+  }
+  if (baseEquipped.Weapon) {
+    const wInst = starter.lootInventory.find((i) => i.instanceId === baseEquipped.Weapon);
+    const wTpl = wInst ? getLootTemplate(wInst.templateId) : undefined;
+    if (isTwoHandedWeapon(wTpl) || baseEquipped['Off-Hand'] === baseEquipped.Weapon) {
+      delete baseEquipped['Off-Hand'];
+    }
+  }
+
+  const initialActiveSkills = getLineageDefaultSkillKit(archetype);
+  const draft: HeroBuildState = {
+    name: customName?.trim() || DEFAULT_ARCHETYPE_HERO_NAMES[archetype],
+    archetype,
+    equippedSpriteSkin: 'class_default',
+    equippedCrownAccessory: 'none',
+    monkMasteryBranch: 'tempest_striker',
+    swordDancerMasteryBranch: 'first_rank_ansei',
+    ascensionId: null,
+    classAscensions: {},
+    druidForm: null,
+    tier: 1,
+    level: 1,
+    xp: 0,
+    gold: 180,
+    souls: 150,
+    eventCurrency: 0,
+    autoEquip: false,
+    salvageBelowRarity: null,
+    unlockedSubClasses: [...BASE_UNLOCKED_SUBCLASSES],
+    buildGuide: createInitialBuildGuideState(archetype),
+    bounties: createInitialBounties(),
+    hp: 295,
+    maxHp: 295,
+    potions: 3,
+    manaPotions: 2,
+    manaPotionsDrunk: 0,
+    energyPotions: 0,
+    cleansingPotions: 2,
+    torches: 2,
+    viewDistancePotions: 1,
+    bossRunes: 1,
+    raidRunes: 1,
+    torchBuffRemainingSec: 0,
+    viewDistanceBuffRemainingSec: 0,
+    openedChestIds: [],
+    overworldAfflictions: [],
+    raidConsumables: {},
+    raidIntensity: 'standard',
+    activeRaids: {},
+    equippedSlots: baseEquipped,
+    lootInventory: starter.lootInventory,
+    unlockedSpecialisationIds: [],
+    equippedSpecialisationId: null,
+    ownedPetIds: [],
+    equippedPetId: null,
+    petCustomNames: {},
+    petTameLogs: [],
+    inheritedSkillIds: [...(DEFAULT_ECHOES_BY_ARCHETYPE[archetype] ?? DEFAULT_STARTER_ECHO_IDS)],
+    equippedActiveSkillIds: initialActiveSkills,
+    skillRanks: {},
+    purchasedSkillIds: [],
+    classSkillLoadouts: {
+      warrior: getLineageDefaultSkillKit('warrior'),
+      mage: getLineageDefaultSkillKit('mage'),
+      rogue: getLineageDefaultSkillKit('rogue'),
+      warden: getLineageDefaultSkillKit('warden'),
+      blood_mage: getLineageDefaultSkillKit('blood_mage'),
+
+      exorcist: getLineageDefaultSkillKit('exorcist'),
+      shadowmancer: getLineageDefaultSkillKit('shadowmancer'),
+      monk: getLineageDefaultSkillKit('monk'),
+      sword_dancer: getLineageDefaultSkillKit('sword_dancer'),
+    },
+    classEquipmentLoadouts: {
+      warrior: archetype === 'warrior' ? baseEquipped : {},
+      mage: archetype === 'mage' ? baseEquipped : {},
+      rogue: archetype === 'rogue' ? baseEquipped : {},
+      warden: archetype === 'warden' ? baseEquipped : {},
+      blood_mage: archetype === 'blood_mage' ? baseEquipped : {},
+      exorcist: archetype === 'exorcist' ? baseEquipped : {},
+      shadowmancer: archetype === 'shadowmancer' ? baseEquipped : {},
+      monk: archetype === 'monk' ? baseEquipped : {},
+      sword_dancer: archetype === 'sword_dancer' ? baseEquipped : {},
+    },
+    ownedSupportRunes: [],
+    skillSupportSockets: {},
+    classSkillSupportLoadouts: {},
+    zodiacAstralLoom: createDefaultZodiacAstralLoomState(archetype),
+    vanHelsingQuest: {
+      accepted: false,
+      vampiresSlain: 0,
+      completed: false,
+    },
+    zoneQuests: {},
+    defeatedBossIds: [],
+    dungeonClears: {},
+    activatedObeliskIds: [],
+    unlockedShrineIds: [],
+    lastUnlockedShrineId: undefined,
+    fountainCooldowns: {},
+    unlockedAchievementIds: [],
+    playtimeSeconds: 0,
+    duelistDecks: createInitialDuelistDecks(),
+    activeDuelistDeckId: 'preset_1',
+    duelistWins: {},
+    unlockedDuelistCosmetics: [],
+    temporaryDuelistBuffs: [],
+    activeShrineBuffs: {},
+    discoveredLoreObeliskIds: [],
+    unlockedMerchantSkins: [],
+    gauntletHighestFloor: 0,
+    gauntletActiveRun: null,
+    dungeonCarryover: null,
+    grind: {
+      totalSteps: 0,
+      enemiesSlain: 0,
+      synergiesDetonated: 0,
+      ancestralEchoesTriggered: 0,
+      damageDealtTotal: 0,
+      shrinesVisited: 0,
+      apepSlainCount: 0,
+      talosSlainCount: 0,
+      goldEarnedTotal: 0,
+      mapExploredPct: 0,
+    },
+  };
+  const totals = computeHeroTotalStats(draft);
+  return {
+    ...draft,
+    hp: totals.maxHp,
+    maxHp: totals.maxHp,
+    resource: totals.maxResource,
+  };
+}
+
+function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildState {
+  if (!parsed) return createInitialHero();
+  try {
+    const rawArchStr = String(parsed.archetype ?? 'warrior');
+    const hadRevenantBloodUnlock =
+      Boolean(parsed.vanHelsingQuest?.completed) ||
+      (Array.isArray(parsed.unlockedSubClasses) &&
+        parsed.unlockedSubClasses.includes('blood_mage_7')) ||
+      (Array.isArray(parsed.equippedActiveSkillIds) &&
+        parsed.equippedActiveSkillIds.some(
+          (id) => SKILL_CATALOG.find((s) => s.id === id)?.archetype === 'blood_mage'
+        ));
+    const parsedArch: ArchetypeId = (() => {
+      const lowered = rawArchStr.trim().toLowerCase();
+      if (lowered === 'revenant') {
+        return hadRevenantBloodUnlock ? 'blood_mage' : 'mage';
+      }
+      return normalizeArchetypeId(rawArchStr, 'warrior');
+    })();
+    const base = createInitialHero(parsedArch, parsed.name);
+    const rawSlots = parsed.equippedSlots ?? base.equippedSlots;
+    const sanitizedSlots: Partial<Record<EquipmentSlot, string>> = {};
+    const rawInv =
+      Array.isArray(parsed.lootInventory) && parsed.lootInventory.length > 0
+        ? parsed.lootInventory.map((item) => {
+            if (!item) return item;
+            if (item.rarity && !(item.rarity in RARITY_CONFIG)) {
+              const { rarity: _invalidRarity, ...rest } = item;
+              return rest;
+            }
+            const remappedTemplateId =
+              LEGACY_MYTHIC_TEMPLATE_ALIASES[item.templateId] ?? item.templateId;
+            const nextItem =
+              remappedTemplateId !== item.templateId
+                ? { ...item, templateId: remappedTemplateId }
+                : item;
+            if (nextItem.rarity === 'Mythic') {
+              const baseTpl = getLootTemplate(nextItem.templateId);
+              if (baseTpl && baseTpl.rarity !== 'Mythic') {
+                return { ...nextItem, rarity: 'Ornate' as const, rarityRollPct: 200 };
+              }
+              return { ...nextItem, rarityRollPct: 800 };
+            }
+            return nextItem;
+          })
+        : [...base.lootInventory];
+    // Backfill newly introduced starter items (Helmet, Legs, Feet, Warden Totem) for existing saves
+    for (const starterInst of base.lootInventory) {
+      if (!rawInv.some((item) => item.templateId === starterInst.templateId)) {
+        rawInv.push(starterInst);
+      }
+    }
+    const parsedTierEst = Math.max(1, Math.floor(Number(parsed.tier) || 1));
+    const inv = rawInv.map((item) => {
+      if (!item) return item;
+      const tpl = resolveLootInstanceTemplate(item);
+      if (!tpl) return item;
+      if (tpl.isUltraMythic) {
+        return item.affixes && item.affixes.length > 0 ? { ...item, affixes: [] } : item;
+      }
+      if (!Array.isArray(item.affixes) || item.affixes.length === 0) {
+        return {
+          ...item,
+          affixes: resolveItemAffixes(item, tpl, parsedTierEst),
+        };
+      }
+      return item;
+    });
+    const arch = parsedArch;
+    const sanitizedClassAscensions: Partial<Record<ArchetypeId, ClassAscensionId>> = {};
+    if (parsed.classAscensions && typeof parsed.classAscensions === 'object') {
+      for (const [archKey, ascVal] of Object.entries(parsed.classAscensions) as [ArchetypeId, ClassAscensionId | undefined][]) {
+        if (!ascVal) continue;
+        const def = getAscensionDef(ascVal);
+        if (def && def.archetype === archKey) {
+          sanitizedClassAscensions[archKey] = ascVal;
+        }
+      }
+    }
+    const rawParsedAscDef = getAscensionDef(parsed.ascensionId);
+    const sanitizedAscensionId: ClassAscensionId | null =
+      sanitizedClassAscensions[arch] ??
+      (rawParsedAscDef && rawParsedAscDef.archetype === arch ? rawParsedAscDef.id : null);
+    if (sanitizedAscensionId) {
+      sanitizedClassAscensions[arch] = sanitizedAscensionId;
+    }
+    // Beast morphs apply strictly inside combat; keep out-of-combat state unmorphed
+    const sanitizedDruidForm: DruidFormId | null = null;
+
+    for (const [slotKey, instId] of Object.entries(rawSlots) as [EquipmentSlot, string | undefined][]) {
+      if (!instId) continue;
+      const inst = inv.find((i) => i.instanceId === instId);
+      const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
+      if (
+        tpl &&
+        canEquipTemplateInSlot(tpl, slotKey, sanitizedAscensionId) &&
+        isItemUsableByClass(tpl, arch, sanitizedAscensionId)
+      ) {
+        sanitizedSlots[slotKey] = instId;
+      }
+    }
+    if (sanitizedSlots.Weapon) {
+      const wInst = inv.find((i) => i.instanceId === sanitizedSlots.Weapon);
+      const wTpl = wInst ? resolveLootInstanceTemplate(wInst) : undefined;
+      const offInst = sanitizedSlots['Off-Hand']
+        ? inv.find((i) => i.instanceId === sanitizedSlots['Off-Hand'])
+        : undefined;
+      const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
+      const isBerserker = sanitizedAscensionId === 'warrior_berserker';
+      if (
+        (!isBerserker && isTwoHandedWeapon(wTpl)) ||
+        sanitizedSlots['Off-Hand'] === sanitizedSlots.Weapon ||
+        (offTpl && !canPairOffHandWithWeapon(wTpl, offTpl, sanitizedAscensionId))
+      ) {
+        delete sanitizedSlots['Off-Hand'];
+      }
+    }
+    // Auto-equip newly added Helmet/Legs/Feet starter gear if those slots were absent in an older save
+    for (const newSlot of ['Helmet', 'Legs', 'Feet'] as EquipmentSlot[]) {
+      if (!sanitizedSlots[newSlot] && !(rawSlots && newSlot in rawSlots)) {
+        const fallbackInst = inv.find((i) => {
+          const t = resolveLootInstanceTemplate(i);
+          return t && t.slot === newSlot && isItemUsableByClass(t, arch, sanitizedAscensionId);
+        });
+        if (fallbackInst) {
+          sanitizedSlots[newSlot] = fallbackInst.instanceId;
+        }
+      }
+    }
+
+    const normalizedParsedSubClasses = (parsed.unlockedSubClasses ?? [])
+      .map((id) => {
+        if (id === 'monk_t9_boghisattav' || id === 'monk_9_boghisattav') {
+          return 'monk_9';
+        }
+        if (id === 'warden_t9_chrimeria_binder' || id === 'warden_9_chrimeria') {
+          return 'warden_9';
+        }
+        if (id === 'blood_mage_10_nosferatu') {
+          return 'blood_mage_10';
+        }
+        if (id === 'mage_10_prime_omnimancer' || id === 'omnimancer_10') {
+          return 'mage_10';
+        }
+        if (id.startsWith('omnimancer_')) {
+          return `mage_${id.slice('omnimancer_'.length)}`;
+        }
+        return id;
+      })
+      .filter((id) => !id.startsWith('revenant_'));
+    const rawMergedSubClasses = Array.from(
+      new Set([...BASE_UNLOCKED_SUBCLASSES, ...normalizedParsedSubClasses])
+    );
+    const hasLegacyBloodMageUnlock =
+      Boolean(parsed.vanHelsingQuest?.completed) ||
+      rawMergedSubClasses.includes('blood_mage_7') ||
+      parsedArch === 'blood_mage';
+    const mergedUnlockedSubClasses = hasLegacyBloodMageUnlock && !rawMergedSubClasses.includes('blood_mage_7')
+      ? [...rawMergedSubClasses, 'blood_mage_7']
+      : rawMergedSubClasses;
+
+    const validUnlockedSpecs = normalizeUnlockedSpecialisationIds(
+      parsed.unlockedSpecialisationIds
+    );
+    const mergedTierForSpec = Math.max(
+      typeof parsed.tier === 'number' ? parsed.tier : 1,
+      computeActiveHeroTier(typeof parsed.level === 'number' ? parsed.level : 1, arch, mergedUnlockedSubClasses)
+    );
+    const normEquippedId = normalizeSpecialisationId(
+      typeof parsed.equippedSpecialisationId === 'string'
+        ? parsed.equippedSpecialisationId
+        : null
+    );
+    const rawEquippedSpec = normEquippedId ? SPECIALISATION_BY_ID[normEquippedId] : undefined;
+    const validEquippedSpecId =
+      rawEquippedSpec &&
+      validUnlockedSpecs.includes(rawEquippedSpec.id) &&
+      mergedTierForSpec >= rawEquippedSpec.minTier
+        ? rawEquippedSpec.id
+        : null;
+    const activeSpecSkillIds = validEquippedSpecId
+      ? SPECIALISATION_BY_ID[validEquippedSpecId].skillIds
+      : [];
+
+    const rawLegacySkillLoadouts = parsed.classSkillLoadouts as
+      | Record<string, string[] | undefined>
+      | undefined;
+    const migratedMageSkillLoadout =
+      rawArchStr === 'omnimancer' && Array.isArray(rawLegacySkillLoadouts?.omnimancer)
+        ? rawLegacySkillLoadouts.omnimancer
+        : Array.isArray(rawLegacySkillLoadouts?.mage)
+          ? rawLegacySkillLoadouts.mage
+          : getLineageDefaultSkillKit('mage');
+    const savedLoadouts: Record<ArchetypeId, string[]> = {
+      warrior: Array.isArray(rawLegacySkillLoadouts?.warrior)
+        ? rawLegacySkillLoadouts.warrior
+        : getLineageDefaultSkillKit('warrior'),
+      mage: migratedMageSkillLoadout,
+      rogue: Array.isArray(rawLegacySkillLoadouts?.rogue)
+        ? rawLegacySkillLoadouts.rogue
+        : getLineageDefaultSkillKit('rogue'),
+      warden: Array.isArray(rawLegacySkillLoadouts?.warden)
+        ? rawLegacySkillLoadouts.warden
+        : getLineageDefaultSkillKit('warden'),
+      blood_mage: Array.isArray(rawLegacySkillLoadouts?.blood_mage)
+        ? rawLegacySkillLoadouts.blood_mage
+        : getLineageDefaultSkillKit('blood_mage'),
+      exorcist: Array.isArray(rawLegacySkillLoadouts?.exorcist)
+        ? rawLegacySkillLoadouts.exorcist
+        : getLineageDefaultSkillKit('exorcist'),
+      shadowmancer: Array.isArray(rawLegacySkillLoadouts?.shadowmancer)
+        ? rawLegacySkillLoadouts.shadowmancer
+        : getLineageDefaultSkillKit('shadowmancer'),
+      monk: Array.isArray(rawLegacySkillLoadouts?.monk)
+        ? rawLegacySkillLoadouts.monk
+        : [...MONK_STARTER_SKILL_KIT],
+      sword_dancer: Array.isArray(rawLegacySkillLoadouts?.sword_dancer)
+        ? rawLegacySkillLoadouts.sword_dancer
+        : [...SWORD_DANCER_STARTER_SKILL_KIT],
+    };
+    const validPurchased = Array.isArray(parsed.purchasedSkillIds)
+      ? parsed.purchasedSkillIds.filter((id) => SHOP_SKILLS.some((s) => s.id === id))
+      : [];
+    const validAllIds = new Set([
+      ...SKILL_CATALOG.map((s) => s.id),
+      ...validPurchased,
+      ...activeSpecSkillIds,
+    ]);
+    const activeSpecSkillLookup = new Map<string, typeof SKILL_CATALOG[number]>();
+    for (const s of SKILL_CATALOG) activeSpecSkillLookup.set(s.id, s);
+    for (const s of SHOP_SKILLS) activeSpecSkillLookup.set(s.id, s);
+    for (const s of getActiveSpecialisationSkills({
+      tier: parsed.tier ?? 1,
+      equippedSpecialisationId: parsed.equippedSpecialisationId,
+      unlockedSpecialisationIds: parsed.unlockedSpecialisationIds,
+    })) {
+      activeSpecSkillLookup.set(s.id, s);
+    }
+    const saveHeroLevel = typeof parsed.level === 'number' ? parsed.level : 1;
+    const saveSlotCap = getActiveSkillSlotCap(
+      Math.max(mergedTierForSpec, getMaxUnlockedTier(mergedUnlockedSubClasses))
+    );
+    const sanitizeClassLoadout = (
+      ids: string[] | undefined,
+      fallbackIds: string[],
+      targetArch: ArchetypeId
+    ): string[] => {
+      const targetAscId = sanitizedClassAscensions[targetArch] ?? null;
+      const cleaned = sanitizeEquippedActiveSkillIds({
+        skillIds: Array.isArray(ids) ? ids : [],
+        activeArchetype: targetArch,
+        activeSlotCap: saveSlotCap,
+        unlockedSubClasses: mergedUnlockedSubClasses,
+        heroLevel: saveHeroLevel,
+        ascensionId: targetAscId,
+        skillLookup: activeSpecSkillLookup,
+        purchasedSkillIds: validPurchased,
+        equippedSpecialisationId: validEquippedSpecId,
+        normalizeId: normalizeLegacySkillId,
+      });
+      return cleaned.length > 0 ? cleaned : fallbackIds;
+    };
+    const syncedLoadouts: Record<ArchetypeId, string[]> = {
+      warrior: sanitizeClassLoadout(savedLoadouts.warrior, getLineageDefaultSkillKit('warrior'), 'warrior'),
+      mage: sanitizeClassLoadout(savedLoadouts.mage, getLineageDefaultSkillKit('mage'), 'mage'),
+      rogue: sanitizeClassLoadout(savedLoadouts.rogue, getLineageDefaultSkillKit('rogue'), 'rogue'),
+      warden: sanitizeClassLoadout(savedLoadouts.warden, getLineageDefaultSkillKit('warden'), 'warden'),
+      blood_mage: sanitizeClassLoadout(savedLoadouts.blood_mage, getLineageDefaultSkillKit('blood_mage'), 'blood_mage'),
+
+      exorcist: sanitizeClassLoadout(savedLoadouts.exorcist, getLineageDefaultSkillKit('exorcist'), 'exorcist'),
+      shadowmancer: sanitizeClassLoadout(savedLoadouts.shadowmancer, getLineageDefaultSkillKit('shadowmancer'), 'shadowmancer'),
+      monk: sanitizeClassLoadout(savedLoadouts.monk, [...MONK_STARTER_SKILL_KIT], 'monk'),
+      sword_dancer: sanitizeClassLoadout(savedLoadouts.sword_dancer, [...SWORD_DANCER_STARTER_SKILL_KIT], 'sword_dancer'),
+    };
+    const activeAscForSave = sanitizedClassAscensions[arch] ?? sanitizedAscensionId;
+    const savedActiveSkills = Array.isArray(parsed.equippedActiveSkillIds)
+      ? sanitizeEquippedActiveSkillIds({
+          skillIds: parsed.equippedActiveSkillIds,
+          activeArchetype: arch,
+          activeSlotCap: saveSlotCap,
+          unlockedSubClasses: mergedUnlockedSubClasses,
+          heroLevel: saveHeroLevel,
+          ascensionId: activeAscForSave,
+          skillLookup: activeSpecSkillLookup,
+          purchasedSkillIds: validPurchased,
+          equippedSpecialisationId: validEquippedSpecId,
+          normalizeId: normalizeLegacySkillId,
+        })
+      : syncedLoadouts[arch];
+    const finalActiveSkills =
+      savedActiveSkills.length > 0 ? savedActiveSkills : syncedLoadouts[arch];
+    syncedLoadouts[arch] = finalActiveSkills;
+
+    const sanitizeEquipSlots = (
+      raw: Partial<Record<EquipmentSlot, string>> | undefined,
+      targetArch: ArchetypeId
+    ): Partial<Record<EquipmentSlot, string>> => {
+      const result: Partial<Record<EquipmentSlot, string>> = {};
+      if (!raw) return result;
+      const targetAscId = sanitizedClassAscensions[targetArch] ?? null;
+      const isBerserker = targetAscId === 'warrior_berserker';
+      for (const [slotKey, instId] of Object.entries(raw) as [EquipmentSlot, string | undefined][]) {
+        if (!instId) continue;
+        const inst = inv.find((i) => i.instanceId === instId);
+        const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
+        if (
+          tpl &&
+          canEquipTemplateInSlot(tpl, slotKey, targetAscId) &&
+          isItemUsableByClass(tpl, targetArch, targetAscId)
+        ) {
+          result[slotKey] = instId;
+        }
+      }
+      if (result.Weapon) {
+        const wInst = inv.find((i) => i.instanceId === result.Weapon);
+        const wTpl = wInst ? resolveLootInstanceTemplate(wInst) : undefined;
+        const offInst = result['Off-Hand']
+          ? inv.find((i) => i.instanceId === result['Off-Hand'])
+          : undefined;
+        const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
+        if (
+          (!isBerserker && isTwoHandedWeapon(wTpl)) ||
+          result['Off-Hand'] === result.Weapon ||
+          (offTpl && !canPairOffHandWithWeapon(wTpl, offTpl, targetAscId))
+        ) {
+          delete result['Off-Hand'];
+        }
+      }
+      return result;
+    };
+
+    const rawLegacyEquipLoadouts = parsed.classEquipmentLoadouts as
+      | Record<string, Partial<Record<EquipmentSlot, string>> | undefined>
+      | undefined;
+    const savedEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
+      warrior: sanitizeEquipSlots(rawLegacyEquipLoadouts?.warrior, 'warrior'),
+      mage: sanitizeEquipSlots(
+        rawArchStr === 'omnimancer'
+          ? rawLegacyEquipLoadouts?.omnimancer ?? rawLegacyEquipLoadouts?.mage
+          : rawLegacyEquipLoadouts?.mage,
+        'mage'
+      ),
+      rogue: sanitizeEquipSlots(rawLegacyEquipLoadouts?.rogue, 'rogue'),
+      warden: sanitizeEquipSlots(rawLegacyEquipLoadouts?.warden, 'warden'),
+      blood_mage: sanitizeEquipSlots(
+        rawLegacyEquipLoadouts?.blood_mage ?? rawLegacyEquipLoadouts?.revenant,
+        'blood_mage'
+      ),
+      exorcist: sanitizeEquipSlots(
+        rawLegacyEquipLoadouts?.exorcist,
+        'exorcist'
+      ),
+      shadowmancer: sanitizeEquipSlots(rawLegacyEquipLoadouts?.shadowmancer, 'shadowmancer'),
+      monk: sanitizeEquipSlots(rawLegacyEquipLoadouts?.monk, 'monk'),
+      sword_dancer: sanitizeEquipSlots(rawLegacyEquipLoadouts?.sword_dancer, 'sword_dancer'),
+    };
+    savedEquipLoadouts[arch] = sanitizedSlots;
+
+    const migratedEchoIds = sanitizeInheritedEchoIds(parsed.inheritedSkillIds, mergedUnlockedSubClasses);
+    const rawSkinStr = String(parsed.equippedSpriteSkin ?? 'class_default');
+    const normalizedSkinAlias =
+      rawSkinStr === 'blood_mage_t10_count'
+        ? 'blood_mage_t10_nosferatu_archon'
+        : rawSkinStr === 'mage_t10_prime_omnimancer'
+          ? 'mage_t10_pangaean'
+          : rawSkinStr === 'monk_t9_boghisattav'
+            ? 'monk_t9_astral_bodhisattva'
+            : rawSkinStr === 'warden_t9_chrimeria_binder'
+              ? 'warden_t9_primordial_druid'
+              : rawSkinStr;
+    const sanitizedSpriteSkin: HeroSpriteSkinId =
+      normalizedSkinAlias === 'owner_crowned' || normalizedSkinAlias.startsWith('omnimancer_')
+        ? 'class_default'
+        : normalizedSkinAlias.startsWith('revenant_t7') ||
+            normalizedSkinAlias.startsWith('revenant_t8') ||
+            normalizedSkinAlias.startsWith('revenant_t9') ||
+            normalizedSkinAlias.startsWith('revenant_t10')
+          ? (`blood_mage_${normalizedSkinAlias.slice('revenant_'.length)}` as HeroSpriteSkinId)
+          : normalizedSkinAlias.startsWith('revenant_')
+            ? 'class_default'
+            : ((normalizedSkinAlias as HeroSpriteSkinId) ?? 'class_default');
+    const sanitizedCrownAccessory: CrownAccessoryId =
+      parsed.equippedCrownAccessory ?? 'none';
+
+    const sanitizedRaidConsumables: Partial<Record<RaidConsumableTier, number>> = {};
+    if (parsed.raidConsumables && typeof parsed.raidConsumables === 'object') {
+      for (const tierKey of [5, 6, 7, 8, 9, 10] as RaidConsumableTier[]) {
+        const val = parsed.raidConsumables[tierKey];
+        if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+          sanitizedRaidConsumables[tierKey] = Math.floor(val);
+        }
+      }
+    }
+
+    const sanitizedActiveRaids: Record<string, PersistentRaidState> = {};
+    if (parsed.activeRaids && typeof parsed.activeRaids === 'object') {
+      for (const [bossKey, entry] of Object.entries(parsed.activeRaids)) {
+        if (entry && typeof entry.bossId === 'string' && RAID_BOSSES[entry.bossId]) {
+          sanitizedActiveRaids[bossKey] = entry;
+        }
+      }
+    }
+
+    const legacyRaidRuneTotal = Object.values(sanitizedRaidConsumables).reduce(
+      (sum, count) => sum + (count ?? 0),
+      0
+    );
+
+    const sanitizeCount = (val: unknown, fallback: number): number =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.floor(val)) : fallback;
+
+    const validSalvageRarities: LootRarity[] = [
+      'Basic',
+      'Standard',
+      'Advanced',
+      'Legendary',
+      'Ornate',
+      'Mythic',
+    ];
+    const sanitizedSalvageRarity: LootRarity | null =
+      parsed.salvageBelowRarity && validSalvageRarities.includes(parsed.salvageBelowRarity)
+        ? parsed.salvageBelowRarity
+        : null;
+
+    const sanitizedOwnedPets = Array.isArray(parsed.ownedPetIds)
+      ? Array.from(
+          new Set(
+            parsed.ownedPetIds.filter(
+              (id): id is string => typeof id === 'string' && Boolean(PET_BY_ID[id])
+            )
+          )
+        )
+      : [];
+    const rawEquippedPetId =
+      typeof parsed.equippedPetId === 'string' && PET_BY_ID[parsed.equippedPetId]
+        ? parsed.equippedPetId
+        : null;
+    const sanitizedEquippedPetId =
+      canHeroUsePets(arch) &&
+      rawEquippedPetId &&
+      sanitizedOwnedPets.includes(rawEquippedPetId)
+        ? rawEquippedPetId
+        : null;
+    const sanitizedPetTameLogs: PetTameLogEntry[] = Array.isArray(parsed.petTameLogs)
+      ? parsed.petTameLogs
+          .filter(
+            (entry): entry is PetTameLogEntry =>
+              Boolean(entry) &&
+              typeof entry.id === 'string' &&
+              typeof entry.timestamp === 'number' &&
+              typeof entry.petId === 'string' &&
+              Boolean(PET_BY_ID[entry.petId]) &&
+              typeof entry.petName === 'string' &&
+              typeof entry.enemyName === 'string'
+          )
+          .slice(0, 120)
+      : [];
+
+    const sanitizedPetCustomNames: Record<string, string> = {};
+    if (parsed.petCustomNames && typeof parsed.petCustomNames === 'object' && !Array.isArray(parsed.petCustomNames)) {
+      for (const [petId, rawCustomName] of Object.entries(parsed.petCustomNames)) {
+        if (!PET_BY_ID[petId] || typeof rawCustomName !== 'string') continue;
+        const cleanName = sanitizePetCustomName(rawCustomName);
+        if (cleanName) {
+          sanitizedPetCustomNames[petId] = cleanName;
+        }
+      }
+    }
+
+      const legacyEnergyToMigrate = sanitizeCount(parsed.energyPotions, 0);
+      const mergedManaPotions = sanitizeCount(parsed.manaPotions, 2) + legacyEnergyToMigrate;
+
+    const merged: HeroBuildState = {
+      ...base,
+      ...parsed,
+      archetype: arch,
+      manaPotions: mergedManaPotions,
+      manaPotionsDrunk: sanitizeCount(parsed.manaPotionsDrunk, 0),
+      energyPotions: 0,
+      ownedPetIds: sanitizedOwnedPets,
+      equippedPetId: sanitizedEquippedPetId,
+      petCustomNames: sanitizedPetCustomNames,
+      petTameLogs: sanitizedPetTameLogs,
+      equippedSpriteSkin: sanitizedSpriteSkin,
+      equippedCrownAccessory: sanitizedCrownAccessory,
+      monkMasteryBranch:
+        parsed.monkMasteryBranch === 'iron_lotus' || parsed.monkMasteryBranch === 'astral_ascetic'
+          ? parsed.monkMasteryBranch
+          : 'tempest_striker',
+      swordDancerMasteryBranch:
+        parsed.swordDancerMasteryBranch === 'aegis_sword_saint' ||
+        parsed.swordDancerMasteryBranch === 'shatter_edge_ascendant'
+          ? parsed.swordDancerMasteryBranch
+          : 'first_rank_ansei',
+      ascensionId: sanitizedAscensionId,
+      classAscensions: sanitizedClassAscensions,
+      druidForm: sanitizedDruidForm,
+      eventCurrency: sanitizeCount(parsed.eventCurrency, 0),
+      autoEquip: Boolean(parsed.autoEquip),
+      salvageBelowRarity: sanitizedSalvageRarity,
+      unlockedSubClasses: mergedUnlockedSubClasses,
+      buildGuide: sanitizeBuildGuideState(parsed.buildGuide, arch),
+      cleansingPotions: sanitizeCount(parsed.cleansingPotions, 2),
+      torches: sanitizeCount(parsed.torches, 2),
+      viewDistancePotions: sanitizeCount(parsed.viewDistancePotions, 1),
+      bossRunes: sanitizeCount(parsed.bossRunes, 1),
+      raidRunes:
+        parsed.raidRunes !== undefined
+          ? sanitizeCount(parsed.raidRunes, 1)
+          : Math.max(1, legacyRaidRuneTotal),
+      torchBuffRemainingSec: sanitizeCount(parsed.torchBuffRemainingSec, 0),
+      viewDistanceBuffRemainingSec: sanitizeCount(parsed.viewDistanceBuffRemainingSec, 0),
+      openedChestIds: Array.isArray(parsed.openedChestIds)
+        ? parsed.openedChestIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      seasonalEventProgress: normalizeSeasonalEventProgressMap(parsed.seasonalEventProgress),
+      unlockedTitles: Array.isArray(parsed.unlockedTitles)
+        ? Array.from(
+            new Set(
+              parsed.unlockedTitles.filter(
+                (t): t is string => typeof t === 'string' && Boolean(PLAYER_TITLE_CATALOG[t])
+              )
+            )
+          )
+        : [],
+      equippedTitle:
+        typeof parsed.equippedTitle === 'string' &&
+        Boolean(PLAYER_TITLE_CATALOG[parsed.equippedTitle]) &&
+        Array.isArray(parsed.unlockedTitles) &&
+        parsed.unlockedTitles.includes(parsed.equippedTitle)
+          ? parsed.equippedTitle
+          : null,
+      unlockedBonusCards: (() => {
+        const raw = parsed.unlockedBonusCards;
+        if (!raw || typeof raw !== 'object') return undefined;
+        const clean: Record<string, number> = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (typeof k === 'string' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            clean[k] = Math.min(99, Math.floor(v));
+          }
+        }
+        return Object.keys(clean).length > 0 ? clean : undefined;
+      })(),
+      overworldAfflictions: Array.isArray(parsed.overworldAfflictions)
+        ? parsed.overworldAfflictions
+        : [],
+      raidConsumables: sanitizedRaidConsumables,
+      raidIntensity:
+        parsed.raidIntensity === 'hardened' || parsed.raidIntensity === 'mythic'
+          ? parsed.raidIntensity
+          : 'standard',
+      activeRaids: sanitizedActiveRaids,
+      equippedSlots: sanitizedSlots,
+      lootInventory: inv,
+      unlockedSpecialisationIds: validUnlockedSpecs,
+      equippedSpecialisationId: validEquippedSpecId,
+      purchasedSkillIds: validPurchased,
+      classSkillLoadouts: syncedLoadouts,
+      classEquipmentLoadouts: savedEquipLoadouts,
+      equippedActiveSkillIds: finalActiveSkills,
+      skillRanks: (() => {
+        const cleanRanks: Record<string, number> = {};
+        if (parsed.skillRanks && typeof parsed.skillRanks === 'object' && !Array.isArray(parsed.skillRanks)) {
+          for (const [rawId, rawRank] of Object.entries(parsed.skillRanks)) {
+            if (typeof rawId !== 'string') continue;
+            const normId = normalizeLegacySkillId(rawId);
+            const rank = clampSkillSoulRank(rawRank);
+            if (rank > 1) {
+              cleanRanks[normId] = Math.max(cleanRanks[normId] ?? 1, rank);
+            }
+          }
+        }
+        return cleanRanks;
+      })(),
+      ownedSupportRunes: Array.isArray(parsed.ownedSupportRunes)
+        ? Array.from(
+            new Set(
+              parsed.ownedSupportRunes.filter(
+                (id): id is SupportRuneId => typeof id === 'string' && ALL_SUPPORT_RUNE_IDS.includes(id as SupportRuneId)
+              )
+            )
+          )
+        : [],
+      skillSupportSockets: sanitizeSkillSupportSocketMap(parsed.skillSupportSockets),
+      classSkillSupportLoadouts: (() => {
+        const rawMap = parsed.classSkillSupportLoadouts;
+        const cleanMap: Partial<Record<ArchetypeId, Record<string, SkillSupportSocketState>>> = {};
+        if (rawMap && typeof rawMap === 'object') {
+          for (const [k, v] of Object.entries(rawMap)) {
+            if (k in ARCHETYPE_TREES && v) {
+              cleanMap[k as ArchetypeId] = sanitizeSkillSupportSocketMap(v);
+            }
+          }
+        }
+        cleanMap[arch] = sanitizeSkillSupportSocketMap(parsed.skillSupportSockets);
+        return cleanMap;
+      })(),
+      zodiacAstralLoom: migrateAndSanitizeAstralLoomState({
+        archetype: arch,
+        zodiacAstralLoom: parsed.zodiacAstralLoom,
+        zodiacConstellation: parsed.zodiacConstellation,
+        astralConstellation: parsed.astralConstellation,
+      }),
+      activityLoadouts: sanitizeActivityLoadouts(parsed.activityLoadouts),
+      activeActivityLoadoutId: sanitizeActiveActivityLoadoutId(parsed.activeActivityLoadoutId),
+      trackedQuestId:
+        typeof parsed.trackedQuestId === 'string' && parsed.trackedQuestId.trim().length > 0
+          ? parsed.trackedQuestId.trim().slice(0, 80)
+          : null,
+      taweretTutorial:
+        parsed.taweretTutorial && typeof parsed.taweretTutorial === 'object'
+          ? parsed.taweretTutorial
+          : undefined,
+      recentCastSkillIds: Array.isArray(parsed.recentCastSkillIds)
+        ? Array.from(
+            new Set(
+              parsed.recentCastSkillIds
+                .filter((id): id is string => typeof id === 'string')
+                .map((id) => normalizeLegacySkillId(id))
+                .filter((id) => validAllIds.has(id))
+            )
+          ).slice(0, 3)
+        : [],
+      inheritedSkillIds: migratedEchoIds,
+      unlockedShrineIds: Array.isArray(parsed.unlockedShrineIds) ? parsed.unlockedShrineIds : [],
+      lastUnlockedShrineId:
+        typeof parsed.lastUnlockedShrineId === 'string' ? parsed.lastUnlockedShrineId : undefined,
+      fountainCooldowns:
+        parsed.fountainCooldowns && typeof parsed.fountainCooldowns === 'object'
+          ? Object.fromEntries(
+              Object.entries(parsed.fountainCooldowns).filter(
+                ([k, v]) => typeof k === 'string' && typeof v === 'number' && Number.isFinite(v)
+              )
+            )
+          : {},
+      playtimeSeconds: typeof parsed.playtimeSeconds === 'number' ? parsed.playtimeSeconds : 0,
+      premiumStore: sanitizePremiumStoreEntitlements(parsed.premiumStore),
+      duelistDecks:
+        Array.isArray(parsed.duelistDecks) && parsed.duelistDecks.length > 0
+          ? parsed.duelistDecks.slice(
+              0,
+              3 + sanitizePremiumStoreEntitlements(parsed.premiumStore).bonusDeckSlots
+            )
+          : createInitialDuelistDecks(),
+      activeDuelistDeckId:
+        typeof parsed.activeDuelistDeckId === 'string' ? parsed.activeDuelistDeckId : 'preset_1',
+      duelistWins:
+        parsed.duelistWins && typeof parsed.duelistWins === 'object'
+          ? Object.fromEntries(
+              Object.entries(parsed.duelistWins).filter(
+                ([k, v]) => typeof k === 'string' && typeof v === 'number' && Number.isFinite(v)
+              )
+            )
+          : {},
+      unlockedDuelistCosmetics: Array.isArray(parsed.unlockedDuelistCosmetics)
+        ? parsed.unlockedDuelistCosmetics.filter((id): id is string => typeof id === 'string')
+        : [],
+      temporaryDuelistBuffs: Array.isArray(parsed.temporaryDuelistBuffs)
+        ? parsed.temporaryDuelistBuffs.filter(
+            (b): b is DuelistTempBuff =>
+              Boolean(b) && typeof b.id === 'string' && typeof b.remainingSec === 'number' && b.remainingSec > 0
+          )
+        : [],
+      vanHelsingQuest: {
+        accepted: Boolean(parsed.vanHelsingQuest?.accepted),
+        vampiresSlain:
+          typeof parsed.vanHelsingQuest?.vampiresSlain === 'number'
+            ? Math.max(0, Math.floor(parsed.vanHelsingQuest.vampiresSlain))
+            : 0,
+        completed: Boolean(parsed.vanHelsingQuest?.completed),
+      },
+      paleBastionQuest: parsed.paleBastionQuest
+        ? {
+            accepted: Boolean(parsed.paleBastionQuest.accepted),
+            spokeToDeath: Boolean(parsed.paleBastionQuest.spokeToDeath),
+            visitedWings: Boolean(parsed.paleBastionQuest.visitedWings),
+            visitedCrafting: Boolean(parsed.paleBastionQuest.visitedCrafting),
+            ascensionTrialCompleted: Boolean(parsed.paleBastionQuest.ascensionTrialCompleted),
+            completed: Boolean(parsed.paleBastionQuest.completed),
+          }
+        : undefined,
+      astralSpireQuest: parsed.astralSpireQuest
+        ? {
+            accepted: Boolean(parsed.astralSpireQuest.accepted),
+            spokeToAquarius: Boolean(parsed.astralSpireQuest.spokeToAquarius),
+            visitedGauntlet: Boolean(parsed.astralSpireQuest.visitedGauntlet),
+            visitedConstellation: Boolean(parsed.astralSpireQuest.visitedConstellation),
+            completed: Boolean(parsed.astralSpireQuest.completed),
+          }
+        : undefined,
+      zoneQuests: (() => {
+        const sanitizedZoneQuests: Record<string, ZoneQuestProgressState> = {};
+        if (parsed.zoneQuests && typeof parsed.zoneQuests === 'object' && !Array.isArray(parsed.zoneQuests)) {
+          for (const [qId, qVal] of Object.entries(parsed.zoneQuests)) {
+            if (!ZONE_QUEST_NPCS_BY_ID[qId] || !qVal || typeof qVal !== 'object') continue;
+            sanitizedZoneQuests[qId] = {
+              accepted: Boolean(qVal.accepted),
+              stage:
+                typeof qVal.stage === 'number' && Number.isFinite(qVal.stage)
+                  ? Math.max(1, Math.min(5, Math.floor(qVal.stage)))
+                  : 1,
+              progress:
+                typeof qVal.progress === 'number' && Number.isFinite(qVal.progress)
+                  ? Math.max(0, Math.floor(qVal.progress))
+                  : 0,
+              completed: Boolean(qVal.completed),
+            };
+          }
+        }
+        return sanitizedZoneQuests;
+      })(),
+      dungeonClears:
+        parsed.dungeonClears && typeof parsed.dungeonClears === 'object'
+          ? Object.fromEntries(
+              Object.entries(parsed.dungeonClears).filter(
+                ([k, v]) => typeof k === 'string' && typeof v === 'number' && Number.isFinite(v)
+              )
+            )
+          : {},
+      activeShrineBuffs:
+        parsed.activeShrineBuffs && typeof parsed.activeShrineBuffs === 'object'
+          ? parsed.activeShrineBuffs
+          : {},
+      discoveredLoreObeliskIds: Array.isArray(parsed.discoveredLoreObeliskIds)
+        ? parsed.discoveredLoreObeliskIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      unlockedMerchantSkins: Array.isArray(parsed.unlockedMerchantSkins)
+        ? (parsed.unlockedMerchantSkins.filter((id) => typeof id === 'string') as HeroSpriteSkinId[])
+        : [],
+      gauntletHighestFloor:
+        typeof parsed.gauntletHighestFloor === 'number' && Number.isFinite(parsed.gauntletHighestFloor)
+          ? Math.max(0, Math.floor(parsed.gauntletHighestFloor))
+          : 0,
+      gauntletActiveRun: parsed.gauntletActiveRun ?? null,
+      dungeonCarryover: parsed.dungeonCarryover ?? null,
+      grind: {
+        ...base.grind,
+        ...(parsed.grind ?? {}),
+      },
+    };
+    delete (merged as unknown as Record<string, unknown>).equippedArtifactIds;
+    if (
+      merged.equippedSpriteSkin &&
+      merged.equippedSpriteSkin !== 'class_default' &&
+      !isTransformationSkinUnlocked(merged.equippedSpriteSkin, merged.level)
+    ) {
+      merged.equippedSpriteSkin = 'class_default';
+    }
+    const totals = computeHeroTotalStats(merged);
+    const maxResource = totals.maxResource;
+    return {
+      ...merged,
+      maxHp: totals.maxHp,
+      hp: Math.min(totals.maxHp, merged.hp ?? totals.maxHp),
+      resource:
+        typeof merged.resource === 'number'
+          ? Math.max(0, Math.min(maxResource, merged.resource))
+          : maxResource,
+    };
+  } catch {
+    return createInitialHero();
+  }
+}
+
+const DEFAULT_SPAWN = BIOMES.uk.spawnTile;
+
+function sanitizeLoadedMapState(
+  rawMap: Partial<SavedMapState> | null | undefined,
+  mapGrid: ReturnType<typeof generateWorldMap>
+): SavedMapState {
+  return migrateMapStateToCurrentDimensions(rawMap, mapGrid);
+}
+
+const GREECE_DEFAULT_SPAWN = { x: 36, y: 86 };
+const EMPTY_TOWN_ENTITIES: RoamingEntity[] = [];
+const EMPTY_TOWN_PORTS: WorldPort[] = [];
+
+export default function App() {
+  const mapGrid = useMemo(() => generateWorldMap(), []);
+  const greeceMapGrid = useMemo(() => generateAncientGreeceMap(), []);
+  const worldWalkablePools = useMemo(() => collectWalkableBiomeTiles(mapGrid), [mapGrid]);
+  const greeceWalkablePools = useMemo(() => collectWalkableBiomeTiles(greeceMapGrid), [greeceMapGrid]);
+
+  const [activeMapId, setActiveMapId] = useState<ActiveWorldMapId>('world');
+  const activeMapIdRef = useRef<ActiveWorldMapId>(activeMapId);
+  activeMapIdRef.current = activeMapId;
+
+  const activeMapGrid = activeMapId === 'ancient_greece' ? greeceMapGrid : mapGrid;
+  const baseActiveNodes = activeMapId === 'ancient_greece' ? GREECE_NODES : WORLD_NODES;
+  const activePorts = activeMapId === 'ancient_greece' ? GREECE_PORTS : WORLD_PORTS;
+  const activeWalkablePools =
+    activeMapId === 'ancient_greece' ? greeceWalkablePools : worldWalkablePools;
+
+  const [dynamicWorldChests, setDynamicWorldChests] = useState<WorldNode[]>(() =>
+    spawnRandomTreasureChests({
+      mapGrid,
+      mapId: 'world',
+      walkablePools: worldWalkablePools,
+      existingNodes: WORLD_NODES,
+      existingDynamicChests: [],
+      heroPos: DEFAULT_SPAWN,
+      currentBiome: 'uk',
+      targetCount: 28,
+      maxPerBiome: 3,
+    })
+  );
+  const [dynamicGreeceChests, setDynamicGreeceChests] = useState<WorldNode[]>(() =>
+    spawnRandomTreasureChests({
+      mapGrid: greeceMapGrid,
+      mapId: 'ancient_greece',
+      walkablePools: greeceWalkablePools,
+      existingNodes: GREECE_NODES,
+      existingDynamicChests: [],
+      heroPos: GREECE_DEFAULT_SPAWN,
+      currentBiome: 'ancient_greece',
+      targetCount: 10,
+      maxPerBiome: 10,
+    })
+  );
+  const openedRandomChestSessionRef = useRef<Set<string>>(new Set());
+  const portArrivalCooldownUntilRef = useRef<number>(0);
+  const lastPortSailAtRef = useRef<number>(0);
+  const [portVoyageLockedUntil, setPortVoyageLockedUntil] = useState<number>(0);
+
+  const activeDynamicChests =
+    activeMapId === 'ancient_greece' ? dynamicGreeceChests : dynamicWorldChests;
+  const activeNodes = useMemo(
+    () => [...baseActiveNodes, ...activeDynamicChests],
+    [baseActiveNodes, activeDynamicChests]
+  );
+
+  const [saveSlotSummaries, setSaveSlotSummaries] = useState<SaveSlotSummary[]>(() => {
+    migrateLegacySaveToSlot1(mapGrid, sanitizeLoadedHero);
+    return listSaveSlotSummaries();
+  });
+  const [showStartupIntro, setShowStartupIntro] = useState<boolean>(true);
+  const [screenState, setScreenState] = useState<'title' | 'character_select' | 'playing'>('title');
+  const [titleSubView, setTitleSubView] = useState<'press_start' | 'menu' | 'load'>('press_start');
+  const [activeSaveSlot, setActiveSaveSlot] = useState<SaveSlotId>(() => getStoredActiveSlot());
+  const [preferredNewGameSlot, setPreferredNewGameSlot] = useState<SaveSlotId>(() => {
+    const firstEmpty = listSaveSlotSummaries().find((s) => s.isEmpty)?.slot;
+    return firstEmpty ?? getStoredActiveSlot();
+  });
+
+  const [hero, setHero] = useState<HeroBuildState>(() => createInitialHero());
+  const [bloodMageUnlocked, setBloodMageUnlocked] = useState<boolean>(false); // Held for DLC
+
+  useEffect(() => {
+    preloadCoreHdSpriteSheets();
+    setBloodMageAccountUnlocked(false);
+    setBloodMageUnlocked(false);
+  }, []);
+  const [dayNightNowMs, setDayNightNowMs] = useState<number>(() => Date.now());
+  const dayNightInfo = useMemo(() => getDayNightCycleInfo(dayNightNowMs), [dayNightNowMs]);
+  const timeOfDay = dayNightInfo.timeOfDay;
+  const timeOfDayRef = useRef<'day' | 'night'>(timeOfDay);
+  timeOfDayRef.current = timeOfDay;
+  const [heroPos, setHeroPos] = useState<{ x: number; y: number }>(() => ({ ...DEFAULT_SPAWN }));
+  const [heroDir, setHeroDir] = useState<Direction4>('down');
+  const heroDirRef = useRef<Direction4>(heroDir);
+  heroDirRef.current = heroDir;
+  const [fogGrid, setFogGrid] = useState<number[][]>(() => createEmptyFog());
+  const [permanentRevealCenters, setPermanentRevealCenters] = useState<
+    { x: number; y: number; r: number }[]
+  >([]);
+  const [entities, setEntities] = useState<RoamingEntity[]>(() =>
+    createInitialEntities(mapGrid, 1, Math.random, 1, getTimeOfDay())
+  );
+  const inactiveWorldMapRef = useRef<SavedMapState>({
+    heroPos: { ...DEFAULT_SPAWN },
+    fogGrid: createEmptyFog(MAP_WIDTH, MAP_HEIGHT),
+    permanentRevealCenters: [],
+  });
+  const inactiveWorldEntitiesRef = useRef<RoamingEntity[] | null>(null);
+  const inactiveGreeceMapRef = useRef<SavedMapState>({
+    heroPos: { ...GREECE_DEFAULT_SPAWN },
+    fogGrid: createEmptyFog(GREECE_MAP_WIDTH, GREECE_MAP_HEIGHT),
+    permanentRevealCenters: [],
+  });
+  const inactiveGreeceEntitiesRef = useRef<RoamingEntity[] | null>(null);
+
+  const [activeCombatEntity, setActiveCombatEntity] = useState<RoamingEntity | null>(null);
+  const [activePortModal, setActivePortModal] = useState<WorldPort | null>(null);
+  const [activeShopBiome, setActiveShopBiome] = useState<BiomeId | null>(null);
+  const [liveFeed, setLiveFeed] = useState<LiveActionFeedEntry[]>(() => {
+    const ukPort = getBiomePort('uk');
+    return [
+      {
+        id: 'feed-init',
+        timestamp: Date.now(),
+        category: 'overworld',
+        title: 'Expedition Chronicle Started',
+        detail: `Begin in Albion (UK). Hunt Druidic & Celtic patrols across the island or sail from Port of Dover (${ukPort.x},${ukPort.y}).`,
+        biomeLabel: BIOMES.uk.name,
+      },
+    ];
+  });
+  const [lastBattleArchive, setLastBattleArchive] = useState<LastBattleArchive | null>(null);
+  const [activeBattleSnapshot, setActiveBattleSnapshot] = useState<ActiveBattleSnapshot | null>(null);
+  const [logOverlayOpen, setLogOverlayOpen] = useState(false);
+  const [logOverlayTab, setLogOverlayTab] = useState<'feed' | 'battle'>('feed');
+  const liveFeedCounterRef = useRef(1);
+  const [muted, setMuted] = useState(() => readStoredAudioBoolean('muted', false));
+  const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const [optionsInitialTab, setOptionsInitialTab] = useState<OptionsTab>('graphics');
+  const [devSession, setDevSession] = useState<DevSessionState | null>(null);
+  const devSessionRef = useRef<DevSessionState | null>(null);
+  devSessionRef.current = devSession;
+  const [showDevModeModal, setShowDevModeModal] = useState(false);
+  const [showTaweretModal, setShowTaweretModal] = useState(false);
+  const [showVanHelsingModal, setShowVanHelsingModal] = useState(false);
+  const [buildGuideModal, setBuildGuideModal] = useState<{
+    open: boolean;
+    tab: BuildGuideTab;
+  }>({ open: false, tab: 'forge_helper' });
+  const [activeZoneQuestId, setActiveZoneQuestId] = useState<string | null>(null);
+  const [questCelebration, setQuestCelebration] = useState<QuestRewardCelebrationData | null>(null);
+  const [activeDuelistId, setActiveDuelistId] = useState<string | null>(null);
+  const [activeChestReward, setActiveChestReward] = useState<ChestRewardPayload | null>(null);
+  const [showSeasonalHubModal, setShowSeasonalHubModal] = useState(false);
+  const seasonalEventsState = useSeasonalEventsState();
+  const activeSeasonalEventIdsRef = useRef<SeasonalEventId[]>([]);
+  activeSeasonalEventIdsRef.current = seasonalEventsState.activeEvents.map((e) => e.def.id);
+  const isMidwinterActive = seasonalEventsState.activeEvents.some((e) => e.def.id === 'midwinter');
+  const isMidwinterActiveRef = useRef<boolean>(isMidwinterActive);
+  isMidwinterActiveRef.current = isMidwinterActive;
+  const [dungeonPrompt, setDungeonPrompt] = useState<{
+    dungeon: StonehengeDungeonDef;
+    x: number;
+    y: number;
+    tile: TileType;
+  } | null>(null);
+  const [activeDungeonRun, setActiveDungeonRun] = useState<ActiveDungeonRunState | null>(null);
+  const activeDungeonRunRef = useRef<ActiveDungeonRunState | null>(null);
+  activeDungeonRunRef.current = activeDungeonRun;
+  const [dungeonIntermissionMode, setDungeonIntermissionMode] = useState<
+    'complete' | null
+  >(null);
+
+  const slotExtrasKey = useCallback((slot: SaveSlotId) => `slot_${slot}`, []);
+  const [forgeEndgame, setForgeEndgame] = useState<LocalForgeEndgameSave>(() =>
+    loadForgeEndgameExtras(`slot_${getStoredActiveSlot()}`)
+  );
+  const forgeEndgameRef = useRef<LocalForgeEndgameSave>(forgeEndgame);
+  forgeEndgameRef.current = forgeEndgame;
+
+  const [shrineNodeCooldowns, setShrineNodeCooldowns] = useState<Record<string, number>>(
+    () => loadGauntletAndWorldExtras(`slot_${getStoredActiveSlot()}`)?.shrineNodeCooldowns ?? {}
+  );
+  const shrineNodeCooldownsRef = useRef<Record<string, number>>(shrineNodeCooldowns);
+  shrineNodeCooldownsRef.current = shrineNodeCooldowns;
+
+  const [gauntletActiveRun, setGauntletActiveRun] = useState<GauntletRunState | null>(
+    () => loadGauntletAndWorldExtras(`slot_${getStoredActiveSlot()}`)?.gauntletActiveRun ?? null
+  );
+  const gauntletActiveRunRef = useRef<GauntletRunState | null>(gauntletActiveRun);
+  gauntletActiveRunRef.current = gauntletActiveRun;
+
+  const [dungeonCarryover, setDungeonCarryover] = useState<CombatCarryoverSnapshot | null>(
+    () => loadGauntletAndWorldExtras(`slot_${getStoredActiveSlot()}`)?.dungeonCarryover ?? null
+  );
+  const dungeonCarryoverRef = useRef<CombatCarryoverSnapshot | null>(dungeonCarryover);
+  dungeonCarryoverRef.current = dungeonCarryover;
+
+  const [wanderingMerchant, setWanderingMerchant] = useState<WanderingMerchantState | null>(null);
+  const wanderingMerchantRef = useRef<WanderingMerchantState | null>(wanderingMerchant);
+  wanderingMerchantRef.current = wanderingMerchant;
+  const [caravanAmbush, setCaravanAmbush] = useState<CaravanAmbushState | null>(null);
+  const caravanAmbushRef = useRef<CaravanAmbushState | null>(caravanAmbush);
+  caravanAmbushRef.current = caravanAmbush;
+  const [activeStygianRift, setActiveStygianRift] = useState<StygianRiftState | null>(null);
+  const activeStygianRiftRef = useRef<StygianRiftState | null>(activeStygianRift);
+  activeStygianRiftRef.current = activeStygianRift;
+
+  const [activeShrineModal, setActiveShrineModal] = useState<{
+    nodeId: string;
+    label: string;
+  } | null>(null);
+  const [activeTownId, setActiveTownId] = useState<string | null>(null);
+  const activeTownIdRef = useRef<string | null>(activeTownId);
+  activeTownIdRef.current = activeTownId;
+  const [townHeroPos, setTownHeroPos] = useState<{ x: number; y: number }>(() => ({
+    ...TOWN_SPAWN_POS,
+  }));
+  const townHeroPosRef = useRef<{ x: number; y: number }>(townHeroPos);
+  townHeroPosRef.current = townHeroPos;
+  const activeTownArea = useMemo(() => getTownAreaById(activeTownId), [activeTownId]);
+  const [activeTownInnModal, setActiveTownInnModal] = useState<SafeTownDef | null>(null);
+  const [activeTownProvisionerModal, setActiveTownProvisionerModal] =
+    useState<SafeTownDef | null>(null);
+  const [showTownWaystoneModal, setShowTownWaystoneModal] = useState(false);
+  const [showPeddlerModal, setShowPeddlerModal] = useState(false);
+  const [showCaravanModal, setShowCaravanModal] = useState(false);
+  const [showGauntletModal, setShowGauntletModal] = useState(false);
+  const [showDeathsLedgerModal, setShowDeathsLedgerModal] = useState(false);
+  const [showPaleBastionModal, setShowPaleBastionModal] = useState(false);
+  const [showDeathsBastionModal, setShowDeathsBastionModal] = useState(false);
+  const [showAquariusSpireModal, setShowAquariusSpireModal] = useState(false);
+  const [showAetherReliquaryModal, setShowAetherReliquaryModal] = useState(false);
+  const [showTrainingDummyModal, setShowTrainingDummyModal] = useState(false);
+  const [activeTrainingConfig, setActiveTrainingConfig] = useState<BastionTrainingConfig | null>(
+    null
+  );
+  const [lastTrainingConfig, setLastTrainingConfig] = useState<BastionTrainingConfig>(
+    DEFAULT_BASTION_TRAINING_CONFIG
+  );
+  const trainingPreHeroSnapshotRef = useRef<{ hp: number; resource: number } | null>(null);
+  const [paleBastionInitialTab, setPaleBastionInitialTab] = useState<
+    'stronghold' | 'crafting' | 'pale_altar'
+  >('stronghold');
+  const [activeColosseumArenaId, setActiveColosseumArenaId] = useState<
+    ColosseumArenaDef['id'] | null
+  >(null);
+  const [colosseumSession, setColosseumSession] = useState<ColosseumSessionState | null>(null);
+  const colosseumSessionRef = useRef<ColosseumSessionState | null>(colosseumSession);
+  colosseumSessionRef.current = colosseumSession;
+  const [showStygianRiftModal, setShowStygianRiftModal] = useState(false);
+  const [outerRealmProgress, setOuterRealmProgress] = useState<OuterRealmProgressState>(() =>
+    readOuterRealmProgress(getStoredActiveSlot())
+  );
+  const outerRealmProgressRef = useRef<OuterRealmProgressState>(outerRealmProgress);
+  outerRealmProgressRef.current = outerRealmProgress;
+  const [activeOuterRealmSanctuaryId, setActiveOuterRealmSanctuaryId] = useState<ThroneRealmId | null>(
+    null
+  );
+  const [showLeaderboardsModal, setShowLeaderboardsModal] = useState(false);
+  const [showRealmShrinesModal, setShowRealmShrinesModal] = useState(false);
+  const [showIcelandUnlockBanner, setShowIcelandUnlockBanner] = useState(false);
+  const [leaderboardsInitialRealmId, setLeaderboardsInitialRealmId] =
+    useState<ThroneRealmId>('atlantis');
+  const [pendingLeaderboardNamePrompt, setPendingLeaderboardNamePrompt] = useState<{
+    realmId: ThroneRealmId;
+    realmName: string;
+    damage: number;
+    turnsSurvived: number;
+  } | null>(null);
+  const [customCombatTemplate, setCustomCombatTemplate] = useState<EnemyTemplate | undefined>(
+    undefined
+  );
+  const eventSpawnTickRef = useRef(0);
+
+  const strongholdBonuses = useMemo(() => {
+    const base = computeStrongholdBonuses(
+      forgeEndgame.stronghold,
+      hero.defeatedBossIds.length,
+      forgeEndgame.hadesDefeated
+    );
+    const storeVaultBonus = hero.premiumStore?.bonusInventorySlots ?? 0;
+    return {
+      ...base,
+      inventoryCapacity: Math.min(500, base.inventoryCapacity + storeVaultBonus),
+    };
+  }, [
+    forgeEndgame.stronghold,
+    hero.defeatedBossIds.length,
+    forgeEndgame.hadesDefeated,
+    hero.premiumStore?.bonusInventorySlots,
+  ]);
+
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    saveForgeEndgameExtras(slotExtrasKey(activeSaveSlot), forgeEndgame);
+  }, [activeSaveSlot, forgeEndgame, screenState, slotExtrasKey]);
+
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    writeOuterRealmProgress(activeSaveSlot, outerRealmProgress);
+  }, [activeSaveSlot, outerRealmProgress, screenState]);
+
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    saveGauntletAndWorldExtras(slotExtrasKey(activeSaveSlot), {
+      activeShrineBuffs: hero.activeShrineBuffs ?? {},
+      shrineNodeCooldowns,
+      discoveredLoreObeliskIds: hero.discoveredLoreObeliskIds ?? [],
+      unlockedMerchantSkins: hero.unlockedMerchantSkins ?? [],
+      gauntletHighestFloor: hero.gauntletHighestFloor ?? 0,
+      gauntletActiveRun,
+      dungeonCarryover,
+      updatedAt: Date.now(),
+    });
+  }, [
+    activeSaveSlot,
+    dungeonCarryover,
+    gauntletActiveRun,
+    hero.activeShrineBuffs,
+    hero.discoveredLoreObeliskIds,
+    hero.gauntletHighestFloor,
+    hero.unlockedMerchantSkins,
+    screenState,
+    shrineNodeCooldowns,
+    slotExtrasKey,
+  ]);
+
+  const [isQuestLogOpen, setIsQuestLogOpen] = useState(false);
+  const [focusedQuestId, setFocusedQuestId] = useState<string | null>(null);
+  const [showCollisionOverlay, setShowCollisionOverlay] = useState(() =>
+    readStoredAudioBoolean('collision', false)
+  );
+  const [optionsPlaytimeSnapshot, setOptionsPlaytimeSnapshot] = useState(0);
+  const [showPortsDirectory, setShowPortsDirectory] = useState(false);
+  const [cloudUser, setCloudUser] = useState<AuthUser | null>(null);
+  const cloudUserRef = useRef<AuthUser | null>(null);
+  cloudUserRef.current = cloudUser;
+  const [cloudAuthLoading, setCloudAuthLoading] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>(
+    'idle'
+  );
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudPrimarySummary, setCloudPrimarySummary] =
+    useState<CloudPlayerGameStateSummary | null>(null);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const showCollisionOverlayRef = useRef(showCollisionOverlay);
+  showCollisionOverlayRef.current = showCollisionOverlay;
+  const cloudSlotSyncTimerRef = useRef<number | null>(null);
+  const cloudSettingsSyncTimerRef = useRef<number | null>(null);
+  const cloudInventorySyncTimerRef = useRef<number | null>(null);
+  const syncedCloudUidRef = useRef<string | null>(null);
+  const hydratingCloudUidRef = useRef<string | null>(null);
+  const prevInCombatForCloudRef = useRef<boolean>(false);
+  const lastInventoryCheckpointSigRef = useRef<string>('');
+  const latestCloudPushRef = useRef<{
+    record: ReturnType<typeof writeSaveSlotRecord>;
+    overrideHero?: HeroBuildState;
+  } | null>(null);
+  const localAutosaveTimerRef = useRef<number | null>(null);
+  const pendingLocalSaveRef = useRef(false);
+
+  const [playerScreenOpen, setPlayerScreenOpen] = useState(false);
+  const [playerMenuTab, setPlayerMenuTab] = useState<PlayerMenuTab>('menu');
+  const [encyclopaediaFocus, setEncyclopaediaFocus] = useState<EncyclopaediaFocusTarget | null>(null);
+  const [bountiesSubTabFocus, setBountiesSubTabFocus] = useState<{
+    subTab: AchievementsSubTab;
+    key: number;
+  } | null>(null);
+  const [maritimeWarning, setMaritimeWarning] = useState<{
+    destPort: WorldPort;
+    gate: MaritimeGateStatus;
+  } | null>(null);
+  const [cameraZoom, setCameraZoom] = useState<number>(DEFAULT_OVERWORLD_ZOOM);
+  const [cameraPan, setCameraPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const stepMoveRef = useRef<((dx: number, dy: number) => void) | null>(null);
+  const holdMoveRef = useRef<((dx: number, dy: number) => void) | null>(null);
+  const gamepadInteractRef = useRef<(() => void) | null>(null);
+  const prevPosRef = useRef(heroPos);
+  const heroRef = useRef(hero);
+  heroRef.current = hero;
+  const heroPosRef = useRef(heroPos);
+  heroPosRef.current = heroPos;
+  const fogGridRef = useRef(fogGrid);
+  fogGridRef.current = fogGrid;
+  const permanentRevealCentersRef = useRef(permanentRevealCenters);
+  permanentRevealCentersRef.current = permanentRevealCenters;
+  const entitiesRef = useRef(entities);
+  entitiesRef.current = entities;
+
+  const sessionStartMsRef = useRef<number | null>(null);
+  const screenStateRef = useRef(screenState);
+  screenStateRef.current = screenState;
+  const activeSaveSlotRef = useRef(activeSaveSlot);
+  activeSaveSlotRef.current = activeSaveSlot;
+
+  const appendLiveFeed = useCallback(
+    (entry: Omit<LiveActionFeedEntry, 'id' | 'timestamp'>) => {
+      const nextEntry: LiveActionFeedEntry = {
+        ...entry,
+        id: `feed-${Date.now()}-${liveFeedCounterRef.current++}`,
+        timestamp: Date.now(),
+      };
+      setLiveFeed((prev) => [nextEntry, ...prev].slice(0, 260));
+    },
+    []
+  );
+
+  const setWorldMessage = useCallback(
+    (msg: string) => {
+      if (!msg) return;
+      const lower = msg.toLowerCase();
+      let category: LiveFeedCategory = 'overworld';
+      let title = 'Overworld Event';
+      if (lower.includes('loot') || lower.includes('gear:') || lower.includes('raid') || lower.includes('victory')) {
+        category = 'loot';
+        title = lower.includes('raid') ? 'Raid Chronicle' : 'Expedition Spoils';
+      } else if (
+        lower.includes('fountain') ||
+        lower.includes('potion') ||
+        lower.includes('philtre') ||
+        lower.includes('tonic') ||
+        lower.includes('monument') ||
+        lower.includes('shrine')
+      ) {
+        category = 'gathering';
+        title = 'Shrine & Provisions';
+      } else if (
+        lower.includes('purchased') ||
+        lower.includes('switched') ||
+        lower.includes('saved') ||
+        lower.includes('sandbox') ||
+        lower.includes('loaded') ||
+        lower.includes('grant')
+      ) {
+        category = 'system';
+        title = 'System & Loadout';
+      } else if (lower.includes('defeated') || lower.includes('retreat') || lower.includes('withdrew')) {
+        category = 'combat';
+        title = 'Battle Outcome';
+      }
+      const cellBiome = activeMapGrid[heroPosRef.current.y]?.[heroPosRef.current.x]?.biome ?? 'uk';
+      appendLiveFeed({
+        category,
+        title,
+        detail: msg,
+        biomeLabel: BIOMES[cellBiome]?.name,
+      });
+    },
+    [activeMapGrid, appendLiveFeed]
+  );
+
+  const handleOpenLogOverlay = useCallback((tab: 'feed' | 'battle' = 'feed') => {
+    setLogOverlayTab(tab);
+    setLogOverlayOpen(true);
+  }, []);
+
+  const handleCombatLogStreamEntry = useCallback(
+    (entry: CombatLogEntry, meta: { enemyName: string; biomeName: string }) => {
+      let category: LiveFeedCategory = 'combat';
+      if (entry.kind === 'status' || entry.isIntercept) {
+        category = 'status';
+      } else if (entry.action.toLowerCase().includes('loot') || entry.action.toLowerCase().includes('spoils')) {
+        category = 'loot';
+      } else if (entry.kind === 'system') {
+        category = 'system';
+      }
+      appendLiveFeed({
+        category,
+        title: entry.synergyName ?? entry.action,
+        detail: entry.detail,
+        biomeLabel: meta.biomeName,
+        turn: entry.turn,
+        damage: entry.damage,
+        damageType: entry.damageType,
+        heal: entry.heal,
+        isCrit: entry.isCrit,
+        isIntercept: entry.isIntercept,
+      });
+    },
+    [appendLiveFeed]
+  );
+
+  const currentBiome = useMemo(() => {
+    if (activeTownArea) {
+      return BIOMES[activeTownArea.town.biomeId];
+    }
+    const cell = activeMapGrid[heroPos.y]?.[heroPos.x];
+    return BIOMES[cell?.biome ?? (activeMapId === 'ancient_greece' ? 'ancient_greece' : 'uk')];
+  }, [activeMapGrid, activeMapId, activeTownArea, heroPos]);
+
+  const currentGreeceIsland = useMemo(
+    () =>
+      !activeTownArea && activeMapId === 'ancient_greece'
+        ? getGreeceIslandAt(heroPos.x, heroPos.y)
+        : null,
+    [activeMapId, activeTownArea, heroPos.x, heroPos.y]
+  );
+
+  const heroTerrainCtx = useMemo(
+    () => auditTerrainContext(activeMapGrid, heroPos.x, heroPos.y),
+    [activeMapGrid, heroPos.x, heroPos.y]
+  );
+
+  const WEATHER_CYCLE_SECONDS = 55;
+  const WORLD_EVENT_BIOMES = useMemo(
+    () => Array.from(new Set(WORLD_EVENTS.map((ev) => ev.biome))),
+    []
+  );
+  const [weatherCycleSecLeft, setWeatherCycleSecLeft] = useState<number>(WEATHER_CYCLE_SECONDS);
+  const weatherCycleSecRef = useRef<number>(WEATHER_CYCLE_SECONDS);
+  const defeatedWorldEventsRef = useRef<Set<string>>(new Set());
+  const announcedWorldEventIdsRef = useRef<Set<string>>(new Set());
+  const announcedBloodMoonKeyRef = useRef<string>('');
+  const [biomeWeatherMap, setBiomeWeatherMap] = useState<
+    Partial<Record<BiomeId, WeatherDefinition>>
+  >(() => {
+    const initialTime = getTimeOfDay();
+    const initial: Partial<Record<BiomeId, WeatherDefinition>> = {
+      uk: rollDynamicRegionalWeather('uk', { isCoastal: false, isHighland: false, timeOfDay: initialTime }),
+    };
+    for (const ev of WORLD_EVENTS) {
+      if (!initial[ev.biome]) {
+        initial[ev.biome] = rollDynamicRegionalWeather(ev.biome, { timeOfDay: initialTime });
+      }
+    }
+    return initial;
+  });
+  const prevMicroClimateRef = useRef<{
+    biome: BiomeId;
+    isCoastal: boolean;
+    isHighland: boolean;
+  }>({
+    biome: 'uk',
+    isCoastal: false,
+    isHighland: false,
+  });
+
+  useEffect(() => {
+    const prevClimate = prevMicroClimateRef.current;
+    const biomeChanged = prevClimate.biome !== currentBiome.id;
+    const microClimateChanged =
+      prevClimate.isCoastal !== heroTerrainCtx.isCoastal ||
+      prevClimate.isHighland !== heroTerrainCtx.isHighland;
+    prevMicroClimateRef.current = {
+      biome: currentBiome.id,
+      isCoastal: heroTerrainCtx.isCoastal,
+      isHighland: heroTerrainCtx.isHighland,
+    };
+
+    setBiomeWeatherMap((prev) => {
+      const existing = prev[currentBiome.id];
+      const currentPhase = timeOfDayRef.current;
+      if (!existing || (currentPhase === 'day' && existing.nightOnly)) {
+        return {
+          ...prev,
+          [currentBiome.id]: rollDynamicRegionalWeather(currentBiome.id, {
+            isCoastal: heroTerrainCtx.isCoastal,
+            isHighland: heroTerrainCtx.isHighland,
+            timeOfDay: currentPhase,
+            previousWeatherId: existing?.id,
+          }),
+        };
+      }
+      if (!biomeChanged && microClimateChanged && Math.random() < 0.55) {
+        return {
+          ...prev,
+          [currentBiome.id]: rollDynamicRegionalWeather(currentBiome.id, {
+            isCoastal: heroTerrainCtx.isCoastal,
+            isHighland: heroTerrainCtx.isHighland,
+            previousWeatherId: existing.id,
+            timeOfDay: currentPhase,
+          }),
+        };
+      }
+      return prev;
+    });
+  }, [currentBiome.id, heroTerrainCtx.isCoastal, heroTerrainCtx.isHighland]);
+
+  // Real-time 1s tick for 30m Day/Night Cycle, Regional Dynamic Weather Cycles, and Timed View Distance Buffs
+  // Throttle React HUD clock state updates to every 5s (or immediate on phase/weather flip) to prevent 1Hz full-App re-renders.
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    let tickCount = 0;
+    let lastPhase: 'day' | 'night' = getTimeOfDay(0, Date.now());
+    const timerId = window.setInterval(() => {
+      tickCount += 1;
+      const nowTickMs = Date.now();
+      const phaseNow = getTimeOfDay(0, nowTickMs);
+      if (phaseNow !== lastPhase || tickCount % 5 === 0) {
+        lastPhase = phaseNow;
+        setDayNightNowMs(nowTickMs);
+      }
+
+      if (weatherCycleSecRef.current <= 1) {
+        weatherCycleSecRef.current = WEATHER_CYCLE_SECONDS;
+        setWeatherCycleSecLeft(WEATHER_CYCLE_SECONDS);
+        const pos = heroPosRef.current;
+        const gridNow = activeMapIdRef.current === 'ancient_greece' ? greeceMapGrid : mapGrid;
+        const ctx = auditTerrainContext(gridNow, pos.x, pos.y);
+        setBiomeWeatherMap((prevMap) => {
+          const nextMap: Partial<Record<BiomeId, WeatherDefinition>> = {
+            ...prevMap,
+            [ctx.biome]: rollDynamicRegionalWeather(ctx.biome, {
+              isCoastal: ctx.isCoastal,
+              isHighland: ctx.isHighland,
+              previousWeatherId: prevMap[ctx.biome]?.id,
+              timeOfDay: phaseNow,
+            }),
+          };
+          for (const evBiome of WORLD_EVENT_BIOMES) {
+            if (evBiome === ctx.biome) continue;
+            nextMap[evBiome] = rollDynamicRegionalWeather(evBiome, {
+              previousWeatherId: prevMap[evBiome]?.id,
+              timeOfDay: phaseNow,
+            });
+          }
+          return nextMap;
+        });
+      } else {
+        weatherCycleSecRef.current -= 1;
+        if (weatherCycleSecRef.current <= 5 || weatherCycleSecRef.current % 5 === 0) {
+          setWeatherCycleSecLeft(weatherCycleSecRef.current);
+        }
+      }
+
+      setHero((prev) => {
+        const torchRem = prev.torchBuffRemainingSec ?? 0;
+        const potionRem = prev.viewDistanceBuffRemainingSec ?? 0;
+        const activeBuffs = prev.temporaryDuelistBuffs ?? [];
+        const shrineEntries = Object.entries(prev.activeShrineBuffs ?? {});
+        const hasExpiredShrine = shrineEntries.some(([, exp]) => typeof exp === 'number' && exp <= nowTickMs);
+        if (torchRem <= 0 && potionRem <= 0 && activeBuffs.length === 0 && !hasExpiredShrine) return prev;
+        const tickedBuffs = activeBuffs
+          .map((b) => ({ ...b, remainingSec: b.remainingSec - 1 }))
+          .filter((b) => b.remainingSec > 0);
+        const nextShrines: ActiveShrineBuffs = {};
+        if (hasExpiredShrine) {
+          for (const [k, exp] of shrineEntries) {
+            if (typeof exp === 'number' && exp > nowTickMs) {
+              nextShrines[k as ShrineBuffId] = exp;
+            }
+          }
+        }
+        const draft: HeroBuildState = {
+          ...prev,
+          torchBuffRemainingSec: Math.max(0, torchRem - 1),
+          viewDistanceBuffRemainingSec: Math.max(0, potionRem - 1),
+          temporaryDuelistBuffs: tickedBuffs,
+          ...(hasExpiredShrine ? { activeShrineBuffs: nextShrines } : {}),
+        };
+        if (tickedBuffs.length !== activeBuffs.length || hasExpiredShrine) {
+          const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+          return {
+            ...draft,
+            maxHp: totals.maxHp,
+            hp: Math.min(prev.hp, totals.maxHp),
+          };
+        }
+        return draft;
+      });
+
+      setShrineNodeCooldowns((prev) => {
+        const hasExp = Object.values(prev).some((exp) => exp <= nowTickMs);
+        if (!hasExp) return prev;
+        return Object.fromEntries(Object.entries(prev).filter(([, exp]) => exp > nowTickMs));
+      });
+
+      if (wanderingMerchantRef.current && wanderingMerchantRef.current.expiresAt <= nowTickMs) {
+        setWanderingMerchant(null);
+      }
+      if (caravanAmbushRef.current && caravanAmbushRef.current.expiresAt <= nowTickMs) {
+        setCaravanAmbush(null);
+      }
+      if (activeStygianRiftRef.current && activeStygianRiftRef.current.expiresAt <= nowTickMs) {
+        setActiveStygianRift(null);
+      }
+
+      eventSpawnTickRef.current += 1;
+      if (eventSpawnTickRef.current % 15 === 0 && activeMapIdRef.current === 'world') {
+        if (!wanderingMerchantRef.current && Math.random() < 0.08) {
+          const pt = pickEuropeanMerchantCandidateTiles(worldWalkablePools, heroRef.current.tier);
+          if (pt) {
+            const spawned = createWanderingMerchantEvent(pt.biomeId, pt.x, pt.y);
+            setWanderingMerchant(spawned);
+            soundFx.playMerchantBell();
+            appendLiveFeed({
+              category: 'overworld',
+              title: 'Wandering Relic Peddler Sighted!',
+              detail: `${spawned.name} set up camp in ${BIOMES[pt.biomeId]?.countryLabel ?? pt.biomeId} at (${pt.x}, ${pt.y}).`,
+              biomeLabel: BIOMES[pt.biomeId]?.name,
+            });
+          }
+        }
+        if (!caravanAmbushRef.current && Math.random() < 0.09) {
+          const pt = pickEuropeanMerchantCandidateTiles(worldWalkablePools, heroRef.current.tier);
+          if (pt) {
+            const spawned = createCaravanAmbushEvent(pt.biomeId, pt.x, pt.y, heroRef.current.tier);
+            setCaravanAmbush(spawned);
+            appendLiveFeed({
+              category: 'overworld',
+              title: 'Caravan Ambush Distress Signal!',
+              detail: `${spawned.title} near (${pt.x}, ${pt.y}) in ${BIOMES[pt.biomeId]?.countryLabel ?? pt.biomeId}. Defeat 2 waves for 2× Gold & Rare+ gear!`,
+              biomeLabel: BIOMES[pt.biomeId]?.name,
+            });
+          }
+        }
+        if (
+          heroRef.current.tier >= 10 &&
+          forgeEndgameRef.current.hadesDefeated &&
+          !activeStygianRiftRef.current &&
+          Math.random() < 0.14
+        ) {
+          const pt = pickEuropeanMerchantCandidateTiles(worldWalkablePools, heroRef.current.tier);
+          if (pt) {
+            const rift = createStygianRiftEvent(pt.biomeId, pt.x, pt.y);
+            setActiveStygianRift(rift);
+            soundFx.playStygianRiftHum();
+            appendLiveFeed({
+              category: 'overworld',
+              title: 'Stygian Soul-Rift Opened!',
+              detail: `${rift.title} tore open at (${pt.x}, ${pt.y}) in ${BIOMES[pt.biomeId]?.countryLabel ?? pt.biomeId}.`,
+              biomeLabel: BIOMES[pt.biomeId]?.name,
+            });
+          }
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timerId);
+  }, [appendLiveFeed, greeceMapGrid, mapGrid, screenState, WORLD_EVENT_BIOMES, worldWalkablePools]);
+
+  // Synchronize entities and clear nightOnly weather whenever Day <-> Night transitions
+  const prevSyncedTimeRef = useRef<'day' | 'night'>(timeOfDay);
+  useEffect(() => {
+    if (screenState !== 'playing') {
+      prevSyncedTimeRef.current = timeOfDay;
+      return;
+    }
+    const phaseChanged = prevSyncedTimeRef.current !== timeOfDay;
+    prevSyncedTimeRef.current = timeOfDay;
+
+    if (timeOfDay === 'day') {
+      setBiomeWeatherMap((prevMap) => {
+        let changed = false;
+        const nextMap: Partial<Record<BiomeId, WeatherDefinition>> = { ...prevMap };
+        for (const [bKey, wDef] of Object.entries(prevMap) as [BiomeId, WeatherDefinition | undefined][]) {
+          if (wDef?.nightOnly) {
+            changed = true;
+            nextMap[bKey] = rollDynamicRegionalWeather(bKey, {
+              isCoastal: bKey === currentBiome.id ? heroTerrainCtx.isCoastal : false,
+              isHighland: bKey === currentBiome.id ? heroTerrainCtx.isHighland : false,
+              previousWeatherId: wDef.id,
+              timeOfDay: 'day',
+            });
+          }
+        }
+        return changed ? nextMap : prevMap;
+      });
+    }
+
+    setEntities((prev) =>
+      syncEntitiesForTimeOfDay(
+        prev,
+        activeMapId,
+        activeMapGrid,
+        activeWalkablePools,
+        heroRef.current.tier,
+        heroRef.current.level,
+        heroPosRef.current,
+        timeOfDay,
+        heroRef.current.defeatedBossIds
+      )
+    );
+
+    if (phaseChanged) {
+      appendLiveFeed({
+        category: 'overworld',
+        title: timeOfDay === 'night' ? 'Nightfall Across Pangaea' : 'Dawn Breaks',
+        detail:
+          timeOfDay === 'night'
+            ? 'Darkness blankets the world — nocturnal monsters and night bosses have emerged.'
+            : 'Daylight returns — nocturnal creatures, night bosses, and Blood Moons have faded.',
+        biomeLabel: currentBiome.name,
+      });
+    }
+  }, [
+    timeOfDay,
+    activeMapId,
+    activeMapGrid,
+    activeWalkablePools,
+    screenState,
+    currentBiome.id,
+    currentBiome.name,
+    heroTerrainCtx.isCoastal,
+    heroTerrainCtx.isHighland,
+    appendLiveFeed,
+  ]);
+
+  const activeWeather = useMemo(() => {
+    const rolled =
+      (biomeWeatherMap[currentBiome.id] &&
+      !(timeOfDay === 'day' && biomeWeatherMap[currentBiome.id]?.nightOnly)
+        ? biomeWeatherMap[currentBiome.id]
+        : null) ??
+      rollDynamicRegionalWeather(currentBiome.id, {
+        isCoastal: heroTerrainCtx.isCoastal,
+        isHighland: heroTerrainCtx.isHighland,
+        timeOfDay,
+      });
+
+    // Apply active seasonal event weather atmosphere unless a rare World Event / Night Surge weather is active
+    const primarySeasonal = seasonalEventsState.primaryActiveEvent;
+    const isRareRegionalEventWeather =
+      rolled.id === 'blood_eclipse' ||
+      rolled.id === 'blood_moon' ||
+      rolled.id === 'astral_tempest' ||
+      rolled.id === 'solar_zenith';
+    if (primarySeasonal && !isRareRegionalEventWeather) {
+      const seasonalWeatherDef = WEATHER_CATALOG[primarySeasonal.def.weatherId];
+      if (seasonalWeatherDef && !(timeOfDay === 'day' && seasonalWeatherDef.nightOnly)) {
+        return seasonalWeatherDef;
+      }
+    }
+    return rolled;
+  }, [
+    biomeWeatherMap,
+    currentBiome.id,
+    heroTerrainCtx.isCoastal,
+    heroTerrainCtx.isHighland,
+    seasonalEventsState.primaryActiveEvent,
+    timeOfDay,
+  ]);
+  const activeWeatherRef = useRef<WeatherDefinition>(activeWeather);
+  activeWeatherRef.current = activeWeather;
+
+  // Midwinter Live Event overworld synchronization:
+  // Spawns Frostbound Treasure Chests, Rime-Touched roamers, and Ymir-Vane when Midwinter is active,
+  // and cleanly removes them when the seasonal window ends or Remote Config toggles off.
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    if (isMidwinterActive) {
+      setDynamicWorldChests((prev) => {
+        const hasFrostbound = prev.some((c) => isFrostboundChestId(c.id));
+        if (hasFrostbound) return prev;
+        const kept = prev.slice(0, Math.floor(prev.length / 2));
+        return spawnRandomTreasureChests({
+          mapGrid,
+          mapId: 'world',
+          walkablePools: worldWalkablePools,
+          existingNodes: WORLD_NODES,
+          existingDynamicChests: kept,
+          heroPos: heroPosRef.current,
+          currentBiome: currentBiome.id,
+          targetCount: 28,
+          maxPerBiome: 3,
+          midwinterActive: true,
+        });
+      });
+      setDynamicGreeceChests((prev) => {
+        const hasFrostbound = prev.some((c) => isFrostboundChestId(c.id));
+        if (hasFrostbound) return prev;
+        const kept = prev.slice(0, Math.floor(prev.length / 2));
+        return spawnRandomTreasureChests({
+          mapGrid: greeceMapGrid,
+          mapId: 'ancient_greece',
+          walkablePools: greeceWalkablePools,
+          existingNodes: GREECE_NODES,
+          existingDynamicChests: kept,
+          heroPos: heroPosRef.current,
+          currentBiome: 'ancient_greece',
+          targetCount: 10,
+          maxPerBiome: 10,
+          midwinterActive: true,
+        });
+      });
+    } else {
+      setDynamicWorldChests((prev) => {
+        if (!prev.some((c) => isFrostboundChestId(c.id))) return prev;
+        return spawnRandomTreasureChests({
+          mapGrid,
+          mapId: 'world',
+          walkablePools: worldWalkablePools,
+          existingNodes: WORLD_NODES,
+          existingDynamicChests: prev.filter((c) => !isFrostboundChestId(c.id)),
+          heroPos: heroPosRef.current,
+          currentBiome: currentBiome.id,
+          targetCount: 28,
+          maxPerBiome: 3,
+          midwinterActive: false,
+        });
+      });
+      setDynamicGreeceChests((prev) => {
+        if (!prev.some((c) => isFrostboundChestId(c.id))) return prev;
+        return spawnRandomTreasureChests({
+          mapGrid: greeceMapGrid,
+          mapId: 'ancient_greece',
+          walkablePools: greeceWalkablePools,
+          existingNodes: GREECE_NODES,
+          existingDynamicChests: prev.filter((c) => !isFrostboundChestId(c.id)),
+          heroPos: heroPosRef.current,
+          currentBiome: 'ancient_greece',
+          targetCount: 10,
+          maxPerBiome: 10,
+          midwinterActive: false,
+        });
+      });
+    }
+  }, [
+    isMidwinterActive,
+    screenState,
+    currentBiome.id,
+    mapGrid,
+    greeceMapGrid,
+    worldWalkablePools,
+    greeceWalkablePools,
+  ]);
+
+  useEffect(() => {
+    if (screenState !== 'playing' || activeTownArea) return;
+    if (mpModeRef.current === 'guest' && mpIsConnectedRef.current) return;
+    setEntities((prev) =>
+      syncMidwinterOverworldEntities({
+        entities: prev,
+        mapGrid: activeMapGrid,
+        heroPos: heroPosRef.current,
+        heroTier: heroRef.current.tier,
+        heroLevel: heroRef.current.level,
+        isMidwinterActive,
+        isAscended: Boolean(getEffectiveAscensionId(heroRef.current)),
+        targetRimeCount: 4,
+        includeOverworldBoss: true,
+      })
+    );
+  }, [isMidwinterActive, screenState, activeMapId, currentBiome.id, activeTownArea, activeMapGrid]);
+
+  // ============================================================
+  // 2-PLAYER PEERJS P2P MULTIPLAYER STATE & WORLD/COMBAT SYNC
+  // ============================================================
+  const [showHudMpPanel, setShowHudMpPanel] = useState(false);
+  const [remotePresence, setRemotePresence] = useState<RemotePlayerPresence | null>(null);
+  const remotePresenceRef = useRef<RemotePlayerPresence | null>(null);
+  remotePresenceRef.current = remotePresence;
+  const [remoteHeroSnapshot, setRemoteHeroSnapshot] = useState<HeroBuildState | null>(null);
+  const [inBattleEntityIds, setInBattleEntityIds] = useState<string[]>([]);
+  const inBattleEntityIdsRef = useRef<string[]>([]);
+  inBattleEntityIdsRef.current = inBattleEntityIds;
+  const [pendingCombatInvite, setPendingCombatInvite] = useState<CombatInviteInfo | null>(null);
+  const pendingInviteStarterHeroRef = useRef<{
+    battleId: string;
+    starterHero: HeroBuildState;
+    initialEnemyHp?: number;
+  } | null>(null);
+  const [disconnectNotice, setDisconnectNotice] = useState<string | null>(null);
+  const disconnectNoticeTimerRef = useRef<number | null>(null);
+  const [coopSession, setCoopSession] = useState<{
+    battleId: string;
+    mode: 'solo' | 'host' | 'guest';
+    localRole: 'p1' | 'p2';
+    partnerHero: HeroBuildState | null;
+    enemyMaxHpOverride?: number;
+    initialEnemyHp?: number;
+    partnerDisconnected?: boolean;
+    incomingSync?: CoopCombatStateSyncPayload | null;
+    incomingGuestAction?: CoopCombatPlayerAction | null;
+    incomingSummonSync?: CoopSummonSyncPayload | null;
+    incomingAggroReset?: PlayerDeathAggroResetPayload | null;
+  } | null>(null);
+  const coopSessionRef = useRef(coopSession);
+  coopSessionRef.current = coopSession;
+  const [remoteOverworldSummons, setRemoteOverworldSummons] = useState<SyncedPeerSummon[]>([]);
+  const remoteOverworldSummonsMapRef = useRef<Map<string, SyncedPeerSummon>>(new Map());
+  const overworldSummonSeqRef = useRef(0);
+  const lastOverworldSummonBroadcastAtRef = useRef(0);
+  const lastOverworldSummonIdRef = useRef<string | null>(null);
+  const activeCombatEntityRef = useRef<RoamingEntity | null>(activeCombatEntity);
+  activeCombatEntityRef.current = activeCombatEntity;
+  const lastLocalFloatRef = useRef<{ fx: number; fy: number; dir: Direction4 } | null>(null);
+  const worldSnapSeqRef = useRef(0);
+  const localPosSeqRef = useRef(0);
+  const lastRemotePosSeqRef = useRef(0);
+  const lastPosSentAtRef = useRef(0);
+  const lastGuestAppliedSeqRef = useRef(0);
+  const remoteInGameRef = useRef(false);
+  const guestAutoSyncedHostRef = useRef(false);
+  const coopClaimedBattleIdsRef = useRef<Set<string>>(new Set());
+  const mpModeRef = useRef<'solo' | 'host' | 'guest'>('solo');
+  const mpIsConnectedRef = useRef(false);
+  const mpLocalPeerIdRef = useRef<string>('local-p1');
+  const mpSendRef = useRef<(msg: PeerWireMessage) => boolean>(() => false);
+  const mpResumeWaitingRef = useRef<() => void>(() => {});
+
+  // Strict minimal whitelist (~1.2–2.2 KB) so hello / combat_invite / combat_coop_start NEVER bloat WebRTC
+  const buildCompactHeroSnapshot = useCallback((h: HeroBuildState): HeroBuildState => {
+    const equippedIds = new Set(
+      Object.values(h.equippedSlots ?? {}).filter(
+        (v): v is string => typeof v === 'string' && v.length > 0
+      )
+    );
+    const activeSkillSet = new Set(h.equippedActiveSkillIds ?? []);
+    const activeSupportSockets: HeroBuildState['skillSupportSockets'] = {};
+    if (h.skillSupportSockets) {
+      for (const [k, v] of Object.entries(h.skillSupportSockets)) {
+        if (activeSkillSet.has(k)) {
+          activeSupportSockets[k] = v;
+        }
+      }
+    }
+    const activeAscension = h.classAscensions?.[h.archetype];
+    const activeMastery = h.classMasteryNodes?.[h.archetype];
+    return {
+      name: h.name,
+      archetype: h.archetype,
+      equippedSpriteSkin: h.equippedSpriteSkin,
+      equippedCrownAccessory: h.equippedCrownAccessory,
+      tier: h.tier,
+      level: h.level,
+      xp: 0,
+      gold: 0,
+      souls: 0,
+      unlockedSubClasses: [],
+      hp: h.hp,
+      maxHp: h.maxHp,
+      resource: h.resource,
+      potions: h.potions,
+      manaPotions: h.manaPotions,
+      cleansingPotions: h.cleansingPotions,
+      equippedSlots: h.equippedSlots ?? {},
+      lootInventory: (h.lootInventory ?? []).filter((item) =>
+        equippedIds.has(item.instanceId)
+      ),
+      unlockedSpecialisationIds: h.unlockedSpecialisationIds,
+      equippedSpecialisationId: h.equippedSpecialisationId ?? null,
+      ascensionId: h.ascensionId ?? null,
+      classAscensions:
+        activeAscension !== undefined ? { [h.archetype]: activeAscension } : undefined,
+      classMasteryNodes:
+        activeMastery !== undefined ? { [h.archetype]: activeMastery } : undefined,
+      druidForm: h.druidForm ?? null,
+      monkMasteryBranch: h.monkMasteryBranch ?? null,
+      swordDancerMasteryBranch: h.swordDancerMasteryBranch ?? null,
+      skillRanks: h.skillRanks,
+      inheritedSkillIds: h.inheritedSkillIds ?? [],
+      equippedActiveSkillIds: h.equippedActiveSkillIds ?? [],
+      defeatedBossIds: [],
+      activatedObeliskIds: [],
+      unlockedShrineIds: [],
+      unlockedAchievementIds: [],
+      equippedPetId: h.equippedPetId ?? null,
+      activeShrineBuffs: h.activeShrineBuffs,
+      skillSupportSockets: activeSupportSockets,
+      zodiacAstralLoom: h.zodiacAstralLoom,
+      grind: {
+        totalSteps: 0,
+        enemiesSlain: 0,
+        synergiesDetonated: 0,
+        ancestralEchoesTriggered: 0,
+        damageDealtTotal: 0,
+        shrinesVisited: 0,
+        apepSlainCount: 0,
+        talosSlainCount: 0,
+        goldEarnedTotal: 0,
+        mapExploredPct: 0,
+      },
+    };
+  }, []);
+
+  const findAdjacentWalkableTile = useCallback(
+    (
+      grid: Array<Array<{ walkable?: boolean }>>,
+      targetX: number,
+      targetY: number
+    ): { x: number; y: number } => {
+      const rows = grid.length;
+      const cols = grid[0]?.length ?? 0;
+      const clampX = Math.max(0, Math.min(cols - 1, Math.round(targetX)));
+      const clampY = Math.max(0, Math.min(rows - 1, Math.round(targetY)));
+      const isValid = (x: number, y: number) =>
+        y >= 0 && y < rows && x >= 0 && x < cols && Boolean(grid[y]?.[x]?.walkable);
+
+      // Prefer an adjacent tile next to partner (spiral radius 1..5) so characters stand side-by-side
+      for (let radius = 1; radius <= 5; radius++) {
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+            const nx = clampX + dx;
+            const ny = clampY + dy;
+            if (isValid(nx, ny)) return { x: nx, y: ny };
+          }
+        }
+      }
+      if (isValid(clampX, clampY)) return { x: clampX, y: clampY };
+      return { x: clampX, y: clampY };
+    },
+    []
+  );
+
+  const showTemporaryDisconnectNotice = useCallback((text: string) => {
+    setDisconnectNotice(text);
+    if (disconnectNoticeTimerRef.current !== null) {
+      window.clearTimeout(disconnectNoticeTimerRef.current);
+    }
+    disconnectNoticeTimerRef.current = window.setTimeout(() => {
+      disconnectNoticeTimerRef.current = null;
+      setDisconnectNotice(null);
+    }, 6500);
+  }, []);
+
+  const buildLocalPresence = useCallback((): RemotePlayerPresence => {
+    const curHero = heroRef.current;
+    const isInTown = Boolean(activeTownIdRef.current);
+    const tilePos = isInTown ? townHeroPosRef.current : heroPosRef.current;
+    const centeredX = tilePos.x + 0.5;
+    const centeredY = tilePos.y + 0.5;
+    const liveFloat = lastLocalFloatRef.current;
+    const fx =
+      liveFloat && Math.hypot(liveFloat.fx - centeredX, liveFloat.fy - centeredY) <= 1.8
+        ? liveFloat.fx
+        : centeredX;
+    const fy =
+      liveFloat && Math.hypot(liveFloat.fx - centeredX, liveFloat.fy - centeredY) <= 1.8
+        ? liveFloat.fy
+        : centeredY;
+    return {
+      peerId: mpLocalPeerIdRef.current,
+      role: mpModeRef.current === 'guest' ? 'p2' : 'p1',
+      name: curHero.name,
+      archetype: curHero.archetype,
+      ascensionId: getEffectiveAscensionId(curHero) ?? null,
+      level: curHero.level,
+      tier: curHero.tier,
+      spriteKey: SpriteManager.resolveVisualKey(curHero),
+      crownAccessory: curHero.equippedCrownAccessory,
+      mapId: activeMapIdRef.current,
+      townId: activeTownIdRef.current,
+      x: tilePos.x,
+      y: tilePos.y,
+      fx,
+      fy,
+      dir: liveFloat?.dir ?? heroDirRef.current,
+      hp: curHero.hp,
+      maxHp: curHero.maxHp,
+      isDead: curHero.hp <= 0,
+      inCombatEntityId: activeCombatEntityRef.current?.id ?? null,
+    };
+  }, []);
+
+  const sendLocalPosNow = useCallback(
+    (override?: { fx: number; fy: number; dir: Direction4; x?: number; y?: number }) => {
+      if (screenStateRef.current !== 'playing') return;
+      const base = buildLocalPresence();
+      const presence: RemotePlayerPresence = override
+        ? {
+            ...base,
+            fx: override.fx,
+            fy: override.fy,
+            dir: override.dir,
+            x: override.x ?? Math.floor(override.fx),
+            y: override.y ?? Math.floor(override.fy),
+          }
+        : base;
+      const sent = mpSendRef.current({
+        type: 'player_pos',
+        seq: ++localPosSeqRef.current,
+        presence,
+      });
+      if (sent) {
+        const now = Date.now();
+        lastPosSentAtRef.current = now;
+        // Broadcast active overworld companion/summon state cleanly alongside throttled player movement packets
+        const curHero = heroRef.current;
+        const activePetDef = curHero.equippedPetId ? getPetById(curHero.equippedPetId) : undefined;
+        const activeSumId = activePetDef ? `ow-pet-${activePetDef.id}` : null;
+        const prevSumId = lastOverworldSummonIdRef.current;
+        if (activeSumId !== prevSumId) {
+          lastOverworldSummonIdRef.current = activeSumId;
+          lastOverworldSummonBroadcastAtRef.current = now;
+          const offsetX = presence.dir === 'left' ? 0.65 : presence.dir === 'right' ? -0.65 : -0.5;
+          const offsetY = presence.dir === 'up' ? 0.55 : -0.35;
+          mpSendRef.current({
+            type: 'summon_sync',
+            payload: {
+              seq: ++overworldSummonSeqRef.current,
+              ownerPeerId: mpLocalPeerIdRef.current,
+              ownerRole: presence.role,
+              scope: 'overworld',
+              event: activePetDef ? 'spawn' : 'despawn',
+              removedSummonIds: prevSumId ? [prevSumId] : undefined,
+              summons: activePetDef
+                ? [
+                    {
+                      ownerPeerId: mpLocalPeerIdRef.current,
+                      ownerRole: presence.role,
+                      summonId: activeSumId!,
+                      specId: activePetDef.id,
+                      name: activePetDef.name,
+                      sprite: activePetDef.sprite,
+                      element: activePetDef.element,
+                      role: 'striker',
+                      hp: 100,
+                      maxHp: 100,
+                      guardSharePct: 0,
+                      powerMultiplier: 1,
+                      x: presence.fx + offsetX,
+                      y: presence.fy + offsetY,
+                      facing: presence.dir === 'left' ? 'left' : 'right',
+                      animState: 'move',
+                      targetId: null,
+                      updatedAt: now,
+                      scope: 'overworld',
+                      mapId: presence.mapId,
+                      townId: presence.townId,
+                    },
+                  ]
+                : [],
+            },
+          });
+        } else if (activePetDef && activeSumId && now - lastOverworldSummonBroadcastAtRef.current >= 95) {
+          lastOverworldSummonBroadcastAtRef.current = now;
+          const offsetX = presence.dir === 'left' ? 0.65 : presence.dir === 'right' ? -0.65 : -0.5;
+          const offsetY = presence.dir === 'up' ? 0.55 : -0.35;
+          mpSendRef.current({
+            type: 'summon_sync',
+            payload: {
+              seq: ++overworldSummonSeqRef.current,
+              ownerPeerId: mpLocalPeerIdRef.current,
+              ownerRole: presence.role,
+              scope: 'overworld',
+              event: 'update',
+              summons: [
+                {
+                  ownerPeerId: mpLocalPeerIdRef.current,
+                  ownerRole: presence.role,
+                  summonId: activeSumId,
+                  specId: activePetDef.id,
+                  name: activePetDef.name,
+                  sprite: activePetDef.sprite,
+                  element: activePetDef.element,
+                  role: 'striker',
+                  hp: 100,
+                  maxHp: 100,
+                  guardSharePct: 0,
+                  powerMultiplier: 1,
+                  x: presence.fx + offsetX,
+                  y: presence.fy + offsetY,
+                  facing: presence.dir === 'left' ? 'left' : 'right',
+                  animState: override ? 'move' : 'idle',
+                  targetId: null,
+                  updatedAt: now,
+                  scope: 'overworld',
+                  mapId: presence.mapId,
+                  townId: presence.townId,
+                },
+              ],
+            },
+          });
+        }
+      }
+    },
+    [buildLocalPresence]
+  );
+
+  const buildHostWorldSnapMessage = useCallback((): PeerWireMessage => {
+    const hostPresence = buildLocalPresence();
+    const guestPres = remotePresenceRef.current;
+    const inBattleSet = new Set(inBattleEntityIdsRef.current);
+    const allEntities = entitiesRef.current;
+    // Cap to 28 nearest / active-battle entities (~4 KB) so snapshots stay instant and ultra-light
+    const scored: Array<{ ent: RoamingEntity; score: number }> = [];
+    for (const ent of allEntities) {
+      const distHost = Math.hypot(ent.x - hostPresence.x, ent.y - hostPresence.y);
+      const distGuest =
+        guestPres && guestPres.mapId === hostPresence.mapId
+          ? Math.hypot(ent.x - guestPres.x, ent.y - guestPres.y)
+          : Infinity;
+      const minDist = Math.min(distHost, distGuest);
+      const isInBattle = inBattleSet.has(ent.id);
+      if (minDist <= 28 || isInBattle) {
+        scored.push({ ent, score: isInBattle ? -1000 : minDist });
+      }
+    }
+    scored.sort((a, b) => a.score - b.score);
+    const compactEntities = scored.slice(0, 28).map((item) => item.ent);
+    return {
+      type: 'world_snap',
+      seq: ++worldSnapSeqRef.current,
+      hostPresence,
+      timeOfDay: timeOfDayRef.current,
+      weatherId: activeWeatherRef.current.id,
+      entities: compactEntities,
+      entitiesPartial: compactEntities.length < allEntities.length,
+      openedChestIds: (heroRef.current.openedChestIds ?? []).slice(-40),
+      inBattleEntityIds: inBattleEntityIdsRef.current,
+    };
+  }, [buildLocalPresence]);
+
+  const warpLocalPlayerToPresence = useCallback(
+    (target: RemotePlayerPresence, reasonLabel?: string) => {
+      const targetMapId: ActiveWorldMapId =
+        target.mapId === 'ancient_greece' ? 'ancient_greece' : 'world';
+      const currentMapId = activeMapIdRef.current;
+      let targetFogBase = fogGridRef.current;
+
+      if (targetMapId !== currentMapId) {
+        const outgoingSnapshot: SavedMapState = {
+          heroPos: heroPosRef.current,
+          fogGrid: fogGridRef.current,
+          permanentRevealCenters: permanentRevealCentersRef.current,
+          worldRaids: entitiesRef.current.filter(
+            (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+          ),
+        };
+        if (currentMapId === 'world') {
+          inactiveWorldMapRef.current = outgoingSnapshot;
+          inactiveWorldEntitiesRef.current = entitiesRef.current;
+        } else {
+          inactiveGreeceMapRef.current = outgoingSnapshot;
+          inactiveGreeceEntitiesRef.current = entitiesRef.current;
+        }
+
+        const nextGrid = targetMapId === 'ancient_greece' ? greeceMapGrid : mapGrid;
+        const rawSavedMap =
+          targetMapId === 'ancient_greece'
+            ? inactiveGreeceMapRef.current
+            : inactiveWorldMapRef.current;
+        const expectedH = nextGrid.length;
+        const expectedW = nextGrid[0]?.length ?? MAP_WIDTH;
+        targetFogBase =
+          Array.isArray(rawSavedMap.fogGrid) &&
+          rawSavedMap.fogGrid.length === expectedH &&
+          rawSavedMap.fogGrid[0]?.length === expectedW
+            ? rawSavedMap.fogGrid
+            : createEmptyFog(expectedW, expectedH);
+
+        const nowPhase = getTimeOfDay();
+        const isAsc = Boolean(getEffectiveAscensionId(heroRef.current));
+        const rawTargetEntities =
+          targetMapId === 'ancient_greece'
+            ? inactiveGreeceEntitiesRef.current ??
+              createInitialGreeceEntities(
+                greeceMapGrid,
+                heroRef.current.tier,
+                Math.random,
+                heroRef.current.level,
+                nowPhase,
+                isAsc
+              )
+            : inactiveWorldEntitiesRef.current ??
+              createInitialEntities(
+                mapGrid,
+                heroRef.current.tier,
+                Math.random,
+                heroRef.current.level,
+                nowPhase,
+                isAsc
+              );
+        activeMapIdRef.current = targetMapId;
+        setActiveMapId(targetMapId);
+        setPermanentRevealCenters(rawSavedMap.permanentRevealCenters);
+        setEntities(rawTargetEntities);
+      }
+
+      const targetTownArea = target.townId ? getTownAreaById(target.townId) : null;
+      if (targetTownArea) {
+        const townSpawn = findAdjacentWalkableTile(targetTownArea.mapGrid, target.x, target.y);
+        activeTownIdRef.current = targetTownArea.town.id;
+        setActiveTownId(targetTownArea.town.id);
+        townHeroPosRef.current = townSpawn;
+        setTownHeroPos(townSpawn);
+        lastLocalFloatRef.current = {
+          fx: townSpawn.x + 0.5,
+          fy: townSpawn.y + 0.5,
+          dir: 'down',
+        };
+      } else {
+        activeTownIdRef.current = null;
+        setActiveTownId(null);
+        const destGrid = targetMapId === 'ancient_greece' ? greeceMapGrid : mapGrid;
+        const spawn = findAdjacentWalkableTile(destGrid, target.x, target.y);
+        prevPosRef.current = spawn;
+        heroPosRef.current = spawn;
+        setHeroPos(spawn);
+        const revealedFog = revealFogAtPos(targetFogBase, spawn.x, spawn.y, 10);
+        fogGridRef.current = revealedFog;
+        setFogGrid(revealedFog);
+        lastLocalFloatRef.current = {
+          fx: spawn.x + 0.5,
+          fy: spawn.y + 0.5,
+          dir: 'down',
+        };
+      }
+
+      setCameraPan({ x: 0, y: 0 });
+      if (reasonLabel) {
+        setWorldMessage(`${reasonLabel} — positioned beside ${target.name}!`);
+      }
+      window.setTimeout(() => {
+        sendLocalPosNow();
+      }, 40);
+    },
+    [findAdjacentWalkableTile, greeceMapGrid, mapGrid, sendLocalPosNow, setWorldMessage]
+  );
+
+  const handleWarpToPartner = useCallback(() => {
+    const partner = remotePresenceRef.current;
+    if (!partner || !mpIsConnectedRef.current) return;
+    soundFx.playObelisk();
+    warpLocalPlayerToPresence(partner, 'Warped to partner');
+    setShowHudMpPanel(false);
+  }, [warpLocalPlayerToPresence]);
+
+  const handlePeerMessage = useCallback(
+    (msg: PeerWireMessage) => {
+      switch (msg.type) {
+        case 'hello': {
+          remoteInGameRef.current = msg.inGame !== false;
+          setRemotePresence(msg.presence);
+          setRemoteHeroSnapshot(msg.heroSnapshot);
+          setWorldMessage(
+            `${msg.presence.name} (${msg.role === 'p1' ? 'Host P1' : 'Player 2'}) connected to your session!`
+          );
+          if (mpModeRef.current === 'host' && screenStateRef.current === 'playing') {
+            sendLocalPosNow();
+            mpSendRef.current(buildHostWorldSnapMessage());
+          } else if (mpModeRef.current === 'guest' && screenStateRef.current === 'playing') {
+            sendLocalPosNow();
+          }
+          break;
+        }
+        case 'player_pos': {
+          if (
+            msg.seq <= lastRemotePosSeqRef.current &&
+            Math.abs(lastRemotePosSeqRef.current - msg.seq) < 500
+          ) {
+            return;
+          }
+          lastRemotePosSeqRef.current = msg.seq;
+          remoteInGameRef.current = true;
+          setRemotePresence(msg.presence);
+          break;
+        }
+        case 'world_snap': {
+          if (
+            msg.seq <= lastGuestAppliedSeqRef.current &&
+            Math.abs(lastGuestAppliedSeqRef.current - msg.seq) < 500
+          ) {
+            return;
+          }
+          lastGuestAppliedSeqRef.current = msg.seq;
+          remoteInGameRef.current = true;
+          setRemotePresence(msg.hostPresence);
+          setInBattleEntityIds(msg.inBattleEntityIds);
+          if (
+            Array.isArray(msg.entities) &&
+            msg.entities.length > 0 &&
+            msg.hostPresence.mapId === activeMapIdRef.current
+          ) {
+            if (msg.entitiesPartial) {
+              const incomingById = new Map(msg.entities.map((e) => [e.id, e]));
+              setEntities((prev) => {
+                const seen = new Set<string>();
+                const merged = prev.map((e) => {
+                  const fresh = incomingById.get(e.id);
+                  if (fresh) {
+                    seen.add(e.id);
+                    return fresh;
+                  }
+                  return e;
+                });
+                for (const ent of msg.entities!) {
+                  if (!seen.has(ent.id)) merged.push(ent);
+                }
+                return merged;
+              });
+            } else {
+              setEntities(msg.entities);
+            }
+          }
+          const curBiomeId =
+            activeMapGrid[heroPosRef.current.y]?.[heroPosRef.current.x]?.biome ?? 'uk';
+          const syncedWeather = WEATHER_CATALOG[msg.weatherId];
+          if (syncedWeather) {
+            setBiomeWeatherMap((prev) =>
+              prev[curBiomeId]?.id === syncedWeather.id
+                ? prev
+                : { ...prev, [curBiomeId]: syncedWeather }
+            );
+          }
+          if (msg.openedChestIds.length > 0) {
+            setHero((prev) => {
+              const existing = prev.openedChestIds ?? [];
+              const missing = msg.openedChestIds.filter((id) => !existing.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, openedChestIds: [...existing, ...missing] };
+            });
+          }
+          break;
+        }
+        case 'guest_pos': {
+          remoteInGameRef.current = true;
+          setRemotePresence(msg.presence);
+          if (msg.heroSnapshot) {
+            setRemoteHeroSnapshot(msg.heroSnapshot);
+          }
+          break;
+        }
+        case 'chest_open': {
+          setHero((prev) => {
+            if ((prev.openedChestIds ?? []).includes(msg.chestId)) return prev;
+            return {
+              ...prev,
+              openedChestIds: [...(prev.openedChestIds ?? []), msg.chestId],
+            };
+          });
+          setWorldMessage(
+            `${remotePresenceRef.current?.name ?? 'Partner'} discovered & opened ${msg.label}!`
+          );
+          break;
+        }
+        case 'chest_claimed': {
+          setHero((prev) => {
+            const already = (prev.openedChestIds ?? []).includes(msg.chestId);
+            if (already) return prev;
+            return {
+              ...prev,
+              openedChestIds: [...(prev.openedChestIds ?? []), msg.chestId],
+              gold: prev.gold + msg.gold,
+              souls: (prev.souls ?? 150) + msg.souls,
+            };
+          });
+          if (msg.gold > 0 || msg.souls > 0) {
+            setWorldMessage(
+              `Co-op Chest Shared (${msg.label}): +${msg.gold.toLocaleString()}g${
+                msg.souls > 0 ? `, +${msg.souls} Souls` : ''
+              }!`
+            );
+          }
+          break;
+        }
+        case 'combat_lock': {
+          setInBattleEntityIds((prev) => {
+            if (msg.locked) {
+              return prev.includes(msg.entityId) ? prev : [...prev, msg.entityId];
+            }
+            return prev.filter((id) => id !== msg.entityId);
+          });
+          break;
+        }
+        case 'combat_invite': {
+          setInBattleEntityIds((prev) =>
+            prev.includes(msg.invite.entity.id) ? prev : [...prev, msg.invite.entity.id]
+          );
+          pendingInviteStarterHeroRef.current = {
+            battleId: msg.invite.battleId,
+            starterHero: msg.starterHero,
+            initialEnemyHp: msg.currentEnemyHp,
+          };
+          setPendingCombatInvite(msg.invite);
+          soundFx.playEncounter();
+          break;
+        }
+        case 'combat_invite_reply': {
+          if (!msg.accepted) {
+            setWorldMessage(
+              `${remotePresenceRef.current?.name ?? 'Partner'} declined the co-op battle invite.`
+            );
+            return;
+          }
+          if (
+            mpModeRef.current === 'host' &&
+            activeCombatEntityRef.current &&
+            coopSessionRef.current?.battleId === msg.battleId &&
+            msg.responderHero
+          ) {
+            const partner = msg.responderHero;
+            setCoopSession((prev) =>
+              prev && prev.battleId === msg.battleId
+                ? {
+                    ...prev,
+                    mode: 'host',
+                    localRole: 'p1',
+                    partnerHero: partner,
+                    partnerDisconnected: false,
+                  }
+                : prev
+            );
+            mpSendRef.current({
+              type: 'combat_coop_start',
+              battleId: msg.battleId,
+              entity: activeCombatEntityRef.current,
+              scaledEnemyMaxHp: 0,
+              initialEnemyHp: 0,
+              hostHero: buildCompactHeroSnapshot(heroRef.current),
+              guestHero: buildCompactHeroSnapshot(partner),
+            });
+          }
+          break;
+        }
+        case 'combat_coop_start': {
+          setPendingCombatInvite(null);
+          pendingInviteStarterHeroRef.current = null;
+          setPlayerScreenOpen(false);
+          setShowPortsDirectory(false);
+          setActivePortModal(null);
+          setActiveShopBiome(null);
+          setCustomCombatTemplate(undefined);
+          setActiveCombatEntity(msg.entity);
+          setCoopSession({
+            battleId: msg.battleId,
+            mode: 'guest',
+            localRole: 'p2',
+            partnerHero: msg.hostHero,
+            enemyMaxHpOverride: msg.scaledEnemyMaxHp > 0 ? msg.scaledEnemyMaxHp : undefined,
+            initialEnemyHp: msg.initialEnemyHp > 0 ? msg.initialEnemyHp : undefined,
+            partnerDisconnected: false,
+            incomingSync: null,
+            incomingGuestAction: null,
+          });
+          break;
+        }
+        case 'combat_state_sync': {
+          setCoopSession((prev) => {
+            if (!prev || prev.battleId !== msg.payload.battleId) return prev;
+            return {
+              ...prev,
+              incomingSync: msg.payload,
+            };
+          });
+          break;
+        }
+        case 'combat_guest_action': {
+          setCoopSession((prev) => {
+            if (!prev || prev.battleId !== msg.battleId) return prev;
+            return {
+              ...prev,
+              incomingGuestAction: msg.action,
+            };
+          });
+          break;
+        }
+        case 'combat_end': {
+          const end = msg.payload;
+          setInBattleEntityIds((prev) => prev.filter((id) => id !== end.entityId));
+          setPendingCombatInvite((prev) =>
+            prev?.battleId === end.battleId ? null : prev
+          );
+          if (end.outcome === 'victory') {
+            // Event mobs (World Events & Seasonal/Midwinter roamers) stay active in the event pool instead of despawning
+            setEntities((prev) =>
+              prev.map((e) =>
+                e.id === end.entityId &&
+                !e.isWorldEvent &&
+                !e.seasonalEventId &&
+                !e.isRimeTouched
+                  ? { ...e, defeated: true }
+                  : e
+              )
+            );
+          }
+          const wasParticipatingGuest =
+            mpModeRef.current === 'guest' && coopSessionRef.current?.battleId === end.battleId;
+          if (wasParticipatingGuest) {
+            if (end.outcome === 'flee' || end.outcome === 'defeat') {
+              setActiveBattleSnapshot(null);
+              setActiveCombatEntity(null);
+              setCoopSession(null);
+              setWorldMessage(
+                end.outcome === 'defeat'
+                  ? `Defeated alongside Host against ${end.enemyName}.`
+                  : `Party retreated from ${end.enemyName}.`
+              );
+            }
+          }
+          break;
+        }
+        case 'combat_player_left': {
+          setPendingCombatInvite((prev) =>
+            prev?.battleId === msg.battleId ? null : prev
+          );
+          setCoopSession((prev) =>
+            prev && prev.battleId === msg.battleId
+              ? { ...prev, partnerDisconnected: true }
+              : prev
+          );
+          setWorldMessage('Co-op partner withdrew from combat — continuing solo.');
+          break;
+        }
+        case 'summon_sync': {
+          const payload = msg.payload;
+          if (payload.scope === 'combat') {
+            setCoopSession((prev) => {
+              if (!prev) return prev;
+              if (payload.battleId && prev.battleId !== payload.battleId) return prev;
+              return {
+                ...prev,
+                incomingSummonSync: payload,
+              };
+            });
+          } else {
+            const map = remoteOverworldSummonsMapRef.current;
+            if (payload.event === 'snapshot') {
+              for (const [k, existing] of map.entries()) {
+                if (existing.ownerPeerId === payload.ownerPeerId) map.delete(k);
+              }
+            }
+            if (payload.removedSummonIds) {
+              for (const remId of payload.removedSummonIds) {
+                map.delete(`${payload.ownerPeerId}:${remId}`);
+              }
+            }
+            for (const s of payload.summons) {
+              const key = `${s.ownerPeerId}:${s.summonId}`;
+              if (s.hp <= 0 || s.animState === 'despawn') {
+                map.delete(key);
+              } else {
+                map.set(key, s);
+              }
+            }
+            setRemoteOverworldSummons(Array.from(map.values()));
+          }
+          break;
+        }
+        case 'player_death_aggro_reset': {
+          const reset = msg.payload;
+          if (reset.battleId) {
+            setCoopSession((prev) =>
+              prev && prev.battleId === reset.battleId
+                ? { ...prev, incomingAggroReset: reset }
+                : prev
+            );
+          }
+          if (reset.leashed && reset.purgedEntityIds.length > 0) {
+            const purgedSet = new Set(reset.purgedEntityIds);
+            setInBattleEntityIds((prev) => prev.filter((id) => !purgedSet.has(id)));
+          }
+          break;
+        }
+      }
+    },
+    [
+      activeMapGrid,
+      buildCompactHeroSnapshot,
+      buildHostWorldSnapMessage,
+      sendLocalPosNow,
+      setWorldMessage,
+    ]
+  );
+
+  const mp = useMultiplayerPeer({
+    onMessage: handlePeerMessage,
+    onConnected: (role) => {
+      setDisconnectNotice(null);
+      mpModeRef.current = role;
+      mpIsConnectedRef.current = true;
+      lastRemotePosSeqRef.current = 0;
+      lastGuestAppliedSeqRef.current = 0;
+      const sendHandshake = () => {
+        const localPresence = buildLocalPresence();
+        const roleTag = role === 'host' ? 'p1' : 'p2';
+        mpSendRef.current({
+          type: 'hello',
+          role: roleTag,
+          presence: { ...localPresence, role: roleTag },
+          heroSnapshot: buildCompactHeroSnapshot(heroRef.current),
+          inGame: screenStateRef.current === 'playing',
+        });
+        if (screenStateRef.current === 'playing') {
+          sendLocalPosNow();
+          if (role === 'host') {
+            mpSendRef.current(buildHostWorldSnapMessage());
+          }
+        }
+      };
+      sendHandshake();
+      // Follow-up sync 450ms later guarantees both clients receive presence even during fast state transitions
+      window.setTimeout(sendHandshake, 450);
+    },
+    onPeerDisconnected: (_reason, prevMode) => {
+      setPendingCombatInvite(null);
+      setInBattleEntityIds([]);
+      setRemotePresence(null);
+      setRemoteHeroSnapshot(null);
+      remoteOverworldSummonsMapRef.current.clear();
+      setRemoteOverworldSummons([]);
+      lastOverworldSummonIdRef.current = null;
+      remoteInGameRef.current = false;
+      guestAutoSyncedHostRef.current = false;
+      lastRemotePosSeqRef.current = 0;
+      lastGuestAppliedSeqRef.current = 0;
+      if (coopSessionRef.current) {
+        setCoopSession((prev) => (prev ? { ...prev, partnerDisconnected: true } : null));
+      }
+      showTemporaryDisconnectNotice(
+        prevMode === 'host'
+          ? 'Player 2 disconnected — continuing solo cleanly.'
+          : 'Host disconnected — switched safely to Solo Play.'
+      );
+      if (prevMode === 'host') {
+        window.setTimeout(() => {
+          mpResumeWaitingRef.current();
+        }, 50);
+      }
+    },
+  });
+
+  mpModeRef.current = mp.mode;
+  mpIsConnectedRef.current = mp.isConnected;
+  mpLocalPeerIdRef.current = mp.localPeerId;
+  mpSendRef.current = mp.send;
+  mpResumeWaitingRef.current = mp.resumeWaitingAfterDisconnect;
+
+  // Re-broadcast compact hello & presence when entering world or changing map/town while connected
+  useEffect(() => {
+    if (!mp.isConnected || screenState !== 'playing') return;
+    const role = mp.mode === 'guest' ? 'p2' : 'p1';
+    const localPresence = buildLocalPresence();
+    mpSendRef.current({
+      type: 'hello',
+      role,
+      presence: { ...localPresence, role },
+      heroSnapshot: buildCompactHeroSnapshot(heroRef.current),
+      inGame: true,
+    });
+    sendLocalPosNow();
+    if (mp.mode === 'host') {
+      mpSendRef.current(buildHostWorldSnapMessage());
+    }
+  }, [
+    activeMapId,
+    activeTownId,
+    buildCompactHeroSnapshot,
+    buildHostWorldSnapMessage,
+    buildLocalPresence,
+    mp.isConnected,
+    mp.mode,
+    screenState,
+    sendLocalPosNow,
+  ]);
+
+  // Auto-spawn joining Guest right next to Host as soon as Guest enters the world and Host's live position is known
+  useEffect(() => {
+    if (
+      screenState !== 'playing' ||
+      mp.mode !== 'guest' ||
+      !mp.isConnected ||
+      !remotePresence ||
+      !remoteInGameRef.current ||
+      guestAutoSyncedHostRef.current
+    ) {
+      return;
+    }
+    guestAutoSyncedHostRef.current = true;
+    warpLocalPlayerToPresence(remotePresence, 'Joined Host');
+  }, [mp.isConnected, mp.mode, remotePresence, screenState, warpLocalPlayerToPresence]);
+
+  // Gentle presence heartbeat (1.5s) & compact Host world reconciliation (2.5s) without flooding WebRTC
+  useEffect(() => {
+    if (screenState !== 'playing' || !mp.isConnected) return;
+    const posHeartbeatId = window.setInterval(() => {
+      if (Date.now() - lastPosSentAtRef.current >= 1200) {
+        sendLocalPosNow();
+      }
+    }, 1500);
+
+    let snapIntervalId: number | null = null;
+    if (mp.mode === 'host') {
+      snapIntervalId = window.setInterval(() => {
+        mpSendRef.current(buildHostWorldSnapMessage());
+      }, 2500);
+    }
+
+    return () => {
+      window.clearInterval(posHeartbeatId);
+      if (snapIntervalId !== null) window.clearInterval(snapIntervalId);
+    };
+  }, [buildHostWorldSnapMessage, mp.isConnected, mp.mode, screenState, sendLocalPosNow]);
+
+  // Movement-triggered instant position sync (~18Hz on input, ~220 bytes per packet for BOTH Host and Guest)
+  const handleLocalFloatChange = useCallback(
+    (fx: number, fy: number, dir: Direction4) => {
+      lastLocalFloatRef.current = { fx, fy, dir };
+      if (!mpIsConnectedRef.current || screenStateRef.current !== 'playing') return;
+      const now = Date.now();
+      if (now - lastPosSentAtRef.current >= 55) {
+        sendLocalPosNow({ fx, fy, dir });
+      }
+    },
+    [sendLocalPosNow]
+  );
+
+  const handleHostSyncCombatState = useCallback((payload: CoopCombatStateSyncPayload) => {
+    mpSendRef.current({ type: 'combat_state_sync', payload });
+  }, []);
+
+  const handleGuestSendCombatAction = useCallback(
+    (battleId: string, action: CoopCombatPlayerAction) => {
+      mpSendRef.current({ type: 'combat_guest_action', battleId, action });
+    },
+    []
+  );
+
+  const handleSendCoopSummonSync = useCallback((payload: CoopSummonSyncPayload) => {
+    mpSendRef.current({ type: 'summon_sync', payload });
+  }, []);
+
+  const handleBroadcastDeathAggroReset = useCallback(
+    (payload: PlayerDeathAggroResetPayload) => {
+      mpSendRef.current({ type: 'player_death_aggro_reset', payload });
+    },
+    []
+  );
+
+  const handleClearGuestCombatAction = useCallback(() => {
+    setCoopSession((prev) => (prev ? { ...prev, incomingGuestAction: null } : null));
+  }, []);
+
+  const handleAcceptCombatInvite = useCallback(() => {
+    const invite = pendingCombatInvite;
+    if (!invite) return;
+    const starterInfo = pendingInviteStarterHeroRef.current;
+    setPendingCombatInvite(null);
+    pendingInviteStarterHeroRef.current = null;
+    setPlayerScreenOpen(false);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setCustomCombatTemplate(undefined);
+
+    const isHostAccepting = mpModeRef.current === 'host';
+    mpSendRef.current({
+      type: 'combat_invite_reply',
+      battleId: invite.battleId,
+      accepted: true,
+      responderRole: isHostAccepting ? 'p1' : 'p2',
+      responderHero: buildCompactHeroSnapshot(heroRef.current),
+    });
+
+    if (isHostAccepting) {
+      const partner = starterInfo?.starterHero ?? remoteHeroSnapshot ?? null;
+      setActiveCombatEntity(invite.entity);
+      setCoopSession({
+        battleId: invite.battleId,
+        mode: 'host',
+        localRole: 'p1',
+        partnerHero: partner,
+        partnerDisconnected: false,
+        incomingSync: null,
+        incomingGuestAction: null,
+      });
+      if (partner) {
+        mpSendRef.current({
+          type: 'combat_coop_start',
+          battleId: invite.battleId,
+          entity: invite.entity,
+          scaledEnemyMaxHp: 0,
+          initialEnemyHp: starterInfo?.initialEnemyHp ?? 0,
+          hostHero: buildCompactHeroSnapshot(heroRef.current),
+          guestHero: buildCompactHeroSnapshot(partner),
+        });
+      }
+    } else {
+      const partner = starterInfo?.starterHero ?? remoteHeroSnapshot ?? null;
+      setActiveCombatEntity(invite.entity);
+      setCoopSession({
+        battleId: invite.battleId,
+        mode: 'guest',
+        localRole: 'p2',
+        partnerHero: partner,
+        initialEnemyHp: starterInfo?.initialEnemyHp,
+        partnerDisconnected: false,
+        incomingSync: null,
+        incomingGuestAction: null,
+      });
+    }
+  }, [buildCompactHeroSnapshot, pendingCombatInvite, remoteHeroSnapshot]);
+
+  const handleDeclineCombatInvite = useCallback(() => {
+    if (!pendingCombatInvite) return;
+    mpSendRef.current({
+      type: 'combat_invite_reply',
+      battleId: pendingCombatInvite.battleId,
+      accepted: false,
+      responderRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+    });
+    setPendingCombatInvite(null);
+    pendingInviteStarterHeroRef.current = null;
+  }, [pendingCombatInvite]);
+
+  // Sync rare-weather World Event Bosses & Blood Moon unique night bosses with active biome weather
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+
+    const weatherIdMap: Record<BiomeId, CombatWeatherId> = {
+      uk: biomeWeatherMap.uk?.id ?? 'rain',
+      iceland: biomeWeatherMap.iceland?.id ?? 'mist',
+      scandinavia: biomeWeatherMap.scandinavia?.id ?? 'blizzard',
+      europe: biomeWeatherMap.europe?.id ?? 'rain',
+      southern_europe: biomeWeatherMap.southern_europe?.id ?? 'heatwave',
+      ancient_greece: biomeWeatherMap.ancient_greece?.id ?? 'heatwave',
+      eastern_europe: biomeWeatherMap.eastern_europe?.id ?? 'mist',
+      greenland: biomeWeatherMap.greenland?.id ?? 'blizzard',
+      north_america: biomeWeatherMap.north_america?.id ?? 'rain',
+      south_america: biomeWeatherMap.south_america?.id ?? 'rain',
+      mediterranean: biomeWeatherMap.mediterranean?.id ?? 'heatwave',
+      africa: biomeWeatherMap.africa?.id ?? 'heatwave',
+      asia: biomeWeatherMap.asia?.id ?? 'mist',
+      japan: biomeWeatherMap.japan?.id ?? 'mist',
+      australia: biomeWeatherMap.australia?.id ?? 'sandstorm',
+    };
+
+    if (activeMapId === 'world') {
+      for (const ev of WORLD_EVENTS) {
+        if (
+          weatherIdMap[ev.biome] !== ev.requiredWeatherId ||
+          (timeOfDay === 'day' && ev.requiredWeatherId === 'blood_eclipse')
+        ) {
+          defeatedWorldEventsRef.current.delete(ev.id);
+          announcedWorldEventIdsRef.current.delete(ev.id);
+        }
+      }
+    }
+
+    const effectiveWeatherMap: Partial<Record<BiomeId, WeatherDefinition>> = {
+      ...biomeWeatherMap,
+      [currentBiome.id]: activeWeather,
+    };
+    if (timeOfDay === 'day') {
+      for (const bKey of Object.keys(effectiveWeatherMap) as BiomeId[]) {
+        if (effectiveWeatherMap[bKey]?.nightOnly) {
+          delete effectiveWeatherMap[bKey];
+        }
+      }
+    }
+
+    setEntities((prev) => {
+      let workingEntities = prev;
+      let changed = false;
+      const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+
+      if (activeMapId === 'world') {
+        const eventSync = syncWorldEventEntitiesForWeather(
+          workingEntities,
+          weatherIdMap,
+          mapGrid,
+          heroRef.current.tier,
+          Array.from(defeatedWorldEventsRef.current),
+          { isAscended }
+        );
+        if (
+          eventSync.newlySpawnedEvents.length > 0 ||
+          eventSync.nextEntities.length !== workingEntities.length
+        ) {
+          workingEntities = eventSync.nextEntities;
+          changed = true;
+        }
+      }
+
+      const bloodMoonSync = syncBloodMoonNightBossSpawns({
+        entities: workingEntities,
+        biomeWeatherMap: effectiveWeatherMap,
+        currentBiomeId: currentBiome.id,
+        mapId: activeMapId,
+        mapGrid: activeMapGrid,
+        heroTier: heroRef.current.tier,
+        heroPos: heroPosRef.current,
+        timeOfDay,
+        isAscended,
+      });
+
+      if (
+        bloodMoonSync.newlySpawnedBosses.length > 0 ||
+        bloodMoonSync.nextEntities.length !== workingEntities.length
+      ) {
+        workingEntities = bloodMoonSync.nextEntities;
+        changed = true;
+      }
+
+      return changed ? workingEntities : prev;
+    });
+  }, [
+    activeMapId,
+    activeMapGrid,
+    activeWeather,
+    biomeWeatherMap,
+    currentBiome.id,
+    mapGrid,
+    screenState,
+    timeOfDay,
+  ]);
+
+  // Announce newly active World Events and Blood Moon night-boss surges in the live feed
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+
+    if (activeMapId === 'world') {
+      for (const ent of entities) {
+        if (ent.defeated || !ent.isWorldEvent || !ent.worldEventId) continue;
+        if (announcedWorldEventIdsRef.current.has(ent.worldEventId)) continue;
+        const ev = WORLD_EVENTS.find((item) => item.id === ent.worldEventId);
+        if (!ev) continue;
+        announcedWorldEventIdsRef.current.add(ev.id);
+        appendLiveFeed({
+          category: 'overworld',
+          title: `World Event: ${ev.title}`,
+          detail: ev.announcement,
+          biomeLabel: BIOMES[ev.biome]?.name,
+        });
+        setWorldMessage(ev.announcement);
+      }
+    }
+
+    if (timeOfDay === 'night' && activeWeather.nightOnly) {
+      const bmKey = `${activeMapId}:${currentBiome.id}:${activeWeather.id}`;
+      const localBloodMoonBosses = entities.filter(
+        (e) => e.isBloodMoonBossSpawn && !e.defeated && e.biome === currentBiome.id
+      );
+      if (localBloodMoonBosses.length > 0 && announcedBloodMoonKeyRef.current !== bmKey) {
+        announcedBloodMoonKeyRef.current = bmKey;
+        const namesList = localBloodMoonBosses
+          .map((b) => b.name.replace(/\s*★$/, ''))
+          .join(', ');
+        const msg = `${activeWeather.name} rises over ${currentBiome.name}! Unique night bosses surge across the land: ${namesList}.`;
+        appendLiveFeed({
+          category: 'overworld',
+          title: `${activeWeather.name} Surge`,
+          detail: msg,
+          biomeLabel: currentBiome.name,
+        });
+        setWorldMessage(msg);
+      }
+    } else {
+      announcedBloodMoonKeyRef.current = '';
+    }
+  }, [
+    entities,
+    activeMapId,
+    activeWeather,
+    currentBiome.id,
+    currentBiome.name,
+    screenState,
+    timeOfDay,
+    appendLiveFeed,
+    setWorldMessage,
+  ]);
+
+  useEffect(() => {
+    if (screenState === 'playing') {
+      // Compute coordinate-based coastal water proximity (radius 3) & settlement/market proximity
+      let minWaterDist = 99;
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const cell = activeMapGrid[heroPos.y + dy]?.[heroPos.x + dx];
+          if (!cell || cell.tile === 'water' || cell.tile === 'port') {
+            const dist = Math.hypot(dx, dy);
+            if (dist < minWaterDist) minWaterDist = dist;
+          }
+        }
+      }
+      const waterProximity =
+        minWaterDist <= 1.5 ? 1 : minWaterDist <= 2.5 ? 0.65 : minWaterDist <= 3.6 ? 0.35 : 0;
+
+      let minSettlementDist = 99;
+      for (const port of activePorts) {
+        const d = Math.hypot(port.x - heroPos.x, port.y - heroPos.y);
+        if (d < minSettlementDist) minSettlementDist = d;
+      }
+      for (const node of activeNodes) {
+        if (
+          node.kind === 'spell_shop' ||
+          node.kind === 'npc' ||
+          node.kind === 'shrine' ||
+          node.kind === 'obelisk'
+        ) {
+          const d = Math.hypot(node.x - heroPos.x, node.y - heroPos.y);
+          if (d < minSettlementDist) minSettlementDist = d;
+        }
+      }
+      const distFactor =
+        minSettlementDist <= 2.5
+          ? 1
+          : minSettlementDist >= 14
+          ? 0
+          : (14 - minSettlementDist) / (14 - 2.5);
+      const tileBoost =
+        heroTerrainCtx.tile === 'port' ||
+        heroTerrainCtx.tile === 'forum' ||
+        heroTerrainCtx.tile === 'pagoda'
+          ? 0.75
+          : heroTerrainCtx.tile === 'road' || heroTerrainCtx.tile === 'stepwell'
+          ? 0.35
+          : 0;
+      const settlementProximity = Math.max(distFactor, tileBoost);
+
+      regionalMusic.updateEnvironmentContext({
+        biome: currentBiome.id,
+        x: heroPos.x,
+        y: heroPos.y,
+        tile: heroTerrainCtx.tile,
+        isCoastal: heroTerrainCtx.isCoastal,
+        isMaritime: heroTerrainCtx.isMaritime,
+        isHighland: heroTerrainCtx.isHighland,
+        isForest: heroTerrainCtx.isForest,
+        waterProximity,
+        settlementProximity,
+        weatherId: activeWeather.id,
+        inCombat: Boolean(activeCombatEntity),
+      });
+
+      if (activeCombatEntity) {
+        regionalMusic.playBattleTheme();
+      } else {
+        regionalMusic.playRegionalAmbient(currentBiome.id);
+      }
+    } else {
+      regionalMusic.stopAmbient();
+    }
+  }, [
+    activeCombatEntity,
+    activeMapGrid,
+    activeNodes,
+    activePorts,
+    activeWeather.id,
+    currentBiome.id,
+    heroPos.x,
+    heroPos.y,
+    heroTerrainCtx.isCoastal,
+    heroTerrainCtx.isForest,
+    heroTerrainCtx.isHighland,
+    heroTerrainCtx.isMaritime,
+    heroTerrainCtx.tile,
+    screenState,
+  ]);
+
+  const buildCurrentCloudSettings = useCallback(
+    (overrideHero?: HeroBuildState, overrideMuted?: boolean, overrideCollision?: boolean) => {
+      const h = overrideHero ?? heroRef.current;
+      return collectClientSettings({
+        hudScale: h.hudScale ?? 1.0,
+        autoEquip: Boolean(h.autoEquip),
+        salvageBelowRarity: h.salvageBelowRarity ?? null,
+        muted: overrideMuted ?? mutedRef.current,
+        showCollisionOverlay: overrideCollision ?? showCollisionOverlayRef.current,
+      });
+    },
+    []
+  );
+
+  const scheduleCloudSettingsSync = useCallback(
+    (overrideHero?: HeroBuildState, overrideMuted?: boolean, overrideCollision?: boolean) => {
+      const user = cloudUserRef.current;
+      if (!user) return;
+      if (cloudSettingsSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudSettingsSyncTimerRef.current);
+      }
+      const nextSettings = buildCurrentCloudSettings(
+        overrideHero,
+        overrideMuted,
+        overrideCollision
+      );
+      const slot = activeSaveSlotRef.current;
+      cloudSettingsSyncTimerRef.current = window.setTimeout(() => {
+        cloudSettingsSyncTimerRef.current = null;
+        setCloudSyncStatus('syncing');
+        syncSettingsToCloud(user, slot, nextSettings)
+          .then(() => {
+            setCloudSyncStatus('synced');
+            setCloudError(null);
+          })
+          .catch(() => {
+            setCloudSyncStatus('error');
+            setCloudError('Cloud settings sync failed.');
+          });
+      }, 600);
+    },
+    [buildCurrentCloudSettings]
+  );
+
+  const pushRecordToCloud = useCallback(
+    (
+      record: ReturnType<typeof writeSaveSlotRecord>,
+      immediate: boolean,
+      overrideHero?: HeroBuildState
+    ) => {
+      const user = cloudUserRef.current;
+      if (!user || !record) return;
+      const runUpload = (
+        targetRecord: NonNullable<ReturnType<typeof writeSaveSlotRecord>>,
+        targetHero?: HeroBuildState
+      ) => {
+        const activeUser = cloudUserRef.current;
+        if (!activeUser) return;
+        const settingsSnapshot = buildCurrentCloudSettings(targetHero ?? targetRecord.hero);
+        setCloudSyncStatus('syncing');
+        saveSlotToCloud(activeUser, targetRecord, settingsSnapshot)
+          .then((summary) => {
+            setCloudPrimarySummary((prev) => {
+              if (
+                !prev ||
+                prev.slot === summary.slot ||
+                targetRecord.slot === activeSaveSlotRef.current
+              ) {
+                return summary;
+              }
+              return prev;
+            });
+            setCloudSyncStatus('synced');
+            setCloudError(null);
+          })
+          .catch(() => {
+            setCloudSyncStatus('error');
+            setCloudError('Cloud save sync failed.');
+          });
+      };
+
+      if (immediate) {
+        if (cloudSlotSyncTimerRef.current !== null) {
+          window.clearTimeout(cloudSlotSyncTimerRef.current);
+          cloudSlotSyncTimerRef.current = null;
+        }
+        latestCloudPushRef.current = null;
+        runUpload(record, overrideHero);
+        return;
+      }
+
+      // Coalesce debounced cloud writes without starving behind 1s buff ticks or walking
+      latestCloudPushRef.current = { record, overrideHero };
+      if (cloudSlotSyncTimerRef.current === null) {
+        cloudSlotSyncTimerRef.current = window.setTimeout(() => {
+          cloudSlotSyncTimerRef.current = null;
+          const pending = latestCloudPushRef.current;
+          latestCloudPushRef.current = null;
+          if (pending?.record) {
+            runUpload(pending.record, pending.overrideHero);
+          }
+        }, 4000);
+      }
+    },
+    [buildCurrentCloudSettings]
+  );
+
+  useEffect(() => {
+    soundFx.setMuted(muted);
+    soundFx.refreshSettings();
+    regionalMusic.setMuted(muted);
+    regionalMusic.refreshAudioSettings();
+  }, [muted]);
+
+  const hydrateCloudUser = useCallback(
+    async (user: AuthUser) => {
+      if (syncedCloudUidRef.current === user.uid || hydratingCloudUidRef.current === user.uid) {
+        return;
+      }
+      hydratingCloudUidRef.current = user.uid;
+      setCloudSyncStatus('syncing');
+      setCloudError(null);
+      try {
+        const result = await syncAndHydrateCloudProfile(user, buildCurrentCloudSettings());
+        syncedCloudUidRef.current = user.uid;
+
+        if (result.hasCloudSettings) {
+          const restored = result.settings;
+          setMuted(restored.muted);
+          writeStoredAudioBoolean('muted', restored.muted);
+          soundFx.setMuted(restored.muted);
+          regionalMusic.setMuted(restored.muted);
+
+          setShowCollisionOverlay(restored.showCollisionOverlay);
+          writeStoredAudioBoolean('collision', restored.showCollisionOverlay);
+        }
+
+        setSaveSlotSummaries(listSaveSlotSummaries());
+        setActiveSaveSlot(result.activeSaveSlot);
+        setStoredActiveSlot(result.activeSaveSlot);
+        setCloudPrimarySummary(result.primarySummary);
+        setCloudSyncStatus('synced');
+
+        if (screenStateRef.current === 'title' && result.hasCloudSettings) {
+          setHero((prev) => ({
+            ...prev,
+            hudScale: result.settings.hudScale,
+            autoEquip: result.settings.autoEquip,
+            salvageBelowRarity: result.settings.salvageBelowRarity,
+          }));
+        } else if (screenStateRef.current === 'playing') {
+          const activeSlotMatch = result.slots.find((s) => s.slot === activeSaveSlotRef.current);
+          if (result.loadedFromCloud && activeSlotMatch) {
+            setHero((prev) => {
+              const base = sanitizeLoadedHero(activeSlotMatch.hero);
+              const withInv = result.cloudInventory
+                ? applyCloudInventoryToHero(base, result.cloudInventory)
+                : base;
+              return {
+                ...withInv,
+                premiumStore: mergePremiumStoreEntitlements(
+                  prev.premiumStore,
+                  withInv.premiumStore
+                ),
+                hudScale: result.hasCloudSettings ? result.settings.hudScale : prev.hudScale,
+                autoEquip: result.hasCloudSettings ? result.settings.autoEquip : prev.autoEquip,
+                salvageBelowRarity: result.hasCloudSettings
+                  ? result.settings.salvageBelowRarity
+                  : prev.salvageBelowRarity,
+              };
+            });
+          } else if (result.cloudInventory) {
+            setHero((prev) => applyCloudInventoryToHero(prev, result.cloudInventory));
+          }
+        }
+      } catch {
+        setCloudSyncStatus('error');
+        setCloudError('Failed to sync cloud saves from Firestore.');
+      } finally {
+        if (hydratingCloudUidRef.current === user.uid) {
+          hydratingCloudUidRef.current = null;
+        }
+      }
+    },
+    [buildCurrentCloudSettings]
+  );
+
+  useEffect(() => {
+    void hydrateLocalSavesFromNativeStorage().then((restoredCount) => {
+      if (restoredCount > 0) {
+        setSaveSlotSummaries(listSaveSlotSummaries());
+        setActiveSaveSlot(getStoredActiveSlot());
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = watchAuthState((user) => {
+      setCloudUser(user);
+      cloudUserRef.current = user;
+      if (!user) {
+        syncedCloudUidRef.current = null;
+        hydratingCloudUidRef.current = null;
+        setCloudSyncStatus('idle');
+        setCloudPrimarySummary(null);
+        setCloudError(null);
+        return;
+      }
+      void hydrateCloudUser(user);
+      void flushPendingLeaderboardScores(user.uid, heroRef.current.name);
+    });
+    return () => unsubscribe();
+  }, [hydrateCloudUser]);
+
+  // Auto-flush queued offline leaderboard scores whenever connectivity returns or app resumes
+  useEffect(() => {
+    const flushIfSignedIn = () => {
+      const uid = cloudUserRef.current?.uid;
+      if (!uid) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void flushPendingLeaderboardScores(uid, heroRef.current.name);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        flushIfSignedIn();
+      }
+    };
+    window.addEventListener('online', flushIfSignedIn);
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('resume', flushIfSignedIn);
+    return () => {
+      window.removeEventListener('online', flushIfSignedIn);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('resume', flushIfSignedIn);
+    };
+  }, []);
+
+  const handleSignInWithGoogle = useCallback(async () => {
+    setCloudAuthLoading(true);
+    setCloudError(null);
+    try {
+      const signedInUser = await loginWithGoogle();
+      if (signedInUser) {
+        setCloudUser(signedInUser);
+        cloudUserRef.current = signedInUser;
+        await hydrateCloudUser(signedInUser);
+      }
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        const rawMsg = (err as { message?: string })?.message ?? String(err); setCloudError(`Google sign-in failed (${code || "native"}): ${rawMsg}`);
+      }
+    } finally {
+      setCloudAuthLoading(false);
+    }
+  }, [hydrateCloudUser]);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    if (cloudSlotSyncTimerRef.current !== null) {
+      window.clearTimeout(cloudSlotSyncTimerRef.current);
+      cloudSlotSyncTimerRef.current = null;
+    }
+    if (cloudSettingsSyncTimerRef.current !== null) {
+      window.clearTimeout(cloudSettingsSyncTimerRef.current);
+      cloudSettingsSyncTimerRef.current = null;
+    }
+    if (cloudInventorySyncTimerRef.current !== null) {
+      window.clearTimeout(cloudInventorySyncTimerRef.current);
+      cloudInventorySyncTimerRef.current = null;
+    }
+    try {
+      await logoutPlayer();
+      syncedCloudUidRef.current = null;
+      hydratingCloudUidRef.current = null;
+      setCloudUser(null);
+      cloudUserRef.current = null;
+      setCloudPrimarySummary(null);
+      setCloudSyncStatus('idle');
+      setCloudError(null);
+    } catch {
+      setCloudError('Failed to sign out.');
+    }
+  }, []);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    writeStoredAudioBoolean('muted', next);
+    soundFx.setMuted(next);
+    regionalMusic.setMuted(next);
+    scheduleCloudSettingsSync(undefined, next, undefined);
+  };
+
+  const toggleCollisionOverlay = () => {
+    const next = !showCollisionOverlay;
+    setShowCollisionOverlay(next);
+    writeStoredAudioBoolean('collision', next);
+    scheduleCloudSettingsSync(undefined, undefined, next);
+  };
+
+  const handleRenameHero = (newName: string) => {
+    const check = validateCharacterName(newName);
+    if (!check.valid) return;
+    setHero((prev) => {
+      const next = { ...prev, name: check.normalized };
+      scheduleCloudSettingsSync(next);
+      return next;
+    });
+    void renamePlayerOnLeaderboards(cloudUserRef.current?.uid ?? null, check.normalized);
+  };
+
+  const handleUpdateHudScale = (scale: number) => {
+    setHero((prev) => {
+      const next = { ...prev, hudScale: scale };
+      scheduleCloudSettingsSync(next);
+      return next;
+    });
+  };
+
+  const handleToggleAutoEquip = () => {
+    const enabling = !heroRef.current.autoEquip;
+    const previewRes = enabling
+      ? applyAutoEquipForHero(
+          heroRef.current,
+          heroRef.current.lootInventory ?? [],
+          heroRef.current.lootInventory ?? []
+        )
+      : null;
+    setHero((prev) => {
+      const nextEnabled = !prev.autoEquip;
+      if (!nextEnabled) {
+        const next = { ...prev, autoEquip: false };
+        scheduleCloudSettingsSync(next);
+        return next;
+      }
+      const inv = prev.lootInventory ?? [];
+      const res = applyAutoEquipForHero(prev, inv, inv);
+      const draft: HeroBuildState = {
+        ...prev,
+        autoEquip: true,
+        equippedSlots: res.nextEquippedSlots,
+        classEquipmentLoadouts: res.nextClassEquipmentLoadouts,
+      };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const next = {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+      };
+      scheduleCloudSettingsSync(next);
+      return next;
+    });
+    if (enabling && previewRes && previewRes.equippedChanges.length > 0) {
+      const names = previewRes.equippedChanges.map((c) => `${c.slot}: ${c.itemName}`).join(', ');
+      setWorldMessage(`Auto-Equip enabled! Equipped higher-stat gear (${names}).`);
+    } else {
+      setWorldMessage(
+        enabling
+          ? 'Auto-Equip enabled! New loot with higher total stats will equip automatically.'
+          : 'Auto-Equip disabled.'
+      );
+    }
+  };
+
+  const handleSetSalvageThreshold = (threshold: LootRarity | null) => {
+    setHero((prev) => {
+      const next = {
+        ...prev,
+        salvageBelowRarity: threshold,
+      };
+      scheduleCloudSettingsSync(next);
+      return next;
+    });
+    setWorldMessage(
+      threshold
+        ? `Auto-Salvage Threshold set: gear below ${threshold} rarity will convert to Gold on pickup (Mythics preserved).`
+        : 'Auto-Salvage Threshold turned Off — all looted items will be stored in your vault.'
+    );
+  };
+
+  const handlePurchaseWorldEventReward = (offerId: string) => {
+    const offer = WORLD_EVENT_EXCHANGE_OFFERS.find((o) => o.id === offerId);
+    if (!offer) return;
+    const currentMarks = heroRef.current.eventCurrency ?? 0;
+    const alreadyOwned =
+      offer.kind === 'equipment' && Boolean(offer.templateId)
+        ? (heroRef.current.lootInventory ?? []).some((item) => item.templateId === offer.templateId)
+        : false;
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('event_reward', offer.id),
+      label: offer.name,
+      currency: 'event_marks',
+      cost: offer.costMarks,
+      currentBalance: currentMarks,
+      alreadyOwned,
+    });
+    if (!purchase.ok) {
+      if (purchase.errorCode === 'insufficient_funds') {
+        soundFx.playHit();
+        setWorldMessage(
+          `Insufficient ${WORLD_EVENT_CURRENCY_NAME}: need ${offer.costMarks} (have ${currentMarks}).`
+        );
+      }
+      return;
+    }
+
+    if (offer.kind === 'equipment' && offer.templateId) {
+      const tpl = getLootTemplate(offer.templateId);
+      if (!tpl) return;
+
+      const newInst: LootItemInstance = {
+        instanceId: `event-gear-${offer.templateId}-${Date.now()}`,
+        templateId: offer.templateId,
+        acquiredAtTurnOrTime: Date.now(),
+      };
+      setHero((prev) => {
+        if ((prev.eventCurrency ?? 0) < offer.costMarks) return prev;
+        const nextInv = [newInst, ...(prev.lootInventory ?? [])];
+        const autoRes = prev.autoEquip
+          ? applyAutoEquipForHero(prev, [newInst], nextInv)
+          : null;
+        const draft: HeroBuildState = {
+          ...prev,
+          eventCurrency: Math.max(0, (prev.eventCurrency ?? 0) - offer.costMarks),
+          lootInventory: nextInv,
+          ...(autoRes
+            ? {
+                equippedSlots: autoRes.nextEquippedSlots,
+                classEquipmentLoadouts: autoRes.nextClassEquipmentLoadouts,
+              }
+            : {}),
+        };
+        const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+        return {
+          ...draft,
+          maxHp: totals.maxHp,
+          hp: Math.min(totals.maxHp, prev.hp),
+        };
+      });
+      soundFx.playVictory();
+      setWorldMessage(
+        `Exchanged ${offer.costMarks} ${WORLD_EVENT_CURRENCY_NAME} for ${tpl.name} (${tpl.rarity})!`
+      );
+      return;
+    }
+
+    if (offer.kind === 'raid_rune') {
+      const tierKey = offer.raidTier ?? 10;
+      setHero((prev) => {
+        if ((prev.eventCurrency ?? 0) < offer.costMarks) return prev;
+        return {
+          ...prev,
+          eventCurrency: Math.max(0, (prev.eventCurrency ?? 0) - offer.costMarks),
+          raidRunes: (prev.raidRunes ?? 0) + 1,
+          raidConsumables: {
+            ...(prev.raidConsumables ?? {}),
+            [tierKey]: (prev.raidConsumables?.[tierKey] ?? 0) + 1,
+          },
+        };
+      });
+      soundFx.playObelisk();
+      setWorldMessage(
+        `Exchanged ${offer.costMarks} ${WORLD_EVENT_CURRENCY_NAME} for a Tier ${tierKey} Pantheon Raid Rune!`
+      );
+      return;
+    }
+
+    if (offer.kind === 'boss_rune_bundle') {
+      setHero((prev) => {
+        if ((prev.eventCurrency ?? 0) < offer.costMarks) return prev;
+        return {
+          ...prev,
+          eventCurrency: Math.max(0, (prev.eventCurrency ?? 0) - offer.costMarks),
+          bossRunes: (prev.bossRunes ?? 0) + 3,
+          torches: (prev.torches ?? 0) + 2,
+          viewDistancePotions: (prev.viewDistancePotions ?? 0) + 2,
+        };
+      });
+      soundFx.playVictory();
+      setWorldMessage(
+        `Exchanged ${offer.costMarks} ${WORLD_EVENT_CURRENCY_NAME} for World Boss Summon Satchel (+3 Boss Runes, +2 Torches, +2 View Potions)!`
+      );
+      return;
+    }
+
+    setHero((prev) => {
+      if ((prev.eventCurrency ?? 0) < offer.costMarks) return prev;
+      return {
+        ...prev,
+        eventCurrency: Math.max(0, (prev.eventCurrency ?? 0) - offer.costMarks),
+        potions: prev.potions + 4,
+        manaPotions: (prev.manaPotions ?? 2) + 5,
+        energyPotions: 0,
+        cleansingPotions: (prev.cleansingPotions ?? 0) + 3,
+        viewDistancePotions: (prev.viewDistancePotions ?? 0) + 2,
+        bossRunes: (prev.bossRunes ?? 0) + 2,
+      };
+    });
+    soundFx.playVictory();
+    setWorldMessage(
+      `Exchanged ${offer.costMarks} ${WORLD_EVENT_CURRENCY_NAME} for a Celestial Expedition Coffer!`
+    );
+  };
+
+  const currentPort = useMemo(
+    () => (activeTownArea ? undefined : getPortAt(heroPos.x, heroPos.y, activePorts)),
+    [activePorts, activeTownArea, heroPos]
+  );
+  const currentRegionPort = useMemo(() => getBiomePort(currentBiome.id), [currentBiome.id]);
+
+  const totalLandCells = useMemo(() => {
+    let total = 0;
+    const rows = activeMapGrid.length;
+    const cols = activeMapGrid[0]?.length ?? 0;
+    for (let y = 0; y < rows; y++) {
+      const row = activeMapGrid[y];
+      if (!row) continue;
+      for (let x = 0; x < cols; x++) {
+        if (row[x] && row[x].tile !== 'water') total++;
+      }
+    }
+    return Math.max(1, total);
+  }, [activeMapGrid]);
+
+  const [exploredPct, setExploredPct] = useState(0);
+  const lastExploredScanAtRef = useRef(0);
+  const lastExploredGridRef = useRef<typeof activeMapGrid | null>(null);
+  const exploredScanTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const computeExplored = () => {
+      let seen = 0;
+      const rows = activeMapGrid.length;
+      const cols = activeMapGrid[0]?.length ?? 0;
+      for (let y = 0; y < rows; y++) {
+        const mapRow = activeMapGrid[y];
+        const fogRow = fogGrid[y];
+        if (!mapRow || !fogRow) continue;
+        for (let x = 0; x < cols; x++) {
+          if (fogRow[x] > 0 && mapRow[x] && mapRow[x].tile !== 'water') seen++;
+        }
+      }
+      lastExploredScanAtRef.current = Date.now();
+      lastExploredGridRef.current = activeMapGrid;
+      setExploredPct(Math.round((seen / totalLandCells) * 100));
+    };
+
+    const gridChanged = lastExploredGridRef.current !== activeMapGrid;
+    const elapsed = Date.now() - lastExploredScanAtRef.current;
+    if (gridChanged || elapsed >= 2500) {
+      if (exploredScanTimerRef.current !== null) {
+        window.clearTimeout(exploredScanTimerRef.current);
+        exploredScanTimerRef.current = null;
+      }
+      computeExplored();
+      return;
+    }
+
+    if (exploredScanTimerRef.current === null) {
+      exploredScanTimerRef.current = window.setTimeout(() => {
+        exploredScanTimerRef.current = null;
+        computeExplored();
+      }, Math.max(250, 2500 - elapsed));
+    }
+  }, [activeMapGrid, fogGrid, totalLandCells]);
+
+  useEffect(() => {
+    return () => {
+      if (exploredScanTimerRef.current !== null) {
+        window.clearTimeout(exploredScanTimerRef.current);
+        exploredScanTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const flushSessionPlaytime = useCallback((baseHero: HeroBuildState): HeroBuildState => {
+    if (screenStateRef.current !== 'playing' || !sessionStartMsRef.current) {
+      return baseHero;
+    }
+    const now = Date.now();
+    const elapsedSec = Math.max(0, Math.floor((now - sessionStartMsRef.current) / 1000));
+    if (elapsedSec <= 0) return baseHero;
+    sessionStartMsRef.current = now;
+    return {
+      ...baseHero,
+      playtimeSeconds: (baseHero.playtimeSeconds ?? 0) + elapsedSec,
+    };
+  }, []);
+
+  // Explicit multi-trigger save serializer (Local Auto-Save 30s; Cloud sync on Battle End, Inventory/Equip, Safe Zone, Port, Manual, Exit)
+  const persistGameState = useCallback(
+    (
+      reason:
+        | 'auto'
+        | 'combat_start'
+        | 'combat_end'
+        | 'inventory_change'
+        | 'defeat_snapshot'
+        | 'port_entry'
+        | 'safe_zone'
+        | 'manual'
+        | 'exit_to_title',
+      overrideHero?: HeroBuildState,
+      overrideMap?: SavedMapState,
+      overrideSlot?: SaveSlotId
+    ) => {
+      try {
+        if (screenStateRef.current !== 'playing' && !overrideHero && !overrideMap) {
+          return;
+        }
+        const targetSlot = overrideSlot ?? activeSaveSlotRef.current;
+        const heroWithPlaytime = flushSessionPlaytime(overrideHero ?? heroRef.current);
+        if (!overrideHero && heroWithPlaytime.playtimeSeconds !== heroRef.current.playtimeSeconds) {
+          setHero((prev) => ({
+            ...prev,
+            playtimeSeconds: heroWithPlaytime.playtimeSeconds,
+          }));
+        }
+        const liveSnapshot: SavedMapState = overrideMap ?? {
+          heroPos: heroPosRef.current,
+          fogGrid: fogGridRef.current,
+          permanentRevealCenters: permanentRevealCentersRef.current,
+          worldRaids: entitiesRef.current.filter(
+            (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+          ),
+        };
+        const currentMapId = activeMapIdRef.current;
+        const earthMapToSave: SavedMapState =
+          currentMapId === 'world' ? liveSnapshot : inactiveWorldMapRef.current;
+        const greeceMapToSave: SavedMapState =
+          currentMapId === 'ancient_greece' ? liveSnapshot : inactiveGreeceMapRef.current;
+
+        if (reason === 'defeat_snapshot') {
+          localStorage.setItem(
+            PRE_DEFEAT_SAVE_KEY,
+            JSON.stringify({
+              savedAt: Date.now(),
+              slot: targetSlot,
+              hero: heroWithPlaytime,
+              map: earthMapToSave,
+              activeMapId: currentMapId,
+              greeceMap: greeceMapToSave,
+            })
+          );
+        }
+        const savedRec = writeSaveSlotRecord(targetSlot, heroWithPlaytime, earthMapToSave, mapGrid, {
+          activeMapId: currentMapId,
+          greeceMap: greeceMapToSave,
+          activeTownId: activeTownIdRef.current,
+          townHeroPos: activeTownIdRef.current ? townHeroPosRef.current : null,
+        });
+        setSaveSlotSummaries(listSaveSlotSummaries());
+        // Sync to Firestore strictly at meaningful checkpoints (never on routine 30s/frame ticks)
+        const isCloudCheckpoint = reason !== 'auto' && reason !== 'combat_start';
+        if (isCloudCheckpoint) {
+          pushRecordToCloud(savedRec, reason !== 'inventory_change', heroWithPlaytime);
+        }
+        if (reason === 'manual') {
+          soundFx.playObelisk();
+          setWorldMessage(
+            cloudUserRef.current
+              ? `Game progress saved locally & synced to Cloud Slot ${targetSlot}.`
+              : `Game progress saved manually to Slot ${targetSlot}.`
+          );
+        }
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    [flushSessionPlaytime, mapGrid, pushRecordToCloud, setWorldMessage]
+  );
+
+  // Automated Save Trigger #1: 30-second interval auto-save during active playtime
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    const intervalId = window.setInterval(() => {
+      persistGameState('auto');
+    }, 30000);
+    return () => window.clearInterval(intervalId);
+  }, [persistGameState, screenState]);
+
+  const flushCoalescedLocalSave = useCallback(() => {
+    if (localAutosaveTimerRef.current !== null) {
+      window.clearTimeout(localAutosaveTimerRef.current);
+      localAutosaveTimerRef.current = null;
+    }
+    if (!pendingLocalSaveRef.current) return;
+    pendingLocalSaveRef.current = false;
+    try {
+      const liveHero = heroRef.current;
+      const worldRaids = entitiesRef.current.filter(
+        (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+      );
+      const livePayload: SavedMapState = {
+        heroPos: heroPosRef.current,
+        fogGrid: fogGridRef.current,
+        permanentRevealCenters: permanentRevealCentersRef.current,
+        worldRaids,
+      };
+      const currentMapId = activeMapIdRef.current;
+      const earthMapPayload =
+        currentMapId === 'world' ? livePayload : inactiveWorldMapRef.current;
+      const greeceMapPayload =
+        currentMapId === 'ancient_greece' ? livePayload : inactiveGreeceMapRef.current;
+      writeSaveSlotRecord(
+        activeSaveSlotRef.current,
+        liveHero,
+        earthMapPayload,
+        mapGrid,
+        {
+          activeMapId: currentMapId,
+          greeceMap: greeceMapPayload,
+          activeTownId: activeTownIdRef.current,
+          townHeroPos: activeTownIdRef.current ? townHeroPosRef.current : null,
+        }
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [mapGrid]);
+
+  // Cloud Checkpoint #1: Sync progress to Firestore immediately after battles conclude (victory, defeat, or flee)
+  useEffect(() => {
+    const inCombat = Boolean(activeCombatEntity);
+    if (prevInCombatForCloudRef.current && !inCombat && screenState === 'playing') {
+      persistGameState('combat_end');
+    }
+    prevInCombatForCloudRef.current = inCombat;
+  }, [activeCombatEntity, persistGameState, screenState]);
+
+  // Cloud Checkpoint #2: Sync progress to Firestore when inventory, equipment, pets, quests, regions, or currencies change
+  const inventoryCheckpointSig = useMemo(() => {
+    const equippedSig = Object.entries(hero.equippedSlots ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([slot, id]) => `${slot}:${id ?? ''}`)
+      .join('|');
+    const lootList = hero.lootInventory ?? [];
+    const lootSig = `${lootList.length}:${lootList[0]?.instanceId ?? ''}:${
+      lootList[lootList.length - 1]?.instanceId ?? ''
+    }:${lootList.reduce((acc, item) => acc + (item.affixes?.length ?? 0), 0)}`;
+    const consumablesSig = `${hero.potions}:${hero.manaPotions ?? 0}:${hero.energyPotions ?? 0}:${
+      hero.cleansingPotions ?? 0
+    }:${hero.torches ?? 0}:${hero.viewDistancePotions ?? 0}:${hero.bossRunes ?? 0}:${
+      hero.raidRunes ?? 0
+    }`;
+    const petsSig = `${(hero.ownedPetIds ?? []).length}:${hero.equippedPetId ?? ''}`;
+    const economySig = `${hero.gold}:${hero.souls ?? 0}:${hero.eventCurrency ?? 0}:${hero.level}:${hero.tier}`;
+    const completedZoneQuestsCount = Object.values(hero.zoneQuests ?? {}).filter((q) =>
+      Boolean(q?.completed)
+    ).length;
+    const completedBountiesCount = (hero.bounties ?? []).filter((b) => Boolean(b?.completed)).length;
+    const progressionSig = `${completedZoneQuestsCount}:${completedBountiesCount}:${
+      (hero.defeatedBossIds ?? []).length
+    }:${(hero.unlockedAchievementIds ?? []).length}:${(hero.unlockedShrineIds ?? []).length}:${
+      (hero.activatedObeliskIds ?? []).length
+    }:${(hero.openedChestIds ?? []).length}:${(hero.purchasedSkillIds ?? []).length}:${
+      (hero.unlockedMerchantSkins ?? []).length
+    }`;
+    return `${activeSaveSlot}#${equippedSig}#${lootSig}#${consumablesSig}#${petsSig}#${economySig}#${progressionSig}`;
+  }, [
+    activeSaveSlot,
+    hero.activatedObeliskIds,
+    hero.bossRunes,
+    hero.bounties,
+    hero.cleansingPotions,
+    hero.defeatedBossIds,
+    hero.energyPotions,
+    hero.equippedPetId,
+    hero.equippedSlots,
+    hero.eventCurrency,
+    hero.gold,
+    hero.level,
+    hero.lootInventory,
+    hero.manaPotions,
+    hero.openedChestIds,
+    hero.ownedPetIds,
+    hero.potions,
+    hero.purchasedSkillIds,
+    hero.raidRunes,
+    hero.souls,
+    hero.tier,
+    hero.torches,
+    hero.unlockedAchievementIds,
+    hero.unlockedMerchantSkins,
+    hero.unlockedShrineIds,
+    hero.viewDistancePotions,
+    hero.zodiacAstralLoom,
+    hero.zoneQuests,
+  ]);
+
+  useEffect(() => {
+    if (screenState !== 'playing') {
+      lastInventoryCheckpointSigRef.current = '';
+      if (cloudInventorySyncTimerRef.current !== null) {
+        window.clearTimeout(cloudInventorySyncTimerRef.current);
+        cloudInventorySyncTimerRef.current = null;
+      }
+      return;
+    }
+    if (!lastInventoryCheckpointSigRef.current) {
+      lastInventoryCheckpointSigRef.current = inventoryCheckpointSig;
+      return;
+    }
+    if (lastInventoryCheckpointSigRef.current === inventoryCheckpointSig) return;
+    lastInventoryCheckpointSigRef.current = inventoryCheckpointSig;
+    if (!cloudUserRef.current || activeCombatEntity) return;
+    if (cloudInventorySyncTimerRef.current !== null) {
+      window.clearTimeout(cloudInventorySyncTimerRef.current);
+    }
+    cloudInventorySyncTimerRef.current = window.setTimeout(() => {
+      cloudInventorySyncTimerRef.current = null;
+      persistGameState('inventory_change');
+    }, 1500);
+  }, [activeCombatEntity, inventoryCheckpointSig, persistGameState, screenState]);
+
+  // Cloud Checkpoint #3: Trigger checkpoint sync after any shopService merchant/IAP transaction
+  useEffect(() => {
+    return onShopTransaction(() => {
+      if (screenStateRef.current !== 'playing' || !cloudUserRef.current) return;
+      if (cloudInventorySyncTimerRef.current !== null) {
+        window.clearTimeout(cloudInventorySyncTimerRef.current);
+      }
+      cloudInventorySyncTimerRef.current = window.setTimeout(() => {
+        cloudInventorySyncTimerRef.current = null;
+        persistGameState('inventory_change');
+      }, 900);
+    });
+  }, [persistGameState]);
+
+  // Flush any pending local save safely on tab background / close
+  useEffect(() => {
+    const handleFlush = () => {
+      if (pendingLocalSaveRef.current) {
+        flushCoalescedLocalSave();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        handleFlush();
+      }
+    };
+    window.addEventListener('pagehide', handleFlush);
+    window.addEventListener('beforeunload', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', handleFlush);
+      window.removeEventListener('beforeunload', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      handleFlush();
+    };
+  }, [flushCoalescedLocalSave]);
+
+  // Coalesced active slot persistence (prevents synchronous full-world JSON.stringify every 1s / step)
+  useEffect(() => {
+    if (screenState !== 'playing') {
+      if (pendingLocalSaveRef.current) {
+        flushCoalescedLocalSave();
+      }
+      return;
+    }
+    pendingLocalSaveRef.current = true;
+    if (localAutosaveTimerRef.current === null) {
+      localAutosaveTimerRef.current = window.setTimeout(() => {
+        flushCoalescedLocalSave();
+      }, 2500);
+    }
+  }, [
+    activeMapId,
+    activeSaveSlot,
+    activeTownId,
+    entities,
+    flushCoalescedLocalSave,
+    fogGrid,
+    hero,
+    heroPos,
+    mapGrid,
+    permanentRevealCenters,
+    screenState,
+    townHeroPos,
+  ]);
+
+  const stepCounterRef = useRef<number>(hero.grind?.totalSteps ?? 0);
+  const lastHippocampusEmergeStepRef = useRef<number>(-999);
+
+  // Sync mapExploredPct & passively evaluate Tiered Achievements + Mythic Avatar Unlocks
+  const heroProgressKey = `${hero.level}:${hero.tier}:${hero.activatedObeliskIds?.length ?? 0}:${hero.unlockedShrineIds?.length ?? 0}:${hero.defeatedBossIds?.length ?? 0}:${hero.unlockedAchievementIds?.length ?? 0}:${hero.grind?.totalSteps ?? 0}:${hero.grind?.enemiesSlain ?? 0}:${hero.grind?.synergiesDetonated ?? 0}:${hero.grind?.ancestralEchoesTriggered ?? 0}:${hero.grind?.damageDealtTotal ?? 0}:${hero.grind?.shrinesVisited ?? 0}:${hero.grind?.apepSlainCount ?? 0}:${hero.grind?.talosSlainCount ?? 0}:${hero.grind?.goldEarnedTotal ?? 0}:${hero.grind?.mapExploredPct ?? 0}:${exploredPct}`;
+  useEffect(() => {
+    const snapHero = heroRef.current;
+    const baseGrind = snapHero.grind ?? {
+      totalSteps: 0,
+      enemiesSlain: 0,
+      synergiesDetonated: 0,
+      ancestralEchoesTriggered: 0,
+      damageDealtTotal: 0,
+      shrinesVisited: 0,
+      apepSlainCount: 0,
+      talosSlainCount: 0,
+      goldEarnedTotal: 0,
+      mapExploredPct: 0,
+    };
+    const updatedForCheck: HeroBuildState =
+      baseGrind.mapExploredPct !== exploredPct
+        ? { ...snapHero, grind: { ...baseGrind, mapExploredPct: exploredPct } }
+        : snapHero;
+
+    const newlyUnlocked = evaluateAllAchievementUnlocks(updatedForCheck);
+
+    if (newlyUnlocked.length > 0) {
+      const totalSoulBonus = newlyUnlocked.reduce((sum, u) => sum + u.rewardSouls, 0);
+      setHero((prev) => {
+        const prevGrind = prev.grind ?? baseGrind;
+        const mergedIds = Array.from(
+          new Set([...(prev.unlockedAchievementIds ?? []), ...newlyUnlocked.map((a) => a.id)])
+        );
+        return {
+          ...prev,
+          souls: (prev.souls ?? 150) + totalSoulBonus,
+          grind:
+            prevGrind.mapExploredPct !== exploredPct
+              ? { ...prevGrind, mapExploredPct: exploredPct }
+              : prevGrind,
+          unlockedAchievementIds: mergedIds,
+        };
+      });
+    } else if (baseGrind.mapExploredPct !== exploredPct) {
+      setHero((prev) => ({
+        ...prev,
+        grind: { ...(prev.grind ?? baseGrind), mapExploredPct: exploredPct },
+      }));
+    }
+  }, [exploredPct, heroProgressKey]);
+
+  // Track step count & high-density proximity perimeter monster patrol respawn every 2 steps
+  const handlePositionChange = useCallback(
+    (nextPos: { x: number; y: number }) => {
+      setHeroPos(nextPos);
+      const prev = prevPosRef.current;
+      if (prev.x !== nextPos.x || prev.y !== nextPos.y) {
+        prevPosRef.current = nextPos;
+        stepCounterRef.current += 1;
+        const nextSteps = stepCounterRef.current;
+        const stepTerrainCtx = auditTerrainContext(activeMapGrid, nextPos.x, nextPos.y, nextPos);
+        const shouldCheckCoastalBoss =
+          activeMapIdRef.current === 'world' &&
+          (stepTerrainCtx.isCoastal || stepTerrainCtx.isMaritime) &&
+          nextSteps - lastHippocampusEmergeStepRef.current >= 14 &&
+          nextSteps % 4 === 0 &&
+          Math.random() < 0.42;
+        if (mpModeRef.current !== 'guest' && (nextSteps % 2 === 0 || shouldCheckCoastalBoss)) {
+          setEntities((ents) => {
+            const occupied = new Set<string>([`${nextPos.x},${nextPos.y}`]);
+            for (const node of activeNodes) {
+              occupied.add(`${node.x},${node.y}`);
+            }
+            for (const e of ents) {
+              if (!e.defeated || e.isBoss) {
+                occupied.add(`${e.x},${e.y}`);
+              }
+            }
+
+            const heroBiome = activeMapGrid[nextPos.y]?.[nextPos.x]?.biome ?? 'uk';
+            const heroTierNow = heroRef.current.tier;
+            const heroLevelNow = heroRef.current.level;
+
+            let updatedList = ents;
+            if (nextSteps % 2 === 0 && heroBiome !== 'iceland') {
+              const perimeterTiles = collectWalkablePerimeterTiles(
+                activeMapGrid,
+                nextPos,
+                occupied,
+                3,
+                9
+              ).filter(
+                (c) =>
+                  !isSafeTownTile(c.x, c.y, activeMapIdRef.current) &&
+                  !(activeMapIdRef.current === 'world' && Boolean(getBlockedZoneAt(c.x, c.y))) &&
+                  !isCoordInSafeTown(c.x, c.y, activeMapGrid[c.y]?.[c.x]?.biome)
+              );
+              let localActiveCount = 0;
+              for (const e of ents) {
+                if (!e.defeated && !e.isBoss && e.biome === heroBiome) {
+                  const dist = Math.max(Math.abs(e.x - nextPos.x), Math.abs(e.y - nextPos.y));
+                  if (dist <= 9) localActiveCount++;
+                }
+              }
+              let perimeterReinforceQuota = Math.max(0, 10 - localActiveCount);
+
+              updatedList = ents.map((e) => {
+                if (e.isBoss) return e;
+
+                // Reposition distant out-of-sight biome patrols onto active grid perimeter when local density dips
+                const distFromHero = Math.max(Math.abs(e.x - nextPos.x), Math.abs(e.y - nextPos.y));
+                const canReinforcePerimeter =
+                  e.biome === heroBiome &&
+                  perimeterReinforceQuota > 0 &&
+                  perimeterTiles.length > 0 &&
+                  (e.defeated || distFromHero > 16);
+
+                if (canReinforcePerimeter) {
+                  const pickIdx = Math.floor(Math.random() * perimeterTiles.length);
+                  const cellPick = perimeterTiles.splice(pickIdx, 1)[0];
+                  if (cellPick) {
+                    perimeterReinforceQuota--;
+                    occupied.add(`${cellPick.x},${cellPick.y}`);
+                    const rolled = rollVerifiedMobAtTile(
+                      activeMapGrid,
+                      cellPick.x,
+                      cellPick.y,
+                      heroTierNow,
+                      nextPos,
+                      Math.random,
+                      heroLevelNow,
+                      timeOfDayRef.current
+                    );
+                    return {
+                      ...e,
+                      enemyId: rolled.enemyId,
+                      sprite: rolled.sprite,
+                      name: rolled.name,
+                      biome: rolled.biome,
+                      terrainTile: rolled.terrainTile,
+                      tier: rolled.tier,
+                      level: rolled.level,
+                      spawnTime: rolled.spawnTime,
+                      x: cellPick.x,
+                      y: cellPick.y,
+                      defeated: false,
+                      ...createOrganicMobMeta(activeMapGrid, cellPick.x, cellPick.y),
+                    };
+                  }
+                }
+
+                if (!e.defeated) return e;
+                if (e.id.startsWith('night-') && timeOfDayRef.current === 'day') return e;
+                const spot = pickRandomFreeTile(activeWalkablePools[e.biome] ?? [], occupied);
+                if (!spot) return e;
+                occupied.add(`${spot.x},${spot.y}`);
+                const rolled = rollVerifiedMobAtTile(
+                  activeMapGrid,
+                  spot.x,
+                  spot.y,
+                  heroTierNow,
+                  nextPos,
+                  Math.random,
+                  heroLevelNow,
+                  timeOfDayRef.current
+                );
+                return {
+                  ...e,
+                  enemyId: rolled.enemyId,
+                  sprite: rolled.sprite,
+                  name: rolled.name,
+                  biome: rolled.biome,
+                  terrainTile: rolled.terrainTile,
+                  tier: rolled.tier,
+                  level: rolled.level,
+                  spawnTime: rolled.spawnTime,
+                  x: spot.x,
+                  y: spot.y,
+                  defeated: false,
+                  ...createOrganicMobMeta(activeMapGrid, spot.x, spot.y),
+                };
+              });
+            }
+
+            return updatedList;
+          });
+        }
+
+        if (shouldCheckCoastalBoss) {
+          const currentEnts = entitiesRef.current;
+          const heroBiome = activeMapGrid[nextPos.y]?.[nextPos.x]?.biome ?? 'uk';
+          const hasLiveHippocampusInBiome = currentEnts.some(
+            (e) => e.enemyId === 'hippocampus_boss' && e.biome === heroBiome && !e.defeated
+          );
+          if (!hasLiveHippocampusInBiome) {
+            const occupiedNow = new Set<string>([`${nextPos.x},${nextPos.y}`]);
+            for (const node of activeNodes) occupiedNow.add(`${node.x},${node.y}`);
+            for (const e of currentEnts) {
+              if (!e.defeated || e.isBoss) occupiedNow.add(`${e.x},${e.y}`);
+            }
+            const emergedBoss = rollCoastalHippocampusSpawn(
+              activeMapGrid,
+              heroRef.current.tier,
+              Math.random,
+              {
+                targetBiome: heroBiome,
+                occupied: occupiedNow,
+                heroPos: nextPos,
+                minHeroDist: 3,
+                maxHeroDist: 8,
+                emergedAtMs: Date.now(),
+                isAscended: Boolean(getEffectiveAscensionId(heroRef.current)),
+              }
+            );
+            if (emergedBoss) {
+              lastHippocampusEmergeStepRef.current = nextSteps;
+              setEntities((prevEnts) => [
+                ...prevEnts.filter(
+                  (e) => !(e.enemyId === 'hippocampus_boss' && e.biome === heroBiome && e.defeated)
+                ),
+                emergedBoss,
+              ]);
+              soundFx.playObelisk();
+              setWorldMessage(
+                `Crashing waves surge along the ${BIOMES[heroBiome].countryLabel} coast — Hippocampus (T${emergedBoss.tier} · Lv.${emergedBoss.level}) emerges!`
+              );
+            }
+          }
+        }
+        setHero((h) => ({
+          ...h,
+          grind: { ...h.grind, totalSteps: h.grind.totalSteps + 1 },
+        }));
+      }
+    },
+    [activeMapGrid, activeNodes, activeWalkablePools]
+  );
+
+  const viewDistanceMultiplier = useMemo(
+    () => computeHeroViewDistanceBreakdown(hero).multiplier,
+    [
+      hero.equippedSlots,
+      hero.lootInventory,
+      hero.torchBuffRemainingSec,
+      hero.viewDistanceBuffRemainingSec,
+      hero.activeShrineBuffs,
+    ]
+  );
+
+  // Recompute Fog-of-War around hero (scaled by View Distance gear & timed buffs) & activated obelisks
+  const updateVisibility = useCallback(
+    (
+      px: number,
+      py: number,
+      archetype: ArchetypeId,
+      obeliskCenters: { x: number; y: number; r: number }[],
+      viewMult = 1
+    ) => {
+      const baseVision = archetype === 'rogue' || archetype === 'warden' ? 8 : 7;
+      const visionRadius = baseVision * viewMult;
+      const visionCeil = Math.ceil(visionRadius + 0.35);
+      const visionR2 = (visionRadius + 0.35) * (visionRadius + 0.35);
+      setFogGrid((prev) =>
+        prev.map((row, y) => {
+          const dy = y - py;
+          const inHeroBand = Math.abs(dy) <= visionCeil;
+          const rowHasActive2 = row.indexOf(2) !== -1;
+          const obelisksInRow = obeliskCenters.filter((c) => Math.abs(y - c.y) <= c.r);
+          if (!inHeroBand && !rowHasActive2 && obelisksInRow.length === 0) {
+            return row;
+          }
+          let changed = false;
+          const nextRow = row.map((cell, x) => {
+            let nextVal: number;
+            const dx = x - px;
+            if (inHeroBand && dx * dx + dy * dy <= visionR2) {
+              nextVal = 2;
+            } else if (
+              obelisksInRow.some(
+                (c) => (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) <= c.r * c.r
+              )
+            ) {
+              nextVal = cell === 2 ? 1 : Math.max(cell, 1);
+            } else {
+              nextVal = cell > 0 ? 1 : 0;
+            }
+            if (nextVal !== cell) changed = true;
+            return nextVal;
+          });
+          return changed ? nextRow : row;
+        })
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    updateVisibility(
+      heroPos.x,
+      heroPos.y,
+      hero.archetype,
+      permanentRevealCenters,
+      viewDistanceMultiplier
+    );
+  }, [
+    activeMapId,
+    heroPos,
+    hero.archetype,
+    permanentRevealCenters,
+    updateVisibility,
+    viewDistanceMultiplier,
+  ]);
+
+  const openPlayerScreenAt = (tab: PlayerMenuTab) => {
+    setEncyclopaediaFocus(null);
+    setBountiesSubTabFocus(null);
+    setPlayerMenuTab(tab);
+    setPlayerScreenOpen(true);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    if (tab === 'status' && !heroRef.current.taweretTutorial?.openedStatusPage) {
+      setHero((prev) => ({
+        ...prev,
+        taweretTutorial: { ...(prev.taweretTutorial ?? {}), openedStatusPage: true },
+      }));
+    } else if (
+      (tab === 'equipment' || tab === 'skills' || tab === 'loadout') &&
+      !heroRef.current.taweretTutorial?.inspectedGearOrSkills
+    ) {
+      setHero((prev) => ({
+        ...prev,
+        taweretTutorial: { ...(prev.taweretTutorial ?? {}), inspectedGearOrSkills: true },
+      }));
+    } else if (tab === 'encyclopaedia' && !heroRef.current.taweretTutorial?.openedEncyclopaedia) {
+      setHero((prev) => {
+        const tut = prev.taweretTutorial ?? {};
+        const shouldReward = !tut.almanacRewardClaimed;
+        return {
+          ...prev,
+          gold: shouldReward ? prev.gold + TAWERET_ALMANAC_REWARD.gold : prev.gold,
+          eventCurrency: shouldReward
+            ? (prev.eventCurrency ?? 0) + TAWERET_ALMANAC_REWARD.aetherMarks
+            : prev.eventCurrency,
+          taweretTutorial: {
+            ...tut,
+            openedEncyclopaedia: true,
+            almanacRewardClaimed: true,
+          },
+        };
+      });
+    }
+  };
+
+  const openWorldEventsPanel = () => {
+    setEncyclopaediaFocus(null);
+    setBountiesSubTabFocus({ subTab: 'events', key: Date.now() });
+    setPlayerMenuTab('bounties');
+    setPlayerScreenOpen(true);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+  };
+
+  const handleOpenEncyclopaedia = useCallback(
+    (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => {
+      setEncyclopaediaFocus({
+        ...focus,
+        requestKey: Date.now(),
+      });
+      if (focus.returnTo?.shopBiome) {
+        setActiveShopBiome(null);
+      }
+      setShowPortsDirectory(false);
+      setActivePortModal(null);
+      setPlayerMenuTab('encyclopaedia');
+      setPlayerScreenOpen(true);
+      if (
+        !heroRef.current.taweretTutorial?.openedEncyclopaedia ||
+        !heroRef.current.taweretTutorial?.almanacRewardClaimed
+      ) {
+        const grantReward = !heroRef.current.taweretTutorial?.almanacRewardClaimed;
+        setHero((prev) => {
+          const tut = prev.taweretTutorial ?? {};
+          const shouldReward = !tut.almanacRewardClaimed;
+          return {
+            ...prev,
+            gold: shouldReward ? prev.gold + TAWERET_ALMANAC_REWARD.gold : prev.gold,
+            eventCurrency: shouldReward
+              ? (prev.eventCurrency ?? 0) + TAWERET_ALMANAC_REWARD.aetherMarks
+              : prev.eventCurrency,
+            taweretTutorial: {
+              ...tut,
+              openedEncyclopaedia: true,
+              almanacRewardClaimed: true,
+            },
+          };
+        });
+        if (grantReward) {
+          soundFx.playUiConfirm();
+          setWorldMessage(
+            `Encyclopedia Almanac unlocked! Claimed ${TAWERET_ALMANAC_REWARD.label}.`
+          );
+        }
+      }
+    },
+    []
+  );
+
+  const handleInspectSkillInEncyclopaedia = useCallback(
+    (skillId: string, returnTo: EncyclopaediaReturnContext) => {
+      handleOpenEncyclopaedia({
+        tab: 'skills',
+        skillId,
+        returnTo,
+      });
+    },
+    [handleOpenEncyclopaedia]
+  );
+
+  const handleReturnFromEncyclopaedia = useCallback((returnTo: EncyclopaediaReturnContext) => {
+    setEncyclopaediaFocus(null);
+    if (returnTo.closeToOverlay) {
+      setPlayerScreenOpen(false);
+      return;
+    }
+    if (returnTo.shopBiome) {
+      setPlayerScreenOpen(false);
+      setActiveShopBiome(returnTo.shopBiome);
+      return;
+    }
+    if (returnTo.playerTab) {
+      setPlayerMenuTab(returnTo.playerTab);
+      setPlayerScreenOpen(true);
+    }
+  }, []);
+
+  const handleActivateObelisk = (obeliskId: string, x: number, y: number, label: string) => {
+    const alreadyActivated = heroRef.current.activatedObeliskIds.includes(obeliskId);
+    if (alreadyActivated) {
+      soundFx.playObelisk();
+      setWorldMessage(`${label} is already awakened — regional Fog-of-War remains lifted and its blessing endures.`);
+      return;
+    }
+    const obBiome = activeMapGrid[y]?.[x]?.biome ?? currentBiome.id;
+    const loreObelisk = getLoreObeliskByNodeId(obeliskId);
+    const isNewLore = Boolean(
+      loreObelisk && !(heroRef.current.discoveredLoreObeliskIds ?? []).includes(loreObelisk.nodeId)
+    );
+    const zqPreview = advanceZoneQuestsOnEvent(heroRef.current, {
+      kind: 'obelisk',
+      biome: obBiome,
+      nodeId: obeliskId,
+    });
+    setHero((prev) => {
+      const prevDiscovered = prev.discoveredLoreObeliskIds ?? [];
+      const nextDiscovered =
+        loreObelisk && !prevDiscovered.includes(loreObelisk.nodeId)
+          ? [...prevDiscovered, loreObelisk.nodeId]
+          : prevDiscovered;
+      const withObelisk: HeroBuildState = {
+        ...prev,
+        activatedObeliskIds: prev.activatedObeliskIds.includes(obeliskId)
+          ? prev.activatedObeliskIds
+          : [...prev.activatedObeliskIds, obeliskId],
+        discoveredLoreObeliskIds: nextDiscovered,
+      };
+      const progressed = advanceZoneQuestsOnEvent(withObelisk, {
+        kind: 'obelisk',
+        biome: obBiome,
+        nodeId: obeliskId,
+      }).hero;
+      const totals = computeHeroTotalStats(progressed, forgeEndgameRef.current);
+      return {
+        ...progressed,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, progressed.hp + Math.max(0, totals.maxHp - prev.maxHp)),
+      };
+    });
+    if (isNewLore) {
+      soundFx.playObeliskDiscover();
+    } else {
+      soundFx.playObelisk();
+    }
+    setPermanentRevealCenters((prev) =>
+      prev.some((c) => c.x === x && c.y === y) ? prev : [...prev, { x, y, r: 48 }]
+    );
+    setWorldMessage(
+      isNewLore && loreObelisk
+        ? `Lore Obelisk Discovered: ${loreObelisk.name}! Unlocked Encyclopaedia entry & ${loreObelisk.bonusLabel}.`
+        : `Monument awakened: ${label}. Regional Fog-of-War lifted!`
+    );
+    if (isNewLore && loreObelisk) {
+      appendLiveFeed({
+        category: 'gathering',
+        title: `Encyclopaedia Unlocked: ${loreObelisk.name}`,
+        detail: `${loreObelisk.era} · Permanent Passive Granted: ${loreObelisk.bonusLabel}`,
+        biomeLabel: BIOMES[obBiome]?.name,
+      });
+    }
+    for (const notice of zqPreview.notices) {
+      appendLiveFeed({
+        category: notice.category,
+        title: notice.title,
+        detail: notice.detail,
+        biomeLabel: BIOMES[obBiome]?.name,
+      });
+      setWorldMessage(`${notice.title} — ${notice.detail}`);
+    }
+  };
+
+  const handleOpenTaweretQuest = useCallback(() => {
+    setFocusedQuestId('quest_t0_onboarding');
+    setIsQuestLogOpen(true);
+    setWorldMessage('Consulted Taweret, Hippo Goddess of Rebirth — Rite of Rebirth opened in Quest Log.');
+  }, []);
+
+  const handleOpenHorsemanQuest = useCallback(() => {
+    const activeMq = getActiveHorsemanQuest(heroRef.current);
+    setFocusedQuestId(activeMq.id);
+    setIsQuestLogOpen(true);
+    setWorldMessage(`Spoke with the 4th Horseman (Death) — ${activeMq.title} opened in Quest Log.`);
+  }, []);
+
+  const handleCompleteOnboarding = useCallback(() => {
+    setHero((prev) => {
+      if (prev.unlockedShrineIds?.includes('taweret-onboarding')) return prev;
+      soundFx.playVictory();
+      return {
+        ...prev,
+        souls: (prev.souls ?? 150) + 150,
+        unlockedShrineIds: [...(prev.unlockedShrineIds ?? []), 'taweret-onboarding'],
+        taweretTutorial: {
+          ...(prev.taweretTutorial ?? {}),
+          completed: true,
+        },
+      };
+    });
+    setWorldMessage('Taweret’s Rite of Rebirth completed (+150 Souls)!');
+  }, []);
+
+  const handleMarkTaweretTutorialComplete = useCallback(() => {
+    setHero((prev) => {
+      const tut = prev.taweretTutorial ?? {};
+      const shouldReward = !tut.almanacRewardClaimed;
+      const alreadyClaimedSouls = prev.unlockedShrineIds?.includes('taweret-onboarding');
+      return {
+        ...prev,
+        gold: shouldReward ? prev.gold + TAWERET_ALMANAC_REWARD.gold : prev.gold,
+        eventCurrency: shouldReward
+          ? (prev.eventCurrency ?? 0) + TAWERET_ALMANAC_REWARD.aetherMarks
+          : prev.eventCurrency,
+        souls: alreadyClaimedSouls ? prev.souls : (prev.souls ?? 150) + 150,
+        unlockedShrineIds: alreadyClaimedSouls
+          ? prev.unlockedShrineIds
+          : [...(prev.unlockedShrineIds ?? []), 'taweret-onboarding'],
+        taweretTutorial: {
+          ...tut,
+          openedStatusPage: true,
+          inspectedGearOrSkills: true,
+          drillBasicAttack: true,
+          drillClassSkillOrStatus: true,
+          drillCompanionOrFinisher: true,
+          drillCompleted: true,
+          inspectedStrongholdWings: true,
+          openedEncyclopaedia: true,
+          openedRealmPortal: true,
+          almanacRewardClaimed: true,
+          completed: true,
+        },
+      };
+    });
+    soundFx.playVictory();
+    setShowTaweretModal(false);
+    setWorldMessage('Taweret’s 3-Phase Tutorial completed! Press H or F1 anytime for the Encyclopedia.');
+  }, []);
+
+  const handleUseShrine = (shrineId: string, label: string) => {
+    if (shrineId === 'taweret-onboarding') {
+      soundFx.playObelisk();
+      handleOpenTaweretQuest();
+      return;
+    }
+
+    const resolvedLabel = label || getShrineNodeLabel(shrineId);
+    const now = Date.now();
+    const readyAt = heroRef.current.fountainCooldowns?.[shrineId] ?? 0;
+    if (now < readyAt) {
+      setActiveShrineModal({ nodeId: shrineId, label: resolvedLabel });
+      return;
+    }
+
+    setEntities((ents) => {
+      const occupied = new Set<string>([`${heroPos.x},${heroPos.y}`]);
+      for (const e of ents) {
+        if (e.isBoss || !e.defeated) {
+          occupied.add(`${e.x},${e.y}`);
+        }
+      }
+      const nowTime = timeOfDayRef.current;
+      const cleaned = syncEntitiesForTimeOfDay(
+        ents.map((e) => {
+          if (e.isBoss) {
+            return { ...e, defeated: false };
+          }
+          if (!e.defeated) return e;
+          if (e.id.startsWith('night-') && nowTime === 'day') return e;
+          const spot = pickRandomFreeTile(activeWalkablePools[e.biome] ?? [], occupied);
+          if (!spot) return e;
+          occupied.add(`${spot.x},${spot.y}`);
+          const rolled = rollVerifiedMobAtTile(
+            activeMapGrid,
+            spot.x,
+            spot.y,
+            heroRef.current.tier,
+            heroPosRef.current,
+            Math.random,
+            heroRef.current.level,
+            nowTime
+          );
+          return {
+            ...e,
+            enemyId: rolled.enemyId,
+            sprite: rolled.sprite,
+            name: rolled.name,
+            biome: rolled.biome,
+            terrainTile: rolled.terrainTile,
+            tier: rolled.tier,
+            level: rolled.level,
+            spawnTime: rolled.spawnTime,
+            x: spot.x,
+            y: spot.y,
+            defeated: false,
+            ...createOrganicMobMeta(activeMapGrid, spot.x, spot.y),
+          };
+        }),
+        activeMapIdRef.current,
+        activeMapGrid,
+        activeWalkablePools,
+        heroRef.current.tier,
+        heroRef.current.level,
+        heroPosRef.current,
+        nowTime,
+        []
+      );
+      return cleaned;
+    });
+    const archResourceName = ARCHETYPE_TREES[heroRef.current.archetype].resourceName;
+    const shrineBiome =
+      activeNodes.find((n) => n.id === shrineId)?.biome ?? currentBiome.id;
+    const zqShrinePreview = advanceZoneQuestsOnEvent(heroRef.current, {
+      kind: 'shrine',
+      biome: shrineBiome,
+      nodeId: shrineId,
+    });
+    setHero((prev) => {
+      const nextMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+      const nextHeroBase: HeroBuildState = {
+        ...prev,
+        hp: prev.maxHp,
+        resource: nextMaxRes,
+        potions: Math.max(prev.potions, 3),
+        unlockedShrineIds: [
+          ...(prev.unlockedShrineIds ?? []).filter((id) => id !== shrineId),
+          shrineId,
+        ],
+        lastUnlockedShrineId: shrineId,
+        fountainCooldowns: {
+          ...(prev.fountainCooldowns ?? {}),
+          [shrineId]: now + FOUNTAIN_COOLDOWN_MS,
+        },
+        grind: {
+          ...(prev.grind ?? {}),
+          shrinesVisited: (prev.grind?.shrinesVisited ?? 0) + 1,
+        },
+      };
+      const nextHero = advanceZoneQuestsOnEvent(nextHeroBase, {
+        kind: 'shrine',
+        biome: shrineBiome,
+        nodeId: shrineId,
+      }).hero;
+      // Automated Save Trigger #4 (Safe Zone Restorative Fountain)
+      persistGameState('safe_zone', nextHero);
+      return nextHero;
+    });
+    soundFx.playShrineActivate();
+    setActiveShrineModal({ nodeId: shrineId, label: resolvedLabel });
+    setWorldMessage(
+      `Restorative Fountain: ${resolvedLabel} — 100% HP & 100% ${archResourceName} restored & progress saved.`
+    );
+    for (const notice of zqShrinePreview.notices) {
+      appendLiveFeed({
+        category: notice.category,
+        title: notice.title,
+        detail: notice.detail,
+        biomeLabel: BIOMES[shrineBiome]?.name,
+      });
+      setWorldMessage(`${notice.title} — ${notice.detail}`);
+    }
+  };
+
+  const handleActivateShrineBlessing = (nodeId: string, buffId: ShrineBuffId) => {
+    const spec = SHRINE_BLESSING_CATALOG.find((s) => s.id === buffId);
+    if (!spec) return;
+    const now = Date.now();
+    if ((shrineNodeCooldownsRef.current[nodeId] ?? 0) > now) {
+      setWorldMessage('This Shrine’s blessing basin is still on cooldown.');
+      return;
+    }
+    const snap = heroRef.current;
+    if (spec.goldCost && snap.gold < spec.goldCost) {
+      soundFx.playHit();
+      setWorldMessage(`Need ${spec.goldCost} G to activate ${spec.name}.`);
+      return;
+    }
+    if (spec.hpSacrificePct && snap.hp <= 1) {
+      soundFx.playHit();
+      setWorldMessage('HP too low for Astral Aegis blood tithe.');
+      return;
+    }
+    soundFx.playShrineActivate();
+    const expiresAt = now + SHRINE_BUFF_DURATION_MS;
+    setShrineNodeCooldowns((prev) => ({
+      ...prev,
+      [nodeId]: now + SHRINE_NODE_COOLDOWN_MS,
+    }));
+    setHero((prev) => {
+      const nextGold = spec.goldCost ? Math.max(0, prev.gold - spec.goldCost) : prev.gold;
+      const nextHp = spec.hpSacrificePct
+        ? Math.max(1, prev.hp - Math.max(1, Math.round(prev.hp * spec.hpSacrificePct)))
+        : prev.hp;
+      const draft: HeroBuildState = {
+        ...prev,
+        gold: nextGold,
+        hp: nextHp,
+        activeShrineBuffs: {
+          ...(prev.activeShrineBuffs ?? {}),
+          [buffId]: expiresAt,
+        },
+      };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, draft.hp),
+      };
+    });
+    setWorldMessage(`Activated ${spec.name}! (${spec.effectSummary})`);
+    appendLiveFeed({
+      category: 'gathering',
+      title: `Shrine Blessing Active: ${spec.name}`,
+      detail: spec.effectSummary,
+      biomeLabel: currentBiome.name,
+    });
+  };
+
+  const handleUseOverworldPotion = () => {
+    if (hero.potions <= 0 || hero.hp >= hero.maxHp) return;
+    const heal = Math.round(hero.maxHp * 0.42);
+    soundFx.playObelisk();
+    setHero((prev) => ({
+      ...prev,
+      hp: Math.min(prev.maxHp, prev.hp + heal),
+      potions: prev.potions - 1,
+    }));
+    setWorldMessage(`Drank Reed-Honey Draught (+${heal} HP).`);
+  };
+
+  const handleHoldItemsRefill = () => {
+    const maxResource = getHeroMaxResource(hero, forgeEndgameRef.current);
+    const currentResource = hero.resource ?? maxResource;
+    if (
+      hero.potions <= 0 ||
+      (hero.hp >= hero.maxHp &&
+        currentResource >= maxResource &&
+        (hero.manaPotions ?? 2) >= 3)
+    ) {
+      setWorldMessage('No potions available or reserves are already full.');
+      return;
+    }
+    soundFx.playObelisk();
+    setHero((prev) => ({
+      ...prev,
+      hp: prev.maxHp,
+      resource: getHeroMaxResource(prev, forgeEndgameRef.current),
+      manaPotions: 3,
+      energyPotions: 0,
+      potions: Math.max(0, prev.potions - 1),
+    }));
+    setWorldMessage(`Consumed 1 potion to instantly refill Health, ${ARCHETYPE_TREES[hero.archetype].resourceName}, and Potion reserves!`);
+  };
+
+  const handleUseConsumable = (type: BagConsumableType) => {
+    const current = heroRef.current;
+    const resourceName = ARCHETYPE_TREES[current.archetype].resourceName;
+    if (type === 'health') {
+      if (current.potions <= 0 || current.hp >= current.maxHp) return;
+      const heal = Math.round(current.maxHp * 0.42);
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        potions: Math.max(0, prev.potions - 1),
+        hp: Math.min(prev.maxHp, prev.hp + Math.round(prev.maxHp * 0.42)),
+      }));
+      setWorldMessage(`Used Health Potion: Restored +${heal} HP.`);
+      return;
+    }
+    if (type === 'mana') {
+      const manaCfg = getClassManaPotionConfig(current.archetype);
+      if (!manaCfg.usesManaPotion) {
+        setWorldMessage(manaCfg.disabledReason);
+        return;
+      }
+      if ((current.manaPotions ?? 2) <= 0) return;
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        manaPotions: Math.max(0, (prev.manaPotions ?? 2) - 1),
+        manaPotionsDrunk: (prev.manaPotionsDrunk ?? 0) + 1,
+        resource: getHeroMaxResource(prev, forgeEndgameRef.current),
+      }));
+      setWorldMessage(`Used ${manaCfg.potionName}: ${resourceName} restored to full.`);
+      return;
+    }
+    if (type === 'cleansing') {
+      if ((current.cleansingPotions ?? 0) <= 0) return;
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        cleansingPotions: Math.max(0, (prev.cleansingPotions ?? 0) - 1),
+        overworldAfflictions: [],
+      }));
+      setWorldMessage(
+        'Used Cleansing Potion: Purged all negative status debuffs, poisons, and lingering hexes!'
+      );
+      return;
+    }
+    if (type === 'torch') {
+      if ((current.torches ?? 0) <= 0) return;
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        torches: Math.max(0, (prev.torches ?? 0) - 1),
+        torchBuffRemainingSec: 1800,
+      }));
+      setWorldMessage(
+        'Lit Exploration Torch: +3% View Distance active for 30:00 across Fog-of-War & proximity sight!'
+      );
+      return;
+    }
+    if (type === 'view_potion') {
+      if ((current.viewDistancePotions ?? 0) <= 0) return;
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        viewDistancePotions: Math.max(0, (prev.viewDistancePotions ?? 0) - 1),
+        viewDistanceBuffRemainingSec: 1800,
+      }));
+      setWorldMessage(
+        'Drank Far-Sight Draught: +20% View Distance active for 30:00 across Fog-of-War & proximity sight!'
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (screenState !== 'playing' || activeCombatEntity || activeTownId) return;
+    const timer = window.setInterval(() => {
+      const curMap = activeMapIdRef.current;
+      const curPos = heroPosRef.current;
+      const curGrid = curMap === 'ancient_greece' ? greeceMapGrid : mapGrid;
+      const curBiome = curGrid[curPos.y]?.[curPos.x]?.biome;
+      if (curMap === 'ancient_greece') {
+        setDynamicGreeceChests((prev) => {
+          const retained =
+            prev.length >= 10
+              ? prev.filter(
+                  (c, idx) =>
+                    idx !== 0 ||
+                    Math.max(Math.abs(c.x - curPos.x), Math.abs(c.y - curPos.y)) <= 24
+                )
+              : prev;
+          return spawnRandomTreasureChests({
+            mapGrid: greeceMapGrid,
+            mapId: 'ancient_greece',
+            walkablePools: greeceWalkablePools,
+            existingNodes: GREECE_NODES,
+            existingDynamicChests: retained,
+            heroPos: curPos,
+            currentBiome: 'ancient_greece',
+            targetCount: 10,
+            maxPerBiome: 10,
+          });
+        });
+      } else {
+        setDynamicWorldChests((prev) => {
+          const farIdx = prev.findIndex(
+            (c) =>
+              c.biome !== curBiome &&
+              Math.max(Math.abs(c.x - curPos.x), Math.abs(c.y - curPos.y)) > 36
+          );
+          const retained =
+            farIdx >= 0 && prev.length >= 28
+              ? prev.filter((_, idx) => idx !== farIdx)
+              : prev;
+          return spawnRandomTreasureChests({
+            mapGrid,
+            mapId: 'world',
+            walkablePools: worldWalkablePools,
+            existingNodes: WORLD_NODES,
+            existingDynamicChests: retained,
+            heroPos: curPos,
+            currentBiome: curBiome,
+            targetCount: 28,
+            maxPerBiome: 3,
+          });
+        });
+      }
+    }, 75_000);
+    return () => window.clearInterval(timer);
+  }, [
+    screenState,
+    activeCombatEntity,
+    activeTownId,
+    mapGrid,
+    greeceMapGrid,
+    worldWalkablePools,
+    greeceWalkablePools,
+  ]);
+
+  const handleOpenChest = useCallback(
+    (chestId: string, label: string, biomeId: BiomeId) => {
+      const isRandomChest = isRandomTreasureChestId(chestId);
+      const isFrostbound = isFrostboundChestId(chestId);
+      if (isRandomChest) {
+        if (openedRandomChestSessionRef.current.has(chestId)) return;
+        openedRandomChestSessionRef.current.add(chestId);
+        if (openedRandomChestSessionRef.current.size > 160) {
+          openedRandomChestSessionRef.current.clear();
+          openedRandomChestSessionRef.current.add(chestId);
+        }
+        const curPos = heroPosRef.current;
+        if (activeMapIdRef.current === 'ancient_greece') {
+          setDynamicGreeceChests((prev) =>
+            spawnRandomTreasureChests({
+              mapGrid: greeceMapGrid,
+              mapId: 'ancient_greece',
+              walkablePools: greeceWalkablePools,
+              existingNodes: GREECE_NODES,
+              existingDynamicChests: prev.filter((c) => c.id !== chestId),
+              heroPos: curPos,
+              currentBiome: biomeId,
+              targetCount: 10,
+              maxPerBiome: 10,
+              midwinterActive: isMidwinterActiveRef.current,
+            })
+          );
+        } else {
+          setDynamicWorldChests((prev) =>
+            spawnRandomTreasureChests({
+              mapGrid,
+              mapId: 'world',
+              walkablePools: worldWalkablePools,
+              existingNodes: WORLD_NODES,
+              existingDynamicChests: prev.filter((c) => c.id !== chestId),
+              heroPos: curPos,
+              currentBiome: biomeId,
+              targetCount: 28,
+              maxPerBiome: 3,
+              midwinterActive: isMidwinterActiveRef.current,
+            })
+          );
+        }
+      } else if ((heroRef.current.openedChestIds ?? []).includes(chestId)) {
+        return;
+      }
+
+      const zoneMaxTier = BIOMES[biomeId]?.maxTier ?? heroRef.current.tier;
+      const spoils = rollTreasureChestLoot(zoneMaxTier, heroRef.current.archetype);
+      const hasFrostFoxLootPassive = heroRef.current.equippedPetId === 'pet_midwinter_frost_fox_pup';
+      const chestGoldBonus = hasFrostFoxLootPassive ? Math.max(5, Math.round(spoils.gold * 0.1)) : 0;
+      const totalChestBaseGold = spoils.gold + chestGoldBonus;
+      const soulsGained = Math.round(
+        spoils.souls *
+          computeSoulMultiplier(heroRef.current) *
+          (hasFrostFoxLootPassive ? 1.1 : 1)
+      );
+      const chestSeasonalPreview =
+        activeSeasonalEventIdsRef.current.length > 0
+          ? advanceSeasonalProgressForActiveEvents(
+              heroRef.current,
+              activeSeasonalEventIdsRef.current,
+              { kind: 'chest_open', isFrostboundChest: isFrostbound }
+            ).earnedCurrencySummary
+          : [];
+      const chestSalvagePreview = partitionSalvageThresholdLoot(
+        spoils.gearDrops,
+        heroRef.current.salvageBelowRarity
+      );
+      soundFx.playVictory();
+      const chestAutoEquipPreview =
+        heroRef.current.autoEquip && chestSalvagePreview.keptItems.length > 0
+          ? applyAutoEquipForHero(
+              heroRef.current,
+              chestSalvagePreview.keptItems,
+              [...chestSalvagePreview.keptItems, ...(heroRef.current.lootInventory ?? [])]
+            )
+          : null;
+
+      const zqChestPreview = advanceZoneQuestsOnEvent(heroRef.current, {
+        kind: 'chest',
+        biome: biomeId,
+        nodeId: chestId,
+      });
+
+      setHero((prev) => {
+        if (!isRandomChest && (prev.openedChestIds ?? []).includes(chestId)) return prev;
+        const cap = Math.min(500, strongholdBonuses.inventoryCapacity);
+        const salvageRes = partitionSalvageThresholdLoot(
+          spoils.gearDrops,
+          prev.salvageBelowRarity
+        );
+        const stampedKept = salvageRes.keptItems.map((it) => {
+          const tpl = resolveLootInstanceTemplate(it);
+          const effR = it.rarity ?? tpl?.rarity ?? 'Basic';
+          return {
+            ...it,
+            rarityRollPct: it.rarityRollPct ?? rollRarityRollPct(effR),
+            dropBiome: it.dropBiome ?? biomeId,
+          };
+        });
+        const nextInventory = [...stampedKept, ...(prev.lootInventory ?? [])].slice(0, cap);
+        const autoRes =
+          prev.autoEquip && stampedKept.length > 0
+            ? applyAutoEquipForHero(prev, stampedKept, nextInventory)
+            : null;
+        const baseDraft: HeroBuildState = {
+          ...prev,
+          openedChestIds: isRandomChest
+            ? (prev.openedChestIds ?? [])
+            : [...(prev.openedChestIds ?? []), chestId],
+          gold: prev.gold + totalChestBaseGold + salvageRes.salvagedGold,
+          souls: (prev.souls ?? 150) + soulsGained,
+          potions: prev.potions + spoils.consumables.healthPotions,
+          manaPotions:
+            (prev.manaPotions ?? 2) +
+            spoils.consumables.manaPotions +
+            spoils.consumables.energyPotions,
+          energyPotions: 0,
+          cleansingPotions:
+            (prev.cleansingPotions ?? 0) + (spoils.consumables.cleansingPotions ?? 0),
+          torches: (prev.torches ?? 0) + (spoils.consumables.torches ?? 0),
+          viewDistancePotions:
+            (prev.viewDistancePotions ?? 0) + (spoils.consumables.viewDistancePotions ?? 0),
+          bossRunes: (prev.bossRunes ?? 0) + (spoils.consumables.bossRunes ?? 0),
+          raidRunes: (prev.raidRunes ?? 0) + (spoils.consumables.raidRunes ?? 0),
+          lootInventory: nextInventory,
+          ...(autoRes
+            ? {
+                equippedSlots: autoRes.nextEquippedSlots,
+                classEquipmentLoadouts: autoRes.nextClassEquipmentLoadouts,
+              }
+            : {}),
+          grind: {
+            ...(prev.grind ?? {}),
+            goldEarnedTotal:
+              (prev.grind?.goldEarnedTotal ?? 0) + totalChestBaseGold + salvageRes.salvagedGold,
+          },
+        };
+        const zqDraft = advanceZoneQuestsOnEvent(baseDraft, {
+          kind: 'chest',
+          biome: biomeId,
+          nodeId: chestId,
+        }).hero;
+        const activeSeasonalIds = activeSeasonalEventIdsRef.current;
+        const draft: HeroBuildState =
+          activeSeasonalIds.length > 0
+            ? {
+                ...zqDraft,
+                seasonalEventProgress: advanceSeasonalProgressForActiveEvents(
+                  zqDraft,
+                  activeSeasonalIds,
+                  { kind: 'chest_open', isFrostboundChest: isFrostbound }
+                ).nextSeasonalEventProgress,
+              }
+            : zqDraft;
+        if (!autoRes || autoRes.equippedChanges.length === 0) return draft;
+        const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+        return {
+          ...draft,
+          maxHp: totals.maxHp,
+          hp: Math.min(totals.maxHp, prev.hp),
+        };
+      });
+
+      setForgeEndgame((prevForge) => {
+        const nextRolls = { ...prevForge.itemRarityRollPcts };
+        const nextBiomes = { ...prevForge.itemDropBiomes };
+        const nextMats = { ...prevForge.salvageMaterials };
+        for (const item of chestSalvagePreview.keptItems) {
+          const tpl = resolveLootInstanceTemplate(item);
+          const effR = item.rarity ?? tpl?.rarity ?? 'Basic';
+          nextRolls[item.instanceId] = item.rarityRollPct ?? rollRarityRollPct(effR);
+          nextBiomes[item.instanceId] = item.dropBiome ?? biomeId;
+        }
+        for (const salvaged of chestSalvagePreview.salvagedItems) {
+          const tpl = resolveLootInstanceTemplate(salvaged);
+          if (!tpl) continue;
+          const effR = salvaged.rarity ?? tpl.rarity;
+          const y = computeSalvageYield(tpl, effR, salvaged.dropBiome ?? biomeId);
+          for (const [mId, qty] of Object.entries(y)) {
+            if (mId === 'goldValue') continue;
+            if (typeof qty === 'number' && qty > 0) {
+              nextMats[mId as SalvageMaterialId] = (nextMats[mId as SalvageMaterialId] ?? 0) + qty;
+            }
+          }
+        }
+        return {
+          ...prevForge,
+          itemRarityRollPcts: nextRolls,
+          itemDropBiomes: nextBiomes,
+          salvageMaterials: nextMats,
+          updatedAt: Date.now(),
+        };
+      });
+
+      setActiveChestReward({
+        chestId,
+        label,
+        biomeId,
+        zoneTier: zoneMaxTier,
+        gold: totalChestBaseGold + chestSalvagePreview.salvagedGold,
+        souls: soulsGained,
+        consumables: spoils.consumables,
+        gearDrops: chestSalvagePreview.keptItems,
+        autoSalvagedGold: chestSalvagePreview.salvagedGold,
+        autoSalvagedCount: chestSalvagePreview.salvagedItems.length,
+      });
+
+      const itemSummary = [
+        spoils.consumables.cleansingPotions
+          ? `+${spoils.consumables.cleansingPotions} Cleansing Potion`
+          : '',
+        spoils.consumables.torches ? `+${spoils.consumables.torches} Torch` : '',
+        spoils.consumables.viewDistancePotions
+          ? `+${spoils.consumables.viewDistancePotions} View Distance Potion`
+          : '',
+        spoils.consumables.bossRunes ? `+${spoils.consumables.bossRunes} Boss Rune` : '',
+        spoils.consumables.raidRunes ? `+${spoils.consumables.raidRunes} Raid Rune` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const gearNames = chestSalvagePreview.keptItems
+        .map((g) => resolveLootInstanceTemplate(g)?.name)
+        .filter(Boolean)
+        .join(', ');
+      const salvageNote =
+        chestSalvagePreview.salvagedItems.length > 0
+          ? ` · Auto-Salvaged ${chestSalvagePreview.salvagedItems.length} item(s) (+${chestSalvagePreview.salvagedGold}g)`
+          : '';
+      const autoEquipSummary =
+        chestAutoEquipPreview && chestAutoEquipPreview.equippedChanges.length > 0
+          ? ` · Auto-Equipped: ${chestAutoEquipPreview.equippedChanges
+              .map((c) => `${c.itemName} (${c.slot})`)
+              .join(', ')}`
+          : '';
+      const seasonalChestNote =
+        chestSeasonalPreview.length > 0
+          ? ` · ${chestSeasonalPreview.map((s) => `+${s.amount} ${s.currencyName}`).join(', ')}`
+          : '';
+
+      setWorldMessage(
+        `Opened ${label}! Looted +${totalChestBaseGold}g${seasonalChestNote}${
+          itemSummary ? ` · ${itemSummary}` : ''
+        }${gearNames ? ` · Gear: ${gearNames}` : ''}${salvageNote}${autoEquipSummary}`
+      );
+      for (const notice of zqChestPreview.notices) {
+        appendLiveFeed({
+          category: notice.category,
+          title: notice.title,
+          detail: notice.detail,
+          biomeLabel: BIOMES[biomeId]?.name,
+        });
+        setWorldMessage(`${notice.title} — ${notice.detail}`);
+      }
+      if (mpIsConnectedRef.current) {
+        const sharedGold = Math.round((spoils.gold + chestSalvagePreview.salvagedGold) * 0.5);
+        const sharedSouls = Math.round(soulsGained * 0.5);
+        mpSendRef.current({
+          type: 'chest_claimed',
+          chestId,
+          label,
+          biomeId,
+          gold: sharedGold,
+          souls: sharedSouls,
+        });
+      }
+    },
+    [
+      appendLiveFeed,
+      setWorldMessage,
+      mapGrid,
+      greeceMapGrid,
+      worldWalkablePools,
+      greeceWalkablePools,
+    ]
+  );
+
+  const handleEnterPaleBastionRealm = useCallback(
+    (opts?: { bypassTierGate?: boolean }) => {
+      if (!opts?.bypassTierGate && !devSessionRef.current && heroRef.current.tier < 10) {
+        setWorldMessage(
+          `Sealed Threshold: The Pale Bastion Teleport Gate in Iceland is locked until Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
+        );
+        return;
+      }
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes('pale_bastion')
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, 'pale_bastion'] }
+      );
+      if (activeTownIdRef.current === PALE_BASTION_REALM_ID) {
+        return;
+      }
+
+      const gateReturnPos = { ...PALE_BASTION_RETURN_POS };
+      if (activeMapIdRef.current === 'ancient_greece') {
+        inactiveGreeceMapRef.current = {
+          heroPos: { ...heroPosRef.current },
+          fogGrid: fogGridRef.current,
+          permanentRevealCenters: permanentRevealCentersRef.current,
+          worldRaids: entitiesRef.current.filter(
+            (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+          ),
+        };
+        inactiveGreeceEntitiesRef.current = entitiesRef.current;
+        const nowPhase = getTimeOfDay();
+        const rawWorldEntitiesNow =
+          inactiveWorldEntitiesRef.current ??
+          createInitialEntities(
+            mapGrid,
+            heroRef.current.tier,
+            Math.random,
+            heroRef.current.level,
+            nowPhase
+          );
+        const worldEntitiesNow = syncEntitiesForTimeOfDay(
+          rawWorldEntitiesNow,
+          'world',
+          mapGrid,
+          worldWalkablePools,
+          heroRef.current.tier,
+          heroRef.current.level,
+          gateReturnPos,
+          nowPhase,
+          heroRef.current.defeatedBossIds
+        );
+        setActiveMapId('world');
+        setFogGrid(inactiveWorldMapRef.current.fogGrid);
+        setPermanentRevealCenters(inactiveWorldMapRef.current.permanentRevealCenters);
+        setEntities(worldEntitiesNow);
+      }
+
+      soundFx.playObelisk();
+      prevPosRef.current = gateReturnPos;
+      setHeroPos(gateReturnPos);
+      setActiveCombatEntity(null);
+      setActivePortModal(null);
+      setActiveShopBiome(null);
+      setShowPortsDirectory(false);
+      setActiveTownInnModal(null);
+      setActiveTownProvisionerModal(null);
+      setShowTownWaystoneModal(false);
+      setShowDeathsLedgerModal(false);
+      setPlayerScreenOpen(false);
+      setTownHeroPos({ ...PALE_BASTION_SPAWN_POS });
+      setHeroDir('up');
+      setCameraPan({ x: 0, y: 0 });
+      setActiveTownId(PALE_BASTION_REALM_ID);
+      setWorldMessage(
+        'Stepped through the Iceland Teleport Gate into The Pale Bastion — Gothic Sanctum Realm.'
+      );
+    },
+    [mapGrid, setWorldMessage, worldWalkablePools]
+  );
+
+  const handleEnterAstralSpireRealm = useCallback(
+    (opts?: { bypassTierGate?: boolean }) => {
+      if (!opts?.bypassTierGate && !devSessionRef.current && heroRef.current.tier < 10) {
+        setWorldMessage(
+          `Sealed Threshold: The Astral Spire Teleport Gate in Japan (${ASTRAL_SPIRE_RETURN_POS.x}, ${ASTRAL_SPIRE_RETURN_POS.y - 1}) is locked until Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
+        );
+        return;
+      }
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes('astral_archive')
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, 'astral_archive'] }
+      );
+      if (activeTownIdRef.current === ASTRAL_SPIRE_REALM_ID) {
+        return;
+      }
+
+      const gateReturnPos = { ...ASTRAL_SPIRE_RETURN_POS };
+      if (activeMapIdRef.current === 'ancient_greece') {
+        inactiveGreeceMapRef.current = {
+          heroPos: { ...heroPosRef.current },
+          fogGrid: fogGridRef.current,
+          permanentRevealCenters: permanentRevealCentersRef.current,
+          worldRaids: entitiesRef.current.filter(
+            (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+          ),
+        };
+        inactiveGreeceEntitiesRef.current = entitiesRef.current;
+        const nowPhase = getTimeOfDay();
+        const rawWorldEntitiesNow =
+          inactiveWorldEntitiesRef.current ??
+          createInitialEntities(
+            mapGrid,
+            heroRef.current.tier,
+            Math.random,
+            heroRef.current.level,
+            nowPhase
+          );
+        const worldEntitiesNow = syncEntitiesForTimeOfDay(
+          rawWorldEntitiesNow,
+          'world',
+          mapGrid,
+          worldWalkablePools,
+          heroRef.current.tier,
+          heroRef.current.level,
+          gateReturnPos,
+          nowPhase,
+          heroRef.current.defeatedBossIds
+        );
+        setActiveMapId('world');
+        setFogGrid(inactiveWorldMapRef.current.fogGrid);
+        setPermanentRevealCenters(inactiveWorldMapRef.current.permanentRevealCenters);
+        setEntities(worldEntitiesNow);
+      }
+
+      soundFx.playObelisk();
+      prevPosRef.current = gateReturnPos;
+      setHeroPos(gateReturnPos);
+      setActiveCombatEntity(null);
+      setActivePortModal(null);
+      setActiveShopBiome(null);
+      setShowPortsDirectory(false);
+      setActiveTownInnModal(null);
+      setActiveTownProvisionerModal(null);
+      setShowTownWaystoneModal(false);
+      setShowDeathsLedgerModal(false);
+      setPlayerScreenOpen(false);
+      setTownHeroPos({ ...ASTRAL_SPIRE_SPAWN_POS });
+      setHeroDir('up');
+      setCameraPan({ x: 0, y: 0 });
+      setActiveTownId(ASTRAL_SPIRE_REALM_ID);
+      setWorldMessage(
+        'Stepped through the Japan Teleport Gate into The Astral Spire — Aetherian Archive Realm.'
+      );
+    },
+    [mapGrid, setWorldMessage, worldWalkablePools]
+  );
+
+  const handleExitTown = () => {
+    const curArea = getTownAreaById(activeTownIdRef.current);
+    setActiveTownId(null);
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setShowTownWaystoneModal(false);
+    setShowDeathsBastionModal(false);
+    setShowAquariusSpireModal(false);
+    setActiveShopBiome(null);
+    setCameraPan({ x: 0, y: 0 });
+    soundFx.playObelisk();
+    if (curArea?.town.id === PALE_BASTION_REALM_ID) {
+      const returnPos = { ...PALE_BASTION_RETURN_POS };
+      prevPosRef.current = returnPos;
+      setHeroPos(returnPos);
+      setHeroDir('down');
+      setFogGrid((prev) =>
+        prev.map((row, y) =>
+          Math.abs(y - returnPos.y) > 7
+            ? row
+            : row.map((cell, x) => {
+                const d2 = (x - returnPos.x) * (x - returnPos.x) + (y - returnPos.y) * (y - returnPos.y);
+                return d2 <= 36 ? 2 : cell;
+              })
+        )
+      );
+      setWorldMessage(
+        'Returned through the Sanctum Gate back to the Iceland Teleport Gate (196, 28).'
+      );
+    } else if (curArea?.town.id === ASTRAL_SPIRE_REALM_ID) {
+      const returnPos = { ...ASTRAL_SPIRE_RETURN_POS };
+      prevPosRef.current = returnPos;
+      setHeroPos(returnPos);
+      setHeroDir('down');
+      setFogGrid((prev) =>
+        prev.map((row, y) =>
+          Math.abs(y - returnPos.y) > 7
+            ? row
+            : row.map((cell, x) => {
+                const d2 = (x - returnPos.x) * (x - returnPos.x) + (y - returnPos.y) * (y - returnPos.y);
+                return d2 <= 36 ? 2 : cell;
+              })
+        )
+      );
+      setWorldMessage(
+        `Returned through the Aetherian Gate back to the Japan Teleport Gate (${ASTRAL_SPIRE_RETURN_POS.x}, ${ASTRAL_SPIRE_RETURN_POS.y - 1}).`
+      );
+    } else if (curArea) {
+      setWorldMessage(
+        `Exited ${curArea.town.name} gates back onto the ${BIOMES[curArea.town.biomeId]?.name ?? 'European'} overworld.`
+      );
+    }
+  };
+
+  const launchImmortalTrial = useCallback(
+    (
+      immortalId: ImmortalId,
+      opts?: { realmId?: ThroneRealmId; spawnNode?: WorldNode; mode?: RealmBattleMode }
+    ) => {
+      const immDef = IMMORTAL_ENCOUNTERS[immortalId];
+      if (!immDef) return;
+      const battleMode: RealmBattleMode = opts?.mode ?? 'damage_push';
+      const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+      const resolvedRealmId: ThroneRealmId =
+        opts?.realmId ?? (immDef.realmKey as ThroneRealmId);
+
+      if (resolvedRealmId !== 'atlantis' && resolvedRealmId !== 'iceland') {
+        setOuterRealmProgress((prev) =>
+          prev.attunedRealmIds.includes(resolvedRealmId)
+            ? prev
+            : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, resolvedRealmId] }
+        );
+      }
+      setActiveOuterRealmSanctuaryId(null);
+
+      if (immortalId === 'raid_beelzebub' && battleMode === 'damage_push') {
+        const bossDef = RAID_BOSSES.raid_beelzebub;
+        if (bossDef) {
+          const chosenIntensity: RaidIntensity = heroRef.current.raidIntensity ?? 'standard';
+          const beelzTier = isAscended ? 12 : 10;
+          const freshState = createInitialRaidState(bossDef.id, beelzTier, chosenIntensity);
+          const beelzebubEntity: RoamingEntity = {
+            id: `portal-raid-${bossDef.id}-${Date.now()}`,
+            enemyId: bossDef.id,
+            sprite: bossDef.sprite,
+            name: bossDef.name,
+            x: opts?.spawnNode?.x ?? heroPosRef.current.x,
+            y: opts?.spawnNode?.y ?? heroPosRef.current.y,
+            biome: 'australia',
+            tier: beelzTier,
+            level: freshState.level,
+            isBoss: true,
+            isRaid: true,
+            raidTier: beelzTier,
+            raidIntensity: chosenIntensity,
+            raidState: freshState,
+            terrainTile: 'red_outback',
+            defeated: false,
+          };
+          soundFx.playBossFloorHorn();
+          setWorldMessage(
+            'Stepped into the Seventh Pit — Engaging Beelzebub in Damage-Push Trial!'
+          );
+          initiateCombat(beelzebubEntity, { closeModals: true });
+        }
+        return;
+      }
+
+      const tpl = buildImmortalEnemyTemplate(immortalId, isAscended, battleMode);
+      const immortalEntity: RoamingEntity = {
+        id: `immortal-${battleMode}-${immDef.id}-${Date.now()}`,
+        enemyId: immDef.id,
+        sprite: immDef.id as SpriteKey,
+        name: immDef.name,
+        x: opts?.spawnNode?.x ?? heroPosRef.current.x,
+        y: opts?.spawnNode?.y ?? heroPosRef.current.y,
+        biome: immDef.biome,
+        tier: tpl.tier,
+        level: tpl.level,
+        isBoss: true,
+        defeated: false,
+      };
+      soundFx.playBossFloorHorn();
+      setWorldMessage(
+        battleMode === 'standard'
+          ? `Entered ${immDef.realmName} Throne — Standard Realm Battle vs. ${immDef.name}!`
+          : `Entered ${immDef.realmName} Throne — Damage-Push Trial vs. ${immDef.name}!`
+      );
+      initiateCombat(immortalEntity, { closeModals: true, customTemplate: tpl });
+    },
+    [setWorldMessage]
+  );
+
+  const handleClaimRealmShrineBlessing = useCallback(
+    (realmId: ThroneRealmId) => {
+      const shrine = getRealmShrineByRealmId(realmId);
+      if (!shrine) return;
+      const curHero = heroRef.current;
+      const prevClaimed = curHero.claimedRealmBlessings ?? [];
+      if (prevClaimed.includes(realmId)) return;
+      const nextClaimed = [...prevClaimed, realmId];
+      const nextDefeated = (curHero.defeatedStandardRealms ?? []).includes(realmId)
+        ? (curHero.defeatedStandardRealms ?? [])
+        : [...(curHero.defeatedStandardRealms ?? []), realmId];
+      const nextIceland = Boolean(
+        curHero.icelandRealmRoomUnlocked || hasDefeatedAllStandardRealms(nextDefeated)
+      );
+
+      setOuterRealmProgress((prev) => ({
+        ...prev,
+        defeatedStandardRealms: Array.from(
+          new Set([...(prev.defeatedStandardRealms ?? []), ...nextDefeated])
+        ),
+        claimedRealmBlessings: Array.from(
+          new Set([...(prev.claimedRealmBlessings ?? []), realmId])
+        ),
+        icelandRealmRoomUnlocked: Boolean(prev.icelandRealmRoomUnlocked || nextIceland),
+      }));
+
+      const draftHero: HeroBuildState = {
+        ...curHero,
+        defeatedStandardRealms: nextDefeated,
+        claimedRealmBlessings: nextClaimed,
+        icelandRealmRoomUnlocked: nextIceland,
+      };
+      const totals = computeHeroTotalStats(draftHero, forgeEndgameRef.current);
+      const nextHero: HeroBuildState = {
+        ...draftHero,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, Math.max(curHero.hp, curHero.hp + Math.max(0, totals.maxHp - curHero.maxHp))),
+        resource: Math.min(totals.maxResource, curHero.resource ?? totals.maxResource),
+      };
+      setHero(nextHero);
+      soundFx.playObelisk();
+      setWorldMessage(
+        `${shrine.shrineName} Claimed! Permanent ${shrine.shortLabel} (${shrine.godName}) is now active.`
+      );
+      persistGameState('safe_zone', nextHero);
+    },
+    [setWorldMessage]
+  );
+
+  const handleEnterOuterRealm = useCallback(
+    (realmId: OuterRealmId, _source: 'anchor' | 'overview') => {
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId(realmId);
+    },
+    []
+  );
+
+  const handleEnterPortal = (node: WorldNode) => {
+    if (activeTownIdRef.current || node.townId) {
+      handleExitTown();
+      return;
+    }
+    if (node.portalTargetRealmId === PALE_BASTION_REALM_ID) {
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId('pale_bastion');
+      return;
+    }
+    if (node.portalTargetRealmId === ASTRAL_SPIRE_REALM_ID) {
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId('astral_archive');
+      return;
+    }
+    if (node.outerRealmId && node.outerRealmId in OUTER_REALM_MAP) {
+      const realmId = node.outerRealmId as OuterRealmId;
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId(realmId);
+      return;
+    }
+    if (node.portalRaidBossId === 'raid_beelzebub') {
+      soundFx.playObelisk();
+      setActiveOuterRealmSanctuaryId('hell');
+      return;
+    }
+    const outgoingMapId = activeMapIdRef.current;
+    const targetMapId: ActiveWorldMapId =
+      node.portalTargetMap ?? (outgoingMapId === 'world' ? 'ancient_greece' : 'world');
+    if (targetMapId === outgoingMapId) return;
+
+    const outgoingSnapshot: SavedMapState = {
+      heroPos: { ...heroPosRef.current },
+      fogGrid: fogGridRef.current,
+      permanentRevealCenters: permanentRevealCentersRef.current,
+      worldRaids: entitiesRef.current.filter(
+        (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+      ),
+    };
+    if (outgoingMapId === 'world') {
+      inactiveWorldMapRef.current = outgoingSnapshot;
+      inactiveWorldEntitiesRef.current = entitiesRef.current;
+    } else {
+      inactiveGreeceMapRef.current = outgoingSnapshot;
+      inactiveGreeceEntitiesRef.current = entitiesRef.current;
+    }
+
+    const targetDefaultSpawn =
+      targetMapId === 'ancient_greece' ? { ...GREECE_DEFAULT_SPAWN } : { x: 268, y: 83 };
+    const targetSpawn = node.portalTargetPos ? { ...node.portalTargetPos } : targetDefaultSpawn;
+    const targetGrid = targetMapId === 'ancient_greece' ? greeceMapGrid : mapGrid;
+    const rawSavedMap =
+      targetMapId === 'ancient_greece'
+        ? inactiveGreeceMapRef.current
+        : inactiveWorldMapRef.current;
+    const expectedH = targetGrid.length;
+    const expectedW = targetGrid[0]?.length ?? MAP_WIDTH;
+    const validTargetFog =
+      Array.isArray(rawSavedMap.fogGrid) &&
+      rawSavedMap.fogGrid.length === expectedH &&
+      rawSavedMap.fogGrid[0]?.length === expectedW
+        ? rawSavedMap.fogGrid
+        : createEmptyFog(expectedW, expectedH);
+    const revealedTargetFog = revealFogAtPos(validTargetFog, targetSpawn.x, targetSpawn.y, 9);
+
+    const nowPhase = getTimeOfDay();
+    const isAscendedPortal = Boolean(getEffectiveAscensionId(heroRef.current));
+    const rawTargetEntities =
+      targetMapId === 'ancient_greece'
+        ? inactiveGreeceEntitiesRef.current ??
+          createInitialGreeceEntities(
+            greeceMapGrid,
+            heroRef.current.tier,
+            Math.random,
+            heroRef.current.level,
+            nowPhase,
+            isAscendedPortal
+          )
+        : inactiveWorldEntitiesRef.current ??
+          createInitialEntities(
+            mapGrid,
+            heroRef.current.tier,
+            Math.random,
+            heroRef.current.level,
+            nowPhase,
+            isAscendedPortal
+          );
+    const targetEntities = syncEntitiesForTimeOfDay(
+      rawTargetEntities,
+      targetMapId,
+      targetGrid,
+      targetMapId === 'ancient_greece' ? greeceWalkablePools : worldWalkablePools,
+      heroRef.current.tier,
+      heroRef.current.level,
+      targetSpawn,
+      nowPhase,
+      heroRef.current.defeatedBossIds,
+      isAscendedPortal
+    );
+
+    const zqPortalPreview = advanceZoneQuestsOnEvent(heroRef.current, {
+      kind: 'portal',
+      biome: node.biome,
+      targetMap: targetMapId,
+    });
+    if (zqPortalPreview.notices.length > 0) {
+      setHero((prev) =>
+        advanceZoneQuestsOnEvent(prev, {
+          kind: 'portal',
+          biome: node.biome,
+          targetMap: targetMapId,
+        }).hero
+      );
+    }
+
+    soundFx.playObelisk();
+    setActiveMapId(targetMapId);
+    prevPosRef.current = targetSpawn;
+    setHeroPos(targetSpawn);
+    setFogGrid(revealedTargetFog);
+    setPermanentRevealCenters(rawSavedMap.permanentRevealCenters);
+    setEntities(targetEntities);
+    setCameraPan({ x: 0, y: 0 });
+    setActiveCombatEntity(null);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setShowPortsDirectory(false);
+
+    if (targetMapId === 'ancient_greece') {
+      const arrivalIsland = getGreeceIslandAt(targetSpawn.x, targetSpawn.y);
+      setWorldMessage(
+        `Stepped through the Brundisium Aether Portal into Ancient Greece (Atlantis)! Arrived at ${arrivalIsland.name} (Tier ${arrivalIsland.tier}). Island realms scale from Tier 1 Ithaca to Tier 10 Mount Olympus.`
+      );
+    } else {
+      setWorldMessage(
+        'Returned through the Roman Return Portal to Brundisium, Southern Europe (Earth World).'
+      );
+    }
+    for (const notice of zqPortalPreview.notices) {
+      appendLiveFeed({
+        category: notice.category,
+        title: notice.title,
+        detail: notice.detail,
+        biomeLabel: BIOMES[targetMapId === 'ancient_greece' ? 'ancient_greece' : 'southern_europe']?.name,
+      });
+      setWorldMessage(`${notice.title} — ${notice.detail}`);
+    }
+  };
+
+  const handleEnterPort = (port: WorldPort) => {
+    const now = Date.now();
+    if (now < portArrivalCooldownUntilRef.current) {
+      return;
+    }
+    setShowPortsDirectory(false);
+    setActivePortModal(port);
+    // Automated Save Trigger #4: Save immediately upon entering a port / safe zone
+    persistGameState('port_entry');
+    setWorldMessage(`Arrived at ${port.name} (${port.countryLabel}) — Progress auto-saved.`);
+  };
+
+  const handleSailToPort = (destPort: WorldPort): boolean => {
+    const now = Date.now();
+    if (now - lastPortSailAtRef.current < 1200) {
+      return false;
+    }
+    const gate = checkMaritimeTierGate(
+      heroRef.current.tier,
+      destPort.biome
+    );
+    if (!gate.allowed) {
+      soundFx.playHit();
+      setMaritimeWarning({ destPort, gate });
+      setWorldMessage(
+        `Helm Locked: ${destPort.countryLabel} (Tier ${gate.requiredMinTier}+) waters are too treacherous for Tier ${gate.heroTier}. Reach Hero Tier ${gate.requiredHeroTierToUnlock}.`
+      );
+      return false;
+    }
+
+    lastPortSailAtRef.current = now;
+    // Prevent accidental instant dock re-entry or rapid port-to-port double jumps after arrival
+    portArrivalCooldownUntilRef.current = now + 2200;
+    setPortVoyageLockedUntil(now + 1200);
+    window.setTimeout(() => setPortVoyageLockedUntil(0), 1250);
+
+    const nextPos = { x: destPort.x, y: destPort.y };
+    if (activeMapIdRef.current === 'ancient_greece' && destPort.biome !== 'ancient_greece') {
+      inactiveGreeceMapRef.current = {
+        heroPos: { ...heroPosRef.current },
+        fogGrid: fogGridRef.current,
+        permanentRevealCenters: permanentRevealCentersRef.current,
+        worldRaids: entitiesRef.current.filter(
+          (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+        ),
+      };
+      inactiveGreeceEntitiesRef.current = entitiesRef.current;
+      const nowPhase = getTimeOfDay();
+      const rawWorldEntitiesNow =
+        inactiveWorldEntitiesRef.current ??
+        createInitialEntities(mapGrid, heroRef.current.tier, Math.random, heroRef.current.level, nowPhase);
+      const worldEntitiesNow = syncEntitiesForTimeOfDay(
+        rawWorldEntitiesNow,
+        'world',
+        mapGrid,
+        worldWalkablePools,
+        heroRef.current.tier,
+        heroRef.current.level,
+        nextPos,
+        nowPhase,
+        heroRef.current.defeatedBossIds
+      );
+      setActiveMapId('world');
+      setFogGrid(inactiveWorldMapRef.current.fogGrid);
+      setPermanentRevealCenters(inactiveWorldMapRef.current.permanentRevealCenters);
+      setEntities(worldEntitiesNow);
+    }
+    prevPosRef.current = nextPos;
+    setHeroPos(nextPos);
+    setActiveTownId(null);
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setCameraPan({ x: 0, y: 0 });
+    setActiveCombatEntity(null);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setMaritimeWarning(null);
+    setShowPortsDirectory(false);
+    soundFx.playObelisk();
+    persistGameState('port_entry', undefined, {
+      heroPos: nextPos,
+      fogGrid:
+        activeMapIdRef.current === 'ancient_greece' && destPort.biome !== 'ancient_greece'
+          ? inactiveWorldMapRef.current.fogGrid
+          : fogGridRef.current,
+      permanentRevealCenters:
+        activeMapIdRef.current === 'ancient_greece' && destPort.biome !== 'ancient_greece'
+          ? inactiveWorldMapRef.current.permanentRevealCenters
+          : permanentRevealCentersRef.current,
+      worldRaids: entitiesRef.current.filter(
+        (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+      ),
+    });
+    setWorldMessage(
+      `Sailed across ${destPort.seaLabel} to ${destPort.name} (${destPort.countryLabel} · ${BIOMES[destPort.biome].civilization}).`
+    );
+    return true;
+  };
+
+  const handleSailToBiomePort = (biomeId: BiomeId): boolean => {
+    const destPort = getBiomePort(biomeId);
+    return handleSailToPort(destPort);
+  };
+
+  const handleChangeArchetype = (archetype: ArchetypeId) => {
+    if (heroRef.current.archetype === archetype) return;
+    const isPlayingActiveChar = screenStateRef.current === 'playing';
+    const devModeActive = Boolean(
+      devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+    );
+    if (isPlayingActiveChar && !devModeActive) {
+      setWorldMessage('Your class is locked after character creation. Create a new character slot to play another class.');
+      return;
+    }
+    soundFx.playObelisk();
+    let swappedCount = 1;
+    setHero((prev) => {
+      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+      const maxT = computeActiveHeroTier(prev.level, archetype, unlocked);
+      const maxCapTier = Math.max(maxT, getMaxUnlockedTier(unlocked));
+      const activeSlotCap = getActiveSkillSlotCap(maxCapTier);
+
+      // Save current archetype's equipment & active skills before switching
+      const currentEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
+        warrior: { ...(prev.classEquipmentLoadouts?.warrior ?? {}) },
+        mage: { ...(prev.classEquipmentLoadouts?.mage ?? {}) },
+        rogue: { ...(prev.classEquipmentLoadouts?.rogue ?? {}) },
+        warden: { ...(prev.classEquipmentLoadouts?.warden ?? {}) },
+        blood_mage: { ...(prev.classEquipmentLoadouts?.blood_mage ?? {}) },
+        exorcist: { ...(prev.classEquipmentLoadouts?.exorcist ?? {}) },
+        shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
+        monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
+        sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+      };
+      currentEquipLoadouts[prev.archetype] = { ...(prev.equippedSlots ?? {}) };
+
+      const nextSlots: Partial<Record<EquipmentSlot, string>> = {};
+      const savedTargetSlots = currentEquipLoadouts[archetype] ?? {};
+      const fallbackSlots = prev.equippedSlots ?? {};
+
+      const targetAscId = prev.classAscensions?.[archetype] ?? null;
+
+      // Restore saved target-archetype gear first, then inherit class-compatible gear (preferring native class affinity on Weapon/Off-Hand when unconfigured)
+      for (const [isSavedTarget, candidateMap] of [
+        [false, fallbackSlots],
+        [true, savedTargetSlots],
+      ] as const) {
+        for (const [slotKey, instId] of Object.entries(candidateMap) as [
+          EquipmentSlot,
+          string | undefined
+        ][]) {
+          if (!instId) continue;
+          const inst = prev.lootInventory.find((i) => i.instanceId === instId);
+          const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
+          if (
+            tpl &&
+            canEquipTemplateInSlot(tpl, slotKey, targetAscId) &&
+            isItemUsableByClass(tpl, archetype, targetAscId) &&
+            (isSavedTarget ||
+              (slotKey !== 'Weapon' && slotKey !== 'Off-Hand') ||
+              hasNativeClassAffinity(tpl, archetype, targetAscId))
+          ) {
+            nextSlots[slotKey] = instId;
+          }
+        }
+      }
+      // If switching to an archetype with an empty Weapon slot, equip a usable Weapon from inventory (preferring native class affinity)
+      if (!nextSlots.Weapon) {
+        const preferredRogueBow =
+          archetype === 'rogue'
+            ? prev.lootInventory.find((i) => {
+                const t = resolveLootInstanceTemplate(i);
+                return (
+                  t &&
+                  t.slot === 'Weapon' &&
+                  isBowWeapon(t) &&
+                  i.instanceId !== nextSlots['Off-Hand'] &&
+                  isItemUsableByClass(t, archetype, targetAscId)
+                );
+              })
+            : undefined;
+        const preferredMonkStaff =
+          archetype === 'monk'
+            ? prev.lootInventory.find((i) => {
+                const t = resolveLootInstanceTemplate(i);
+                return (
+                  t &&
+                  t.slot === 'Weapon' &&
+                  isQuarterstaffWeapon(t) &&
+                  i.instanceId !== nextSlots['Off-Hand'] &&
+                  isItemUsableByClass(t, archetype, targetAscId)
+                );
+              })
+            : undefined;
+        const nativeWeapon = prev.lootInventory.find((i) => {
+          const t = resolveLootInstanceTemplate(i);
+          return (
+            t &&
+            t.slot === 'Weapon' &&
+            i.instanceId !== nextSlots['Off-Hand'] &&
+            hasNativeClassAffinity(t, archetype, targetAscId) &&
+            isItemUsableByClass(t, archetype, targetAscId)
+          );
+        });
+        const usableWeapon =
+          preferredRogueBow ??
+          preferredMonkStaff ??
+          nativeWeapon ??
+          prev.lootInventory.find((i) => {
+            const t = resolveLootInstanceTemplate(i);
+            return (
+              t &&
+              t.slot === 'Weapon' &&
+              i.instanceId !== nextSlots['Off-Hand'] &&
+              isItemUsableByClass(t, archetype, targetAscId)
+            );
+          });
+        if (usableWeapon) {
+          nextSlots.Weapon = usableWeapon.instanceId;
+        }
+      }
+      if (archetype === 'rogue' && !nextSlots['Off-Hand']) {
+        const usableQuiver = prev.lootInventory.find((i) => {
+          const t = resolveLootInstanceTemplate(i);
+          return (
+            t &&
+            t.slot === 'Off-Hand' &&
+            isQuiverOffHand(t) &&
+            isItemUsableByClass(t, archetype, targetAscId)
+          );
+        });
+        if (usableQuiver) {
+          nextSlots['Off-Hand'] = usableQuiver.instanceId;
+        }
+      }
+      if (nextSlots.Weapon) {
+        const wInst = prev.lootInventory.find((i) => i.instanceId === nextSlots.Weapon);
+        const wTpl = wInst ? resolveLootInstanceTemplate(wInst) : undefined;
+        const offInst = nextSlots['Off-Hand']
+          ? prev.lootInventory.find((i) => i.instanceId === nextSlots['Off-Hand'])
+          : undefined;
+        const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
+        const isBerserkerTarget = targetAscId === 'warrior_berserker';
+        if (
+          (!isBerserkerTarget && isTwoHandedWeapon(wTpl)) ||
+          nextSlots['Off-Hand'] === nextSlots.Weapon ||
+          (offTpl && !canPairOffHandWithWeapon(wTpl, offTpl, targetAscId))
+        ) {
+          delete nextSlots['Off-Hand'];
+        }
+      }
+      currentEquipLoadouts[archetype] = nextSlots;
+
+      const defaultSkillByArch: Record<ArchetypeId, string> = DEFAULT_STARTER_SKILL_BY_ARCHETYPE;
+      const currentLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+
+        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      };
+      currentLoadouts[prev.archetype] = prev.equippedActiveSkillIds ?? [];
+
+      const activeSpecForTarget = getEquippedSpecialisation({
+        tier: maxT,
+        equippedSpecialisationId: prev.equippedSpecialisationId,
+        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+      });
+      const nextEquippedSpecId = activeSpecForTarget ? activeSpecForTarget.id : null;
+
+      const rawTargetSkills = currentLoadouts[archetype];
+      const switchSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+      for (const s of SKILL_CATALOG) switchSkillLookup.set(s.id, s);
+      for (const s of SHOP_SKILLS) switchSkillLookup.set(s.id, s);
+      for (const s of getActiveSpecialisationSkills({
+        tier: maxT,
+        equippedSpecialisationId: nextEquippedSpecId,
+        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+      })) {
+        switchSkillLookup.set(s.id, s);
+      }
+      const filteredTargetSkills = sanitizeEquippedActiveSkillIds({
+        skillIds: rawTargetSkills,
+        activeArchetype: archetype,
+        activeSlotCap,
+        unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+        heroLevel: prev.level,
+        ascensionId: targetAscId,
+        skillLookup: switchSkillLookup,
+        purchasedSkillIds: prev.purchasedSkillIds,
+        equippedSpecialisationId: nextEquippedSpecId,
+        normalizeId: normalizeLegacySkillId,
+      });
+      const restoredForArch =
+        filteredTargetSkills.length > 0
+          ? filteredTargetSkills
+          : archetype === 'monk'
+            ? [...MONK_STARTER_SKILL_KIT]
+            : archetype === 'sword_dancer'
+              ? [...SWORD_DANCER_STARTER_SKILL_KIT]
+              : [defaultSkillByArch[archetype]];
+      currentLoadouts[archetype] = restoredForArch;
+      swappedCount = restoredForArch.length;
+
+      const isClassBoundSkin =
+        prev.equippedSpriteSkin.startsWith('warrior_') ||
+        prev.equippedSpriteSkin.startsWith('mage_') ||
+        prev.equippedSpriteSkin.startsWith('rogue_') ||
+        prev.equippedSpriteSkin.startsWith('warden_') ||
+        prev.equippedSpriteSkin.startsWith('blood_mage_') ||
+        prev.equippedSpriteSkin.startsWith('shadowmancer_') ||
+        prev.equippedSpriteSkin.startsWith('monk_') ||
+        prev.equippedSpriteSkin.startsWith('sword_dancer_');
+
+      const nextSkillSupportLoadouts = saveSupportSocketsForArchetype(
+        prev.classSkillSupportLoadouts,
+        prev.archetype,
+        prev.skillSupportSockets
+      );
+      const nextRestoredSupportSockets = sanitizeSkillSupportSocketMap(
+        nextSkillSupportLoadouts[archetype]
+      );
+
+      const curLoom = migrateAndSanitizeAstralLoomState(prev);
+      const nextOriginId = getClassOriginNodeId(archetype);
+      const hasNonOriginLoomNodes = curLoom.unlockedNodeIds.some(
+        (id) => !id.startsWith('origin_')
+      );
+      const nextLoom = sanitizeAstralLoomState(
+        {
+          ...curLoom,
+          unlockedNodeIds: hasNonOriginLoomNodes
+            ? Array.from(new Set([nextOriginId, ...curLoom.unlockedNodeIds]))
+            : [nextOriginId],
+          focusedNodeId: nextOriginId,
+        },
+        archetype
+      );
+
+      const nextHero: HeroBuildState = {
+        ...prev,
+        archetype,
+        tier: maxT,
+        ascensionId: targetAscId,
+        equippedPetId: canHeroUsePets(archetype) ? prev.equippedPetId : null,
+        equippedSpecialisationId: nextEquippedSpecId,
+        equippedSpriteSkin: isClassBoundSkin ? 'class_default' : prev.equippedSpriteSkin,
+        equippedSlots: nextSlots,
+        classEquipmentLoadouts: currentEquipLoadouts,
+        classSkillLoadouts: currentLoadouts,
+        equippedActiveSkillIds: restoredForArch,
+        skillSupportSockets: nextRestoredSupportSockets,
+        classSkillSupportLoadouts: nextSkillSupportLoadouts,
+        zodiacAstralLoom: nextLoom,
+        buildGuide: switchBuildGuideClass(prev.buildGuide, prev.archetype, archetype),
+        inheritedSkillIds: sanitizeInheritedEchoIds(
+          prev.inheritedSkillIds,
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+        ),
+      };
+      const totals = computeHeroTotalStats(nextHero, forgeEndgameRef.current);
+      return {
+        ...nextHero,
+        maxHp: totals.maxHp,
+        hp: totals.maxHp,
+        resource: totals.maxResource,
+      };
+    });
+    setWorldMessage(
+      `Switched Loadout to ${ARCHETYPE_TREES[archetype].title} (${swappedCount} active skill${
+        swappedCount === 1 ? '' : 's'
+      } equipped).${
+        !canHeroUsePets(archetype)
+          ? ' Summoners cannot equip companion pets (active pet dismissed to stable).'
+          : ''
+      }`
+    );
+  };
+
+  const handleToggleActiveSkill = (skillId: string) => {
+    setHero((prev) => {
+      const currentActive = prev.equippedActiveSkillIds ?? [];
+      const maxTier = Math.max(
+        prev.tier,
+        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+      );
+      const activeSlotCap = getActiveSkillSlotCap(maxTier);
+
+      const exists = currentActive.includes(skillId);
+      let nextActive: string[];
+      if (exists) {
+        nextActive = currentActive.filter((id) => id !== skillId);
+      } else {
+        const effAscId = getEffectiveAscensionId(prev);
+        const unlockedSubs = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+        const toggleSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+        for (const s of SKILL_CATALOG) toggleSkillLookup.set(s.id, s);
+        for (const s of SHOP_SKILLS) toggleSkillLookup.set(s.id, s);
+        for (const s of getActiveSpecialisationSkills(prev)) toggleSkillLookup.set(s.id, s);
+        const targetSkillObj = toggleSkillLookup.get(skillId);
+        if (!targetSkillObj) return prev;
+
+        const ascBlock = isSkillForbiddenByAscension(targetSkillObj, effAscId);
+        if (ascBlock.forbidden) return prev;
+
+        if (isSpecialisationSkillId(skillId)) {
+          const activeSpec = getEquippedSpecialisation(prev);
+          if (!activeSpec || !activeSpec.skillIds.includes(skillId)) return prev;
+        }
+        const shopSkill = SHOP_SKILLS.find((s) => s.id === skillId);
+        if (shopSkill) {
+          if (
+            !(prev.purchasedSkillIds ?? []).includes(skillId) ||
+            (shopSkill.archetype !== 'universal' && shopSkill.archetype !== prev.archetype)
+          ) {
+            return prev;
+          }
+        } else if (
+          !isSkillNativeToHeroClass(
+            targetSkillObj,
+            prev.archetype,
+            unlockedSubs,
+            prev.level,
+            prev.equippedSpecialisationId
+          )
+        ) {
+          const flexEligible = isSkillEligibleForFlexEchoSlot(
+            targetSkillObj,
+            prev.archetype,
+            unlockedSubs,
+            prev.level,
+            prev.equippedSpecialisationId
+          );
+          if (!flexEligible) return prev;
+          const hasExistingFlexEcho = currentActive.some((eqId) => {
+            const eqSkill = toggleSkillLookup.get(eqId);
+            return (
+              eqSkill &&
+              getSkillEquipPartition(
+                eqSkill,
+                prev.archetype,
+                unlockedSubs,
+                prev.level,
+                prev.equippedSpecialisationId
+              ) === 'flex_echo'
+            );
+          });
+          if (hasExistingFlexEcho) return prev;
+        }
+
+        if (currentActive.length >= activeSlotCap) return prev;
+        nextActive = [...currentActive, skillId];
+      }
+
+      const currentLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+
+        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      };
+      currentLoadouts[prev.archetype] = nextActive;
+
+      return {
+        ...prev,
+        equippedActiveSkillIds: nextActive,
+        classSkillLoadouts: currentLoadouts,
+      };
+    });
+  };
+
+  const handleUpgradeSkillSoulRank = (skillId: string) => {
+    const morphPool = [
+      ...DRUID_MORPH_SKILLS_BY_FORM.bear,
+      ...DRUID_MORPH_SKILLS_BY_FORM.dire_wolf,
+      ...DRUID_MORPH_SKILLS_BY_FORM.storm_eagle,
+    ];
+    const targetSkill =
+      SKILL_CATALOG.find((s) => s.id === skillId) ?? morphPool.find((s) => s.id === skillId);
+    if (!targetSkill || !isSkillRankableWithSouls(targetSkill)) return;
+
+    const currentRank = getSkillSoulRank(heroRef.current.skillRanks, skillId);
+    const upgradeCost = getSkillRankUpgradeCost(currentRank);
+    if (upgradeCost === null || currentRank >= MAX_SKILL_SOUL_RANK) {
+      setWorldMessage(`${targetSkill.name} is already at Max Soul Rank (${MAX_SKILL_SOUL_RANK}/${MAX_SKILL_SOUL_RANK}).`);
+      return;
+    }
+    if ((heroRef.current.souls ?? 0) < upgradeCost) {
+      soundFx.playLockedLatch();
+      setWorldMessage(
+        `Need ${upgradeCost.toLocaleString()} Souls to upgrade ${targetSkill.name} to Rank ${currentRank + 1}.`
+      );
+      return;
+    }
+
+    soundFx.playVictory();
+    setHero((prev) => {
+      const rankNow = getSkillSoulRank(prev.skillRanks, skillId);
+      const costNow = getSkillRankUpgradeCost(rankNow);
+      if (costNow === null || rankNow >= MAX_SKILL_SOUL_RANK || (prev.souls ?? 0) < costNow) {
+        return prev;
+      }
+      return {
+        ...prev,
+        souls: (prev.souls ?? 0) - costNow,
+        skillRanks: {
+          ...(prev.skillRanks ?? {}),
+          [skillId]: rankNow + 1,
+        },
+      };
+    });
+    setWorldMessage(
+      `Soul-Leveled ${targetSkill.name} to Rank ${currentRank + 1}/${MAX_SKILL_SOUL_RANK} (-${upgradeCost} Souls)!`
+    );
+  };
+
+  const handleApplySkillLoadout = (
+    skillIds: string[],
+    targetArchetype?: ArchetypeId,
+    targetAscensionId?: ClassAscensionId | null
+  ) => {
+    const destArch = targetArchetype ?? hero.archetype;
+
+    soundFx.playObelisk();
+    let appliedCount = 0;
+
+    setHero((prev) => {
+      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+      const unlockedSet = new Set(unlocked);
+      const maxT = computeActiveHeroTier(prev.level, destArch, unlocked);
+      const maxCapTier = Math.max(maxT, getMaxUnlockedTier(unlocked));
+      const activeSlotCap = getActiveSkillSlotCap(maxCapTier);
+
+      const resolvedAscOverride =
+        targetAscensionId !== undefined && getAscensionDef(targetAscensionId)?.archetype === destArch
+          ? targetAscensionId
+          : undefined;
+      const targetAscForApply =
+        resolvedAscOverride ??
+        prev.classAscensions?.[destArch] ??
+        (destArch === prev.archetype ? getEffectiveAscensionId(prev) : null);
+      const activeSpec = getEquippedSpecialisation({
+        tier: maxT,
+        equippedSpecialisationId: prev.equippedSpecialisationId,
+        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+      });
+      const applySkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+      for (const s of SKILL_CATALOG) applySkillLookup.set(s.id, s);
+      for (const s of SHOP_SKILLS) applySkillLookup.set(s.id, s);
+      for (const s of getActiveSpecialisationSkills({
+        tier: maxT,
+        equippedSpecialisationId: prev.equippedSpecialisationId,
+        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+      })) {
+        applySkillLookup.set(s.id, s);
+      }
+
+      const deduped = sanitizeEquippedActiveSkillIds({
+        skillIds,
+        activeArchetype: destArch,
+        activeSlotCap,
+        unlockedSubClasses: unlocked,
+        heroLevel: prev.level,
+        ascensionId: targetAscForApply,
+        skillLookup: applySkillLookup,
+        purchasedSkillIds: prev.purchasedSkillIds,
+        equippedSpecialisationId: activeSpec?.id ?? null,
+        normalizeId: normalizeLegacySkillId,
+      });
+      appliedCount = deduped.length;
+
+      const currentLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+
+        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      };
+      currentLoadouts[prev.archetype] = prev.equippedActiveSkillIds ?? [];
+      currentLoadouts[destArch] = deduped;
+
+      if (destArch === prev.archetype) {
+        const updatedClassAscensions =
+          resolvedAscOverride && prev.classAscensions?.[destArch] !== resolvedAscOverride
+            ? { ...(prev.classAscensions ?? {}), [destArch]: resolvedAscOverride }
+            : prev.classAscensions;
+        const baseNext: HeroBuildState = {
+          ...prev,
+          classAscensions: updatedClassAscensions,
+          ascensionId: targetAscForApply,
+          equippedPetId: canHeroUsePets(destArch) ? prev.equippedPetId : null,
+          equippedActiveSkillIds: deduped,
+          classSkillLoadouts: currentLoadouts,
+        };
+        if (resolvedAscOverride && prev.classAscensions?.[destArch] !== resolvedAscOverride) {
+          return applyAscensionToHeroState(baseNext, resolvedAscOverride);
+        }
+        return baseNext;
+      }
+
+      const currentEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
+        warrior: { ...(prev.classEquipmentLoadouts?.warrior ?? {}) },
+        mage: { ...(prev.classEquipmentLoadouts?.mage ?? {}) },
+        rogue: { ...(prev.classEquipmentLoadouts?.rogue ?? {}) },
+        warden: { ...(prev.classEquipmentLoadouts?.warden ?? {}) },
+        blood_mage: { ...(prev.classEquipmentLoadouts?.blood_mage ?? {}) },
+        exorcist: { ...(prev.classEquipmentLoadouts?.exorcist ?? {}) },
+        shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
+        monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
+        sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+      };
+      currentEquipLoadouts[prev.archetype] = { ...(prev.equippedSlots ?? {}) };
+      const nextSlots: Partial<Record<EquipmentSlot, string>> = {};
+      const targetAscId = targetAscForApply;
+      const savedTargetSlots = currentEquipLoadouts[destArch] ?? {};
+      for (const [isSavedTarget, candidateMap] of [
+        [false, prev.equippedSlots ?? {}],
+        [true, savedTargetSlots],
+      ] as const) {
+        for (const [slotKey, instId] of Object.entries(candidateMap) as [
+          EquipmentSlot,
+          string | undefined
+        ][]) {
+          if (!instId) continue;
+          const inst = prev.lootInventory.find((i) => i.instanceId === instId);
+          const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
+          if (
+            tpl &&
+            canEquipTemplateInSlot(tpl, slotKey, targetAscId) &&
+            isItemUsableByClass(tpl, destArch, targetAscId) &&
+            (isSavedTarget ||
+              (slotKey !== 'Weapon' && slotKey !== 'Off-Hand') ||
+              hasNativeClassAffinity(tpl, destArch, targetAscId))
+          ) {
+            nextSlots[slotKey] = instId;
+          }
+        }
+      }
+      if (!nextSlots.Weapon) {
+        const preferredRogueBow =
+          destArch === 'rogue'
+            ? prev.lootInventory.find((i) => {
+                const t = resolveLootInstanceTemplate(i);
+                return (
+                  t &&
+                  t.slot === 'Weapon' &&
+                  isBowWeapon(t) &&
+                  i.instanceId !== nextSlots['Off-Hand'] &&
+                  isItemUsableByClass(t, destArch, targetAscId)
+                );
+              })
+            : undefined;
+        const preferredMonkStaff =
+          destArch === 'monk'
+            ? prev.lootInventory.find((i) => {
+                const t = resolveLootInstanceTemplate(i);
+                return (
+                  t &&
+                  t.slot === 'Weapon' &&
+                  isQuarterstaffWeapon(t) &&
+                  i.instanceId !== nextSlots['Off-Hand'] &&
+                  isItemUsableByClass(t, destArch, targetAscId)
+                );
+              })
+            : undefined;
+        const nativeWeapon = prev.lootInventory.find((i) => {
+          const t = resolveLootInstanceTemplate(i);
+          return (
+            t &&
+            t.slot === 'Weapon' &&
+            i.instanceId !== nextSlots['Off-Hand'] &&
+            hasNativeClassAffinity(t, destArch, targetAscId) &&
+            isItemUsableByClass(t, destArch, targetAscId)
+          );
+        });
+        const usableWeapon =
+          preferredRogueBow ??
+          preferredMonkStaff ??
+          nativeWeapon ??
+          prev.lootInventory.find((i) => {
+            const t = resolveLootInstanceTemplate(i);
+            return (
+              t &&
+              t.slot === 'Weapon' &&
+              i.instanceId !== nextSlots['Off-Hand'] &&
+              isItemUsableByClass(t, destArch, targetAscId)
+            );
+          });
+        if (usableWeapon) nextSlots.Weapon = usableWeapon.instanceId;
+      }
+      if (nextSlots.Weapon) {
+        const wInst = prev.lootInventory.find((i) => i.instanceId === nextSlots.Weapon);
+        const wTpl = wInst ? resolveLootInstanceTemplate(wInst) : undefined;
+        const offInst = nextSlots['Off-Hand']
+          ? prev.lootInventory.find((i) => i.instanceId === nextSlots['Off-Hand'])
+          : undefined;
+        const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
+        const isBerserkerTarget = targetAscId === 'warrior_berserker';
+        if (
+          (!isBerserkerTarget && isTwoHandedWeapon(wTpl)) ||
+          nextSlots['Off-Hand'] === nextSlots.Weapon ||
+          (offTpl && !canPairOffHandWithWeapon(wTpl, offTpl, targetAscId))
+        ) {
+          delete nextSlots['Off-Hand'];
+        }
+      }
+      currentEquipLoadouts[destArch] = nextSlots;
+
+      const isClassBoundSkin =
+        prev.equippedSpriteSkin.startsWith('warrior_') ||
+        prev.equippedSpriteSkin.startsWith('mage_') ||
+        prev.equippedSpriteSkin.startsWith('rogue_') ||
+        prev.equippedSpriteSkin.startsWith('warden_') ||
+        prev.equippedSpriteSkin.startsWith('blood_mage_') ||
+        prev.equippedSpriteSkin.startsWith('shadowmancer_') ||
+        prev.equippedSpriteSkin.startsWith('monk_') ||
+        prev.equippedSpriteSkin.startsWith('sword_dancer_');
+
+      const nextSkillSupportLoadouts = saveSupportSocketsForArchetype(
+        prev.classSkillSupportLoadouts,
+        prev.archetype,
+        prev.skillSupportSockets
+      );
+      const nextRestoredSupportSockets =
+        destArch === prev.archetype
+          ? sanitizeSkillSupportSocketMap(prev.skillSupportSockets)
+          : sanitizeSkillSupportSocketMap(nextSkillSupportLoadouts[destArch]);
+
+      const curLoom = migrateAndSanitizeAstralLoomState(prev);
+      const nextOriginId = getClassOriginNodeId(destArch);
+      const hasNonOriginLoomNodes = curLoom.unlockedNodeIds.some(
+        (id) => !id.startsWith('origin_')
+      );
+      const nextLoom =
+        destArch === prev.archetype
+          ? curLoom
+          : sanitizeAstralLoomState(
+              {
+                ...curLoom,
+                unlockedNodeIds: hasNonOriginLoomNodes
+                  ? Array.from(new Set([nextOriginId, ...curLoom.unlockedNodeIds]))
+                  : [nextOriginId],
+                focusedNodeId: nextOriginId,
+              },
+              destArch
+            );
+
+      const nextHero: HeroBuildState = {
+        ...prev,
+        archetype: destArch,
+        tier: maxT,
+        classAscensions:
+          resolvedAscOverride
+            ? { ...(prev.classAscensions ?? {}), [destArch]: resolvedAscOverride }
+            : prev.classAscensions,
+        ascensionId: targetAscId,
+        equippedPetId: canHeroUsePets(destArch) ? prev.equippedPetId : null,
+        equippedSpecialisationId: activeSpec ? activeSpec.id : null,
+        equippedSpriteSkin: isClassBoundSkin ? 'class_default' : prev.equippedSpriteSkin,
+        equippedSlots: nextSlots,
+        classEquipmentLoadouts: currentEquipLoadouts,
+        classSkillLoadouts: currentLoadouts,
+        equippedActiveSkillIds: deduped,
+        skillSupportSockets: nextRestoredSupportSockets,
+        classSkillSupportLoadouts: nextSkillSupportLoadouts,
+        zodiacAstralLoom: nextLoom,
+        inheritedSkillIds: sanitizeInheritedEchoIds(
+          prev.inheritedSkillIds,
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+        ),
+      };
+      const totals = computeHeroTotalStats(nextHero, forgeEndgameRef.current);
+      return {
+        ...nextHero,
+        maxHp: totals.maxHp,
+        hp: totals.maxHp,
+        resource: totals.maxResource,
+      };
+    });
+
+    setWorldMessage(
+      `Applied ${ARCHETYPE_TREES[destArch].title} Showcase Loadout (${appliedCount} skill${
+        appliedCount === 1 ? '' : 's'
+      } equipped).${
+        !canHeroUsePets(destArch)
+          ? ' Summoners cannot equip companion pets (active pet dismissed to stable).'
+          : ''
+      }`
+    );
+  };
+
+  const handlePurchaseShopSkill = (skillId: string) => {
+    const item = SHOP_SKILLS.find((s) => s.id === skillId);
+    if (!item) return;
+    const current = heroRef.current;
+    const cost = item.goldCost ?? 0;
+    const requirementError = !isSkillAllowedForClass(item, current.archetype)
+      ? item.archetype !== 'universal'
+        ? `Exclusive to ${item.archetype} lineage.`
+        : `Requires ${formatSkillAllowedClasses(item)} class affinity.`
+      : null;
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('skill', item.id),
+      label: item.name,
+      currency: 'gold',
+      cost,
+      currentBalance: current.gold,
+      alreadyOwned: (current.purchasedSkillIds ?? []).includes(skillId),
+      requirementError,
+    });
+    if (!purchase.ok) return;
+
+    const shopTheme = BIOME_SPELL_SHOPS[activeShopBiome ?? currentBiome.id] ?? BIOME_SPELL_SHOPS.uk;
+    let autoEquipped = false;
+
+    setHero((prev) => {
+      const owned = prev.purchasedSkillIds ?? [];
+      if (owned.includes(skillId) || prev.gold < cost) return prev;
+      const nextOwned = [...owned, skillId];
+      const maxTier = Math.max(
+        prev.tier,
+        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+      );
+      const activeSlotCap = getActiveSkillSlotCap(maxTier);
+      const currentActive = prev.equippedActiveSkillIds ?? [];
+      let nextActive = currentActive;
+      if (currentActive.length < activeSlotCap && !currentActive.includes(skillId)) {
+        nextActive = [...currentActive, skillId];
+        autoEquipped = true;
+      }
+
+      const currentLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+
+        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      };
+      currentLoadouts[prev.archetype] = nextActive;
+
+      return {
+        ...prev,
+        gold: prev.gold - cost,
+        purchasedSkillIds: nextOwned,
+        equippedActiveSkillIds: nextActive,
+        classSkillLoadouts: currentLoadouts,
+      };
+    });
+
+    soundFx.playVictory();
+    setWorldMessage(
+      `Purchased "${item.name}" at ${shopTheme.shopName}!${
+        autoEquipped ? ' Equipped to combat bar.' : ' Visit Skills tab to equip it.'
+      }`
+    );
+  };
+
+  const handlePurchaseProvision = (provisionId: VendorProvisionId, goldCost: number) => {
+    const current = heroRef.current;
+    const labelByProvision: Record<VendorProvisionId, string> = {
+      cleansing_potion: 'Cleansing Potion',
+      torch: 'Exploration Torch (+3% View Distance · 30m)',
+      view_potion: 'View Distance Potion (+20% View Distance · 30m)',
+      boss_rune: 'Boss Summoning Rune',
+      health_potion: 'Reed-Honey Health Draught',
+      firepike: 'Firepike (+10% Passive View Distance Weapon)',
+    };
+    const alreadyOwned =
+      provisionId === 'firepike' &&
+      (current.lootInventory ?? []).some((i) => i.templateId === 'weapon_firepike');
+
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('provision', provisionId),
+      label: labelByProvision[provisionId],
+      currency: 'gold',
+      cost: goldCost,
+      currentBalance: current.gold,
+      alreadyOwned,
+    });
+    if (!purchase.ok) return;
+
+    soundFx.playVictory();
+    setHero((prev) => {
+      if (prev.gold < goldCost) return prev;
+      const nextGold = prev.gold - goldCost;
+      if (provisionId === 'cleansing_potion') {
+        return {
+          ...prev,
+          gold: nextGold,
+          cleansingPotions: (prev.cleansingPotions ?? 0) + 1,
+        };
+      }
+      if (provisionId === 'torch') {
+        return {
+          ...prev,
+          gold: nextGold,
+          torches: (prev.torches ?? 0) + 1,
+        };
+      }
+      if (provisionId === 'view_potion') {
+        return {
+          ...prev,
+          gold: nextGold,
+          viewDistancePotions: (prev.viewDistancePotions ?? 0) + 1,
+        };
+      }
+      if (provisionId === 'boss_rune') {
+        return {
+          ...prev,
+          gold: nextGold,
+          bossRunes: (prev.bossRunes ?? 0) + 1,
+        };
+      }
+      if (provisionId === 'health_potion') {
+        return {
+          ...prev,
+          gold: nextGold,
+          potions: prev.potions + 1,
+        };
+      }
+      if (provisionId === 'firepike') {
+        if ((prev.lootInventory ?? []).some((i) => i.templateId === 'weapon_firepike')) {
+          return prev;
+        }
+        const firepikeInst: LootItemInstance = {
+          instanceId: `vendor-firepike-${Date.now()}`,
+          templateId: 'weapon_firepike',
+          acquiredAtTurnOrTime: Date.now(),
+        };
+        return {
+          ...prev,
+          gold: nextGold,
+          lootInventory: [firepikeInst, ...(prev.lootInventory ?? [])],
+        };
+      }
+      return prev;
+    });
+
+    setWorldMessage(`Purchased ${labelByProvision[provisionId]} from regional vendor!`);
+  };
+
+  const handlePurchasePet = (petId: string) => {
+    const pet = getPetById(petId);
+    if (!pet || typeof pet.shopPriceGold !== 'number') return;
+    const current = heroRef.current;
+    const cost = pet.shopPriceGold;
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('pet', pet.id),
+      label: pet.name,
+      currency: 'gold',
+      cost,
+      currentBalance: current.gold,
+      alreadyOwned: (current.ownedPetIds ?? []).includes(petId),
+      requirementError: pet.tier > current.tier ? `Requires Tier ${pet.tier}.` : null,
+    });
+    if (!purchase.ok) return;
+
+    const shopTheme = BIOME_SPELL_SHOPS[activeShopBiome ?? currentBiome.id] ?? BIOME_SPELL_SHOPS.uk;
+    let autoEquipped = false;
+    let summonerBlockedEquip = false;
+
+    setHero((prev) => {
+      const owned = prev.ownedPetIds ?? [];
+      if (owned.includes(petId) || prev.gold < cost) return prev;
+      const canUse = canHeroUsePets(prev.archetype);
+      if (!canUse) summonerBlockedEquip = true;
+      const shouldAutoEquip = canUse && !prev.equippedPetId;
+      if (shouldAutoEquip) autoEquipped = true;
+      return {
+        ...prev,
+        gold: prev.gold - cost,
+        ownedPetIds: [...owned, petId],
+        equippedPetId: shouldAutoEquip ? petId : canUse ? prev.equippedPetId : null,
+      };
+    });
+
+    soundFx.playVictory();
+    setWorldMessage(
+      `Adopted [${pet.rarity}] ${pet.name} (${PET_TYPE_META[pet.petType].label}) at ${shopTheme.shopName}!${
+        autoEquipped
+          ? ' Equipped at your side.'
+          : summonerBlockedEquip
+            ? ' Saved in Player → Pets (Summoners cannot equip pets).'
+            : ' Manage in Player → Pets.'
+      }`
+    );
+  };
+
+  const handleEquipPet = (petId: string | null) => {
+    if (petId === null) {
+      setHero((prev) => ({ ...prev, equippedPetId: null }));
+      setWorldMessage('Dismissed active pet back to your Sanctuary stable.');
+      return;
+    }
+    if (!canHeroUsePets(heroRef.current.archetype)) {
+      setHero((prev) => (prev.equippedPetId ? { ...prev, equippedPetId: null } : prev));
+      setWorldMessage(
+        'Summoners (Warden) cannot equip companion pets — switch to another class to bring a pet into battle.'
+      );
+      return;
+    }
+    const pet = getPetById(petId);
+    if (!pet) return;
+    let equippedOk = false;
+    setHero((prev) => {
+      if (!canHeroUsePets(prev.archetype)) {
+        return prev.equippedPetId ? { ...prev, equippedPetId: null } : prev;
+      }
+      const owned = prev.ownedPetIds ?? [];
+      if (!owned.includes(petId)) return prev;
+      equippedOk = true;
+      return {
+        ...prev,
+        equippedPetId: petId,
+      };
+    });
+    if (equippedOk) {
+      const displayName = getPetDisplayName(pet, hero.petCustomNames);
+      soundFx.playObelisk();
+      setWorldMessage(
+        `Equipped [${pet.rarity}] ${displayName} (${PET_TYPE_META[pet.petType].label} · ${pet.blockChancePct}% Block).`
+      );
+    }
+  };
+
+  const handleRenamePet = (petId: string, customName: string) => {
+    const pet = getPetById(petId);
+    if (!pet) return;
+    const cleanName = sanitizePetCustomName(customName);
+    let updated = false;
+    setHero((prev) => {
+      const owned = prev.ownedPetIds ?? [];
+      if (!owned.includes(petId)) return prev;
+      updated = true;
+      const nextMap = { ...(prev.petCustomNames ?? {}) };
+      if (!cleanName || cleanName === pet.name) {
+        delete nextMap[petId];
+      } else {
+        nextMap[petId] = cleanName;
+      }
+      return {
+        ...prev,
+        petCustomNames: nextMap,
+      };
+    });
+    if (updated) {
+      soundFx.playObelisk();
+      if (!cleanName || cleanName === pet.name) {
+        setWorldMessage(`Restored ${pet.name}'s original species name.`);
+      } else {
+        setWorldMessage(`Renamed [${pet.rarity}] ${pet.name} to "${cleanName}".`);
+      }
+    }
+  };
+
+  const handleToggleInheritedSkill = (echoId: string) => {
+    setHero((prev) => {
+      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+      const maxEchoSlots = getMaxEchoSlots();
+      const echo = ANCESTRAL_ECHO_CATALOG.find((e) => e.id === echoId);
+      if (!echo || !isAncestralFragmentUnlocked(echo, unlocked)) return prev;
+
+      const currentValid = sanitizeInheritedEchoIds(prev.inheritedSkillIds, unlocked);
+      const exists = currentValid.includes(echoId);
+      if (exists) {
+        if (currentValid.length <= 1) return prev;
+        return { ...prev, inheritedSkillIds: currentValid.filter((id) => id !== echoId) };
+      }
+      if (currentValid.length >= maxEchoSlots) {
+        return { ...prev, inheritedSkillIds: [currentValid[0], echoId] };
+      }
+      return { ...prev, inheritedSkillIds: [...currentValid, echoId] };
+    });
+  };
+
+  const handleSetEchoSlot = (slotIndex: 0 | 1, echoId: string | 'swap') => {
+    setHero((prev) => {
+      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+      const current = sanitizeInheritedEchoIds(prev.inheritedSkillIds, unlocked);
+      if (current.length < 2) return prev;
+      if (echoId === 'swap') {
+        soundFx.playObelisk();
+        return { ...prev, inheritedSkillIds: [current[1], current[0]] };
+      }
+      const frag = ANCESTRAL_ECHO_CATALOG.find((e) => e.id === echoId);
+      if (!frag || !isAncestralFragmentUnlocked(frag, unlocked)) return prev;
+
+      const otherIndex: 0 | 1 = slotIndex === 0 ? 1 : 0;
+      const next: [string, string] = [current[0], current[1]];
+      if (next[otherIndex] === echoId) {
+        // Keep Slot A and Slot B distinct by swapping positions
+        next[otherIndex] = next[slotIndex];
+      }
+      next[slotIndex] = echoId;
+      soundFx.playObelisk();
+      return { ...prev, inheritedSkillIds: next };
+    });
+  };
+
+  const handleUnlockSpecialisation = (specId: string) => {
+    const spec = getSpecialisationById(specId);
+    if (!spec) return;
+    const snap = heroRef.current;
+    if ((snap.unlockedSpecialisationIds ?? []).includes(spec.id)) return;
+    const effectiveCost = spec.soulCost;
+    if (snap.tier < spec.minTier || (snap.souls ?? 0) < effectiveCost) {
+      return;
+    }
+
+    soundFx.playVictory();
+    setHero((prev) => {
+      const prevUnlocked = prev.unlockedSpecialisationIds ?? [];
+      if (prevUnlocked.includes(spec.id)) return prev;
+      const cost = spec.soulCost;
+      if (prev.tier < spec.minTier || (prev.souls ?? 0) < cost) {
+        return prev;
+      }
+      return {
+        ...prev,
+        souls: (prev.souls ?? 0) - cost,
+        unlockedSpecialisationIds: [...prevUnlocked, spec.id],
+      };
+    });
+    setWorldMessage(
+      `Unlocked Sub-Class Specialisation "${spec.name}"! Equip it in the Classes menu to activate its passive stats and 3 dedicated skills.`
+    );
+  };
+
+  const handleEquipSpecialisation = (specId: string | null) => {
+    const snap = heroRef.current;
+    if (specId !== null) {
+      const spec = getSpecialisationById(specId);
+      if (!spec) return;
+      const unlocked = (snap.unlockedSpecialisationIds ?? []).includes(spec.id);
+      const meetsTier = snap.tier >= spec.minTier;
+      if (!unlocked || !meetsTier) return;
+    }
+    if ((snap.equippedSpecialisationId ?? null) === specId) return;
+
+    soundFx.playObelisk();
+    setHero((prev) => {
+      let nextSpecId: string | null = null;
+      if (specId !== null) {
+        const spec = getSpecialisationById(specId);
+        if (!spec) return prev;
+        const unlocked = (prev.unlockedSpecialisationIds ?? []).includes(spec.id);
+        const meetsTier = prev.tier >= spec.minTier;
+        if (!unlocked || !meetsTier) return prev;
+        nextSpecId = spec.id;
+      }
+
+      const maxTier = Math.max(
+        prev.tier,
+        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+      );
+      const activeSlotCap = getActiveSkillSlotCap(maxTier);
+
+      const specSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+      for (const s of SKILL_CATALOG) specSkillLookup.set(s.id, s);
+      for (const s of SHOP_SKILLS) specSkillLookup.set(s.id, s);
+      for (const s of getActiveSpecialisationSkills({
+        tier: maxTier,
+        equippedSpecialisationId: nextSpecId,
+        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+      })) {
+        specSkillLookup.set(s.id, s);
+      }
+
+      // Purge skills from any previous/inactive Specialisation and re-enforce strict class skill identity
+      let nextActiveSkills = sanitizeEquippedActiveSkillIds({
+        skillIds: stripInactiveSpecialisationSkills(
+          prev.equippedActiveSkillIds ?? [],
+          nextSpecId
+        ),
+        activeArchetype: prev.archetype,
+        activeSlotCap,
+        unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+        heroLevel: prev.level,
+        ascensionId: getEffectiveAscensionId(prev),
+        skillLookup: specSkillLookup,
+        purchasedSkillIds: prev.purchasedSkillIds,
+        equippedSpecialisationId: nextSpecId,
+        normalizeId: normalizeLegacySkillId,
+      });
+
+      // Auto-slot the newly equipped Specialisation's 3 dedicated skills into open Combat Bar slots
+      if (nextSpecId) {
+        const nextSpec = SPECIALISATION_BY_ID[nextSpecId];
+        for (const sId of nextSpec.skillIds) {
+          if (nextActiveSkills.length >= activeSlotCap) break;
+          if (!nextActiveSkills.includes(sId)) {
+            nextActiveSkills = [...nextActiveSkills, sId];
+          }
+        }
+      }
+
+      if (nextActiveSkills.length === 0) {
+        nextActiveSkills = [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[prev.archetype]];
+      }
+
+      const sanitizeArchSkills = (arch: ArchetypeId, rawIds: string[] | undefined): string[] => {
+        const stripped = sanitizeEquippedActiveSkillIds({
+          skillIds: stripInactiveSpecialisationSkills(
+            rawIds ?? [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[arch]],
+            nextSpecId
+          ),
+          activeArchetype: arch,
+          activeSlotCap,
+          unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+          heroLevel: prev.level,
+          ascensionId: prev.classAscensions?.[arch] ?? null,
+          skillLookup: specSkillLookup,
+          purchasedSkillIds: prev.purchasedSkillIds,
+          equippedSpecialisationId: nextSpecId,
+          normalizeId: normalizeLegacySkillId,
+        });
+        return stripped.length > 0 ? stripped : [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[arch]];
+      };
+
+      const nextClassLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: sanitizeArchSkills('warrior', prev.classSkillLoadouts?.warrior),
+        mage: sanitizeArchSkills('mage', prev.classSkillLoadouts?.mage),
+        rogue: sanitizeArchSkills('rogue', prev.classSkillLoadouts?.rogue),
+        warden: sanitizeArchSkills('warden', prev.classSkillLoadouts?.warden),
+        blood_mage: sanitizeArchSkills('blood_mage', prev.classSkillLoadouts?.blood_mage),
+
+        exorcist: sanitizeArchSkills('exorcist', prev.classSkillLoadouts?.exorcist),
+        shadowmancer: sanitizeArchSkills('shadowmancer', prev.classSkillLoadouts?.shadowmancer),
+        monk: sanitizeArchSkills('monk', prev.classSkillLoadouts?.monk),
+        sword_dancer: sanitizeArchSkills('sword_dancer', prev.classSkillLoadouts?.sword_dancer),
+      };
+      nextClassLoadouts[prev.archetype] = nextActiveSkills;
+
+      const nextRecentCasts = stripInactiveSpecialisationSkills(
+        prev.recentCastSkillIds ?? [],
+        nextSpecId
+      ).slice(0, 3);
+
+      const draft: HeroBuildState = {
+        ...prev,
+        equippedSpecialisationId: nextSpecId,
+        equippedActiveSkillIds: nextActiveSkills,
+        classSkillLoadouts: nextClassLoadouts,
+        recentCastSkillIds: nextRecentCasts,
+      };
+      const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, Math.max(1, prev.hp + (totals.maxHp - prev.maxHp))),
+        resource: Math.max(
+          0,
+          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+        ),
+      };
+    });
+
+    if (specId) {
+      const spec = getSpecialisationById(specId);
+      if (spec) {
+        setWorldMessage(
+          `Equipped Sub-Class "${spec.name}"! Passive "${spec.passiveName}" and 3 dedicated Specialisation skills are now active.`
+        );
+      }
+    } else {
+      setWorldMessage(
+        'Unequipped Sub-Class Specialisation. Previous sub-class passive stats and dedicated skills deactivated.'
+      );
+    }
+  };
+
+  const handleSelectMonkMastery = (branchId: MonkMasteryBranchId) => {
+    const branch = MONK_MASTERY_BRANCHES.find((b) => b.id === branchId);
+    if (!branch) return;
+    soundFx.playObelisk();
+    setHero((prev) => ({
+      ...prev,
+      monkMasteryBranch: branchId,
+    }));
+    setWorldMessage(`Monk Mastery Branch shifted to "${branch.name}": ${branch.summary}`);
+  };
+
+  const handleSelectSwordDancerMastery = (branchId: SwordDancerMasteryBranchId) => {
+    const branch = SWORD_DANCER_MASTERY_BRANCHES.find((b) => b.id === branchId);
+    if (!branch) return;
+    soundFx.playShehaiManifest();
+    setHero((prev) => ({
+      ...prev,
+      swordDancerMasteryBranch: branchId,
+    }));
+    setWorldMessage(`Ansei Mastery Branch shifted to "${branch.name}": ${branch.summary}`);
+  };
+
+  const applyAscensionToHeroState = (
+    prev: HeroBuildState,
+    ascId: ClassAscensionId
+  ): HeroBuildState => {
+    const targetArch = getAscensionDef(ascId)?.archetype ?? prev.archetype;
+    const prevSlotsForTarget =
+      targetArch === prev.archetype
+        ? { ...(prev.equippedSlots ?? {}) }
+        : { ...(prev.classEquipmentLoadouts?.[targetArch] ?? {}) };
+    for (const [slotKey, instId] of Object.entries(prevSlotsForTarget) as [
+      EquipmentSlot,
+      string | undefined
+    ][]) {
+      if (!instId) continue;
+      const inst = prev.lootInventory.find((i) => i.instanceId === instId);
+      const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
+      if (
+        !tpl ||
+        !canEquipTemplateInSlot(tpl, slotKey, ascId) ||
+        !isItemUsableByClass(tpl, targetArch, ascId)
+      ) {
+        delete prevSlotsForTarget[slotKey];
+      }
+    }
+    const offInst = prevSlotsForTarget['Off-Hand']
+      ? prev.lootInventory.find((i) => i.instanceId === prevSlotsForTarget['Off-Hand'])
+      : undefined;
+    const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
+    if (offTpl && !canEquipTemplateInSlot(offTpl, 'Off-Hand', ascId)) {
+      delete prevSlotsForTarget['Off-Hand'];
+    }
+    const mainInst = prevSlotsForTarget.Weapon
+      ? prev.lootInventory.find((i) => i.instanceId === prevSlotsForTarget.Weapon)
+      : undefined;
+    const mainTpl = mainInst ? resolveLootInstanceTemplate(mainInst) : undefined;
+    if (offTpl && mainTpl && !canPairOffHandWithWeapon(mainTpl, offTpl, ascId)) {
+      delete prevSlotsForTarget['Off-Hand'];
+    }
+    const nextClassEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
+      warrior: { ...(prev.classEquipmentLoadouts?.warrior ?? {}) },
+      mage: { ...(prev.classEquipmentLoadouts?.mage ?? {}) },
+      rogue: { ...(prev.classEquipmentLoadouts?.rogue ?? {}) },
+      warden: { ...(prev.classEquipmentLoadouts?.warden ?? {}) },
+      blood_mage: { ...(prev.classEquipmentLoadouts?.blood_mage ?? {}) },
+      exorcist: { ...(prev.classEquipmentLoadouts?.exorcist ?? {}) },
+      shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
+      monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
+      sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+    };
+    nextClassEquipLoadouts[targetArch] = prevSlotsForTarget;
+
+    const isActiveArch = targetArch === prev.archetype;
+    const ascSkillMap = new Map<string, typeof SKILL_CATALOG[number]>();
+    for (const s of SKILL_CATALOG) ascSkillMap.set(s.id, s);
+    for (const s of SHOP_SKILLS) ascSkillMap.set(s.id, s);
+    for (const s of getActiveSpecialisationSkills(prev)) ascSkillMap.set(s.id, s);
+
+    const ascCap = getActiveSkillSlotCap(
+      Math.max(prev.tier, getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES))
+    );
+    const nextClassSkillLoadouts: Record<ArchetypeId, string[]> = {
+      warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+      mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+      rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+      warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+      blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+
+      exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+      shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+      monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+      sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+    };
+    const sanitizedTarget = sanitizeEquippedActiveSkillIds({
+      skillIds: isActiveArch ? prev.equippedActiveSkillIds : nextClassSkillLoadouts[targetArch],
+      activeArchetype: targetArch,
+      activeSlotCap: ascCap,
+      unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+      heroLevel: prev.level,
+      ascensionId: ascId,
+      skillLookup: ascSkillMap,
+      purchasedSkillIds: prev.purchasedSkillIds,
+      equippedSpecialisationId: prev.equippedSpecialisationId,
+      normalizeId: normalizeLegacySkillId,
+    });
+    const filteredTargetLoadout =
+      sanitizedTarget.length > 0
+        ? sanitizedTarget
+        : [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[targetArch]];
+    nextClassSkillLoadouts[targetArch] = filteredTargetLoadout;
+
+    const draft: HeroBuildState = {
+      ...prev,
+      ascensionId: isActiveArch ? ascId : prev.ascensionId,
+      classAscensions: {
+        ...(prev.classAscensions ?? {}),
+        [targetArch]: ascId,
+      },
+      druidForm: null,
+      equippedSpriteSkin: isActiveArch ? 'class_default' : prev.equippedSpriteSkin,
+      equippedSlots: isActiveArch ? prevSlotsForTarget : prev.equippedSlots,
+      classEquipmentLoadouts: nextClassEquipLoadouts,
+      equippedActiveSkillIds: isActiveArch ? filteredTargetLoadout : prev.equippedActiveSkillIds,
+      classSkillLoadouts: nextClassSkillLoadouts,
+    };
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    return {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.min(totals.maxHp, Math.max(prev.hp, Math.round(totals.maxHp * 0.8))),
+      resource: totals.maxResource,
+    };
+  };
+
+  const handleOpenDeathsLedger = useCallback(() => setShowDeathsLedgerModal(true), []);
+  const handleOpenStygianRift = useCallback(() => setShowStygianRiftModal(true), []);
+  const handleClearEncyclopaediaFocus = useCallback(() => setEncyclopaediaFocus(null), []);
+  const handleChallengeDuelistFromPlayer = useCallback(
+    (duelistId: string) => setActiveDuelistId(duelistId),
+    []
+  );
+  const handleManualSaveFromPlayer = useCallback(() => {
+    persistGameState('manual');
+  }, [persistGameState]);
+
+  const handleClaimDeathsPaleSeal = useCallback(() => {
+    const snap = heroRef.current;
+    if (snap.paleBastionQuest?.ascensionTrialCompleted) return;
+    soundFx.playAscensionChord();
+    setForgeEndgame((prev) => ({
+      ...prev,
+      reapedSouls: prev.reapedSouls + 250,
+      salvageMaterials: {
+        ...prev.salvageMaterials,
+        astral_dust: (prev.salvageMaterials.astral_dust ?? 0) + 5,
+      },
+      updatedAt: Date.now(),
+    }));
+    setHero((prev) => ({
+      ...prev,
+      paleBastionQuest: {
+        accepted: true,
+        spokeToDeath: true,
+        visitedWings: true,
+        visitedCrafting: true,
+        ascensionTrialCompleted: true,
+        completed: Boolean(getEffectiveAscensionId(prev) || prev.paleBastionQuest?.completed),
+      },
+    }));
+    appendLiveFeed({
+      category: 'loot',
+      title: "Death's Pale Seal Claimed",
+      detail: 'Pale Altar unsealed (+250 Reaped Souls & +5 Astral Dust). Kneel at the Pale Altar to awaken an Ascension Class!',
+    });
+    setWorldMessage(
+      "Claimed Death's Pale Seal (+250 Reaped Souls, +5 Astral Dust)! Approach the Pale Altar (12, 9) to choose your Ascension Class."
+    );
+  }, [appendLiveFeed]);
+
+  const handleClaimAquariusSpireReward = useCallback(() => {
+    const snap = heroRef.current;
+    if (snap.astralSpireQuest?.completed || (snap.gauntletHighestFloor ?? 0) < 1) return;
+    soundFx.playAscensionChord();
+    setForgeEndgame((prev) => ({
+      ...prev,
+      reapedSouls: prev.reapedSouls + 300,
+      salvageMaterials: {
+        ...prev.salvageMaterials,
+        astral_dust: (prev.salvageMaterials.astral_dust ?? 0) + 6,
+      },
+      updatedAt: Date.now(),
+    }));
+    setHero((prev) => ({
+      ...prev,
+      astralSpireQuest: {
+        accepted: true,
+        spokeToAquarius: true,
+        visitedGauntlet: true,
+        visitedConstellation: Boolean(prev.astralSpireQuest?.visitedConstellation),
+        completed: true,
+      },
+    }));
+    appendLiveFeed({
+      category: 'loot',
+      title: 'Aetherian Archive Seal Claimed',
+      detail: 'Aquarius bestowed +300 Reaped Souls & +6 Astral Dust for conquering the Astral Spire.',
+    });
+    setWorldMessage(
+      'Aquarius bestowed the Aetherian Archive Seal (+300 Reaped Souls & +6 Astral Dust)!'
+    );
+  }, [appendLiveFeed]);
+
+  const handleSelectAscension = useCallback((ascId: ClassAscensionId) => {
+    const snap = heroRef.current;
+    const def = getAscensionDef(ascId);
+    if (!def) return;
+    if ((snap.level ?? 1) < ASCENSION_UNLOCK_LEVEL || !isEndgameAscensionUnlocked(snap, forgeEndgameRef.current, def.archetype)) {
+      setWorldMessage(`Ascensions unlock at Level ${ASCENSION_UNLOCK_LEVEL}.`);
+      return;
+    }
+    soundFx.playAscensionChord();
+    setHero((prev) => {
+      const targetHero =
+        prev.archetype === def.archetype
+          ? prev
+          : {
+              ...prev,
+              archetype: def.archetype,
+            };
+      const awakened = applyAscensionToHeroState(targetHero, ascId);
+      return {
+        ...awakened,
+        paleBastionQuest: {
+          accepted: true,
+          spokeToDeath: Boolean(prev.paleBastionQuest?.spokeToDeath ?? true),
+          visitedWings: Boolean(prev.paleBastionQuest?.visitedWings),
+          visitedCrafting: Boolean(prev.paleBastionQuest?.visitedCrafting),
+          ascensionTrialCompleted: true,
+          completed: true,
+        },
+      };
+    });
+    setWorldMessage(`Ascension Awakened: ${def.name} — ${def.tagline}`);
+  }, []);
+
+  const handleRespecAscension = useCallback((targetAscId: ClassAscensionId) => {
+    const snap = heroRef.current;
+    const def = getAscensionDef(targetAscId);
+    if (!def) return;
+    const curForge = forgeEndgameRef.current;
+    const astralDustQty = curForge.salvageMaterials.astral_dust ?? 0;
+    if (
+      curForge.reapedSouls < ASCENSION_RESPEC_COST.reapedSouls ||
+      astralDustQty < ASCENSION_RESPEC_COST.astralDust
+    ) {
+      soundFx.playHit();
+      setWorldMessage(
+        `Insufficient Ascension Respec materials (${ASCENSION_RESPEC_COST.reapedSouls} Reaped Souls & ${ASCENSION_RESPEC_COST.astralDust} Astral Dust required).`
+      );
+      return;
+    }
+    const nextForge: LocalForgeEndgameSave = {
+      ...curForge,
+      reapedSouls: Math.max(0, curForge.reapedSouls - ASCENSION_RESPEC_COST.reapedSouls),
+      salvageMaterials: {
+        ...curForge.salvageMaterials,
+        astral_dust: Math.max(0, astralDustQty - ASCENSION_RESPEC_COST.astralDust),
+      },
+      updatedAt: Date.now(),
+    };
+    soundFx.playAscensionChord();
+    setForgeEndgame(nextForge);
+    setHero((prev) => {
+      const nextDraft = applyAscensionToHeroState(prev, targetAscId);
+      const totals = computeHeroTotalStats(nextDraft, nextForge);
+      return {
+        ...nextDraft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, nextDraft.hp),
+        resource: totals.maxResource,
+      };
+    });
+    setWorldMessage(`Ascension Respec complete: Now ${def.name}!`);
+  }, []);
+
+  const handleSetDruidForm = useCallback((formId: DruidFormId) => {
+    soundFx.playObelisk();
+    setHero((prev) => {
+      const draft: HeroBuildState = { ...prev, druidForm: formId };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+      };
+    });
+    setWorldMessage(`Shapeshifted into ${DRUID_FORM_DEFS[formId].name}!`);
+  }, []);
+
+  const handleAssignEquipmentSlot = (slot: EquipmentSlot, instanceId: string | null) => {
+    const snap = heroRef.current;
+    const ascId = getEffectiveAscensionId(snap);
+    const isBerserker = ascId === 'warrior_berserker';
+    const isDreadnought = ascId === 'warrior_dreadnought';
+    let feedbackMsg: string | null = null;
+    if (instanceId !== null) {
+      const target = snap.lootInventory.find((i) => i.instanceId === instanceId);
+      const tpl = target ? resolveLootInstanceTemplate(target) : undefined;
+      if (!tpl) return;
+      const existingMainForCheck = snap.equippedSlots?.Weapon
+        ? snap.lootInventory.find((i) => i.instanceId === snap.equippedSlots?.Weapon)
+        : undefined;
+      const mainTplForCheck = existingMainForCheck
+        ? resolveLootInstanceTemplate(existingMainForCheck)
+        : undefined;
+      const blockReason = getItemEquipBlockReason(
+        tpl,
+        slot,
+        snap.archetype,
+        ascId,
+        mainTplForCheck
+      );
+      if (blockReason) {
+        if (isBerserker && slot === 'Off-Hand' && isShieldEquipment(tpl)) {
+          setWorldMessage('Berserker Warriors cannot wield Shields — dual-wield Weapons in both hands instead!');
+        } else if (isDreadnought && slot === 'Off-Hand' && !isShieldEquipment(tpl)) {
+          setWorldMessage('Dreadnought Warriors lock their Off-Hand strictly to Shields!');
+        } else if (slot === 'Off-Hand' && mainTplForCheck && (isCrossbowWeapon(mainTplForCheck) || (!isBerserker && isTwoHandedWeapon(mainTplForCheck)))) {
+          setWorldMessage(
+            `Your equipped 2-Handed weapon (${mainTplForCheck.name}) locks the Off-Hand slot! Unequip it first to equip an Off-Hand.`
+          );
+        } else if (slot === 'Off-Hand' && mainTplForCheck && isBowWeapon(mainTplForCheck) && !isQuiverOffHand(tpl)) {
+          setWorldMessage(
+            `Your equipped 1-Handed Bow (${mainTplForCheck.name}) can only pair with an Off-Hand Quiver — Shields and melee weapons cannot be wielded alongside a Bow.`
+          );
+        } else {
+          setWorldMessage(`Cannot equip ${tpl.name}: ${blockReason}.`);
+        }
+        return;
+      }
+      const existingOffInst = snap.equippedSlots?.['Off-Hand']
+        ? snap.lootInventory.find((i) => i.instanceId === snap.equippedSlots?.['Off-Hand'])
+        : undefined;
+      const existingOffTpl = existingOffInst ? resolveLootInstanceTemplate(existingOffInst) : undefined;
+      const existingMainInst = snap.equippedSlots?.Weapon
+        ? snap.lootInventory.find((i) => i.instanceId === snap.equippedSlots?.Weapon)
+        : undefined;
+      const existingMainTpl = existingMainInst ? resolveLootInstanceTemplate(existingMainInst) : undefined;
+
+      if (slot === 'Weapon' && snap.archetype === 'monk' && isQuarterstaffWeapon(tpl)) {
+        feedbackMsg = `Equipped 2-Handed Quarterstaff (${tpl.name}): +115% Monk Proficiency active & Off-Hand unequipped/locked!`;
+      } else if (slot === 'Weapon' && snap.archetype === 'sword_dancer' && isSwordWeapon(tpl)) {
+        feedbackMsg = `Equipped Sword (${tpl.name}): +25% Sword-Dancer Blade Mastery active!`;
+      } else if (slot === 'Weapon' && isCrossbowWeapon(tpl)) {
+        feedbackMsg = `Equipped 2-Handed Crossbow (${tpl.name}): Attack converts to Bolt with DoT Synergy${snap.archetype === 'rogue' ? ' (+25% Rogue Ranged Proficiency)' : ''}; Off-Hand locked!`;
+      } else if (slot === 'Weapon' && isBowWeapon(tpl)) {
+        const droppedNonQuiverOff = Boolean(existingOffTpl && !isQuiverOffHand(existingOffTpl));
+        const hasPairedQuiver = Boolean(existingOffTpl && isQuiverOffHand(existingOffTpl));
+        feedbackMsg = `Equipped 1-Handed Bow (${tpl.name})${snap.archetype === 'rogue' ? ': +25% Rogue Archery active' : ''}${
+          hasPairedQuiver
+            ? ' — Paired with Quiver for Follow-Up Volley & bonus Capacity!'
+            : droppedNonQuiverOff
+              ? `: unequipped incompatible ${existingOffTpl?.name ?? 'Off-Hand'} (Bows only pair with a Quiver).`
+              : ': pair with an Off-Hand Quiver for Volley synergy & extra capacity!'
+        }`;
+      } else if (slot === 'Off-Hand' && isQuiverOffHand(tpl)) {
+        const hasBowMain = Boolean(existingMainTpl && isBowWeapon(existingMainTpl));
+        feedbackMsg = hasBowMain
+          ? `Equipped Off-Hand Quiver (${tpl.name}) with ${existingMainTpl?.name}: Bow Volley & Resource Capacity unlocked!`
+          : `Equipped Unpaired Quiver (${tpl.name}): active at 35% belt-pouch stats until paired with a 1-Handed Bow.`;
+      } else if (slot === 'Weapon' && !isBerserker && isTwoHandedWeapon(tpl) && snap.equippedSlots?.['Off-Hand']) {
+        feedbackMsg = `Equipped 2-Handed ${tpl.name}: Off-Hand unequipped & locked (Skills now hit twice with a 33% follow-up)!`;
+      } else if (slot === 'Off-Hand' && tpl.slot === 'Weapon') {
+        const dualPct = getDualWieldStatInfo({ ...snap, equippedSlots: { ...snap.equippedSlots, 'Off-Hand': instanceId } });
+        feedbackMsg = `Dual-Wielding ${tpl.name} in Off-Hand: Both weapons provide ${Math.round(dualPct.weaponMultiplier * 100)}% stats!`;
+      }
+    } else if (snap.archetype === 'monk' && (slot === 'Weapon' || slot === 'Off-Hand')) {
+      const remainingOther = slot === 'Weapon' ? snap.equippedSlots?.['Off-Hand'] : snap.equippedSlots?.Weapon;
+      if (!remainingOther) {
+        feedbackMsg = 'Unarmed Combat Active! Monk gains +260% increased damage (3.6× Strike power) with empty hands.';
+      }
+    } else if (snap.archetype === 'sword_dancer' && (slot === 'Weapon' || slot === 'Off-Hand')) {
+      const remainingOther = slot === 'Weapon' ? snap.equippedSlots?.['Off-Hand'] : snap.equippedSlots?.Weapon;
+      if (!remainingOther) {
+        feedbackMsg = 'Pure Shehai Manifested! Empty hands channel an Astral Blade scaling directly off INT + DEX.';
+      }
+    }
+
+    soundFx.playObelisk();
+    setHero((prev) => {
+      const prevAscId = getEffectiveAscensionId(prev);
+      const prevIsBerserker = prevAscId === 'warrior_berserker';
+      const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+      const nextSlots = { ...(prev.equippedSlots ?? {}) };
+      if (instanceId === null) {
+        delete nextSlots[slot];
+      } else {
+        const target = prev.lootInventory.find((i) => i.instanceId === instanceId);
+        const tpl = target ? resolveLootInstanceTemplate(target) : undefined;
+        if (
+          !tpl ||
+          !canEquipTemplateInSlot(tpl, slot, prevAscId) ||
+          !isItemUsableByClass(tpl, prev.archetype, prevAscId)
+        ) {
+          return prev;
+        }
+        if (slot === 'Off-Hand' && nextSlots.Weapon) {
+          const mainInst = prev.lootInventory.find((i) => i.instanceId === nextSlots.Weapon);
+          const mainTpl = mainInst ? resolveLootInstanceTemplate(mainInst) : undefined;
+          if (!canPairOffHandWithWeapon(mainTpl, tpl, prevAscId)) {
+            return prev;
+          }
+        }
+        nextSlots[slot] = instanceId;
+        // Prevent equipping the exact same item instance in both hands
+        if (slot === 'Weapon' && nextSlots['Off-Hand'] === instanceId) {
+          delete nextSlots['Off-Hand'];
+        } else if (slot === 'Off-Hand' && nextSlots.Weapon === instanceId) {
+          delete nextSlots.Weapon;
+        }
+        // Two-handed weapons lock & return Off-Hand (unless Berserker, though 2H Crossbows always lock Off-Hand); 1H Bows return non-Quiver Off-Hands
+        if (slot === 'Weapon' && (isCrossbowWeapon(tpl) || (!prevIsBerserker && isTwoHandedWeapon(tpl)))) {
+          delete nextSlots['Off-Hand'];
+        } else if (slot === 'Weapon' && isBowWeapon(tpl) && nextSlots['Off-Hand']) {
+          const curOffInst = prev.lootInventory.find((i) => i.instanceId === nextSlots['Off-Hand']);
+          const curOffTpl = curOffInst ? resolveLootInstanceTemplate(curOffInst) : undefined;
+          if (!isQuiverOffHand(curOffTpl)) {
+            delete nextSlots['Off-Hand'];
+          }
+        }
+      }
+      const nextEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
+        warrior: { ...(prev.classEquipmentLoadouts?.warrior ?? {}) },
+        mage: { ...(prev.classEquipmentLoadouts?.mage ?? {}) },
+        rogue: { ...(prev.classEquipmentLoadouts?.rogue ?? {}) },
+        warden: { ...(prev.classEquipmentLoadouts?.warden ?? {}) },
+        blood_mage: { ...(prev.classEquipmentLoadouts?.blood_mage ?? {}) },
+        exorcist: { ...(prev.classEquipmentLoadouts?.exorcist ?? {}) },
+        shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
+        monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
+        sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+      };
+      nextEquipLoadouts[prev.archetype] = nextSlots;
+      const draft = { ...prev, equippedSlots: nextSlots, classEquipmentLoadouts: nextEquipLoadouts };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+        resource: Math.max(
+          0,
+          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+        ),
+      };
+    });
+    if (feedbackMsg) {
+      setWorldMessage(feedbackMsg);
+    }
+  };
+
+  const handleSaveActivityLoadout = useCallback(
+    (presetId: ActivityLoadoutId) => {
+      const snap = heroRef.current;
+      const { hero: updatedHero, preset } = saveActivityLoadoutToHero(snap, presetId);
+      soundFx.playObelisk();
+      setHero(updatedHero);
+      heroRef.current = updatedHero;
+      persistGameState('inventory_change', updatedHero);
+      const gearCount = Object.keys(preset.equippedSlots).length;
+      const skillCount = preset.equippedActiveSkillIds.length;
+      setWorldMessage(
+        `Saved current setup to ${ACTIVITY_LOADOUT_META[presetId].label} (${gearCount} gear, ${skillCount} skills${
+          preset.equippedPetId ? ', Pet' : ''
+        }${preset.activeDuelistDeckId ? ', Deck' : ''}).`
+      );
+    },
+    [persistGameState]
+  );
+
+  const handleApplyActivityLoadout = useCallback(
+    (presetId: ActivityLoadoutId): ApplyActivityLoadoutResult => {
+      const snap = heroRef.current;
+      const result = applyActivityLoadoutToHero(snap, presetId, forgeEndgameRef.current);
+      if (!result.applied) {
+        setWorldMessage(result.summary);
+        return result;
+      }
+      soundFx.playObelisk();
+      setHero(result.hero);
+      heroRef.current = result.hero;
+      persistGameState('inventory_change', result.hero);
+      setWorldMessage(result.summary);
+      return result;
+    },
+    [persistGameState]
+  );
+
+  const handleSalvageLootItem = (instanceId: string) => {
+    const snap = heroRef.current;
+    if (Object.values(snap.equippedSlots ?? {}).includes(instanceId)) return;
+    const target = snap.lootInventory.find((i) => i.instanceId === instanceId);
+    const tpl = target ? resolveLootInstanceTemplate(target) : undefined;
+    if (!target || !tpl || tpl.rarity === 'Mythic') return;
+    const effRarity = target.rarity ?? tpl.rarity;
+    const dropBiome =
+      target.dropBiome ??
+      forgeEndgameRef.current.itemDropBiomes[instanceId] ??
+      inferItemDropBiome(tpl, currentBiome.id);
+    const salvageYield = computeSalvageYield(tpl, effRarity, dropBiome);
+
+    soundFx.playRuneForgeAnvil();
+    setHero((prev) => {
+      if (Object.values(prev.equippedSlots ?? {}).includes(instanceId)) return prev;
+      if (!prev.lootInventory.some((i) => i.instanceId === instanceId)) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + salvageYield.goldValue,
+        lootInventory: prev.lootInventory.filter((i) => i.instanceId !== instanceId),
+        grind: {
+          ...(prev.grind ?? {}),
+          goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + salvageYield.goldValue,
+        },
+      };
+    });
+    setForgeEndgame((prevForge) => {
+      const nextMats = { ...prevForge.salvageMaterials };
+      for (const [mId, qty] of Object.entries(salvageYield)) {
+        if (mId === 'goldValue') continue;
+        if (typeof qty === 'number' && qty > 0) {
+          nextMats[mId as SalvageMaterialId] = (nextMats[mId as SalvageMaterialId] ?? 0) + qty;
+        }
+      }
+      const nextRolls = { ...prevForge.itemRarityRollPcts };
+      delete nextRolls[instanceId];
+      const nextBiomes = { ...prevForge.itemDropBiomes };
+      delete nextBiomes[instanceId];
+      return {
+        ...prevForge,
+        salvageMaterials: nextMats,
+        itemRarityRollPcts: nextRolls,
+        itemDropBiomes: nextBiomes,
+        updatedAt: Date.now(),
+      };
+    });
+    const matSummary = Object.entries(salvageYield)
+      .filter(([mId, q]) => mId !== 'goldValue' && typeof q === 'number' && q > 0)
+      .map(([mId, q]) => `+${q} ${SALVAGE_MATERIALS[mId as SalvageMaterialId]?.shortName ?? mId}`)
+      .join(', ');
+    setWorldMessage(
+      `Salvaged ${tpl.name} (${effRarity}): +${salvageYield.goldValue} G${matSummary ? ` · ${matSummary}` : ''}`
+    );
+  };
+
+  const handleForgeAndSocketRune = (slot: EquipmentSlot, runeId: string) => {
+    const spec = RUNE_BY_ID[runeId];
+    if (!spec) return;
+    if (!spec.recommendedSlots.includes(slot)) {
+      setWorldMessage(`${spec.name} cannot be socketed into ${slot}.`);
+      return;
+    }
+    const curForge = forgeEndgameRef.current;
+    const canAfford = Object.entries(spec.cost).every(
+      ([mId, amt]) => (curForge.salvageMaterials[mId as SalvageMaterialId] ?? 0) >= Number(amt ?? 0)
+    );
+    if (!canAfford) {
+      soundFx.playHit();
+      setWorldMessage(`Insufficient salvage materials to forge ${spec.name}.`);
+      return;
+    }
+    soundFx.playRuneForgeAnvil();
+    const nextMats = { ...curForge.salvageMaterials };
+    for (const [mId, amt] of Object.entries(spec.cost)) {
+      if (typeof amt === 'number' && amt > 0) {
+        nextMats[mId as SalvageMaterialId] = Math.max(
+          0,
+          (nextMats[mId as SalvageMaterialId] ?? 0) - amt
+        );
+      }
+    }
+    const nextForge: LocalForgeEndgameSave = {
+      ...curForge,
+      salvageMaterials: nextMats,
+      socketedSlotRunes: {
+        ...curForge.socketedSlotRunes,
+        [slot]: runeId,
+      },
+      updatedAt: Date.now(),
+    };
+    setForgeEndgame(nextForge);
+    setHero((prev) => {
+      const prevMaxRes = getHeroMaxResource(prev, curForge);
+      const totals = computeHeroTotalStats(prev, nextForge);
+      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+      return {
+        ...prev,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+        resource: Math.max(
+          0,
+          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+        ),
+      };
+    });
+    setWorldMessage(`Forged & Socketed ${spec.name} into ${slot}! (${spec.effectSummary})`);
+  };
+
+  const handleUnsocketRune = (slot: EquipmentSlot) => {
+    const curForge = forgeEndgameRef.current;
+    if (!curForge.socketedSlotRunes[slot]) return;
+    const nextRunes = { ...curForge.socketedSlotRunes };
+    delete nextRunes[slot];
+    const nextForge: LocalForgeEndgameSave = {
+      ...curForge,
+      socketedSlotRunes: nextRunes,
+      updatedAt: Date.now(),
+    };
+    soundFx.playObelisk();
+    setForgeEndgame(nextForge);
+    setHero((prev) => {
+      const prevMaxRes = getHeroMaxResource(prev, curForge);
+      const totals = computeHeroTotalStats(prev, nextForge);
+      return {
+        ...prev,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+        resource: Math.max(0, Math.min(totals.maxResource, prev.resource ?? prevMaxRes)),
+      };
+    });
+    setWorldMessage(`Cleared socketed Rune from ${slot}.`);
+  };
+
+  // ── PALE BASTION CRAFTING BENCH (AFFIXES & LOCKING) ──────────────────────
+  const handleToggleItemAffixLock = (instanceId: string, affixId: string) => {
+    setHero((prev) => ({
+      ...prev,
+      lootInventory: (prev.lootInventory ?? []).map((item) => {
+        if (item.instanceId !== instanceId) return item;
+        const tpl = resolveLootInstanceTemplate(item);
+        if (!tpl || tpl.isUltraMythic) return item;
+        const currentAffixes = resolveItemAffixes(item, tpl, prev.tier);
+        return {
+          ...item,
+          affixes: toggleAffixLockOnItem(currentAffixes, affixId),
+        };
+      }),
+    }));
+  };
+
+  const handleCraftItemAffixes = (instanceId: string, action: CraftingActionKind) => {
+    const snap = heroRef.current;
+    const curForge = forgeEndgameRef.current;
+    const item = snap.lootInventory.find((i) => i.instanceId === instanceId);
+    const tpl = item ? resolveLootInstanceTemplate(item) : undefined;
+    if (!item || !tpl) return;
+    if (tpl.isUltraMythic) {
+      soundFx.playHit();
+      setWorldMessage('Signature Ultra-Mythics have fixed relic powers and cannot be reforged.');
+      return;
+    }
+    const effRarity = item.rarity ?? tpl.rarity;
+    const curAffixes = resolveItemAffixes(item, tpl, snap.tier);
+    const hasLocked = curAffixes.some((a) => a.locked);
+    const cost = getCraftingActionCost(action, effRarity, hasLocked);
+    if (!canAffordCraftingCost(snap.gold, curForge.salvageMaterials, cost)) {
+      soundFx.playHit();
+      setWorldMessage('Insufficient Gold or Salvage Materials for Crafting Bench operation.');
+      return;
+    }
+    const craftRes = executeCraftingBenchAction(item, tpl, snap.tier, action);
+    if (!craftRes.ok) {
+      soundFx.playHit();
+      if (craftRes.reason) setWorldMessage(craftRes.reason);
+      return;
+    }
+
+    soundFx.playRuneForgeAnvil();
+    const nextMats = { ...curForge.salvageMaterials };
+    for (const [mId, amt] of Object.entries(cost.materials)) {
+      if (typeof amt === 'number' && amt > 0) {
+        nextMats[mId as SalvageMaterialId] = Math.max(
+          0,
+          (nextMats[mId as SalvageMaterialId] ?? 0) - amt
+        );
+      }
+    }
+    const nextForge: LocalForgeEndgameSave = {
+      ...curForge,
+      salvageMaterials: nextMats,
+      updatedAt: Date.now(),
+    };
+    forgeEndgameRef.current = nextForge;
+    setForgeEndgame(nextForge);
+
+    setHero((prev) => {
+      const prevMaxRes = getHeroMaxResource(prev, curForge);
+      const nextInventory = (prev.lootInventory ?? []).map((it) =>
+        it.instanceId === instanceId ? { ...it, affixes: craftRes.affixes } : it
+      );
+      const draft: HeroBuildState = {
+        ...prev,
+        gold: Math.max(0, prev.gold - cost.gold),
+        lootInventory: nextInventory,
+      };
+      const totals = computeHeroTotalStats(draft, nextForge);
+      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp),
+        resource: Math.max(
+          0,
+          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+        ),
+      };
+    });
+    const actionLabel =
+      action === 'reroll_suffixes'
+        ? 'Rerolled Suffixes'
+        : action === 'augment_affix'
+          ? 'Augmented Affix'
+          : 'Reforged Unlocked Affixes';
+    setWorldMessage(`Pale Bastion Crafting Bench: ${actionLabel} on ${tpl.name}!`);
+  };
+
+  // ── SKILL SUPPORT RUNE SOCKETS ───────────────────────────────────────────
+  const handleUnlockSkillSupportSocket = (skillId: string) => {
+    const snap = heroRef.current;
+    const curForge = forgeEndgameRef.current;
+    const currentSocketState = sanitizeSkillSupportSocketState(snap.skillSupportSockets?.[skillId]);
+    const cost = getSupportSocketUnlockCost(currentSocketState.unlockedSockets);
+    if (!cost) return;
+    const canPayShards = (curForge.stygianShards ?? 0) >= cost.stygianShards;
+    const canPaySouls = (curForge.reapedSouls ?? 0) >= cost.reapedSouls;
+    if (!canPayShards && !canPaySouls) {
+      soundFx.playHit();
+      setWorldMessage(
+        `Need ${cost.stygianShards} Stygian Shards (or ${cost.reapedSouls} Reaped Souls) to unlock Socket #${cost.nextSocket}.`
+      );
+      return;
+    }
+
+    soundFx.playObelisk();
+    const nextForge: LocalForgeEndgameSave = canPayShards
+      ? {
+          ...curForge,
+          stygianShards: Math.max(0, (curForge.stygianShards ?? 0) - cost.stygianShards),
+          updatedAt: Date.now(),
+        }
+      : {
+          ...curForge,
+          reapedSouls: Math.max(0, (curForge.reapedSouls ?? 0) - cost.reapedSouls),
+          updatedAt: Date.now(),
+        };
+    forgeEndgameRef.current = nextForge;
+    setForgeEndgame(nextForge);
+
+    setHero((prev) => {
+      const prevState = sanitizeSkillSupportSocketState(prev.skillSupportSockets?.[skillId]);
+      const nextState: SkillSupportSocketState = {
+        unlockedSockets: Math.min(3, prevState.unlockedSockets + 1),
+        runes: [...prevState.runes],
+      };
+      const nextSockets = {
+        ...(prev.skillSupportSockets ?? {}),
+        [skillId]: nextState,
+      };
+      return {
+        ...prev,
+        skillSupportSockets: nextSockets,
+        classSkillSupportLoadouts: saveSupportSocketsForArchetype(
+          prev.classSkillSupportLoadouts,
+          prev.archetype,
+          nextSockets
+        ),
+      };
+    });
+    setWorldMessage(`Unlocked Support Rune Socket #${cost.nextSocket}!`);
+  };
+
+  const handleSocketSkillSupportRune = (
+    skillId: string,
+    socketIndex: number,
+    runeId: SupportRuneId | null
+  ) => {
+    const snap = heroRef.current;
+    if (runeId && !(snap.ownedSupportRunes ?? []).includes(runeId)) return;
+    soundFx.playObelisk();
+    setHero((prev) => {
+      const prevState = sanitizeSkillSupportSocketState(prev.skillSupportSockets?.[skillId]);
+      if (socketIndex < 0 || socketIndex >= prevState.unlockedSockets) return prev;
+      const nextRunes = [...prevState.runes];
+      if (runeId) {
+        // Prevent duplicate of same support rune on the same skill
+        for (let i = 0; i < nextRunes.length; i++) {
+          if (i !== socketIndex && nextRunes[i] === runeId) {
+            nextRunes[i] = null;
+          }
+        }
+      }
+      nextRunes[socketIndex] = runeId;
+      const nextSockets = {
+        ...(prev.skillSupportSockets ?? {}),
+        [skillId]: sanitizeSkillSupportSocketState({
+          unlockedSockets: prevState.unlockedSockets,
+          runes: nextRunes,
+        }),
+      };
+      return {
+        ...prev,
+        skillSupportSockets: nextSockets,
+        classSkillSupportLoadouts: saveSupportSocketsForArchetype(
+          prev.classSkillSupportLoadouts,
+          prev.archetype,
+          nextSockets
+        ),
+      };
+    });
+    if (runeId) {
+      setWorldMessage(`Linked [${SUPPORT_RUNE_BY_ID[runeId].name}] Support Rune!`);
+    }
+  };
+
+  // ── UNIFIED ZODIAC ASTRAL LOOM & HOROSCOPE SOCKETS ───────────────────────
+  const handleToggleLoomNode = (nodeId: string) => {
+    const def = LOOM_NODE_BY_ID[nodeId];
+    if (!def) return;
+    const snap = heroRef.current;
+    const state = migrateAndSanitizeAstralLoomState(snap);
+    const isUnlocked = state.unlockedNodeIds.includes(nodeId);
+
+    if (isUnlocked) {
+      const check = canRefundLoomNode(state, nodeId, snap.archetype);
+      if (!check.ok) {
+        soundFx.playHit();
+        setWorldMessage(check.reason ?? 'Refund outer stars first to keep the loom connected.');
+        return;
+      }
+      soundFx.playUiConfirm();
+      const refundPts = getLoomNodePointCost(nodeId, snap.archetype);
+      const nextState = sanitizeAstralLoomState(
+        {
+          ...state,
+          unlockedNodeIds: state.unlockedNodeIds.filter((id) => id !== nodeId),
+          focusedNodeId: nodeId,
+        },
+        snap.archetype
+      );
+      const draft: HeroBuildState = {
+        ...snap,
+        zodiacAstralLoom: nextState,
+      };
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const nextHero: HeroBuildState = {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.max(1, Math.min(totals.maxHp, snap.hp)),
+        resource: Math.min(totals.maxResource, snap.resource ?? totals.maxResource),
+      };
+      heroRef.current = nextHero;
+      setHero(nextHero);
+      persistGameState('inventory_change', nextHero);
+      setWorldMessage(
+        `Unattuned ${def.name} (+${refundPts} Astral Point${refundPts === 1 ? '' : 's'} refunded).`
+      );
+      return;
+    }
+
+    const check = canUnlockLoomNode(snap, nodeId);
+    if (!check.ok) {
+      soundFx.playHit();
+      setWorldMessage(check.reason ?? 'Cannot attune that star yet.');
+      return;
+    }
+
+    const nextUnlocked = [...state.unlockedNodeIds, nodeId];
+    const nextUnlockedSet = new Set(nextUnlocked);
+    const nextOwnedHoroscopes = new Set(state.ownedHoroscopeIds);
+    let completionNotice = '';
+
+    if (def.signId) {
+      const signLayout = LOOM_CONSTELLATION_BY_SIGN[def.signId];
+      if (signLayout) {
+        const wasComplete = signLayout.starNodeIds.every((id) =>
+          state.unlockedNodeIds.includes(id)
+        );
+        const isNowComplete = signLayout.starNodeIds.every((id) => nextUnlockedSet.has(id));
+        if (!wasComplete && isNowComplete) {
+          const sigHoro = HOROSCOPE_BY_ID[signLayout.signatureHoroscopeId];
+          const isNewHoro = Boolean(sigHoro && !nextOwnedHoroscopes.has(sigHoro.id));
+          if (sigHoro) nextOwnedHoroscopes.add(sigHoro.id);
+          completionNotice = ` · ${signLayout.name} Completed! +1 Horoscope Socket Unlocked${
+            isNewHoro && sigHoro ? ` & Earned [${sigHoro.name}]` : ''
+          }`;
+        }
+      }
+    }
+
+    if (def.kind === 'keystone' || completionNotice) {
+      soundFx.playAscensionChord();
+    } else {
+      soundFx.playObelisk();
+    }
+
+    const nextState = sanitizeAstralLoomState(
+      {
+        ...state,
+        unlockedNodeIds: nextUnlocked,
+        ownedHoroscopeIds: Array.from(nextOwnedHoroscopes),
+        focusedNodeId: nodeId,
+      },
+      snap.archetype
+    );
+    const draft: HeroBuildState = {
+      ...snap,
+      zodiacAstralLoom: nextState,
+    };
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    const hpGain = Math.max(0, totals.maxHp - snap.maxHp);
+    const nextHero: HeroBuildState = {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.max(1, Math.min(totals.maxHp, snap.hp + hpGain)),
+      resource: Math.min(totals.maxResource, snap.resource ?? totals.maxResource),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+    const bonusList = formatLoomNodeBonuses(def).slice(0, 3).join(', ');
+    setWorldMessage(
+      `Attuned ${def.name}${bonusList ? ` (${bonusList})` : ''}!${completionNotice}`
+    );
+  };
+
+  const handleSocketHoroscope = (slotIndex: number, horoscopeId: string | null) => {
+    const snap = heroRef.current;
+    const state = migrateAndSanitizeAstralLoomState(snap);
+    if (slotIndex < 0 || slotIndex >= state.socketedHoroscopeIds.length) {
+      soundFx.playHit();
+      setWorldMessage('Complete a full constellation first to unlock that Horoscope socket.');
+      return;
+    }
+    if (horoscopeId && !state.ownedHoroscopeIds.includes(horoscopeId)) {
+      soundFx.playHit();
+      setWorldMessage('You have not collected that Horoscope yet.');
+      return;
+    }
+
+    const nextSockets = [...state.socketedHoroscopeIds];
+    if (horoscopeId) {
+      for (let i = 0; i < nextSockets.length; i++) {
+        if (nextSockets[i] === horoscopeId) nextSockets[i] = null;
+      }
+    }
+    nextSockets[slotIndex] = horoscopeId;
+
+    soundFx.playObelisk();
+    const nextState = sanitizeAstralLoomState(
+      {
+        ...state,
+        socketedHoroscopeIds: nextSockets,
+      },
+      snap.archetype
+    );
+    const draft: HeroBuildState = {
+      ...snap,
+      zodiacAstralLoom: nextState,
+    };
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    const hpGain = Math.max(0, totals.maxHp - snap.maxHp);
+    const nextHero: HeroBuildState = {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.max(1, Math.min(totals.maxHp, snap.hp + hpGain)),
+      resource: Math.min(totals.maxResource, snap.resource ?? totals.maxResource),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+    if (horoscopeId) {
+      const hDef = HOROSCOPE_BY_ID[horoscopeId];
+      setWorldMessage(
+        `Socketed ${hDef?.name ?? horoscopeId} into Horoscope Slot ${slotIndex + 1}.`
+      );
+    } else {
+      setWorldMessage(`Unsocketed Horoscope Slot ${slotIndex + 1}.`);
+    }
+  };
+
+  const handleResetAstralLoom = () => {
+    const snap = heroRef.current;
+    const state = migrateAndSanitizeAstralLoomState(snap);
+    const homeOriginId = getClassOriginNodeId(snap.archetype);
+    if (state.unlockedNodeIds.length <= 1 && state.unlockedNodeIds[0] === homeOriginId) return;
+    soundFx.playObelisk();
+    const nextState = sanitizeAstralLoomState(
+      {
+        ...state,
+        unlockedNodeIds: [homeOriginId],
+        socketedHoroscopeIds: [],
+        focusedNodeId: homeOriginId,
+      },
+      snap.archetype
+    );
+    const draft: HeroBuildState = {
+      ...snap,
+      zodiacAstralLoom: nextState,
+    };
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.max(1, Math.min(totals.maxHp, snap.hp)),
+      resource: Math.min(totals.maxResource, snap.resource ?? totals.maxResource),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+    setWorldMessage('Reset Zodiac Astral Loom (100% Astral Points refunded to your pool).');
+  };
+
+  const handleInteractTown = (townId: string) => {
+    const area = getTownAreaById(townId);
+    if (!area) return;
+    const town = area.town;
+    if (
+      activeMapIdRef.current === 'world' &&
+      heroPosRef.current.x === town.centerX &&
+      heroPosRef.current.y === town.centerY
+    ) {
+      const outsideGatePos = {
+        x: town.centerX,
+        y: Math.min(MAP_HEIGHT - 1, town.centerY + 1),
+      };
+      prevPosRef.current = outsideGatePos;
+      setHeroPos(outsideGatePos);
+    }
+    setHero((prev) => {
+      const existing = new Set(['town_londinium', ...(prev.discoveredTownIds ?? [])]);
+      if (existing.has(town.id)) return prev;
+      existing.add(town.id);
+      return { ...prev, discoveredTownIds: Array.from(existing) };
+    });
+    soundFx.playMerchantBell();
+    setActiveCombatEntity(null);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setShowPortsDirectory(false);
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setShowTownWaystoneModal(false);
+    setTownHeroPos({ ...TOWN_SPAWN_POS });
+    setHeroDir('up');
+    setCameraPan({ x: 0, y: 0 });
+    setActiveTownId(town.id);
+    setWorldMessage(
+      `Teleported into ${town.name} (${town.subtitle}) — Safe Area. Visit the Inn, Provisioner, Forgemaster, Spell Shop & Astral Waystone inside.`
+    );
+  };
+
+  const handleTeleportToTown = (townId: string) => {
+    const area = getTownAreaById(townId);
+    if (!area) return;
+    const town = area.town;
+    const gatePos = {
+      x: town.centerX,
+      y: Math.min(MAP_HEIGHT - 1, town.centerY + 1),
+    };
+
+    if (activeMapIdRef.current !== 'world') {
+      inactiveGreeceMapRef.current = {
+        heroPos: { ...heroPosRef.current },
+        fogGrid: fogGridRef.current,
+        permanentRevealCenters: permanentRevealCentersRef.current,
+        worldRaids: entitiesRef.current.filter(
+          (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+        ),
+      };
+      inactiveGreeceEntitiesRef.current = entitiesRef.current;
+      const nowPhase = getTimeOfDay();
+      const rawWorldEntitiesNow =
+        inactiveWorldEntitiesRef.current ??
+        createInitialEntities(
+          mapGrid,
+          heroRef.current.tier,
+          Math.random,
+          heroRef.current.level,
+          nowPhase
+        );
+      const worldEntitiesNow = syncEntitiesForTimeOfDay(
+        rawWorldEntitiesNow,
+        'world',
+        mapGrid,
+        worldWalkablePools,
+        heroRef.current.tier,
+        heroRef.current.level,
+        gatePos,
+        nowPhase,
+        heroRef.current.defeatedBossIds
+      );
+      setActiveMapId('world');
+      setFogGrid(inactiveWorldMapRef.current.fogGrid);
+      setPermanentRevealCenters(inactiveWorldMapRef.current.permanentRevealCenters);
+      setEntities(worldEntitiesNow);
+    }
+
+    setHero((prev) => {
+      const existing = new Set(['town_londinium', ...(prev.discoveredTownIds ?? [])]);
+      existing.add(town.id);
+      return { ...prev, discoveredTownIds: Array.from(existing) };
+    });
+
+    soundFx.playObelisk();
+    prevPosRef.current = gatePos;
+    setHeroPos(gatePos);
+    setActiveCombatEntity(null);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setShowPortsDirectory(false);
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setShowTownWaystoneModal(false);
+    setPlayerScreenOpen(false);
+    setTownHeroPos({ ...TOWN_SPAWN_POS });
+    setHeroDir('up');
+    setCameraPan({ x: 0, y: 0 });
+    setActiveTownId(town.id);
+    setWorldMessage(
+      `Waystone Teleport: Arrived in ${town.name} (${BIOMES[town.biomeId]?.countryLabel ?? town.subtitle}) — Safe Area.`
+    );
+  };
+
+  const handleInteractTownNpc = (node: WorldNode) => {
+    const area = getTownAreaById(node.townId ?? activeTownIdRef.current);
+    if (!area) return;
+    if (node.townNpcRole === 'waystone') {
+      soundFx.playObelisk();
+      setShowTownWaystoneModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'innkeeper') {
+      soundFx.playMerchantBell();
+      setActiveTownInnModal(area.town);
+      return;
+    }
+    if (node.townNpcRole === 'provisioner') {
+      soundFx.playMerchantBell();
+      setActiveTownProvisionerModal(area.town);
+      return;
+    }
+    if (node.townNpcRole === 'rune_forge') {
+      soundFx.playObelisk();
+      if (node.townId === 'town_londinium' && !heroRef.current.buildGuide?.spokeToLondiniumForgeMaster) {
+        setHero((prev) => {
+          const cleanGuide = sanitizeBuildGuideState(prev.buildGuide, prev.archetype);
+          if (cleanGuide.spokeToLondiniumForgeMaster) return prev;
+          return {
+            ...prev,
+            gold: prev.gold + LONDINIUM_FORGE_QUEST_REWARD_GOLD,
+            buildGuide: {
+              ...cleanGuide,
+              spokeToLondiniumForgeMaster: true,
+              acceptedForgeBuildHelper: true,
+            },
+          };
+        });
+        appendLiveFeed({
+          category: 'loot',
+          title: 'Starting Quest Complete: Londinium Forge Master',
+          detail: `Unlocked Lineage & Forge Build Helper Quests (+${LONDINIUM_FORGE_QUEST_REWARD_GOLD} Gold).`,
+        });
+        setWorldMessage(
+          `Londinium Forge Master: Welcome to the anvil! Lineage & Forge Build Helper Quests unlocked (+${LONDINIUM_FORGE_QUEST_REWARD_GOLD} Gold).`
+        );
+      }
+      setBuildGuideModal({ open: true, tab: 'forge_helper' });
+      return;
+    }
+    if (node.townNpcRole === 'bounties') {
+      soundFx.playObelisk();
+      setBuildGuideModal({ open: true, tab: 'guild_master' });
+      return;
+    }
+    if (node.townNpcRole === 'guide_taweret') {
+      soundFx.playObelisk();
+      handleOpenTaweretQuest();
+      return;
+    }
+    if (node.townNpcRole === 'bastion_death_throne') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        paleBastionQuest: {
+          accepted: true,
+          spokeToDeath: true,
+          visitedWings: Boolean(prev.paleBastionQuest?.visitedWings),
+          visitedCrafting: Boolean(prev.paleBastionQuest?.visitedCrafting),
+          ascensionTrialCompleted: Boolean(prev.paleBastionQuest?.ascensionTrialCompleted),
+          completed: Boolean(prev.paleBastionQuest?.completed),
+        },
+      }));
+      setShowDeathsBastionModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'bastion_altar') {
+      soundFx.playObelisk();
+      setPaleBastionInitialTab('pale_altar');
+      setShowPaleBastionModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'bastion_wings') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        paleBastionQuest: {
+          accepted: true,
+          spokeToDeath: Boolean(prev.paleBastionQuest?.spokeToDeath),
+          visitedWings: true,
+          visitedCrafting: Boolean(prev.paleBastionQuest?.visitedCrafting),
+          ascensionTrialCompleted: Boolean(prev.paleBastionQuest?.ascensionTrialCompleted),
+          completed: Boolean(prev.paleBastionQuest?.completed),
+        },
+      }));
+      setPaleBastionInitialTab('stronghold');
+      setShowPaleBastionModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'bastion_crafting') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        paleBastionQuest: {
+          accepted: true,
+          spokeToDeath: Boolean(prev.paleBastionQuest?.spokeToDeath),
+          visitedWings: Boolean(prev.paleBastionQuest?.visitedWings),
+          visitedCrafting: true,
+          ascensionTrialCompleted: Boolean(prev.paleBastionQuest?.ascensionTrialCompleted),
+          completed: Boolean(prev.paleBastionQuest?.completed),
+        },
+      }));
+      setPaleBastionInitialTab('crafting');
+      setShowPaleBastionModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'bastion_training_dummy') {
+      soundFx.playObelisk();
+      setShowTrainingDummyModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'bastion_conquest_wing') {
+      soundFx.playBossFloorHorn();
+      const curHero = heroRef.current;
+      const tier = Math.max(10, curHero.tier);
+      const scale = 1 + Math.max(0, tier - 10) * 0.25;
+      const conquestTemplate: EnemyTemplate = {
+        id: 'bastion_horseman_conquest',
+        name: 'Conquest, Horseman of the Gilded Crown',
+        category: 'Myth',
+        faction: 'Four Horsemen · Wing of Conquest',
+        lore: 'Mounted upon a pale armored warhorse bearing a white crown-banner lance and radiant bow, Conquest rides forth to claim absolute dominion.',
+        biome: 'iceland',
+        tier,
+        level: Math.max(curHero.level, 50),
+        isBoss: true,
+        hp: Math.round(42000 * scale),
+        atk: Math.round(620 * scale),
+        mag: Math.round(680 * scale),
+        def: Math.round(310 * scale),
+        spd: Math.round(78 * scale),
+        xpReward: 4200,
+        goldReward: 2400,
+        weakness: 'curse',
+        signatureSkill: {
+          name: 'Crowned Banner Volley',
+          element: 'astral',
+          multiplier: 1.55,
+          appliesStatus: 'armor_break',
+        },
+        bossPhases: [
+          {
+            phase: 2,
+            hpThresholdPct: 50,
+            title: 'Phase II · Sovereign Dominion',
+            mechanic: 'Raises the white crown banner and looses radiant astral arrows across the Wing of Conquest.',
+            atkBoostPct: 22,
+            spdBoost: 8,
+          },
+        ],
+      };
+      initiateCombat(
+        {
+          id: `bastion-conquest-${Date.now()}`,
+          enemyId: conquestTemplate.id,
+          name: conquestTemplate.name,
+          sprite: 'conquest_horse_rider',
+          tier: conquestTemplate.tier,
+          level: conquestTemplate.level,
+          isBoss: true,
+          biome: 'iceland',
+          x: node.x,
+          y: node.y,
+          defeated: false,
+          terrainTile: 'forum',
+        },
+        { closeModals: true, customTemplate: conquestTemplate }
+      );
+      return;
+    }
+    if (node.townNpcRole === 'bastion_famine_wing') {
+      soundFx.playBossFloorHorn();
+      const curHero = heroRef.current;
+      const tier = Math.max(10, curHero.tier);
+      const scale = 1 + Math.max(0, tier - 10) * 0.25;
+      const famineTemplate: EnemyTemplate = {
+        id: 'bastion_horseman_famine',
+        name: 'Famine, Horseman of the Withered Scales',
+        category: 'Myth',
+        faction: 'Four Horsemen · Wing of Famine',
+        lore: 'Mounted atop a bone-armored steed of blight, Famine weighs every living soul on gilded scales and reaps vigor with a cursed harvest scythe.',
+        biome: 'iceland',
+        tier,
+        level: Math.max(curHero.level, 50),
+        isBoss: true,
+        hp: Math.round(40500 * scale),
+        atk: Math.round(540 * scale),
+        mag: Math.round(720 * scale),
+        def: Math.round(285 * scale),
+        spd: Math.round(82 * scale),
+        xpReward: 4200,
+        goldReward: 2400,
+        weakness: 'fire',
+        signatureSkill: {
+          name: 'Blighted Harvest Scales',
+          element: 'curse',
+          multiplier: 1.5,
+          appliesStatus: 'venom',
+        },
+        bossPhases: [
+          {
+            phase: 2,
+            hpThresholdPct: 50,
+            title: 'Phase II · Pale Charger Stampede',
+            mechanic: 'Spurs the blighted steed across the Wing of Famine, spreading choking bone-root toxins.',
+            atkBoostPct: 20,
+            spdBoost: 10,
+          },
+        ],
+      };
+      initiateCombat(
+        {
+          id: `bastion-famine-${Date.now()}`,
+          enemyId: famineTemplate.id,
+          name: famineTemplate.name,
+          sprite: 'famine_horse_rider',
+          tier: famineTemplate.tier,
+          level: famineTemplate.level,
+          isBoss: true,
+          biome: 'iceland',
+          x: node.x,
+          y: node.y,
+          defeated: false,
+          terrainTile: 'forum',
+        },
+        { closeModals: true, customTemplate: famineTemplate }
+      );
+      return;
+    }
+    if (node.townNpcRole === 'bastion_aether_reliquary') {
+      soundFx.playObelisk();
+      setShowAetherReliquaryModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'bastion_war_pinnacle') {
+      soundFx.playBossFloorHorn();
+      setActiveOuterRealmSanctuaryId('pale_bastion');
+      return;
+    }
+    if (node.townNpcRole === 'astral_aquarius') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        astralSpireQuest: {
+          accepted: true,
+          spokeToAquarius: true,
+          visitedGauntlet: Boolean(prev.astralSpireQuest?.visitedGauntlet),
+          visitedConstellation: Boolean(prev.astralSpireQuest?.visitedConstellation),
+          completed: Boolean(prev.astralSpireQuest?.completed),
+        },
+      }));
+      setShowAquariusSpireModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'astral_gauntlet') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        astralSpireQuest: {
+          accepted: true,
+          spokeToAquarius: Boolean(prev.astralSpireQuest?.spokeToAquarius),
+          visitedGauntlet: true,
+          visitedConstellation: Boolean(prev.astralSpireQuest?.visitedConstellation),
+          completed: Boolean(prev.astralSpireQuest?.completed),
+        },
+      }));
+      setShowGauntletModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'astral_constellation') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        astralSpireQuest: {
+          accepted: true,
+          spokeToAquarius: Boolean(prev.astralSpireQuest?.spokeToAquarius),
+          visitedGauntlet: Boolean(prev.astralSpireQuest?.visitedGauntlet),
+          visitedConstellation: true,
+          completed: Boolean(prev.astralSpireQuest?.completed),
+        },
+      }));
+      openPlayerScreenAt('astral_web');
+      return;
+    }
+    if (node.townNpcRole === 'astral_rift_orrery') {
+      soundFx.playObelisk();
+      if (activeStygianRift && !activeStygianRift.completed) {
+        setShowStygianRiftModal(true);
+      } else {
+        setShowDeathsLedgerModal(true);
+      }
+    }
+  };
+
+  const handleClaimForgeTierQuest = (tier: number) => {
+    const def = TIER_BUILD_HELPER_GUIDES.find((g) => g.tier === tier);
+    if (!def) return;
+    const status = def.evaluateProgress(heroRef.current, forgeEndgameRef.current);
+    if (!status.completed) return;
+    const alreadyClaimed = heroRef.current.buildGuide?.claimedForgeTiers?.includes(tier);
+    if (alreadyClaimed) return;
+    soundFx.playVictory();
+    setHero((prev) => {
+      const cleanGuide = sanitizeBuildGuideState(prev.buildGuide, prev.archetype);
+      if (cleanGuide.claimedForgeTiers.includes(tier)) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + def.rewardGold,
+        souls: prev.souls + def.rewardSouls,
+        bossRunes: (prev.bossRunes ?? 0) + (def.rewardBossRunes ?? 0),
+        buildGuide: {
+          ...cleanGuide,
+          claimedForgeTiers: [...cleanGuide.claimedForgeTiers, tier].sort((a, b) => a - b),
+        },
+      };
+    });
+    appendLiveFeed({
+      category: 'loot',
+      title: `Forge Master Quest: Tier ${tier} Complete`,
+      detail: `${def.questTitle} · ${def.rewardLabel}`,
+    });
+    setWorldMessage(`Forge Master Tier ${tier} Build Helper completed (${def.rewardLabel})!`);
+  };
+
+  const handleCompleteGuildBuildStep = (stepId: string) => {
+    const curArch = heroRef.current.archetype;
+    const steps = GUILD_MASTER_CLASS_CURRICULA[curArch];
+    const stepDef = steps.find((s) => s.id === stepId);
+    if (!stepDef) return;
+    const status = stepDef.checkReady(heroRef.current, forgeEndgameRef.current);
+    if (!status.ready) return;
+    const curClassState = getClassGuildQuestState(heroRef.current.buildGuide, curArch);
+    if (curClassState.completedStepIds.includes(stepId)) return;
+    soundFx.playVictory();
+    setHero((prev) => {
+      const cleanGuide = sanitizeBuildGuideState(prev.buildGuide, prev.archetype);
+      const clsState = getClassGuildQuestState(cleanGuide, prev.archetype);
+      if (clsState.completedStepIds.includes(stepId)) return prev;
+      const nextCompleted = [...clsState.completedStepIds, stepId];
+      const maxIdx = Math.max(0, GUILD_MASTER_CLASS_CURRICULA[prev.archetype].length - 1);
+      const nextIndex = Math.min(maxIdx, clsState.stepIndex + 1);
+      return {
+        ...prev,
+        gold: prev.gold + stepDef.rewardGold,
+        souls: prev.souls + stepDef.rewardSouls,
+        buildGuide: {
+          ...cleanGuide,
+          byClass: {
+            ...cleanGuide.byClass,
+            [prev.archetype]: {
+              stepIndex: nextIndex,
+              completedStepIds: nextCompleted,
+            },
+          },
+        },
+      };
+    });
+    appendLiveFeed({
+      category: 'loot',
+      title: `Guild Master (${ARCHETYPE_TREES[curArch].title})`,
+      detail: `Mastered "${stepDef.title}" (+${stepDef.rewardGold} Gold · +${stepDef.rewardSouls} Souls).`,
+    });
+  };
+
+  const handleSelectGuildStepIndex = (stepIndex: number) => {
+    setHero((prev) => {
+      const cleanGuide = sanitizeBuildGuideState(prev.buildGuide, prev.archetype);
+      const clsState = getClassGuildQuestState(cleanGuide, prev.archetype);
+      const maxIdx = Math.max(0, GUILD_MASTER_CLASS_CURRICULA[prev.archetype].length - 1);
+      const bounded = Math.max(0, Math.min(maxIdx, stepIndex));
+      return {
+        ...prev,
+        buildGuide: {
+          ...cleanGuide,
+          byClass: {
+            ...cleanGuide.byClass,
+            [prev.archetype]: {
+              ...clsState,
+              stepIndex: bounded,
+            },
+          },
+        },
+      };
+    });
+  };
+
+  const handleRestAtTownInn = (townName: string) => {
+    soundFx.playShrineActivate();
+    setHero((prev) => {
+      const nextHero: HeroBuildState = {
+        ...prev,
+        hp: prev.maxHp,
+        resource: getHeroMaxResource(prev, forgeEndgameRef.current),
+        overworldAfflictions: [],
+      };
+      persistGameState('safe_zone', nextHero);
+      return nextHero;
+    });
+    setWorldMessage(`Rested at ${townName}: 100% HP & Resource restored, afflictions purged & saved.`);
+  };
+
+  const handleBuyTownItem = (
+    itemKind: 'potion' | 'mana' | 'cleansing' | 'view_potion' | 'torch' | 'boss_rune',
+    cost: number
+  ) => {
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('town_item', itemKind),
+      label: itemKind,
+      currency: 'gold',
+      cost,
+      currentBalance: heroRef.current.gold,
+    });
+    if (!purchase.ok) {
+      soundFx.playHit();
+      return;
+    }
+    soundFx.playMerchantBell();
+    setHero((prev) => {
+      if (prev.gold < cost) return prev;
+      const g = prev.gold - cost;
+      if (itemKind === 'potion') return { ...prev, gold: g, potions: prev.potions + 1 };
+      if (itemKind === 'mana') return { ...prev, gold: g, manaPotions: (prev.manaPotions ?? 0) + 1 };
+      if (itemKind === 'cleansing') {
+        return { ...prev, gold: g, cleansingPotions: (prev.cleansingPotions ?? 0) + 1 };
+      }
+      if (itemKind === 'view_potion') {
+        return { ...prev, gold: g, viewDistancePotions: (prev.viewDistancePotions ?? 0) + 1 };
+      }
+      if (itemKind === 'torch') return { ...prev, gold: g, torches: (prev.torches ?? 0) + 1 };
+      return { ...prev, gold: g, bossRunes: (prev.bossRunes ?? 0) + 1 };
+    });
+  };
+
+  const handleBuyPeddlerOffer = (offerId: string) => {
+    const merchant = wanderingMerchantRef.current;
+    const item = WANDERING_PEDDLER_STOCK.find((x) => x.id === offerId);
+    if (!merchant || !item) return;
+    const alreadyOwned =
+      merchant.purchasedIds.includes(offerId) ||
+      Boolean(item.skinId && (heroRef.current.unlockedMerchantSkins ?? []).includes(item.skinId));
+    const purchase = executeInGamePurchase({
+      sku: buildShopSku('peddler', item.id),
+      label: item.name,
+      currency: 'gold',
+      cost: item.goldCost,
+      currentBalance: heroRef.current.gold,
+      alreadyOwned,
+    });
+    if (!purchase.ok) {
+      if (purchase.errorCode === 'insufficient_funds') {
+        soundFx.playHit();
+      }
+      return;
+    }
+    soundFx.playVictory();
+    setWanderingMerchant((prev) =>
+      prev ? { ...prev, purchasedIds: [...prev.purchasedIds, offerId] } : null
+    );
+    setHero((prev) => {
+      if (prev.gold < item.goldCost) return prev;
+      const g = prev.gold - item.goldCost;
+      if (item.kind === 'view_potion') {
+        return { ...prev, gold: g, viewDistancePotions: (prev.viewDistancePotions ?? 0) + 1 };
+      }
+      if (item.kind === 'cleansing_potion') {
+        return { ...prev, gold: g, cleansingPotions: (prev.cleansingPotions ?? 0) + 1 };
+      }
+      if (item.kind === 'boss_rune') {
+        return { ...prev, gold: g, bossRunes: (prev.bossRunes ?? 0) + 1 };
+      }
+      if (item.kind === 'raid_rune_t5') {
+        return {
+          ...prev,
+          gold: g,
+          raidRunes: (prev.raidRunes ?? 0) + 1,
+          raidConsumables: {
+            ...(prev.raidConsumables ?? {}),
+            5: (prev.raidConsumables?.[5] ?? 0) + 1,
+          },
+        };
+      }
+      if (item.kind === 'skin' && item.skinId) {
+        const curSkins = prev.unlockedMerchantSkins ?? [];
+        return {
+          ...prev,
+          gold: g,
+          unlockedMerchantSkins: curSkins.includes(item.skinId)
+            ? curSkins
+            : [...curSkins, item.skinId],
+        };
+      }
+      return { ...prev, gold: g };
+    });
+    setWorldMessage(`Purchased ${item.name} from ${merchant.name}!`);
+  };
+
+  const handleStartCaravanWave = () => {
+    const ambush = caravanAmbushRef.current;
+    if (!ambush) return;
+    const enemyId = pickCaravanWaveEnemyId(ambush.biomeId, ambush.wave);
+    const baseTpl = ENEMY_BESTIARY[enemyId] ?? Object.values(ENEMY_BESTIARY)[0];
+    if (!baseTpl) return;
+    const waveMult = ambush.wave === 2 ? 1.25 : 1.0;
+    const boostedTpl: EnemyTemplate = {
+      ...baseTpl,
+      name: `${baseTpl.name} (Caravan Wave ${ambush.wave}/2)`,
+      hp: Math.round(baseTpl.hp * waveMult),
+      atk: Math.round(baseTpl.atk * waveMult),
+      mag: Math.round(baseTpl.mag * waveMult),
+      goldReward: Math.round(baseTpl.goldReward * 2),
+      isBoss: false,
+    };
+    setShowCaravanModal(false);
+    const caravanEntity: RoamingEntity = {
+      id: `caravan-${ambush.id}-w${ambush.wave}-${Date.now()}`,
+      enemyId: baseTpl.id,
+      sprite: baseTpl.id as SpriteKey,
+      name: boostedTpl.name,
+      x: ambush.x,
+      y: ambush.y,
+      biome: ambush.biomeId,
+      tier: Math.max(baseTpl.tier, heroRef.current.tier),
+      level: Math.max(baseTpl.level, heroRef.current.level + (ambush.wave === 2 ? 2 : 0)),
+      isBoss: false,
+      defeated: false,
+    };
+    soundFx.playEncounter();
+    initiateCombat(caravanEntity, { closeModals: true, customTemplate: boostedTpl });
+  };
+
+  const handleStartGauntletRun = (startFloor = 1) => {
+    const h = heroRef.current;
+    const initialRun: GauntletRunState = {
+      active: true,
+      floor: Math.max(1, startFloor),
+      awaitingSanctuaryChoice: false,
+      blessings: { damagePct: 0, dodgePct: 0, maxWardPct: 0 },
+      carryover: {
+        hp: h.hp,
+        resource: h.resource ?? getHeroMaxResource(h, forgeEndgameRef.current),
+        ward: 0,
+        statuses: [],
+        statMods: [],
+      },
+      earnedGold: 0,
+      earnedXp: 0,
+      runesEarned: 0,
+      startedAt: Date.now(),
+    };
+    gauntletActiveRunRef.current = initialRun;
+    setGauntletActiveRun(initialRun);
+    setHero((prev) => ({
+      ...prev,
+      gauntletActiveRun: initialRun,
+      astralSpireQuest: {
+        accepted: true,
+        spokeToAquarius: Boolean(prev.astralSpireQuest?.spokeToAquarius),
+        visitedGauntlet: true,
+        visitedConstellation: Boolean(prev.astralSpireQuest?.visitedConstellation),
+        completed: Boolean(prev.astralSpireQuest?.completed),
+      },
+    }));
+    soundFx.playGauntletAscent();
+    handleFightGauntletFloor(initialRun, false);
+  };
+
+  const handleFightGauntletFloor = (overrideRun?: GauntletRunState, isEliteGamble = false) => {
+    const run = overrideRun ?? gauntletActiveRunRef.current;
+    if (!run || !run.active) return;
+    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+    const spec = buildGauntletEncounterSpec(run.floor, { isEliteGamble, isAscended });
+    const rawTpl =
+      ENEMY_BESTIARY[spec.enemyId] ??
+      CUSTOM_ENDGAME_BESTIARY[spec.enemyId] ??
+      getGauntletBossTemplateFallback(spec.enemyId) ??
+      Object.values(ENEMY_BESTIARY)[0];
+    if (!rawTpl) return;
+
+    const scaledBase = scaleEnemyForHeroTier(rawTpl, spec.scaledTier, {
+      level: spec.enemyLevel,
+      tier: spec.scaledTier,
+      biome: 'europe',
+      isDungeonEncounter: true,
+      dungeonWavePowerMult: spec.statMultiplier,
+      forceAscendedTier12: isAscended,
+    });
+    const scaledTpl: EnemyTemplate = {
+      ...rawTpl,
+      id: rawTpl.id,
+      name: spec.floorTitle,
+      tier: spec.scaledTier,
+      level: spec.enemyLevel,
+      isBoss: spec.isBossFloor || isEliteGamble,
+      hp: Math.round(scaledBase.hp * (isEliteGamble ? 1.15 : 1)),
+      atk: scaledBase.atk,
+      mag: scaledBase.mag,
+      def: scaledBase.def,
+      spd: scaledBase.spd,
+      xpReward: Math.round(scaledBase.xpReward * spec.xpMultiplier),
+      goldReward: Math.round(scaledBase.goldReward * spec.goldMultiplier),
+    };
+    setShowGauntletModal(false);
+
+    const gauntletEntity: RoamingEntity = {
+      id: `gauntlet-f${run.floor}-${isEliteGamble ? 'gamble' : 'main'}-${Date.now()}`,
+      enemyId: rawTpl.id,
+      sprite: getGauntletEnemySprite(rawTpl.id),
+      name: spec.floorTitle,
+      x: ASTRAL_SPIRE_COORDS.x,
+      y: ASTRAL_SPIRE_COORDS.y,
+      biome: 'europe',
+      tier: spec.scaledTier,
+      level: spec.enemyLevel,
+      isBoss: spec.isBossFloor || isEliteGamble,
+      isDungeonEncounter: false,
+      defeated: false,
+    };
+    if (spec.isBossFloor) {
+      soundFx.playBossFloorHorn();
+    } else {
+      soundFx.playEncounter();
+    }
+    initiateCombat(gauntletEntity, { closeModals: true, customTemplate: scaledTpl });
+  };
+
+  const handleChooseSanctuaryBoon = (choice: SanctuaryBoonChoice) => {
+    const run = gauntletActiveRunRef.current;
+    if (!run || !run.active) return;
+    if (choice.kind === 'spring') {
+      const h = heroRef.current;
+      const maxRes = getHeroMaxResource(h, forgeEndgameRef.current);
+      const curCarry = run.carryover ?? {
+        hp: h.hp,
+        resource: h.resource ?? maxRes,
+        ward: 0,
+        statuses: [],
+        statMods: [],
+      };
+      const nextHp = Math.min(h.maxHp, Math.max(1, curCarry.hp + Math.round(h.maxHp * 0.6)));
+      const nextRes = Math.min(maxRes, curCarry.resource + Math.round(maxRes * 0.6));
+      const estWard = Math.max(50, Math.round(h.maxHp * 0.2));
+      const nextRun: GauntletRunState = {
+        ...run,
+        awaitingSanctuaryChoice: false,
+        carryover: {
+          ...curCarry,
+          hp: nextHp,
+          resource: nextRes,
+          ward: Math.round(curCarry.ward + estWard * 0.6),
+          statuses: [],
+          statMods: curCarry.statMods.filter((m) => m.direction === 'up'),
+        },
+      };
+      soundFx.playShrineActivate();
+      gauntletActiveRunRef.current = nextRun;
+      setGauntletActiveRun(nextRun);
+      setHero((prev) => ({
+        ...prev,
+        hp: nextHp,
+        resource: nextRes,
+        overworldAfflictions: [],
+        gauntletActiveRun: nextRun,
+      }));
+      setWorldMessage('Restorative Spring: Restored 60% HP, Resource & Ward and cleansed debuffs!');
+      handleFightGauntletFloor(nextRun, false);
+      return;
+    }
+    if (choice.kind === 'blessing') {
+      const amt = choice.stat === 'damagePct' ? 15 : choice.stat === 'dodgePct' ? 10 : 20;
+      const nextRun: GauntletRunState = {
+        ...run,
+        awaitingSanctuaryChoice: false,
+        blessings: {
+          ...run.blessings,
+          [choice.stat]: run.blessings[choice.stat] + amt,
+        },
+      };
+      soundFx.playGauntletAscent();
+      gauntletActiveRunRef.current = nextRun;
+      setGauntletActiveRun(nextRun);
+      setHero((prev) => ({ ...prev, gauntletActiveRun: nextRun }));
+      setWorldMessage(`Astral Blessing Claimed! Gained +${amt}% ${choice.stat.replace('Pct', '')} for this Gauntlet run.`);
+      handleFightGauntletFloor(nextRun, false);
+      return;
+    }
+    // Gamble of Fate -> immediate Elite ambusher before advancing
+    const nextRun: GauntletRunState = {
+      ...run,
+      awaitingSanctuaryChoice: false,
+    };
+    gauntletActiveRunRef.current = nextRun;
+    setGauntletActiveRun(nextRun);
+    setHero((prev) => ({ ...prev, gauntletActiveRun: nextRun }));
+    handleFightGauntletFloor(nextRun, true);
+  };
+
+  const handleAbandonGauntletRun = () => {
+    const run = gauntletActiveRunRef.current;
+    setGauntletActiveRun(null);
+    setHero((prev) => ({ ...prev, gauntletActiveRun: null }));
+    setShowGauntletModal(false);
+    if (run) {
+      setWorldMessage(
+        `Exited Shattered Gauntlet at Floor ${run.floor}. Spoils banked (${run.earnedGold.toLocaleString()} G · ${run.earnedXp.toLocaleString()} XP).`
+      );
+    }
+  };
+
+  const handleChallengeHades = () => {
+    if (forgeEndgameRef.current.reapedSouls < TARTARUS_SOUL_REQUIREMENT) {
+      soundFx.playHit();
+      setWorldMessage(
+        `Gates of Tartarus Sealed: Reap ${TARTARUS_SOUL_REQUIREMENT - forgeEndgameRef.current.reapedSouls} more rogue souls for Death.`
+      );
+      return;
+    }
+    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+    const tpl = scaleCustomEndgameTemplateForAscension(
+      CUSTOM_ENDGAME_BESTIARY.hades_underworld_boss,
+      isAscended
+    );
+    setShowDeathsLedgerModal(false);
+    const hadesEntity: RoamingEntity = {
+      id: `hades-boss-${Date.now()}`,
+      enemyId: tpl.id,
+      sprite: 'hades_underworld_boss',
+      name: tpl.name,
+      x: 269,
+      y: 80,
+      biome: 'southern_europe',
+      tier: tpl.tier,
+      level: tpl.level,
+      isBoss: true,
+      defeated: false,
+    };
+    soundFx.playBossFloorHorn();
+    initiateCombat(hadesEntity, { closeModals: true, customTemplate: tpl });
+  };
+
+  const handleCollectCrucible = () => {
+    const pending = computeStrongholdCruciblePending(forgeEndgameRef.current.stronghold);
+    const total = pending.viewDistancePotions + pending.cleansingPotions + pending.soulTonics;
+    if (total <= 0) return;
+    soundFx.playStrongholdUpgrade();
+    setForgeEndgame((prev) => ({
+      ...prev,
+      reapedSouls: prev.reapedSouls + pending.soulTonics * 12,
+      stronghold: {
+        ...prev.stronghold,
+        lastCrucibleCollectAt: Date.now(),
+      },
+      updatedAt: Date.now(),
+    }));
+    setHero((prev) => ({
+      ...prev,
+      viewDistancePotions: (prev.viewDistancePotions ?? 0) + pending.viewDistancePotions,
+      cleansingPotions: (prev.cleansingPotions ?? 0) + pending.cleansingPotions,
+    }));
+    setWorldMessage(
+      `Collected Pale Bastion Crucible: +${pending.viewDistancePotions} View Potion(s), +${pending.cleansingPotions} Cleansing Potion(s)${
+        pending.soulTonics > 0 ? `, +${pending.soulTonics * 12} Reaped Souls` : ''
+      }!`
+    );
+  };
+
+  const handleUpgradeStrongholdWing = (wing: 'crucible' | 'trophies' | 'stables') => {
+    const cur = forgeEndgameRef.current;
+    const currentLv =
+      wing === 'crucible'
+        ? cur.stronghold.soulCrucibleLevel
+        : wing === 'trophies'
+        ? cur.stronghold.trophyHallLevel
+        : cur.stronghold.stablesLevel;
+    const cost = getStrongholdUpgradeCost(wing, currentLv);
+    if (!cost) return;
+    const hasMats = Object.entries(cost.materials).every(
+      ([mId, amt]) => (cur.salvageMaterials[mId as SalvageMaterialId] ?? 0) >= (amt ?? 0)
+    );
+    if (heroRef.current.gold < cost.gold || cur.reapedSouls < cost.reapedSouls || !hasMats) {
+      soundFx.playHit();
+      return;
+    }
+    const nextMats = { ...cur.salvageMaterials };
+    for (const [mId, amt] of Object.entries(cost.materials)) {
+      if (typeof amt === 'number' && amt > 0) {
+        nextMats[mId as SalvageMaterialId] = Math.max(
+          0,
+          (nextMats[mId as SalvageMaterialId] ?? 0) - amt
+        );
+      }
+    }
+    const nextForge: LocalForgeEndgameSave = {
+      ...cur,
+      reapedSouls: Math.max(0, cur.reapedSouls - cost.reapedSouls),
+      salvageMaterials: nextMats,
+      stronghold: {
+        ...cur.stronghold,
+        soulCrucibleLevel: wing === 'crucible' ? cost.nextLevel : cur.stronghold.soulCrucibleLevel,
+        trophyHallLevel: wing === 'trophies' ? cost.nextLevel : cur.stronghold.trophyHallLevel,
+        stablesLevel: wing === 'stables' ? cost.nextLevel : cur.stronghold.stablesLevel,
+      },
+      updatedAt: Date.now(),
+    };
+    soundFx.playStrongholdUpgrade();
+    setForgeEndgame(nextForge);
+    setHero((prev) => {
+      const nextDraft = { ...prev, gold: Math.max(0, prev.gold - cost.gold) };
+      const totals = computeHeroTotalStats(nextDraft, nextForge);
+      return {
+        ...nextDraft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, nextDraft.hp),
+      };
+    });
+    setWorldMessage(`Pale Bastion ${wing.toUpperCase()} upgraded to Level ${cost.nextLevel}!`);
+  };
+
+  const handleStartColosseumTournament = (
+    arenaId: ColosseumArenaDef['id'],
+    wagerKind: 'gold' | 'souls',
+    wagerAmount: number
+  ) => {
+    if (wagerKind === 'gold' && heroRef.current.gold < wagerAmount) {
+      soundFx.playHit();
+      return;
+    }
+    if (wagerKind === 'souls' && forgeEndgameRef.current.reapedSouls < wagerAmount) {
+      soundFx.playHit();
+      return;
+    }
+    if (wagerKind === 'gold') {
+      setHero((prev) => ({ ...prev, gold: Math.max(0, prev.gold - wagerAmount) }));
+    } else {
+      setForgeEndgame((prev) => ({
+        ...prev,
+        reapedSouls: Math.max(0, prev.reapedSouls - wagerAmount),
+        updatedAt: Date.now(),
+      }));
+    }
+    const nextSession: ColosseumSessionState = {
+      active: true,
+      arenaId,
+      round: 1,
+      wagerKind,
+      wagerAmount,
+    };
+    setColosseumSession(nextSession);
+    colosseumSessionRef.current = nextSession;
+    handleFightColosseumRound(nextSession);
+  };
+
+  const handleFightColosseumRound = (overrideSession?: ColosseumSessionState) => {
+    const sess = overrideSession ?? colosseumSessionRef.current;
+    if (!sess || !sess.active) return;
+    const arena = EUROPEAN_COLOSSEUMS.find((a) => a.id === sess.arenaId) ?? EUROPEAN_COLOSSEUMS[0];
+    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+    const built = buildColosseumRoundEnemyTemplate(
+      arena,
+      sess.round,
+      heroRef.current.tier,
+      heroRef.current.level,
+      isAscended
+    );
+    setActiveColosseumArenaId(null);
+    const colEntity: RoamingEntity = {
+      id: `colosseum-${arena.id}-r${sess.round}-${Date.now()}`,
+      enemyId: built.template.id,
+      sprite: built.opponent.sprite,
+      name: built.template.name,
+      x: arena.x,
+      y: arena.y,
+      biome: arena.biome,
+      tier: built.template.tier,
+      level: built.template.level,
+      isBoss: sess.round === 4,
+      defeated: false,
+    };
+    soundFx.playColosseumGong();
+    initiateCombat(colEntity, { closeModals: true, customTemplate: built.template });
+  };
+
+  const handleEnterStygianRiftStage = () => {
+    const rift = activeStygianRiftRef.current;
+    if (!rift) return;
+    const stageEnemyId = rift.stage === 'adds' ? 'stygian_rift_add' : rift.bossId;
+    const rawTpl = CUSTOM_ENDGAME_BESTIARY[stageEnemyId];
+    if (!rawTpl) return;
+    const tpl = scaleCustomEndgameTemplateForAscension(
+      rawTpl,
+      Boolean(getEffectiveAscensionId(heroRef.current))
+    );
+    setShowStygianRiftModal(false);
+    const riftEntity: RoamingEntity = {
+      id: `stygian-rift-${rift.id}-${rift.stage}`,
+      enemyId: tpl.id,
+      sprite: stageEnemyId as SpriteKey,
+      name: tpl.name,
+      x: rift.x,
+      y: rift.y,
+      biome: rift.biomeId,
+      tier: tpl.tier,
+      level: tpl.level,
+      isBoss: rift.stage === 'boss',
+      defeated: false,
+    };
+    soundFx.playStygianRiftHum();
+    initiateCombat(riftEntity, { closeModals: true, customTemplate: tpl });
+  };
+
+  const handleEquipSpriteSkin = (skinId: HeroSpriteSkinId) => {
+    const prevHero = heroRef.current;
+    if (
+      skinId !== 'class_default' &&
+      !isTransformationSkinUnlocked(skinId, prevHero.level)
+    ) {
+      soundFx.playHit();
+      setWorldMessage(
+        'This transformation sprite is locked until you reach its required level.'
+      );
+      return;
+    }
+    soundFx.playObelisk();
+    const prevVisualKey = SpriteManager.resolveVisualKey(prevHero);
+    const nextHero: HeroBuildState = {
+      ...prevHero,
+      equippedSpriteSkin: skinId,
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+  };
+
+  const handleEquipCrownAccessory = (crownId: CrownAccessoryId) => {
+    soundFx.playObelisk();
+    const prevHero = heroRef.current;
+    const activeVisualKey = SpriteManager.resolveVisualKey(prevHero);
+    const nextHero: HeroBuildState = {
+      ...prevHero,
+      equippedCrownAccessory: crownId,
+    };
+    SpriteManager.invalidateHeroSpriteCache([activeVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+  };
+
+  const handleGrantStorePurchase = (
+    product: PremiumStoreProduct,
+    receipt: PurchaseProductResult
+  ) => {
+    const now = Date.now();
+    const prev = heroRef.current;
+    const grantRes = applyStoreProductGrant(prev.premiumStore, product, receipt, now);
+    if (grantRes.duplicateBlocked) {
+      setWorldMessage(
+        `${product.title} was already granted on this receipt — duplicate grant prevented.`
+      );
+      return;
+    }
+    const nextEnt = grantRes.entitlements;
+    const baseDecks =
+      prev.duelistDecks && prev.duelistDecks.length > 0
+        ? [...prev.duelistDecks]
+        : createInitialDuelistDecks(prev);
+    const targetDeckCount = 3 + nextEnt.bonusDeckSlots;
+    while (baseDecks.length < targetDeckCount) {
+      const slotNum = baseDecks.length + 1;
+      baseDecks.push({
+        id: `preset_${slotNum}`,
+        name: `Royal Folio #${slotNum}`,
+        biomeAffinity: 'all',
+        cardIds: [...(baseDecks[0]?.cardIds ?? [])],
+        updatedAt: now,
+      });
+    }
+
+    const nextHero: HeroBuildState = {
+      ...prev,
+      duelistDecks: baseDecks,
+      premiumStore: nextEnt,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+
+    setWorldMessage(
+      grantRes.cappedWarning
+        ? `Store Purchase Granted: ${product.title} synced to your chronicle. (${grantRes.cappedWarning})`
+        : `Store Purchase Granted: ${product.title} synced to your chronicle.`
+    );
+  };
+
+  const handleRestoreStorePurchases = (restoredSkus: string[], message: string) => {
+    const now = Date.now();
+    const prev = heroRef.current;
+    const restoredEnt = applyRestoredStoreEntitlements(prev.premiumStore, restoredSkus, now);
+    const baseDecks =
+      prev.duelistDecks && prev.duelistDecks.length > 0
+        ? [...prev.duelistDecks]
+        : createInitialDuelistDecks(prev);
+    while (baseDecks.length < 3 + restoredEnt.bonusDeckSlots) {
+      const slotNum = baseDecks.length + 1;
+      baseDecks.push({
+        id: `preset_${slotNum}`,
+        name: `Royal Folio #${slotNum}`,
+        biomeAffinity: 'all',
+        cardIds: [...(baseDecks[0]?.cardIds ?? [])],
+        updatedAt: now,
+      });
+    }
+
+    const nextHero: HeroBuildState = {
+      ...prev,
+      duelistDecks: baseDecks,
+      premiumStore: restoredEnt,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+    setWorldMessage(message);
+  };
+
+  const handleSaveDuelistDeckPreset = (preset: DuelistDeckPreset) => {
+    setHero((prev) => {
+      const maxDecks = 3 + (prev.premiumStore?.bonusDeckSlots ?? 0);
+      const existing =
+        prev.duelistDecks && prev.duelistDecks.length > 0
+          ? prev.duelistDecks
+          : createInitialDuelistDecks(prev);
+      const next = existing.some((p) => p.id === preset.id)
+        ? existing.map((p) => (p.id === preset.id ? preset : p))
+        : [...existing, preset].slice(0, maxDecks);
+      return {
+        ...prev,
+        duelistDecks: next,
+        activeDuelistDeckId: preset.id,
+      };
+    });
+  };
+
+  const handleSelectDuelistDeck = (presetId: string) => {
+    setHero((prev) => ({
+      ...prev,
+      activeDuelistDeckId: presetId,
+    }));
+  };
+
+  const handleEquipDuelistRewardCosmetic = (kind: 'skin' | 'crown', id: string) => {
+    if (kind === 'skin') {
+      handleEquipSpriteSkin(id as HeroSpriteSkinId);
+    } else {
+      handleEquipCrownAccessory(id as CrownAccessoryId);
+    }
+  };
+
+  const handleRecordDuelistOutcome = ({
+    duelistId,
+    won,
+  }: {
+    duelistId: string;
+    won: boolean;
+  }): { newlyUnlockedCosmetic: boolean } => {
+    const duelist = NPC_DUELISTS_BY_ID[duelistId];
+    if (!duelist) return { newlyUnlockedCosmetic: false };
+    if (!won) {
+      appendLiveFeed({
+        category: 'system',
+        title: `Soulbound Chronicles Defeat vs ${duelist.name}`,
+        detail: `Adjust your deck in Deck Builder and challenge ${duelist.name} again.`,
+      });
+      return { newlyUnlockedCosmetic: false };
+    }
+
+    const alreadyUnlocked = (heroRef.current.unlockedDuelistCosmetics ?? []).includes(
+      duelist.cosmeticReward.id
+    );
+    const zqDuelPreview = advanceZoneQuestsOnEvent(heroRef.current, {
+      kind: 'duel',
+      biome: duelist.biome,
+      duelistId: duelist.id,
+    });
+
+    setHero((prev) => {
+      const prevCosmetics = prev.unlockedDuelistCosmetics ?? [];
+      const nextCosmetics = prevCosmetics.includes(duelist.cosmeticReward.id)
+        ? prevCosmetics
+        : [...prevCosmetics, duelist.cosmeticReward.id];
+
+      const nextBuff: DuelistTempBuff = {
+        id: duelist.buffReward.id,
+        sourceDuelistId: duelist.id,
+        sourceDuelistName: duelist.name,
+        biomeId: duelist.biome,
+        title: duelist.buffReward.title,
+        stat: duelist.buffReward.stat,
+        pct: duelist.buffReward.pct,
+        remainingSec: duelist.buffReward.durationSec,
+        durationSec: duelist.buffReward.durationSec,
+      };
+      const prevBuffs = (prev.temporaryDuelistBuffs ?? []).filter((b) => b.id !== nextBuff.id);
+      const nextBuffs = [...prevBuffs, nextBuff];
+
+      const baseDraft: HeroBuildState = {
+        ...prev,
+        gold: prev.gold + duelist.goldReward,
+        souls: (prev.souls ?? 150) + duelist.soulsReward,
+        duelistWins: {
+          ...(prev.duelistWins ?? {}),
+          [duelist.id]: (prev.duelistWins?.[duelist.id] ?? 0) + 1,
+        },
+        unlockedDuelistCosmetics: nextCosmetics,
+        temporaryDuelistBuffs: nextBuffs,
+        grind: {
+          ...(prev.grind ?? {}),
+          goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + duelist.goldReward,
+        },
+      };
+      const draft = advanceZoneQuestsOnEvent(baseDraft, {
+        kind: 'duel',
+        biome: duelist.biome,
+        duelistId: duelist.id,
+      }).hero;
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const hpDiff = Math.max(0, totals.maxHp - prev.maxHp);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp + hpDiff),
+      };
+    });
+
+    appendLiveFeed({
+      category: 'loot',
+      title: `Soulbound Chronicles Victory vs ${duelist.name}`,
+      detail: `${!alreadyUnlocked ? `Unlocked ${duelist.cosmeticReward.name} · ` : ''}Gained ${duelist.buffReward.title} (+${duelist.buffReward.pct}% ${formatBuffStatLabel(duelist.buffReward.stat)}) + ${duelist.soulsReward} Souls + ${duelist.goldReward}g.`,
+    });
+    for (const notice of zqDuelPreview.notices) {
+      appendLiveFeed({
+        category: notice.category,
+        title: notice.title,
+        detail: notice.detail,
+        biomeLabel: BIOMES[duelist.biome]?.name,
+      });
+      setWorldMessage(`${notice.title} — ${notice.detail}`);
+    }
+    return { newlyUnlockedCosmetic: !alreadyUnlocked };
+  };
+
+  const handleCombatVictory = (
+    xpGained: number,
+    goldGained: number,
+    remainingHp: number,
+    wasBoss: boolean,
+    enemyId: string,
+    damageDealt: number,
+    synergiesTriggered: number,
+    droppedItems: LootItemInstance[],
+    remainingResource: number,
+    droppedConsumables: ConsumableDrops,
+    raidState?: PersistentRaidState,
+    tamedPetId?: string,
+    carryoverSnapshot?: CombatCarryoverSnapshot,
+    exitAfterVictory = false
+  ) => {
+    const currentCombat = activeCombatEntity;
+    const combatId = currentCombat?.id ?? '';
+    if (combatId.startsWith('bastion-training-')) {
+      handleTrainingEnd('return');
+      return;
+    }
+    const isDungeonEncounter = Boolean(currentCombat?.isDungeonEncounter);
+    const isCaravanEncounter = combatId.startsWith('caravan-');
+    const isGauntletEncounter = combatId.startsWith('gauntlet-');
+    const isColosseumEncounter = combatId.startsWith('colosseum-');
+    const isStygianRiftEncounter = combatId.startsWith('stygian-rift-');
+    const isSeasonalEncounter = Boolean(currentCombat?.seasonalEventId) || combatId.startsWith('seasonal-');
+    const isHadesBoss = enemyId === 'hades_underworld_boss';
+    const isStandardRealmGodVictory = isImmortalEnemyId(enemyId);
+    const bestedStandardRealmId: ThroneRealmId | null = isStandardRealmGodVictory
+      ? resolveRealmIdFromImmortal(enemyId)
+      : null;
+
+    if (bestedStandardRealmId) {
+      const prevOuterDefeated = outerRealmProgressRef.current.defeatedStandardRealms ?? [];
+      const prevHeroDefeated = heroRef.current.defeatedStandardRealms ?? [];
+      const combinedDefeated = Array.from(
+        new Set([...prevOuterDefeated, ...prevHeroDefeated, bestedStandardRealmId])
+      );
+      const wasIcelandUnlocked = Boolean(
+        heroRef.current.icelandRealmRoomUnlocked ||
+          outerRealmProgressRef.current.icelandRealmRoomUnlocked
+      );
+      const nowIcelandUnlocked =
+        wasIcelandUnlocked || hasDefeatedAllStandardRealms(combinedDefeated);
+
+      setOuterRealmProgress((prev) => ({
+        ...prev,
+        defeatedStandardRealms: Array.from(
+          new Set([...(prev.defeatedStandardRealms ?? []), ...combinedDefeated])
+        ),
+        icelandRealmRoomUnlocked: Boolean(prev.icelandRealmRoomUnlocked || nowIcelandUnlocked),
+      }));
+
+      if (!wasIcelandUnlocked && nowIcelandUnlocked) {
+        soundFx.playImmortalSealBreak();
+        setShowIcelandUnlockBanner(true);
+      }
+    }
+
+    const dungeonRunSnap = activeDungeonRunRef.current;
+    const dungeonWave = currentCombat?.dungeonWave ?? dungeonRunSnap?.currentWave ?? 1;
+    const wasBossRuneSpawn = Boolean(currentCombat?.isBossRuneSpawn);
+    const wasWorldEvent = Boolean(currentCombat?.isWorldEvent);
+    const combatBiomeId = currentCombat?.biome ?? currentBiome.id;
+
+    setCustomCombatTemplate(undefined);
+
+    const raidIntensityForReward: RaidIntensity =
+      currentCombat?.raidIntensity ??
+      raidState?.raidIntensity ??
+      heroRef.current.raidIntensity ??
+      'standard';
+    const worldEventMarksGained =
+      wasWorldEvent || isSeasonalEncounter
+        ? currentCombat?.worldEventCurrencyReward ?? 25
+        : currentCombat?.isRaid || isStandardRealmGodVictory || isHadesBoss
+          ? computeRaidWorldEventMarks(
+              Math.max(5, currentCombat?.raidTier ?? currentCombat?.tier ?? 10),
+              raidIntensityForReward
+            )
+          : 0;
+    const isLiveEventMob = Boolean(
+      wasWorldEvent ||
+        isSeasonalEncounter ||
+        currentCombat?.seasonalEventId ||
+        currentCombat?.isRimeTouched
+    );
+    if (
+      currentCombat &&
+      !isDungeonEncounter &&
+      !isCaravanEncounter &&
+      !isGauntletEncounter &&
+      !isColosseumEncounter &&
+      !isStygianRiftEncounter &&
+      !isHadesBoss
+    ) {
+      if (isLiveEventMob) {
+        // Live event mobs remain active in the event rotation/respawn cycle rather than permanently despawning on kill
+        setEntities((prev) =>
+          prev.map((e) => (e.id === currentCombat.id ? { ...e, defeated: false } : e))
+        );
+      } else if (currentCombat.isRaid || currentCombat.isBossRuneSpawn) {
+        setEntities((prev) => prev.filter((e) => e.id !== currentCombat.id));
+      } else {
+        setEntities((prev) =>
+          prev.map((e) => (e.id === currentCombat.id ? { ...e, defeated: true } : e))
+        );
+      }
+    }
+
+    // Extra guaranteed drops & event state transitions
+    const extraDroppedItems: LootItemInstance[] = [];
+    let extraGold = 0;
+    let extraBossRunes = 0;
+    let extraReapedSouls = 0;
+    let extraVoidFragments = 0;
+    let extraStygianShards = 0;
+    let caravanClearedNow = false;
+    let caravanWaveAdvancedNow = false;
+    let colosseumWonNow = false;
+    let colosseumTitleUnlocked: string | null = null;
+    let colosseumNextRound: 1 | 2 | 3 | 4 | null = null;
+    let hadesFirstVictory = false;
+    let riftClosedNow = false;
+    let riftAdvancedToBoss = false;
+    const newlyUnlockedSkins: HeroSpriteSkinId[] = [];
+    if (raidState || isStandardRealmGodVictory) extraStygianShards += 4;
+    if (isGauntletEncounter && (gauntletActiveRunRef.current?.floor ?? 1) >= 1) {
+      extraStygianShards += 2;
+    }
+    if (isHadesBoss) extraStygianShards += 10;
+    if (isStygianRiftEncounter) {
+      extraStygianShards += activeStygianRiftRef.current?.stage === 'boss' ? 8 : 3;
+    }
+    const supportDropSource = isStygianRiftEncounter
+      ? 'stygian_rift'
+      : raidState
+        ? 'raid'
+        : isGauntletEncounter
+          ? 'gauntlet'
+          : wasBoss && (currentCombat?.tier ?? heroRef.current.tier) >= 8
+            ? 'boss'
+            : null;
+    const droppedSupportRuneId = supportDropSource ? rollSupportRuneDrop(supportDropSource) : null;
+    const loomBonuses = computeAstralLoomBonuses(heroRef.current);
+    const currentLoomState = migrateAndSanitizeAstralLoomState(heroRef.current);
+    const horoscopeDropChance =
+      (isStygianRiftEncounter && activeStygianRiftRef.current?.stage === 'boss') || isHadesBoss
+        ? 0.9
+        : raidState || isSeasonalEncounter || enemyId === 'ymir_vane_glacial_regent'
+          ? 0.48
+          : (isDungeonEncounter && dungeonWave >= DUNGEON_TOTAL_WAVES) ||
+              (isGauntletEncounter && (gauntletActiveRunRef.current?.floor ?? 0) % 5 === 0)
+            ? 0.42
+            : wasBoss
+              ? 0.28
+              : 0.03;
+    const droppedHoroscope = rollHoroscopeDrop(
+      currentLoomState.ownedHoroscopeIds,
+      Math.min(0.95, horoscopeDropChance * (1 + loomBonuses.utility.lootLuckPct / 150))
+    );
+
+    // 1. Caravan Ambush 2-wave handler
+    const activeCaravan = caravanAmbushRef.current;
+    if (isCaravanEncounter && activeCaravan) {
+      if (activeCaravan.wave === 1) {
+        caravanWaveAdvancedNow = true;
+        setCaravanAmbush((prev) => (prev ? { ...prev, wave: 2 } : null));
+        setShowCaravanModal(true);
+      } else {
+        caravanClearedNow = true;
+        extraGold += activeCaravan.goldBounty;
+        const pool = EQUIPMENT_LOOT_POOL.filter(
+          (t) =>
+            t.rarity !== 'Mythic' &&
+            !t.isRaidGear &&
+            !t.isDungeonGear &&
+            !t.isWorldEventGear &&
+            (t.minTier ?? 1) <= Math.max(1, heroRef.current.tier)
+        );
+        const pickedTpl =
+          pool[Math.floor(Math.random() * pool.length)] ?? EQUIPMENT_LOOT_POOL[0];
+        if (pickedTpl) {
+          const rareRarities: LootRarity[] = ['Advanced', 'Legendary', 'Ornate'];
+          const rolledR =
+            rareRarities[Math.min(2, Math.floor(Math.random() * (heroRef.current.tier >= 5 ? 3 : 2)))];
+          extraDroppedItems.push({
+            instanceId: `caravan-rare-${pickedTpl.templateId}-${Date.now()}`,
+            templateId: pickedTpl.templateId,
+            rarity: rolledR,
+            rarityRollPct: rollRarityRollPct(rolledR),
+            dropBiome: activeCaravan.biomeId,
+            acquiredAtTurnOrTime: Date.now(),
+          });
+        }
+        setCaravanAmbush(null);
+      }
+    }
+
+    // 2. Shattered Gauntlet Floor Progression
+    const gRun = gauntletActiveRunRef.current;
+    let nextGauntletRunState: GauntletRunState | null = null;
+    let gauntletFloorCompletedNow: number | null = null;
+    if (isGauntletEncounter && gRun && gRun.active) {
+      const wasGamble = combatId.includes('-gamble-');
+      gauntletFloorCompletedNow = gRun.floor;
+      extraVoidFragments += gRun.floor % 10 === 0 ? 2 : 1;
+      if (wasGamble) {
+        extraBossRunes += 1;
+        extraGold += Math.round(140 + gRun.floor * 28);
+      }
+      if (exitAfterVictory) {
+        nextGauntletRunState = null;
+        gauntletActiveRunRef.current = null;
+        setGauntletActiveRun(null);
+        setShowGauntletModal(false);
+      } else {
+        if (wasGamble) {
+          nextGauntletRunState = {
+            ...gRun,
+            awaitingSanctuaryChoice: false,
+            carryover: carryoverSnapshot ?? gRun.carryover,
+            earnedGold: gRun.earnedGold + goldGained + Math.round(140 + gRun.floor * 28),
+            earnedXp: gRun.earnedXp + xpGained,
+            runesEarned: gRun.runesEarned + 1,
+          };
+        } else {
+          const nextFloor = gRun.floor + 1;
+          const hitsSanctuary = gRun.floor % 5 === 0;
+          nextGauntletRunState = {
+            ...gRun,
+            floor: nextFloor,
+            awaitingSanctuaryChoice: hitsSanctuary,
+            carryover: carryoverSnapshot ?? gRun.carryover,
+            earnedGold: gRun.earnedGold + goldGained,
+            earnedXp: gRun.earnedXp + xpGained,
+          };
+        }
+        gauntletActiveRunRef.current = nextGauntletRunState;
+        setGauntletActiveRun(nextGauntletRunState);
+        setShowGauntletModal(Boolean(nextGauntletRunState.awaitingSanctuaryChoice));
+      }
+    }
+
+    // 3. European Colosseum 4-Round Tournament
+    const cSess = colosseumSessionRef.current;
+    if (isColosseumEncounter && cSess && cSess.active) {
+      const arena =
+        EUROPEAN_COLOSSEUMS.find((a) => a.id === cSess.arenaId) ?? EUROPEAN_COLOSSEUMS[0];
+      if (cSess.round < 4) {
+        const nextRound = (cSess.round + 1) as 1 | 2 | 3 | 4;
+        colosseumNextRound = nextRound;
+        const nextSess: ColosseumSessionState = { ...cSess, round: nextRound };
+        setColosseumSession(nextSess);
+        colosseumSessionRef.current = nextSess;
+        setActiveColosseumArenaId(arena.id);
+      } else {
+        colosseumWonNow = true;
+        colosseumTitleUnlocked = arena.championTitle;
+        const payout = Math.round(cSess.wagerAmount * arena.payoutMultiplier);
+        if (cSess.wagerKind === 'gold') {
+          extraGold += payout;
+        } else {
+          extraReapedSouls += payout;
+        }
+        const relicTpl = getLootTemplate(arena.rewardItemId);
+        if (relicTpl) {
+          extraDroppedItems.push({
+            instanceId: `colosseum-relic-${relicTpl.templateId}-${Date.now()}`,
+            templateId: relicTpl.templateId,
+            rarity: 'Ornate',
+            rarityRollPct: rollRarityRollPct('Ornate'),
+            dropBiome: arena.biome,
+            acquiredAtTurnOrTime: Date.now(),
+          });
+        }
+        setColosseumSession(null);
+        colosseumSessionRef.current = null;
+      }
+    }
+
+    // 4. Hades Final Boss Victory (equipment & themed Mythic/Ultra-Mythic resolved in unified handler)
+    if (isHadesBoss) {
+      hadesFirstVictory = !forgeEndgameRef.current.hadesDefeated;
+      extraVoidFragments += 8;
+      extraReapedSouls += 50;
+      newlyUnlockedSkins.push('hades_pale_reaper');
+      if (!activeStygianRiftRef.current) {
+        const pt = pickEuropeanMerchantCandidateTiles(worldWalkablePools, heroRef.current.tier);
+        const rift = createStygianRiftEvent(pt?.biomeId ?? 'europe', pt?.x ?? 248, pt?.y ?? 68);
+        setActiveStygianRift(rift);
+      }
+    }
+
+    // 5. Post-Hades Stygian Soul-Rifts
+    const curRift = activeStygianRiftRef.current;
+    if (isStygianRiftEncounter && curRift) {
+      if (curRift.stage === 'adds') {
+        riftAdvancedToBoss = true;
+        setActiveStygianRift((prev) => (prev ? { ...prev, stage: 'boss' } : null));
+        setShowStygianRiftModal(true);
+      } else {
+        riftClosedNow = true;
+        extraReapedSouls += 35;
+        extraVoidFragments += 5;
+        newlyUnlockedSkins.push('rift_stygian_harbinger');
+        const aegisTpl = getLootTemplate('rift_forged_stygian_aegis');
+        if (aegisTpl) {
+          extraDroppedItems.push({
+            instanceId: `rift-aegis-${Date.now()}`,
+            templateId: aegisTpl.templateId,
+            rarity: 'Ornate',
+            rarityRollPct: rollRarityRollPct('Ornate'),
+            dropBiome: curRift.biomeId,
+            acquiredAtTurnOrTime: Date.now(),
+          });
+        }
+        if (Math.random() < 0.2) {
+          const scytheTpl = getLootTemplate('rift_forged_twin_scythe');
+          if (scytheTpl) {
+            extraDroppedItems.push({
+              instanceId: `rift-scythe-${Date.now()}`,
+              templateId: scytheTpl.templateId,
+              rarity: 'Ornate',
+              rarityRollPct: rollRarityRollPct('Ornate'),
+              dropBiome: curRift.biomeId,
+              acquiredAtTurnOrTime: Date.now(),
+            });
+          }
+        }
+        setActiveStygianRift(null);
+      }
+    }
+
+    // Active Store Timed Boosts + Zodiac Astral Loom Socketed Horoscopes (EXP Gain & Loot Luck)
+    const activeStoreBoosts = getActiveStoreBoostSnapshot(heroRef.current.premiumStore);
+    const loomXpMult = 1 + loomBonuses.utility.xpGainPct / 100;
+    const effectiveXpGained = Math.max(
+      0,
+      Math.round(xpGained * activeStoreBoosts.xpMultiplier * loomXpMult)
+    );
+
+    const totalDropLuckPct =
+      activeStoreBoosts.dropChanceBonusPct + loomBonuses.utility.lootLuckPct;
+    let bonusStoreBoostDropAdded = false;
+    if (totalDropLuckPct > 0 && Math.random() < Math.min(0.85, totalDropLuckPct / 100)) {
+      const ownedTemplateIds = new Set<string>(
+        (heroRef.current.lootInventory ?? []).map((it) => it.templateId)
+      );
+      const bonusLootRes = resolveEncounterLoot({
+        enemyId,
+        enemyTier: currentCombat?.tier ?? heroRef.current.tier,
+        isBoss: wasBoss,
+        isRaid: Boolean(currentCombat?.isRaid || raidState),
+        isRealmBoss: isStandardRealmGodVictory,
+        isWorldEvent: wasWorldEvent,
+        isSeasonalEncounter,
+        seasonalEventId: currentCombat?.seasonalEventId,
+        isRimeTouched: Boolean(currentCombat?.isRimeTouched),
+        seasonalRelicDropPool: currentCombat?.seasonalRelicDropPool,
+        isBossRuneSpawn: wasBossRuneSpawn,
+        isDungeonEncounter,
+        dungeonWave,
+        dungeonTheme: currentCombat?.dungeonTheme,
+        raidIntensity: raidIntensityForReward,
+        dropBiome: combatBiomeId,
+        heroArchetype: heroRef.current.archetype,
+        ascensionId: getEffectiveAscensionId(heroRef.current),
+        ownedTemplateIds,
+        excludeMythic: wasBossRuneSpawn,
+      });
+      if (bonusLootRes.items.length > 0) {
+        extraDroppedItems.push(bonusLootRes.items[0]);
+        bonusStoreBoostDropAdded = true;
+      }
+    }
+
+    const combinedRawDrops = [...droppedItems, ...extraDroppedItems].map((it) => {
+      const tpl = resolveLootInstanceTemplate(it);
+      const effR = it.rarity ?? tpl?.rarity ?? 'Basic';
+      return {
+        ...it,
+        rarityRollPct: it.rarityRollPct ?? rollRarityRollPct(effR),
+        dropBiome: it.dropBiome ?? combatBiomeId,
+        affixes:
+          tpl && !tpl.isUltraMythic && (!Array.isArray(it.affixes) || it.affixes.length === 0)
+            ? resolveItemAffixes(it, tpl, heroRef.current.tier)
+            : it.affixes,
+      };
+    });
+
+    const droppedHealth = droppedConsumables.healthPotions;
+    const droppedMana = droppedConsumables.manaPotions;
+    const droppedEnergy = droppedConsumables.energyPotions;
+    const droppedCleansing = droppedConsumables.cleansingPotions ?? 0;
+    const droppedTorches = droppedConsumables.torches ?? 0;
+    const droppedViewPotions = droppedConsumables.viewDistancePotions ?? 0;
+    const droppedBossRunes = (droppedConsumables.bossRunes ?? 0) + extraBossRunes;
+    const droppedRaidRunes = droppedConsumables.raidRunes ?? 0;
+
+    const rawBaseSouls = wasBoss
+      ? Math.min(2400, 120 + (currentCombat?.tier ?? heroRef.current.tier) * 180) * 2
+      : Math.min(450, Math.max(20, Math.round(xpGained * 0.4)));
+    const baseSouls = wasBossRuneSpawn ? Math.max(10, Math.round(rawBaseSouls * 0.5)) : rawBaseSouls;
+    const loomSoulMult = 1 + loomBonuses.utility.soulYieldPct / 100;
+    const soulsGained = Math.round(
+      baseSouls * computeSoulMultiplier(heroRef.current) * activeStoreBoosts.soulMultiplier * loomSoulMult
+    );
+
+    const trophySoulMult = 1 + strongholdBonuses.trophySoulYieldPct / 100;
+    const baseReaped = wasBoss
+      ? 18 + (currentCombat?.tier ?? heroRef.current.tier) * 5
+      : 4 + (currentCombat?.tier ?? heroRef.current.tier) * 2;
+    const reapedSoulsGained =
+      heroRef.current.tier >= 10
+        ? Math.round(baseReaped * trophySoulMult * activeStoreBoosts.soulMultiplier * loomSoulMult) +
+          extraReapedSouls
+        : 0;
+
+    const zqKillPreview = !isDungeonEncounter
+      ? advanceZoneQuestsOnEvent(heroRef.current, {
+          kind: 'kill',
+          biome: combatBiomeId,
+          enemyId,
+        })
+      : { hero: heroRef.current, notices: [] };
+    const zqBossPreview =
+      !isDungeonEncounter && wasBoss
+        ? advanceZoneQuestsOnEvent(zqKillPreview.hero, {
+            kind: 'boss',
+            biome: combatBiomeId,
+            enemyId,
+          })
+        : { hero: zqKillPreview.hero, notices: [] };
+    const zqVictoryNotices = [...zqKillPreview.notices, ...zqBossPreview.notices];
+
+    // Dungeon carryover persistence is finalized below once updatedForgeSnap is ready.
+
+    const loomGoldMult = 1 + loomBonuses.utility.goldFindPct / 100;
+    const totalGoldGain = Math.round((goldGained + extraGold) * loomGoldMult);
+    const salvagePreviewBeforeSet = partitionSalvageThresholdLoot(
+      combinedRawDrops,
+      heroRef.current.salvageBelowRarity
+    );
+
+    const updatedForgeSnap: LocalForgeEndgameSave = (() => {
+      const prevForge = forgeEndgameRef.current;
+      const nextMats = { ...prevForge.salvageMaterials };
+      const nextRolls = { ...prevForge.itemRarityRollPcts };
+      const nextBiomes = { ...prevForge.itemDropBiomes };
+      for (const item of salvagePreviewBeforeSet.keptItems) {
+        const tpl = resolveLootInstanceTemplate(item);
+        const effR = item.rarity ?? tpl?.rarity ?? 'Basic';
+        nextRolls[item.instanceId] = item.rarityRollPct ?? rollRarityRollPct(effR);
+        nextBiomes[item.instanceId] = item.dropBiome ?? combatBiomeId;
+      }
+      for (const salvaged of salvagePreviewBeforeSet.salvagedItems) {
+        const tpl = resolveLootInstanceTemplate(salvaged);
+        if (!tpl) continue;
+        const effR = salvaged.rarity ?? tpl.rarity;
+        const y = computeSalvageYield(tpl, effR, salvaged.dropBiome ?? combatBiomeId);
+        for (const [mId, qty] of Object.entries(y)) {
+          if (mId === 'goldValue') continue;
+          if (typeof qty === 'number' && qty > 0) {
+            nextMats[mId as SalvageMaterialId] =
+              (nextMats[mId as SalvageMaterialId] ?? 0) + qty;
+          }
+        }
+      }
+      if (droppedConsumables.craftingMaterials) {
+        for (const [mId, qty] of Object.entries(droppedConsumables.craftingMaterials)) {
+          if (typeof qty === 'number' && qty > 0) {
+            nextMats[mId as SalvageMaterialId] =
+              (nextMats[mId as SalvageMaterialId] ?? 0) + qty;
+          }
+        }
+      }
+      if (extraVoidFragments > 0) {
+        nextMats.void_star_fragments = (nextMats.void_star_fragments ?? 0) + extraVoidFragments;
+      }
+      const nextTitles =
+        colosseumTitleUnlocked && !prevForge.colosseumTitles.includes(colosseumTitleUnlocked)
+          ? [...prevForge.colosseumTitles, colosseumTitleUnlocked]
+          : prevForge.colosseumTitles;
+      const nextSkins = Array.from(
+        new Set([...prevForge.unlockedEndgameSkins, ...newlyUnlockedSkins])
+      ) as HeroSpriteSkinId[];
+      return {
+        ...prevForge,
+        salvageMaterials: nextMats,
+        itemRarityRollPcts: nextRolls,
+        itemDropBiomes: nextBiomes,
+        reapedSouls: prevForge.reapedSouls + reapedSoulsGained,
+        stygianShards: (prevForge.stygianShards ?? 0) + extraStygianShards,
+        hadesDefeated: prevForge.hadesDefeated || isHadesBoss,
+        hadesClearCount: (prevForge.hadesClearCount ?? 0) + (isHadesBoss ? 1 : 0),
+        colosseumTitles: nextTitles,
+        colosseumWins: prevForge.colosseumWins + (colosseumWonNow ? 1 : 0),
+        stygianRiftsClosed: prevForge.stygianRiftsClosed + (riftClosedNow ? 1 : 0),
+        unlockedEndgameSkins: nextSkins,
+        updatedAt: Date.now(),
+      };
+    })();
+    forgeEndgameRef.current = updatedForgeSnap;
+    setForgeEndgame(updatedForgeSnap);
+    if (reapedSoulsGained > 0) {
+      soundFx.playSoulHarvest();
+    }
+
+    // Dungeon carryover persistence between waves (includes Leyline +15% HP / +25% Resource recovery)
+    let resolvedDungeonCarryover: CombatCarryoverSnapshot | null | undefined = undefined;
+    if (isDungeonEncounter && dungeonRunSnap) {
+      if (dungeonWave >= DUNGEON_TOTAL_WAVES || exitAfterVictory) {
+        resolvedDungeonCarryover = null;
+        dungeonCarryoverRef.current = null;
+        setDungeonCarryover(null);
+      } else if (carryoverSnapshot) {
+        const curH = heroRef.current;
+        const projXp = applyXpGain(curH.level, curH.xp, effectiveXpGained);
+        const projTier = Math.max(
+          curH.tier,
+          computeActiveHeroTier(
+            projXp.newLevel,
+            curH.archetype,
+            curH.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+          )
+        );
+        const projTotals = computeHeroTotalStats(
+          { ...curH, level: projXp.newLevel, tier: projTier },
+          updatedForgeSnap
+        );
+        const projLeveledUp = projXp.levelsGained > 0;
+        const isReaverProj = getEffectiveAscensionId(curH) === 'blood_mage_reaver';
+        const leylineHp = Math.round(projTotals.maxHp * 0.15);
+        const leylineRes = Math.round(projTotals.maxResource * 0.25);
+        const recoveredHp =
+          isReaverProj || projLeveledUp
+            ? projTotals.maxHp
+            : Math.min(
+                projTotals.maxHp,
+                Math.max(carryoverSnapshot.hp, Math.round(projTotals.maxHp * 0.25)) + leylineHp
+              );
+        const recoveredRes = projLeveledUp
+          ? projTotals.maxResource
+          : Math.max(0, Math.min(projTotals.maxResource, carryoverSnapshot.resource + leylineRes));
+        resolvedDungeonCarryover = {
+          ...carryoverSnapshot,
+          hp: recoveredHp,
+          resource: recoveredRes,
+        };
+        dungeonCarryoverRef.current = resolvedDungeonCarryover;
+        setDungeonCarryover(resolvedDungeonCarryover);
+      }
+    }
+
+    setHero((prev) => {
+      const xpResult = applyXpGain(prev.level, prev.xp, effectiveXpGained);
+      const nextLevel = xpResult.newLevel;
+      const computedTier = computeActiveHeroTier(
+        nextLevel,
+        prev.archetype,
+        prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+      );
+      const nextTier = Math.max(prev.tier, computedTier);
+
+      const nextRaidConsumables: Partial<Record<RaidConsumableTier, number>> = {
+        ...(prev.raidConsumables ?? {}),
+      };
+
+      const nextActiveRaids = { ...(prev.activeRaids ?? {}) };
+      if (raidState) {
+        const prevRecord = nextActiveRaids[raidState.bossId];
+        nextActiveRaids[raidState.bossId] = {
+          ...raidState,
+          currentHp: 0,
+          currentShieldGateHp: 0,
+          activeMinionHp: 0,
+          activeMinionName: null,
+          activeMinionSprite: null,
+          defeatedCount: (prevRecord?.defeatedCount ?? 0) + 1,
+          lastUpdatedAt: Date.now(),
+        };
+      }
+
+      const salvageRes = partitionSalvageThresholdLoot(
+        combinedRawDrops,
+        prev.salvageBelowRarity
+      );
+      const invCap = Math.min(500, strongholdBonuses.inventoryCapacity);
+      const nextInventory = [...salvageRes.keptItems, ...(prev.lootInventory ?? [])].slice(0, invCap);
+      const nextDungeonClears =
+        isDungeonEncounter && dungeonRunSnap && dungeonWave >= DUNGEON_TOTAL_WAVES
+          ? {
+              ...(prev.dungeonClears ?? {}),
+              [dungeonRunSnap.dungeonId]: (prev.dungeonClears?.[dungeonRunSnap.dungeonId] ?? 0) + 1,
+            }
+          : prev.dungeonClears;
+
+      const tamedPetDef = tamedPetId ? getPetById(tamedPetId) : undefined;
+      const existingOwnedPets = prev.ownedPetIds ?? [];
+      const nextOwnedPets =
+        tamedPetDef && !existingOwnedPets.includes(tamedPetDef.id)
+          ? [...existingOwnedPets, tamedPetDef.id]
+          : existingOwnedPets;
+      const nextEquippedPetId = !canHeroUsePets(prev.archetype)
+        ? null
+        : tamedPetDef && !prev.equippedPetId
+          ? tamedPetDef.id
+          : prev.equippedPetId ?? null;
+      const enemyDisplayName =
+        currentCombat?.name ?? ENEMY_BESTIARY[enemyId]?.name ?? CUSTOM_ENDGAME_BESTIARY[enemyId]?.name ?? enemyId;
+      const combatBiomeName =
+        BIOMES[currentCombat?.biome ?? currentBiome.id]?.name ?? 'Pangaea';
+      const nextPetTameLogs: PetTameLogEntry[] = tamedPetDef
+        ? [
+            {
+              id: `tame-${Date.now()}-${tamedPetDef.id}`,
+              timestamp: Date.now(),
+              petId: tamedPetDef.id,
+              petName: tamedPetDef.name,
+              petRarity: tamedPetDef.rarity,
+              petType: tamedPetDef.petType,
+              petTier: tamedPetDef.tier,
+              enemyId,
+              enemyName: enemyDisplayName,
+              enemyTier: currentCombat?.tier ?? nextTier,
+              biomeName: combatBiomeName,
+            },
+            ...(prev.petTameLogs ?? []),
+          ].slice(0, 120)
+        : prev.petTameLogs ?? [];
+
+      const mergedMerchantSkins =
+        newlyUnlockedSkins.length > 0
+          ? (Array.from(
+              new Set([...(prev.unlockedMerchantSkins ?? []), ...newlyUnlockedSkins])
+            ) as HeroSpriteSkinId[])
+          : prev.unlockedMerchantSkins;
+
+      const baseDraftRaw: HeroBuildState = {
+        ...prev,
+        ownedPetIds: nextOwnedPets,
+        equippedPetId: nextEquippedPetId,
+        petTameLogs: nextPetTameLogs,
+        level: nextLevel,
+        ...(() => {
+          const autoSkin = getAutoTransformationSkinForLevel(
+            prev.archetype,
+            prev.level ?? 1,
+            nextLevel
+          );
+          if (!autoSkin) return {};
+          SpriteManager.invalidateHeroSpriteCache();
+          return { equippedSpriteSkin: autoSkin };
+        })(),
+        tier: nextTier,
+        xp: xpResult.newXp,
+        gold: prev.gold + totalGoldGain + salvageRes.salvagedGold,
+        souls: (prev.souls ?? 150) + soulsGained,
+        eventCurrency: (prev.eventCurrency ?? 0) + worldEventMarksGained,
+        seasonalEventProgress:
+          activeSeasonalEventIdsRef.current.length > 0
+            ? advanceSeasonalProgressForActiveEvents(prev, activeSeasonalEventIdsRef.current, {
+                kind: 'combat_victory',
+                wasBossOrRaid: Boolean(wasBoss || currentCombat?.isRaid || raidState || isSeasonalEncounter),
+                enemyId,
+                isRimeTouched: Boolean(
+                  currentCombat?.isRimeTouched || MIDWINTER_RIME_ENEMY_IDS.has(enemyId)
+                ),
+                seasonalEventBonusId: currentCombat?.seasonalEventId as SeasonalEventId | undefined,
+                seasonalBonusCurrency:
+                  typeof currentCombat?.seasonalCurrencyReward === 'number'
+                    ? Math.round(
+                        currentCombat.seasonalCurrencyReward *
+                          (1 + loomBonuses.utility.eventCurrencyPct / 100)
+                      )
+                    : undefined,
+              }).nextSeasonalEventProgress
+            : prev.seasonalEventProgress,
+        potions: prev.potions + droppedHealth,
+        manaPotions: (prev.manaPotions ?? 2) + droppedMana + droppedEnergy,
+        energyPotions: 0,
+        cleansingPotions: (prev.cleansingPotions ?? 0) + droppedCleansing,
+        torches: (prev.torches ?? 0) + droppedTorches,
+        viewDistancePotions: (prev.viewDistancePotions ?? 0) + droppedViewPotions,
+        bossRunes: (prev.bossRunes ?? 0) + droppedBossRunes,
+        raidRunes: (prev.raidRunes ?? 0) + droppedRaidRunes,
+        raidConsumables: nextRaidConsumables,
+        activeRaids: nextActiveRaids,
+        dungeonClears: nextDungeonClears,
+        unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+        unlockedMerchantSkins: mergedMerchantSkins,
+        ownedSupportRunes:
+          droppedSupportRuneId && !(prev.ownedSupportRunes ?? []).includes(droppedSupportRuneId)
+            ? [...(prev.ownedSupportRunes ?? []), droppedSupportRuneId]
+            : prev.ownedSupportRunes ?? [],
+        zodiacAstralLoom: (() => {
+          const curLoom = migrateAndSanitizeAstralLoomState(prev);
+          if (!droppedHoroscope) return curLoom;
+          if (curLoom.ownedHoroscopeIds.includes(droppedHoroscope.id)) return curLoom;
+          return sanitizeAstralLoomState(
+            {
+              ...curLoom,
+              ownedHoroscopeIds: [...curLoom.ownedHoroscopeIds, droppedHoroscope.id],
+            },
+            prev.archetype
+          );
+        })(),
+        gauntletHighestFloor:
+          gauntletFloorCompletedNow !== null
+            ? Math.max(prev.gauntletHighestFloor ?? 0, gauntletFloorCompletedNow)
+            : prev.gauntletHighestFloor,
+        gauntletActiveRun:
+          isGauntletEncounter && exitAfterVictory
+            ? null
+            : nextGauntletRunState ?? prev.gauntletActiveRun ?? null,
+        dungeonCarryover:
+          isDungeonEncounter && dungeonRunSnap
+            ? dungeonWave >= DUNGEON_TOTAL_WAVES || exitAfterVictory
+              ? null
+              : resolvedDungeonCarryover ?? carryoverSnapshot ?? prev.dungeonCarryover ?? null
+            : prev.dungeonCarryover ?? null,
+        bounties: (prev.bounties ?? createInitialBounties()).map((b) => {
+          if (!b.completed && b.biome === currentCombat?.biome) {
+            return { ...b, currentCount: b.currentCount + 1 };
+          }
+          return b;
+        }),
+        lootInventory: nextInventory,
+        defeatedBossIds:
+          wasBoss && !isDungeonEncounter && !isGauntletEncounter && !isColosseumEncounter && !prev.defeatedBossIds.includes(enemyId)
+            ? [...prev.defeatedBossIds, enemyId]
+            : prev.defeatedBossIds,
+        defeatedStandardRealms: bestedStandardRealmId
+          ? Array.from(new Set([...(prev.defeatedStandardRealms ?? []), bestedStandardRealmId]))
+          : prev.defeatedStandardRealms,
+        icelandRealmRoomUnlocked: bestedStandardRealmId
+          ? Boolean(
+              prev.icelandRealmRoomUnlocked ||
+                hasDefeatedAllStandardRealms(
+                  Array.from(new Set([...(prev.defeatedStandardRealms ?? []), bestedStandardRealmId]))
+                )
+            )
+          : prev.icelandRealmRoomUnlocked,
+        enemyKillCounts: {
+          ...(prev.enemyKillCounts ?? {}),
+          [enemyId]: (prev.enemyKillCounts?.[enemyId] ?? 0) + 1,
+        },
+        vanHelsingQuest:
+          prev.vanHelsingQuest?.accepted &&
+          !prev.vanHelsingQuest.completed &&
+          isVampireEnemyId(enemyId) &&
+          nextTier >= 7
+            ? {
+                ...prev.vanHelsingQuest,
+                vampiresSlain: Math.min(
+                  VAN_HELSING_QUEST_REQUIREMENT,
+                  (prev.vanHelsingQuest.vampiresSlain ?? 0) + 1
+                ),
+              }
+            : prev.vanHelsingQuest,
+        grind: {
+          ...(prev.grind ?? {}),
+          enemiesSlain: (prev.grind?.enemiesSlain ?? 0) + 1,
+          damageDealtTotal: (prev.grind?.damageDealtTotal ?? 0) + damageDealt,
+          synergiesDetonated: (prev.grind?.synergiesDetonated ?? 0) + synergiesTriggered,
+          goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + totalGoldGain + salvageRes.salvagedGold,
+          apepSlainCount: (prev.grind?.apepSlainCount ?? 0) + (enemyId === 'apep_boss' ? 1 : 0),
+          talosSlainCount: (prev.grind?.talosSlainCount ?? 0) + (enemyId === 'talos_boss' ? 1 : 0),
+        },
+      };
+      const withZoneKills = !isDungeonEncounter
+        ? advanceZoneQuestsOnEvent(baseDraftRaw, {
+            kind: 'kill',
+            biome: combatBiomeId,
+            enemyId,
+          }).hero
+        : baseDraftRaw;
+      const baseDraft =
+        !isDungeonEncounter && wasBoss
+          ? advanceZoneQuestsOnEvent(withZoneKills, {
+              kind: 'boss',
+              biome: combatBiomeId,
+              enemyId,
+            }).hero
+          : withZoneKills;
+      const autoEquipRes =
+        prev.autoEquip && salvageRes.keptItems.length > 0
+          ? applyAutoEquipForHero(
+              baseDraft,
+              salvageRes.keptItems,
+              nextInventory
+            )
+          : null;
+      const draft: HeroBuildState = autoEquipRes
+        ? {
+            ...baseDraft,
+            equippedSlots: autoEquipRes.nextEquippedSlots,
+            classEquipmentLoadouts: autoEquipRes.nextClassEquipmentLoadouts,
+          }
+        : baseDraft;
+      const totals = computeHeroTotalStats(draft, updatedForgeSnap);
+      const maxResource = totals.maxResource;
+      const leveledUp = xpResult.levelsGained > 0;
+      const preserveGauntletHp = isGauntletEncounter && !leveledUp;
+      const baseVictoryHp = preserveGauntletHp
+        ? Math.max(1, remainingHp)
+        : Math.max(remainingHp, Math.round(totals.maxHp * 0.25));
+      const leylineHpBonus =
+        isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
+          ? Math.round(totals.maxHp * 0.15)
+          : 0;
+      const leylineResBonus =
+        isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
+          ? Math.round(maxResource * 0.25)
+          : 0;
+      const isReaverMage = getEffectiveAscensionId(draft) === 'blood_mage_reaver';
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp:
+          isReaverMage || leveledUp
+            ? totals.maxHp
+            : Math.min(totals.maxHp, baseVictoryHp + leylineHpBonus),
+        resource: leveledUp
+          ? maxResource
+          : Math.max(0, Math.min(maxResource, remainingResource + leylineResBonus)),
+        overworldAfflictions: leveledUp ? [] : draft.overworldAfflictions,
+      };
+    });
+
+    const dropNames = salvagePreviewBeforeSet.keptItems
+      .map((d) => {
+        const t = resolveLootInstanceTemplate(d);
+        return t ? `[${d.rarity ?? t.rarity}] ${t.name}` : null;
+      })
+      .filter(Boolean)
+      .join(', ');
+
+    const projectedXpResult = applyXpGain(hero.level, hero.xp, effectiveXpGained);
+    const projectedTier = getTierForLevel(projectedXpResult.newLevel);
+    const levelNote =
+      projectedXpResult.levelsGained > 0
+        ? ` · Level ${projectedXpResult.newLevel}! Stats Recovered to Full`
+        : '';
+    const tierNote = `${levelNote}${projectedTier > hero.tier ? ` · Reached Tier ${projectedTier}!` : ''}`;
+    const autoEquipPreview =
+      heroRef.current.autoEquip && salvagePreviewBeforeSet.keptItems.length > 0
+        ? applyAutoEquipForHero(
+            { ...heroRef.current, level: projectedXpResult.newLevel, tier: Math.max(heroRef.current.tier, projectedTier) },
+            salvagePreviewBeforeSet.keptItems,
+            [...salvagePreviewBeforeSet.keptItems, ...(heroRef.current.lootInventory ?? [])]
+          )
+        : null;
+    const salvageNote =
+      salvagePreviewBeforeSet.salvagedItems.length > 0
+        ? ` · Auto-Salvaged ${salvagePreviewBeforeSet.salvagedItems.length} item(s) (+${salvagePreviewBeforeSet.salvagedGold}g)`
+        : '';
+    const eventMarksNote =
+      worldEventMarksGained > 0
+        ? ` · +${worldEventMarksGained} ${WORLD_EVENT_CURRENCY_NAME}`
+        : '';
+    const autoEquipNote =
+      autoEquipPreview && autoEquipPreview.equippedChanges.length > 0
+        ? ` · Auto-Equipped: ${autoEquipPreview.equippedChanges
+            .map((c) => `${c.itemName} (${c.slot})`)
+            .join(', ')}`
+        : '';
+
+    const consumableDropSummary = [
+      droppedHealth > 0 ? `+${droppedHealth} Health Potion` : '',
+      droppedMana > 0 ? `+${droppedMana} Mana Potion` : '',
+      droppedEnergy > 0 ? `+${droppedEnergy} Energy Potion` : '',
+      droppedCleansing > 0 ? `+${droppedCleansing} Cleansing Potion` : '',
+      droppedTorches > 0 ? `+${droppedTorches} Torch` : '',
+      droppedViewPotions > 0 ? `+${droppedViewPotions} View Potion` : '',
+      droppedBossRunes > 0 ? `+${droppedBossRunes} Boss Rune` : '',
+      droppedRaidRunes > 0 ? `+${droppedRaidRunes} Raid Rune` : '',
+    ].filter(Boolean).join(', ');
+
+    const questBefore = heroRef.current.vanHelsingQuest;
+    const isTrackedVampireKill = Boolean(
+      questBefore?.accepted &&
+        !questBefore.completed &&
+        isVampireEnemyId(enemyId) &&
+        (projectedTier >= 7 || heroRef.current.tier >= 7)
+    );
+    const updatedVampireCount = isTrackedVampireKill
+      ? Math.min(VAN_HELSING_QUEST_REQUIREMENT, (questBefore?.vampiresSlain ?? 0) + 1)
+      : questBefore?.vampiresSlain ?? 0;
+    const vampireNote = isTrackedVampireKill
+      ? updatedVampireCount >= VAN_HELSING_QUEST_REQUIREMENT
+        ? ' · Crimson Covenant Complete (10/10)! Return to Van Helsing in Carpathia!'
+        : ` · Crimson Covenant (${updatedVampireCount}/${VAN_HELSING_QUEST_REQUIREMENT} Vampires)`
+      : '';
+
+    const tamedPetDef = tamedPetId ? getPetById(tamedPetId) : undefined;
+    const tamedEnemyName =
+      currentCombat?.name ?? ENEMY_BESTIARY[enemyId]?.name ?? enemyId;
+    const tamedPetNote = tamedPetDef
+      ? ` · Tamed Wild Pet: [${tamedPetDef.rarity}] ${tamedPetDef.name} from ${tamedEnemyName}!`
+      : '';
+
+    if (isDungeonEncounter && dungeonRunSnap) {
+      const nextWave = Math.min(DUNGEON_TOTAL_WAVES, dungeonWave + 1);
+      const updatedRun: ActiveDungeonRunState = {
+        ...dungeonRunSnap,
+        wavesCleared: dungeonWave,
+        currentWave: dungeonWave < DUNGEON_TOTAL_WAVES ? nextWave : dungeonWave,
+        totalXpEarned: dungeonRunSnap.totalXpEarned + effectiveXpGained,
+        totalGoldEarned:
+          dungeonRunSnap.totalGoldEarned + totalGoldGain + salvagePreviewBeforeSet.salvagedGold,
+        totalSoulsEarned: dungeonRunSnap.totalSoulsEarned + soulsGained,
+        totalDamageDealt: dungeonRunSnap.totalDamageDealt + damageDealt,
+        totalSynergies: dungeonRunSnap.totalSynergies + synergiesTriggered,
+        earnedLoot: [...dungeonRunSnap.earnedLoot, ...salvagePreviewBeforeSet.keptItems],
+      };
+      setActiveBattleSnapshot(null);
+      if (currentCombat) {
+        setInBattleEntityIds((prev) => prev.filter((id) => id !== currentCombat.id));
+      }
+      setCoopSession(null);
+
+      if (dungeonWave >= DUNGEON_TOTAL_WAVES) {
+        activeDungeonRunRef.current = updatedRun;
+        setActiveDungeonRun(updatedRun);
+        setActiveCombatEntity(null);
+        setDungeonIntermissionMode('complete');
+        setWorldMessage(
+          `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+        );
+        return;
+      }
+
+      if (exitAfterVictory) {
+        activeDungeonRunRef.current = null;
+        setActiveDungeonRun(null);
+        setDungeonIntermissionMode(null);
+        setActiveCombatEntity(null);
+        setWorldMessage(
+          `Exited ${dungeonRunSnap.dungeonName} after Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} with all earned spoils banked.`
+        );
+        return;
+      }
+
+      activeDungeonRunRef.current = updatedRun;
+      setActiveDungeonRun(updatedRun);
+      setDungeonIntermissionMode(null);
+      setWorldMessage(
+        `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! Leyline Restored +15% HP & +25% Resource · Advancing to Wave ${nextWave}/${DUNGEON_TOTAL_WAVES}.`
+      );
+      const dungeonDef = STONEHENGE_DUNGEONS[dungeonRunSnap.dungeonId];
+      if (dungeonDef) {
+        const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+        const nextEntity = buildDungeonWaveEntity(
+          dungeonDef,
+          nextWave,
+          dungeonRunSnap.startHeroTier,
+          dungeonRunSnap.startHeroLevel,
+          dungeonRunSnap.tileX,
+          dungeonRunSnap.tileY,
+          dungeonRunSnap.terrainTile,
+          isAscended
+        );
+        soundFx.playEncounter();
+        initiateCombat(nextEntity, { closeModals: true });
+      } else {
+        setActiveCombatEntity(null);
+      }
+      return;
+    }
+
+    const customBannerPrefix = isHadesBoss
+      ? hadesFirstVictory
+        ? 'Hades Vanquished — Tartarus Broken & Stygian Rifts Awakened!'
+        : 'Hades Vanquished!'
+      : riftClosedNow
+      ? 'Stygian Soul-Rift Collapsed!'
+      : riftAdvancedToBoss
+      ? 'Rift Vanguard Purged — Rift Guardian Awaits!'
+      : colosseumWonNow
+      ? `Colosseum Champion: "${colosseumTitleUnlocked}"!`
+      : colosseumNextRound
+      ? `Colosseum Round ${colosseumNextRound - 1}/4 Cleared!`
+      : caravanClearedNow
+      ? 'Caravan Saved (2/2 Waves) — 2× Gold & Rare+ Spoils!'
+      : caravanWaveAdvancedNow
+      ? 'Caravan Wave 1 Cleared — Defend Wave 2!'
+      : gauntletFloorCompletedNow !== null
+      ? `Gauntlet Floor ${gauntletFloorCompletedNow} Cleared!`
+      : raidState
+      ? 'Raid Vanquished!'
+      : wasWorldEvent
+      ? 'World Event Vanquished!'
+      : wasBossRuneSpawn
+      ? 'Rune Boss Vanquished (50% Yield)!'
+      : 'Victory!';
+
+    const reapedNote = reapedSoulsGained > 0 ? `, +${reapedSoulsGained} Reaped Souls` : '';
+    const shardNote = extraStygianShards > 0 ? `, +${extraStygianShards} Stygian Shards` : '';
+    const supportRuneNote = droppedSupportRuneId
+      ? ` · Support Rune: [${SUPPORT_RUNE_BY_ID[droppedSupportRuneId].name}]`
+      : '';
+    const glyphNote = droppedHoroscope
+      ? ` · Horoscope Discovered: [${droppedHoroscope.name}]`
+      : '';
+    const storeBoostNoteParts: string[] = [];
+    if (activeStoreBoosts.xpMultiplier > 1 || loomBonuses.utility.xpGainPct > 0) {
+      const totalXpBonusPct = Math.round(
+        (activeStoreBoosts.xpMultiplier * loomXpMult - 1) * 100
+      );
+      if (totalXpBonusPct > 0) storeBoostNoteParts.push(`+${totalXpBonusPct}% XP`);
+    }
+    if (bonusStoreBoostDropAdded) storeBoostNoteParts.push('+1 Luck Drop');
+    if (activeStoreBoosts.soulMultiplier > 1 || loomBonuses.utility.soulYieldPct > 0) {
+      const totalSoulBonusPct = Math.round(
+        (activeStoreBoosts.soulMultiplier * loomSoulMult - 1) * 100
+      );
+      if (totalSoulBonusPct > 0) storeBoostNoteParts.push(`+${totalSoulBonusPct}% Souls`);
+    }
+    const storeBoostNote =
+      storeBoostNoteParts.length > 0 ? ` · Boosts: ${storeBoostNoteParts.join(', ')}` : '';
+    setWorldMessage(
+      `${customBannerPrefix} +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${reapedNote}${shardNote}${eventMarksNote}${storeBoostNote}${tierNote}${vampireNote}${tamedPetNote}${supportRuneNote}${glyphNote}${consumableDropSummary ? ` · Consumables: ${consumableDropSummary}` : ''}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+    );
+    const greekSkinUnlockNotes: Record<string, string> = {
+      greek_boss_t3_palladium: 'Unlocked Wardrobe Skin: Athenian Strategos (Visit Appearance tab)!',
+      greek_boss_t4_python: 'Unlocked Wardrobe Skin: Delphic Pythia (Visit Appearance tab)!',
+      greek_boss_t5_leonidas: 'Unlocked Wardrobe Skin: Spartan Agema (Visit Appearance tab)!',
+      greek_boss_t6_nemean_lion: 'Unlocked Wardrobe Skin: Nemean Champion (Visit Appearance tab)!',
+    };
+    if (!isDungeonEncounter && wasBoss && greekSkinUnlockNotes[enemyId] && !heroRef.current.defeatedBossIds.includes(enemyId)) {
+      appendLiveFeed({
+        category: 'loot',
+        title: 'Hellenic Regalia Unlocked!',
+        detail: greekSkinUnlockNotes[enemyId],
+        biomeLabel: BIOMES.ancient_greece.name,
+      });
+      setWorldMessage(greekSkinUnlockNotes[enemyId]);
+    }
+    for (const notice of zqVictoryNotices) {
+      appendLiveFeed({
+        category: notice.category,
+        title: notice.title,
+        detail: notice.detail,
+        biomeLabel: BIOMES[combatBiomeId]?.name,
+      });
+      setWorldMessage(`${notice.title} — ${notice.detail}`);
+    }
+    if (currentCombat) {
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== currentCombat.id));
+      if (mpIsConnectedRef.current) {
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: currentCombat.id,
+          locked: false,
+          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        });
+        const activeCoop = coopSessionRef.current;
+        if (activeCoop && mpModeRef.current === 'host') {
+          coopClaimedBattleIdsRef.current.add(activeCoop.battleId);
+          mpSendRef.current({
+            type: 'combat_end',
+            payload: {
+              battleId: activeCoop.battleId,
+              outcome: 'victory',
+              entityId: currentCombat.id,
+              enemyId,
+              enemyName: currentCombat.name,
+              wasBoss,
+              xpShare: Math.round(xpGained * 0.5),
+              goldShare: Math.round(totalGoldGain * 0.5),
+              soulsShare: Math.round(soulsGained * 0.5),
+              biomeId: combatBiomeId,
+              enemyTier: currentCombat.tier,
+            },
+          });
+        }
+      }
+    }
+    setCoopSession(null);
+    setActiveBattleSnapshot(null);
+    if (
+      isGauntletEncounter &&
+      nextGauntletRunState &&
+      !nextGauntletRunState.awaitingSanctuaryChoice &&
+      !exitAfterVictory
+    ) {
+      handleFightGauntletFloor(nextGauntletRunState, false);
+    } else {
+      setActiveCombatEntity(null);
+    }
+  };
+
+  // Automated Save Trigger #2: Persist state at exact moment combat or boss fight begins
+  const initiateCombat = useCallback(
+    (ent: RoamingEntity, opts?: { closeModals?: boolean; customTemplate?: EnemyTemplate }) => {
+      if (!opts?.customTemplate && inBattleEntityIdsRef.current.includes(ent.id)) {
+        soundFx.playLockedLatch();
+        setWorldMessage(`${ent.name} is currently engaged in battle!`);
+        return;
+      }
+      // Share the exact 30-minute Boss lockout timer when challenging Ymir-Vane directly on the overworld
+      if (
+        !opts?.customTemplate &&
+        ent.enemyId === 'ymir_vane_glacial_regent' &&
+        ent.seasonalEventId === 'midwinter'
+      ) {
+        const mwProg = getHeroSeasonalProgress(heroRef.current, 'midwinter');
+        const nowMs = Date.now();
+        const remainingMs = devSessionRef.current
+          ? 0
+          : getSafeCooldownRemainingMs(mwProg.lastBossSummonAt, SEASONAL_BOSS_COOLDOWN_MS, nowMs);
+        if (remainingMs > 0) {
+          soundFx.playLockedLatch();
+          setWorldMessage(
+            `${ent.name} is on a 30-minute lockout (${formatCooldownMmSs(remainingMs)} remaining).`
+          );
+          return;
+        }
+        setHero((prev) => {
+          const cur = getHeroSeasonalProgress(prev, 'midwinter');
+          return {
+            ...prev,
+            seasonalEventProgress: {
+              ...(prev.seasonalEventProgress ?? {}),
+              midwinter: {
+                ...cur,
+                lastBossSummonAt: nowMs,
+              },
+            },
+          };
+        });
+      }
+      setCustomCombatTemplate(opts?.customTemplate);
+      persistGameState('combat_start');
+      if (opts?.closeModals) {
+        setPlayerScreenOpen(false);
+        setShowPortsDirectory(false);
+        setActivePortModal(null);
+        setActiveShopBiome(null);
+      }
+      const verified = auditEntityAtCoordinate(
+        ent,
+        activeMapGrid,
+        heroRef.current.tier,
+        heroPosRef.current,
+        heroRef.current.level,
+        timeOfDayRef.current,
+        { isAscended: Boolean(getEffectiveAscensionId(heroRef.current)) }
+      );
+      const exactTerrain =
+        verified.terrainTile ??
+        activeMapGrid[verified.y]?.[verified.x]?.tile ??
+        activeMapGrid[heroPosRef.current.y]?.[heroPosRef.current.x]?.tile;
+      const combatEntityWithTerrain: RoamingEntity = {
+        ...verified,
+        terrainTile: exactTerrain,
+      };
+      appendLiveFeed({
+        category: 'combat',
+        title: verified.isRaid
+          ? 'Pantheon Raid Engaged'
+          : verified.isBossRuneSpawn
+          ? 'Rune-Summoned Boss Engaged'
+          : verified.isBoss
+          ? 'World Boss Engaged'
+          : 'Encounter Engaged',
+        detail: `Engaged ${verified.name} (Tier ${verified.tier} · Lv.${verified.level}) at (${verified.x},${verified.y}).`,
+        biomeLabel: BIOMES[verified.biome]?.name,
+      });
+
+      const battleId = `coop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setInBattleEntityIds((prev) => (prev.includes(verified.id) ? prev : [...prev, verified.id]));
+      if (mpIsConnectedRef.current && !opts?.customTemplate) {
+        const isHostStarter = mpModeRef.current === 'host';
+        setCoopSession({
+          battleId,
+          mode: isHostStarter ? 'host' : 'solo',
+          localRole: isHostStarter ? 'p1' : 'p2',
+          partnerHero: null,
+          partnerDisconnected: false,
+          incomingSync: null,
+          incomingGuestAction: null,
+        });
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: verified.id,
+          locked: true,
+          byRole: isHostStarter ? 'p1' : 'p2',
+        });
+        const inviteSent = mpSendRef.current({
+          type: 'combat_invite',
+          invite: {
+            battleId,
+            fromName: heroRef.current.name,
+            fromRole: isHostStarter ? 'p1' : 'p2',
+            entity: combatEntityWithTerrain,
+          },
+          starterHero: buildCompactHeroSnapshot(heroRef.current),
+        });
+        if (inviteSent) {
+          setWorldMessage(
+            `Co-op battle invite sent to ${remotePresenceRef.current?.name ?? (isHostStarter ? 'Player 2' : 'Host')}!`
+          );
+        }
+      } else {
+        setCoopSession(null);
+      }
+
+      setActiveCombatEntity(combatEntityWithTerrain);
+    },
+    [activeMapGrid, appendLiveFeed, buildCompactHeroSnapshot, persistGameState, setWorldMessage]
+  );
+
+  const handleSummonTrainingEncounter = useCallback((config: BastionTrainingConfig) => {
+    const curHero = heroRef.current;
+    const tpl = buildTrainingEnemyTemplate(config, curHero, forgeEndgameRef.current);
+    const profile = TRAINING_ENCOUNTER_PROFILES[config.encounterType];
+    trainingPreHeroSnapshotRef.current = {
+      hp: curHero.hp,
+      resource: curHero.resource ?? getHeroMaxResource(curHero),
+    };
+    setLastTrainingConfig(config);
+    setActiveTrainingConfig(config);
+    setShowTrainingDummyModal(false);
+    setPlayerScreenOpen(false);
+    setCoopSession(null);
+    setCustomCombatTemplate(tpl);
+    soundFx.playBossFloorHorn();
+    setActiveCombatEntity({
+      id: `bastion-training-${config.encounterType}-${Date.now()}`,
+      enemyId: tpl.id,
+      name: profile.targetName,
+      sprite:
+        config.encounterType === 'raid'
+          ? 'warrior_t10_deicide'
+          : config.encounterType === 'boss'
+            ? 'standing_stone_warden'
+            : 'warrior_t3_vanguard',
+      tier: tpl.tier,
+      level: tpl.level,
+      isBoss: tpl.isBoss,
+      biome: 'iceland',
+      x: 12,
+      y: 9,
+      defeated: false,
+      terrainTile: 'forum',
+    });
+  }, []);
+
+  const handleTrainingEnd = useCallback(
+    (action: 'return' | 'reconfigure' | 'summon_again') => {
+      const snap = trainingPreHeroSnapshotRef.current;
+      if (snap) {
+        setHero((prev) => ({
+          ...prev,
+          hp: Math.min(prev.maxHp, Math.max(1, snap.hp)),
+          resource: Math.max(0, snap.resource),
+        }));
+      }
+      trainingPreHeroSnapshotRef.current = null;
+      setActiveCombatEntity(null);
+      setCustomCombatTemplate(undefined);
+      setActiveTrainingConfig(null);
+      setActiveBattleSnapshot(null);
+
+      if (action === 'reconfigure') {
+        setShowTrainingDummyModal(true);
+      } else if (action === 'summon_again') {
+        window.setTimeout(() => {
+          handleSummonTrainingEncounter(lastTrainingConfig);
+        }, 0);
+      }
+    },
+    [handleSummonTrainingEncounter, lastTrainingConfig]
+  );
+
+  const handleLaunchTaweretTutorialAction = useCallback(
+    (stepId: TaweretTutorialStepId) => {
+      soundFx.playUiConfirm();
+      setShowTaweretModal(false);
+      if (stepId === 'open_status_page') {
+        openPlayerScreenAt('status');
+        setWorldMessage('Taweret Phase 1: Inspect your central STATUS stats & [?] formulas.');
+        return;
+      }
+      if (stepId === 'inspect_gear_skills') {
+        openPlayerScreenAt('equipment');
+        setWorldMessage('Taweret Phase 1: Inspect your isolated weapons, armor, and class skill bar.');
+        return;
+      }
+      if (
+        stepId === 'combat_basic_strike' ||
+        stepId === 'combat_class_skill_status' ||
+        stepId === 'combat_companion_finisher'
+      ) {
+        setHero((prev) => ({
+          ...prev,
+          taweretTutorial: {
+            ...(prev.taweretTutorial ?? {}),
+            drillBasicAttack: true,
+            drillClassSkillOrStatus:
+              stepId === 'combat_class_skill_status' || stepId === 'combat_companion_finisher'
+                ? true
+                : prev.taweretTutorial?.drillClassSkillOrStatus,
+            drillCompanionOrFinisher:
+              stepId === 'combat_companion_finisher'
+                ? true
+                : prev.taweretTutorial?.drillCompanionOrFinisher,
+            drillCompleted:
+              stepId === 'combat_companion_finisher'
+                ? true
+                : prev.taweretTutorial?.drillCompleted,
+          },
+        }));
+        handleSummonTrainingEncounter({
+          encounterType: 'monster',
+          healthMode: 'standard',
+          armorPreset: 'unarmored',
+          allowCrits: true,
+          weaknessActive: true,
+        });
+        setWorldMessage(
+          'Taweret Phase 2 Combat Drill: Practice strikes, class skills, statuses, and finishers with zero death penalty!'
+        );
+        return;
+      }
+      if (stepId === 'inspect_stronghold_wings') {
+        setHero((prev) => ({
+          ...prev,
+          taweretTutorial: { ...(prev.taweretTutorial ?? {}), inspectedStrongholdWings: true },
+        }));
+        if (heroRef.current.tier >= 10) {
+          setPaleBastionInitialTab('stronghold');
+          setShowPaleBastionModal(true);
+        } else {
+          handleOpenEncyclopaedia({
+            tab: 'guide',
+            articleId: 'pale_bastion_wings',
+            returnTo: { label: 'Return to World', closeToOverlay: true },
+          });
+        }
+        return;
+      }
+      if (stepId === 'open_encyclopaedia_almanac') {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          chapterId: 'hud_controls',
+          returnTo: { label: 'Return to World', closeToOverlay: true },
+        });
+        return;
+      }
+      if (stepId === 'open_realm_portal') {
+        setHero((prev) => ({
+          ...prev,
+          taweretTutorial: { ...(prev.taweretTutorial ?? {}), openedRealmPortal: true },
+        }));
+        handleOpenEncyclopaedia({
+          tab: 'tiers',
+          returnTo: { label: 'Return to World', closeToOverlay: true },
+        });
+        setWorldMessage('Taweret Phase 3: Explore the Tier Roadmap & Realm Portals.');
+      }
+    },
+    [handleOpenEncyclopaedia, handleSummonTrainingEncounter]
+  );
+
+  const handleUpdateRecentCasts = useCallback((skillIds: string[]) => {
+    setHero((prev) => ({
+      ...prev,
+      recentCastSkillIds: skillIds.slice(0, 3),
+    }));
+  }, []);
+
+  const handleUseBattleConsumable = useCallback(
+    (type: 'health' | 'mana' | 'energy' | 'cleansing') => {
+      setHero((prev) => {
+        if (type === 'health') {
+          return { ...prev, potions: Math.max(0, prev.potions - 1) };
+        }
+        if (type === 'cleansing') {
+          return { ...prev, cleansingPotions: Math.max(0, (prev.cleansingPotions ?? 0) - 1) };
+        }
+        return {
+          ...prev,
+          manaPotions: Math.max(0, (prev.manaPotions ?? 2) - 1),
+          manaPotionsDrunk: (prev.manaPotionsDrunk ?? 0) + 1,
+          energyPotions: 0,
+        };
+      });
+    },
+    []
+  );
+
+  const handleRaidProgressUpdate = useCallback((nextRaid: PersistentRaidState) => {
+    if (RAID_BOSSES[nextRaid.bossId]?.isInfiniteHp) return;
+    setHero((prev) => ({
+      ...prev,
+      activeRaids: {
+        ...(prev.activeRaids ?? {}),
+        [nextRaid.bossId]: nextRaid,
+      },
+    }));
+    setEntities((prev) =>
+      prev.map((e) =>
+        e.isRaid && e.enemyId === nextRaid.bossId ? { ...e, raidState: nextRaid } : e
+      )
+    );
+  }, []);
+
+  const launchRaidEntity = useCallback(
+    (bossId: string, raidState: PersistentRaidState) => {
+      const def = RAID_BOSSES[bossId];
+      if (!def) return;
+      const effectiveIntensity: RaidIntensity =
+        raidState.raidIntensity ?? heroRef.current.raidIntensity ?? 'standard';
+      const raidEntity: RoamingEntity = {
+        id: `raid-${bossId}`,
+        enemyId: def.id,
+        sprite: def.sprite,
+        name: def.name,
+        x: heroPosRef.current.x,
+        y: heroPosRef.current.y,
+        biome: def.biome,
+        tier: raidState.tier,
+        level: raidState.level,
+        isBoss: true,
+        isRaid: true,
+        raidTier: raidState.tier,
+        raidIntensity: effectiveIntensity,
+        raidState: {
+          ...raidState,
+          raidIntensity: effectiveIntensity,
+        },
+        defeated: false,
+      };
+      soundFx.playEncounter();
+      initiateCombat(raidEntity, { closeModals: true });
+    },
+    [initiateCombat]
+  );
+
+  const findAdjacentRaidSpawnTile = useCallback(
+    (origin: { x: number; y: number }): { x: number; y: number } => {
+      const occupied = new Set<string>([`${origin.x},${origin.y}`]);
+      for (const e of entitiesRef.current) {
+        if (!e.defeated) occupied.add(`${e.x},${e.y}`);
+      }
+      const rows = activeMapGrid.length;
+      const cols = activeMapGrid[0]?.length ?? MAP_WIDTH;
+      const candidates: { x: number; y: number; dist: number }[] = [];
+      for (let r = 1; r <= 5; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const nx = origin.x + dx;
+            const ny = origin.y + dy;
+            if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+            const cell = activeMapGrid[ny]?.[nx];
+            if (!cell?.walkable) continue;
+            if (occupied.has(`${nx},${ny}`)) continue;
+            if (getPortAt(nx, ny, activePorts)) continue;
+            candidates.push({ x: nx, y: ny, dist: Math.hypot(dx, dy) });
+          }
+        }
+        if (candidates.length > 0) break;
+      }
+      if (candidates.length === 0) return { ...origin };
+      candidates.sort((a, b) => a.dist - b.dist);
+      const topBucket = candidates.slice(0, Math.min(4, candidates.length));
+      return topBucket[Math.floor(Math.random() * topBucket.length)];
+    },
+    [activeMapGrid, activePorts]
+  );
+
+  const handleActivateRaidRune = () => {
+    const current = heroRef.current;
+    const ownedRaidRunes = current.raidRunes ?? 0;
+    if (ownedRaidRunes <= 0) return;
+
+    const isAscended = Boolean(getEffectiveAscensionId(current));
+    const activeMapRaidBossIds = entitiesRef.current
+      .filter((e) => e.isRaid && !e.defeated)
+      .map((e) => e.enemyId);
+    const { bossDef, spawnTier } = rollAutomatedRaidRuneSummon(
+      current.tier,
+      activeMapRaidBossIds,
+      Math.random,
+      { isAscended }
+    );
+    const existingSiege = current.activeRaids?.[bossDef.id];
+    const chosenIntensity: RaidIntensity = current.raidIntensity ?? 'standard';
+    const baseState = createInitialRaidState(bossDef.id, spawnTier, chosenIntensity);
+    const initialState: PersistentRaidState = {
+      ...baseState,
+      defeatedCount: existingSiege?.defeatedCount ?? 0,
+    };
+
+    const spawnTile = findAdjacentRaidSpawnTile(heroPosRef.current);
+    const spawnBiome = activeMapGrid[spawnTile.y]?.[spawnTile.x]?.biome ?? currentBiome.id;
+
+    const spawnedEntity: RoamingEntity = {
+      id: `raid-world-${bossDef.id}-${Date.now()}`,
+      enemyId: bossDef.id,
+      sprite: bossDef.sprite,
+      name: bossDef.name,
+      x: spawnTile.x,
+      y: spawnTile.y,
+      biome: spawnBiome,
+      terrainTile: activeMapGrid[spawnTile.y]?.[spawnTile.x]?.tile,
+      tier: spawnTier,
+      level: initialState.level,
+      isBoss: true,
+      isRaid: true,
+      raidTier: spawnTier,
+      raidIntensity: chosenIntensity,
+      raidState: initialState,
+      defeated: false,
+      aiStance: 'breathe',
+      bobSpeed: Math.round((0.72 + Math.random() * 0.28) * 100) / 100,
+      bobPhase: Math.random() * Math.PI * 2,
+    };
+
+    setHero((prev) => ({
+      ...prev,
+      raidRunes: Math.max(0, (prev.raidRunes ?? 0) - 1),
+      activeRaids: {
+        ...(prev.activeRaids ?? {}),
+        [bossDef.id]: initialState,
+      },
+    }));
+
+    setEntities((prev) => [
+      ...prev.filter((e) => !(e.isRaid && e.enemyId === bossDef.id)),
+      spawnedEntity,
+    ]);
+    setPlayerScreenOpen(false);
+    soundFx.playObelisk();
+    setWorldMessage(
+      spawnTier >= 12
+        ? `Raid Rune Activated [${RAID_INTENSITY_CONFIG[chosenIntensity].shortLabel}]! Ascension Apex summoned Tier 12 (Lv.${initialState.level}) ${bossDef.name} (${bossDef.pantheon}) at (${spawnTile.x}, ${spawnTile.y})!`
+        : `Raid Rune Activated [${RAID_INTENSITY_CONFIG[chosenIntensity].shortLabel}]! Background Tier [T${Math.max(1, current.tier - 1)}–T${Math.min(
+            10,
+            current.tier + 1
+          )}] rolled Tier ${spawnTier} ${bossDef.name} (${bossDef.pantheon}) at (${spawnTile.x}, ${
+            spawnTile.y
+          })!`
+    );
+  };
+
+  const handleActivateBossRune = () => {
+    const current = heroRef.current;
+    const ownedBossRunes = current.bossRunes ?? 0;
+    if (ownedBossRunes <= 0) return;
+
+    const isAscended = Boolean(getEffectiveAscensionId(current));
+    const rolled = rollBossRuneSummonSpec(current.tier, currentBiome.id, Math.random, timeOfDayRef.current, {
+      isBloodMoonWeather: Boolean(activeWeather.nightOnly),
+      isAscended,
+    });
+    const spawnTile = findAdjacentRaidSpawnTile(heroPosRef.current);
+    const spawnBiome = activeMapGrid[spawnTile.y]?.[spawnTile.x]?.biome ?? rolled.biome;
+
+    const spawnedBoss: RoamingEntity = {
+      id: `boss-rune-${rolled.enemyId}-${Date.now()}`,
+      enemyId: rolled.enemyId,
+      sprite: rolled.enemyId as RoamingEntity['sprite'],
+      name: rolled.name,
+      x: spawnTile.x,
+      y: spawnTile.y,
+      biome: spawnBiome,
+      terrainTile: activeMapGrid[spawnTile.y]?.[spawnTile.x]?.tile,
+      tier: rolled.tier,
+      level: rolled.level,
+      isBoss: true,
+      isBossRuneSpawn: true,
+      defeated: false,
+      aiStance: 'breathe',
+      bobSpeed: 0.85,
+      bobPhase: Math.random() * Math.PI * 2,
+      idleDelayMs: 1200,
+    };
+
+    setHero((prev) => ({
+      ...prev,
+      bossRunes: Math.max(0, (prev.bossRunes ?? 0) - 1),
+    }));
+    setEntities((prev) => [...prev, spawnedBoss]);
+    setPlayerScreenOpen(false);
+    soundFx.playObelisk();
+    setWorldMessage(
+      `Boss Rune Activated! Summoned Tier ${rolled.tier} ${rolled.name} (Lv.${rolled.level}) at (${spawnTile.x}, ${spawnTile.y}) — 50% XP/Gold/Material rewards, Mythic drops excluded.`
+    );
+  };
+
+  const handleSummonRaid = (
+    _bossId: string,
+    targetTier: RaidConsumableTier,
+    runeTier: RaidConsumableTier
+  ) => {
+    const currentOwned = hero.raidConsumables?.[runeTier] ?? 0;
+    if (currentOwned <= 0 || hero.tier < runeTier) {
+      return;
+    }
+
+    const isAscended = Boolean(getEffectiveAscensionId(hero));
+    const effectiveSummonTier = isAscended ? 12 : targetTier;
+    const activeMapRaidBossIds = entitiesRef.current
+      .filter((e) => e.isRaid && !e.defeated)
+      .map((e) => e.enemyId);
+    const rolledDef = rollRandomRaidBossForTier(isAscended ? 10 : targetTier, activeMapRaidBossIds);
+    const existingSiege = hero.activeRaids?.[rolledDef.id];
+    const chosenIntensity: RaidIntensity = hero.raidIntensity ?? 'standard';
+    const baseState = createInitialRaidState(rolledDef.id, effectiveSummonTier, chosenIntensity);
+    const initialState: PersistentRaidState = {
+      ...baseState,
+      defeatedCount: existingSiege?.defeatedCount ?? 0,
+    };
+
+    const spawnTile = findAdjacentRaidSpawnTile(heroPosRef.current);
+    const spawnBiome = activeMapGrid[spawnTile.y]?.[spawnTile.x]?.biome ?? currentBiome.id;
+
+    const spawnedEntity: RoamingEntity = {
+      id: `raid-world-${rolledDef.id}-${Date.now()}`,
+      enemyId: rolledDef.id,
+      sprite: rolledDef.sprite,
+      name: rolledDef.name,
+      x: spawnTile.x,
+      y: spawnTile.y,
+      biome: spawnBiome,
+      terrainTile: activeMapGrid[spawnTile.y]?.[spawnTile.x]?.tile,
+      tier: effectiveSummonTier,
+      level: initialState.level,
+      isBoss: true,
+      isRaid: true,
+      raidTier: effectiveSummonTier,
+      raidIntensity: chosenIntensity,
+      raidState: initialState,
+      defeated: false,
+      aiStance: 'breathe',
+      bobSpeed: Math.round((0.72 + Math.random() * 0.28) * 100) / 100,
+      bobPhase: Math.random() * Math.PI * 2,
+    };
+
+    setHero((prev) => ({
+      ...prev,
+      raidConsumables: {
+        ...(prev.raidConsumables ?? {}),
+        [runeTier]: Math.max(0, (prev.raidConsumables?.[runeTier] ?? 0) - 1),
+      },
+      activeRaids: {
+        ...(prev.activeRaids ?? {}),
+        [rolledDef.id]: initialState,
+      },
+    }));
+
+    setEntities((prev) => [
+      ...prev.filter((e) => !(e.isRaid && e.enemyId === rolledDef.id)),
+      spawnedEntity,
+    ]);
+    setPlayerScreenOpen(false);
+    soundFx.playObelisk();
+    setWorldMessage(
+      `Tier ${effectiveSummonTier}${effectiveSummonTier >= 12 ? ' (Lv.300 · Ascension)' : ''} Raid Summoned! ${rolledDef.name} (${rolledDef.pantheon}) materialized at (${spawnTile.x}, ${spawnTile.y}) — approach or tap its aura on the map to fight!`
+    );
+  };
+
+  const handleSetRaidIntensity = (intensity: RaidIntensity) => {
+    soundFx.playStep();
+    setHero((prev) => ({
+      ...prev,
+      raidIntensity: intensity,
+    }));
+  };
+
+  const handleResumeRaid = (bossId: string) => {
+    const existing = hero.activeRaids?.[bossId];
+    if (!existing || existing.currentHp <= 0) return;
+    const isAscended = Boolean(getEffectiveAscensionId(hero));
+    const effectiveIntensity: RaidIntensity =
+      existing.raidIntensity ?? hero.raidIntensity ?? 'standard';
+    const promotedBase =
+      isAscended && existing.tier < 12
+        ? createInitialRaidState(bossId, 12, effectiveIntensity)
+        : null;
+    const nextAttemptState: PersistentRaidState = promotedBase
+      ? {
+          ...promotedBase,
+          currentHp: Math.max(
+            1,
+            Math.round(
+              promotedBase.maxHp *
+                (existing.maxHp > 0 ? existing.currentHp / existing.maxHp : 1)
+            )
+          ),
+          totalDamageDealt: existing.totalDamageDealt,
+          defeatedCount: existing.defeatedCount,
+          attempts: existing.attempts + 1,
+          lastUpdatedAt: Date.now(),
+        }
+      : {
+          ...existing,
+          raidIntensity: effectiveIntensity,
+          attempts: existing.attempts + 1,
+          lastUpdatedAt: Date.now(),
+        };
+    setHero((prev) => ({
+      ...prev,
+      activeRaids: {
+        ...(prev.activeRaids ?? {}),
+        [bossId]: nextAttemptState,
+      },
+    }));
+    const onMap = entitiesRef.current.find((e) => !e.defeated && e.isRaid && e.enemyId === bossId);
+    if (onMap) {
+      soundFx.playEncounter();
+      initiateCombat(
+        {
+          ...onMap,
+          tier: nextAttemptState.tier,
+          level: nextAttemptState.level,
+          raidTier: nextAttemptState.tier,
+          raidIntensity: onMap.raidIntensity ?? effectiveIntensity,
+          raidState: nextAttemptState,
+        },
+        { closeModals: true }
+      );
+      return;
+    }
+    launchRaidEntity(bossId, nextAttemptState);
+  };
+
+  const handleEchoTriggered = useCallback(() => {
+    setHero((prev) => ({
+      ...prev,
+      grind: {
+        ...(prev.grind ?? {}),
+        ancestralEchoesTriggered: (prev.grind?.ancestralEchoesTriggered ?? 0) + 1,
+      },
+    }));
+  }, []);
+
+  const handleCombatDefeat = (
+    raidState?: PersistentRaidState,
+    beelzebubReckoning?: BeelzebubReckoningResult
+  ) => {
+    if (activeCombatEntityRef.current?.id.startsWith('bastion-training-')) {
+      handleTrainingEnd('return');
+      return;
+    }
+    const saveableRaidState =
+      raidState && !RAID_BOSSES[raidState.bossId]?.isInfiniteHp ? raidState : undefined;
+    const snapshotHero: HeroBuildState = saveableRaidState
+      ? {
+          ...heroRef.current,
+          activeRaids: {
+            ...(heroRef.current.activeRaids ?? {}),
+            [saveableRaidState.bossId]: saveableRaidState,
+          },
+        }
+      : heroRef.current;
+
+    // Automated Save Trigger #3: Save immediately upon falling BEFORE penalty/respawn resolution
+    persistGameState('defeat_snapshot', snapshotHero);
+    const wasInPaleBastion = activeTownIdRef.current === PALE_BASTION_REALM_ID;
+    const respawn = (() => {
+      if (wasInPaleBastion) {
+        return { x: heroPos.x, y: heroPos.y, label: 'Font of Lucent Light (The Pale Bastion)' };
+      }
+      if (activeMapIdRef.current === 'ancient_greece') {
+        const greeceShrines = GREECE_NODES.filter(
+          (n) =>
+            n.kind === 'shrine' &&
+            (hero.unlockedShrineIds ?? []).includes(n.id)
+        );
+        const lastShrine = greeceShrines.find((s) => s.id === hero.lastUnlockedShrineId);
+        const chosen = lastShrine ?? greeceShrines[greeceShrines.length - 1];
+        if (chosen) {
+          return { x: chosen.x, y: chosen.y, label: chosen.label };
+        }
+        return { x: 40, y: 82, label: 'Athena’s Olive Spring (Ithaca)' };
+      }
+      return resolveDefeatRespawnLocation(
+        hero.tier,
+        hero.unlockedShrineIds ?? [],
+        heroPos,
+        hero.lastUnlockedShrineId
+      );
+    })();
+    const respawnPos = { x: respawn.x, y: respawn.y };
+
+    if (beelzebubReckoning) {
+      const immId: ImmortalId = beelzebubReckoning.immortalId ?? 'raid_beelzebub';
+      const immMeta = IMMORTAL_ENCOUNTERS[immId];
+      const immBiome: BiomeId = immMeta?.biome ?? 'australia';
+      const immName = beelzebubReckoning.immortalName ?? immMeta?.name ?? 'Beelzebub';
+      const realmName = beelzebubReckoning.realmName ?? immMeta?.realmName ?? 'Hell';
+      const realmKeyId =
+        immMeta?.realmKey && immMeta.realmKey !== 'atlantis'
+          ? (immMeta.realmKey as OuterRealmId)
+          : undefined;
+      const sealThreshold =
+        beelzebubReckoning.sealThreshold ?? immMeta?.sealDamageThreshold ?? 350_000;
+
+      const reckoningSalvagePreview = partitionSalvageThresholdLoot(
+        beelzebubReckoning.droppedLoot,
+        heroRef.current.salvageBelowRarity
+      );
+      const updatedForgeSnap: LocalForgeEndgameSave = (() => {
+        const prevForge = forgeEndgameRef.current;
+        const nextMats = { ...prevForge.salvageMaterials };
+        const nextRolls = { ...prevForge.itemRarityRollPcts };
+        const nextBiomes = { ...prevForge.itemDropBiomes };
+        for (const item of reckoningSalvagePreview.keptItems) {
+          const tpl = resolveLootInstanceTemplate(item);
+          const effR = item.rarity ?? tpl?.rarity ?? 'Basic';
+          nextRolls[item.instanceId] = item.rarityRollPct ?? rollRarityRollPct(effR);
+          nextBiomes[item.instanceId] = item.dropBiome ?? immBiome;
+        }
+        for (const salvaged of reckoningSalvagePreview.salvagedItems) {
+          const tpl = resolveLootInstanceTemplate(salvaged);
+          if (!tpl) continue;
+          const effR = salvaged.rarity ?? tpl.rarity;
+          const y = computeSalvageYield(tpl, effR, salvaged.dropBiome ?? immBiome);
+          for (const [mId, qty] of Object.entries(y)) {
+            if (mId === 'goldValue') continue;
+            if (typeof qty === 'number' && qty > 0) {
+              nextMats[mId as SalvageMaterialId] =
+                (nextMats[mId as SalvageMaterialId] ?? 0) + qty;
+            }
+          }
+        }
+        if (beelzebubReckoning.droppedConsumables?.craftingMaterials) {
+          for (const [mId, qty] of Object.entries(
+            beelzebubReckoning.droppedConsumables.craftingMaterials
+          )) {
+            if (typeof qty === 'number' && qty > 0) {
+              nextMats[mId as SalvageMaterialId] =
+                (nextMats[mId as SalvageMaterialId] ?? 0) + qty;
+            }
+          }
+        }
+        return {
+          ...prevForge,
+          salvageMaterials: nextMats,
+          itemRarityRollPcts: nextRolls,
+          itemDropBiomes: nextBiomes,
+          reapedSouls: prevForge.reapedSouls + beelzebubReckoning.reapedSoulsGained,
+          stygianShards: (prevForge.stygianShards ?? 0) + 4,
+          updatedAt: Date.now(),
+        };
+      })();
+      forgeEndgameRef.current = updatedForgeSnap;
+      setForgeEndgame(updatedForgeSnap);
+
+      // Persist Immortal trial DPS record, seal break, and realm attunement
+      setOuterRealmProgress((prevProg) => {
+        const prevBest = prevProg.bestDamageByImmortal[immId] ?? 0;
+        const nextBest = Math.max(prevBest, beelzebubReckoning.damageDealt);
+        const isSealBroken =
+          Boolean(beelzebubReckoning.sealBroken) ||
+          prevProg.brokenSealImmortalIds.includes(immId) ||
+          nextBest >= sealThreshold;
+        const nextAttuned =
+          realmKeyId && !prevProg.attunedRealmIds.includes(realmKeyId)
+            ? [...prevProg.attunedRealmIds, realmKeyId]
+            : prevProg.attunedRealmIds;
+        const nextBroken =
+          isSealBroken && !prevProg.brokenSealImmortalIds.includes(immId)
+            ? [...prevProg.brokenSealImmortalIds, immId]
+            : prevProg.brokenSealImmortalIds;
+        return {
+          attunedRealmIds: nextAttuned,
+          brokenSealImmortalIds: nextBroken,
+          bestDamageByImmortal: {
+            ...prevProg.bestDamageByImmortal,
+            [immId]: nextBest,
+          },
+        };
+      });
+
+      // Submit Damage-Push Trial score to Cross-Platform Leaderboard (local-first + Firestore)
+      if (beelzebubReckoning.damageDealt > 0) {
+        const lbRealmId = resolveRealmIdFromImmortal(immId);
+        const curHero = heroRef.current;
+        const nameCheck = validateCharacterName(curHero.name);
+        if (nameCheck.valid) {
+          void submitRealmDamageScore({
+            realmId: lbRealmId,
+            uid: cloudUserRef.current?.uid ?? null,
+            characterName: nameCheck.normalized,
+            classId: curHero.archetype,
+            ascensionId: getEffectiveAscensionId(curHero),
+            tier: curHero.tier,
+            maxDamage: beelzebubReckoning.damageDealt,
+            turnsSurvived: beelzebubReckoning.turnsSurvived,
+          }).then((res) => {
+            if (res.isNewPersonalBest) {
+              combatAudio.playDamagePushRecord();
+            }
+          });
+        } else {
+          const rTheme = getRealmTheme(lbRealmId);
+          setPendingLeaderboardNamePrompt({
+            realmId: lbRealmId,
+            realmName: rTheme.realmName,
+            damage: beelzebubReckoning.damageDealt,
+            turnsSurvived: beelzebubReckoning.turnsSurvived,
+          });
+        }
+      }
+
+      if (beelzebubReckoning.reapedSoulsGained > 0) {
+        soundFx.playSoulHarvest();
+      }
+
+      const dCons = beelzebubReckoning.droppedConsumables;
+      setHero((prev) => {
+        const xpResult = applyXpGain(prev.level, prev.xp, beelzebubReckoning.xpGained);
+        const nextLevel = xpResult.newLevel;
+        const computedTier = computeActiveHeroTier(
+          nextLevel,
+          prev.archetype,
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+        );
+        const nextTier = Math.max(prev.tier, computedTier);
+        const salvageRes = partitionSalvageThresholdLoot(
+          beelzebubReckoning.droppedLoot,
+          prev.salvageBelowRarity
+        );
+        const invCap = Math.min(500, strongholdBonuses.inventoryCapacity);
+        const nextInventory = [...salvageRes.keptItems, ...(prev.lootInventory ?? [])].slice(0, invCap);
+        const baseDraft: HeroBuildState = {
+          ...prev,
+          level: nextLevel,
+        ...(() => {
+          const autoSkin = getAutoTransformationSkinForLevel(
+            prev.archetype,
+            prev.level ?? 1,
+            nextLevel
+          );
+          if (!autoSkin) return {};
+          SpriteManager.invalidateHeroSpriteCache();
+          return { equippedSpriteSkin: autoSkin };
+        })(),
+          tier: nextTier,
+          xp: xpResult.newXp,
+          gold: prev.gold + beelzebubReckoning.goldGained + salvageRes.salvagedGold,
+          souls: (prev.souls ?? 150) + beelzebubReckoning.soulsGained,
+          potions: 3 + (dCons.healthPotions ?? 0),
+          manaPotions: (prev.manaPotions ?? 2) + (dCons.manaPotions ?? 0) + (dCons.energyPotions ?? 0),
+          energyPotions: 0,
+          cleansingPotions: (prev.cleansingPotions ?? 0) + (dCons.cleansingPotions ?? 0),
+          torches: (prev.torches ?? 0) + (dCons.torches ?? 0),
+          viewDistancePotions: (prev.viewDistancePotions ?? 0) + (dCons.viewDistancePotions ?? 0),
+          bossRunes: (prev.bossRunes ?? 0) + (dCons.bossRunes ?? 0),
+          raidRunes: (prev.raidRunes ?? 0) + (dCons.raidRunes ?? 0),
+          lootInventory: nextInventory,
+          bestBeelzebubDamage:
+            immId === 'raid_beelzebub'
+              ? Math.max(prev.bestBeelzebubDamage ?? 0, beelzebubReckoning.damageDealt)
+              : prev.bestBeelzebubDamage,
+          gauntletActiveRun: null,
+          dungeonCarryover: null,
+          grind: {
+            ...(prev.grind ?? {}),
+            damageDealtTotal: (prev.grind?.damageDealtTotal ?? 0) + beelzebubReckoning.damageDealt,
+            goldEarnedTotal:
+              (prev.grind?.goldEarnedTotal ?? 0) + beelzebubReckoning.goldGained + salvageRes.salvagedGold,
+          },
+        };
+        const autoEquipRes =
+          prev.autoEquip && salvageRes.keptItems.length > 0
+            ? applyAutoEquipForHero(baseDraft, salvageRes.keptItems, nextInventory)
+            : null;
+        const draft: HeroBuildState = autoEquipRes
+          ? {
+              ...baseDraft,
+              equippedSlots: autoEquipRes.nextEquippedSlots,
+              classEquipmentLoadouts: autoEquipRes.nextClassEquipmentLoadouts,
+            }
+          : baseDraft;
+        const totals = computeHeroTotalStats(draft, updatedForgeSnap);
+        return {
+          ...draft,
+          maxHp: totals.maxHp,
+          hp: totals.maxHp,
+          resource: totals.maxResource,
+          overworldAfflictions: [],
+        };
+      });
+
+      const dropNames = reckoningSalvagePreview.keptItems
+        .map((d) => {
+          const t = resolveLootInstanceTemplate(d);
+          return t ? `[${d.rarity ?? t.rarity}] ${t.name}` : null;
+        })
+        .filter(Boolean)
+        .join(', ');
+      const sealNote = beelzebubReckoning.sealJustBroken ? ' · REALM SEAL SHATTERED!' : '';
+      appendLiveFeed({
+        category: 'combat',
+        title: `${realmName} Reckoning · ${beelzebubReckoning.damageDealt.toLocaleString()} DMG`,
+        detail: `Endured ${beelzebubReckoning.turnsSurvived} turns vs ${immName} (Peak Enrage ×${beelzebubReckoning.peakEnrage})${sealNote}. Claimed +${beelzebubReckoning.xpGained.toLocaleString()} XP, +${beelzebubReckoning.goldGained.toLocaleString()}g, +${beelzebubReckoning.soulsGained.toLocaleString()} Souls, +${beelzebubReckoning.reapedSoulsGained.toLocaleString()} Reaped Souls${dropNames ? `, Gear: ${dropNames}` : ''}.`,
+        biomeLabel: BIOMES[immBiome]?.name,
+      });
+      setWorldMessage(
+        `${realmName} Reckoning Claimed (${beelzebubReckoning.damageDealt.toLocaleString()} DMG vs ${immName}${sealNote})! +${beelzebubReckoning.xpGained.toLocaleString()} XP, +${beelzebubReckoning.goldGained.toLocaleString()}g, +${beelzebubReckoning.reapedSoulsGained.toLocaleString()} Reaped Souls${dropNames ? ` · Gear: ${dropNames}` : ''} — Restored at ${respawn.label}.`
+      );
+    } else {
+      setHero((prev) => ({
+        ...prev,
+        activeRaids: saveableRaidState
+          ? {
+              ...(prev.activeRaids ?? {}),
+              [saveableRaidState.bossId]: saveableRaidState,
+            }
+          : prev.activeRaids,
+        gauntletActiveRun: null,
+        dungeonCarryover: null,
+        hp: prev.maxHp,
+        resource: getHeroMaxResource(prev, forgeEndgameRef.current),
+        potions: 3,
+      }));
+      if (saveableRaidState) {
+        setEntities((prev) =>
+          prev.map((e) =>
+            e.isRaid && e.enemyId === saveableRaidState.bossId
+              ? { ...e, raidState: saveableRaidState }
+              : e
+          )
+        );
+      }
+      setWorldMessage(
+        saveableRaidState
+          ? `Defeated in Raid! Siege saved at ${saveableRaidState.currentHp.toLocaleString()} Boss HP; returned to ${respawn.label} to resume free.`
+          : `Defeated! Pre-wipe state saved; returned to ${respawn.label} with restored HP.`
+      );
+    }
+
+    if (!wasInPaleBastion) {
+      prevPosRef.current = respawnPos;
+      setHeroPos(respawnPos);
+      setCameraPan({ x: 0, y: 0 });
+      setActiveTownId(null);
+    }
+    const defeatedCombat = activeCombatEntityRef.current;
+    if (defeatedCombat) {
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== defeatedCombat.id));
+      if (mpIsConnectedRef.current) {
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: defeatedCombat.id,
+          locked: false,
+          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        });
+        if (mpModeRef.current === 'host' && coopSessionRef.current) {
+          mpSendRef.current({
+            type: 'combat_end',
+            payload: {
+              battleId: coopSessionRef.current.battleId,
+              outcome: 'defeat',
+              entityId: defeatedCombat.id,
+              enemyId: defeatedCombat.enemyId,
+              enemyName: defeatedCombat.name,
+              wasBoss: defeatedCombat.isBoss,
+              xpShare: 0,
+              goldShare: 0,
+              soulsShare: 0,
+              biomeId: defeatedCombat.biome,
+              enemyTier: defeatedCombat.tier,
+            },
+          });
+        }
+      }
+    }
+    setCoopSession(null);
+    setCustomCombatTemplate(undefined);
+    setGauntletActiveRun(null);
+    setDungeonCarryover(null);
+    setColosseumSession(null);
+    colosseumSessionRef.current = null;
+    setActiveBattleSnapshot(null);
+    setActiveCombatEntity(null);
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setActiveDungeonRun(null);
+    setDungeonIntermissionMode(null);
+  };
+
+  const handleCombatFlee = (
+    remainingHp: number,
+    remainingResource: number,
+    raidState?: PersistentRaidState
+  ) => {
+    const fledCombat = activeCombatEntityRef.current;
+    if (fledCombat?.id.startsWith('bastion-training-')) {
+      handleTrainingEnd('return');
+      return;
+    }
+    const wasDungeon = Boolean(activeDungeonRunRef.current);
+    const wasGauntlet = Boolean(activeCombatEntity?.id.startsWith('gauntlet-'));
+    if (raidState) {
+      setEntities((prev) =>
+        prev.map((e) =>
+          e.isRaid && e.enemyId === raidState.bossId ? { ...e, raidState } : e
+        )
+      );
+    }
+    if (fledCombat) {
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== fledCombat.id));
+      if (mpIsConnectedRef.current) {
+        mpSendRef.current({
+          type: 'combat_lock',
+          entityId: fledCombat.id,
+          locked: false,
+          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        });
+        const activeCoop = coopSessionRef.current;
+        if (activeCoop) {
+          if (activeCoop.partnerHero && !activeCoop.partnerDisconnected) {
+            mpSendRef.current({
+              type: 'combat_player_left',
+              battleId: activeCoop.battleId,
+              leaverRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+              reason: 'fled',
+            });
+          } else if (mpModeRef.current === 'host') {
+            mpSendRef.current({
+              type: 'combat_end',
+              payload: {
+                battleId: activeCoop.battleId,
+                outcome: 'flee',
+                entityId: fledCombat.id,
+                enemyId: fledCombat.enemyId,
+                enemyName: fledCombat.name,
+                wasBoss: fledCombat.isBoss,
+                xpShare: 0,
+                goldShare: 0,
+                soulsShare: 0,
+                biomeId: fledCombat.biome,
+                enemyTier: fledCombat.tier,
+              },
+            });
+          }
+        }
+      }
+    }
+    setCoopSession(null);
+    setHero((prev) => {
+      const isReaverMage = getEffectiveAscensionId(prev) === 'blood_mage_reaver';
+      const fleeDmgPct = 0.05 + Math.random() * 0.10; // 5% to 15% max HP damage
+      const dmg = Math.round(prev.maxHp * fleeDmgPct);
+      const newHp = isReaverMage ? prev.maxHp : Math.max(1, remainingHp - dmg);
+      const maxResource = getHeroMaxResource(prev, forgeEndgameRef.current);
+      return {
+        ...prev,
+        activeRaids: raidState
+          ? {
+              ...(prev.activeRaids ?? {}),
+              [raidState.bossId]: raidState,
+            }
+          : prev.activeRaids,
+        gauntletActiveRun: wasGauntlet ? null : prev.gauntletActiveRun,
+        dungeonCarryover: wasDungeon ? null : prev.dungeonCarryover,
+        hp: newHp,
+        resource: Math.max(0, Math.min(maxResource, remainingResource)),
+      };
+    });
+    setCustomCombatTemplate(undefined);
+    if (wasGauntlet) setGauntletActiveRun(null);
+    if (wasDungeon) setDungeonCarryover(null);
+    if (activeCombatEntity?.id.startsWith('colosseum-')) {
+      setColosseumSession(null);
+      colosseumSessionRef.current = null;
+    }
+    setActiveBattleSnapshot(null);
+    setActiveCombatEntity(null);
+    setActiveDungeonRun(null);
+    setDungeonIntermissionMode(null);
+    const fledAsReaver = getEffectiveAscensionId(heroRef.current) === 'blood_mage_reaver';
+    setWorldMessage(
+      raidState
+        ? `Withdrew from Raid! Boss remains at ${raidState.currentHp.toLocaleString()} HP on the map and in your Item Bag Raid Chamber.`
+        : wasDungeon
+        ? 'Retreated from the Dungeon gauntlet. All spoils from previously cleared waves remain safely banked.'
+        : wasGauntlet
+        ? 'Withdrew from the Shattered Gauntlet. Climb ended.'
+        : fledAsReaver
+        ? 'Retreated from combat; Reaver hemorrhage subsided and restored HP to 100%.'
+        : 'Retreated safely from combat, but suffered escape injuries (up to 15% max HP damage)!'
+    );
+  };
+
+  const handleOpenDungeonAt = useCallback(
+    (x: number, y: number, biome: BiomeId, tile: TileType) => {
+      const dungeon = findDungeonAt(x, y, biome, tile);
+      if (!dungeon) return;
+      setDungeonPrompt({ dungeon, x, y, tile });
+    },
+    []
+  );
+
+  const handleStartDungeon = () => {
+    if (!dungeonPrompt) return;
+    const { dungeon, x, y, tile } = dungeonPrompt;
+    const current = heroRef.current;
+    const initialRun: ActiveDungeonRunState = {
+      dungeonId: dungeon.id,
+      dungeonName: dungeon.name,
+      themeKind: dungeon.themeKind,
+      biome: dungeon.biome,
+      tileX: x,
+      tileY: y,
+      terrainTile: tile,
+      startHeroTier: current.tier,
+      startHeroLevel: current.level,
+      currentWave: 1,
+      totalWaves: DUNGEON_TOTAL_WAVES,
+      wavesCleared: 0,
+      totalXpEarned: 0,
+      totalGoldEarned: 0,
+      totalSoulsEarned: 0,
+      totalDamageDealt: 0,
+      totalSynergies: 0,
+      earnedLoot: [],
+    };
+    setDungeonCarryover({
+      hp: current.hp,
+      resource: current.resource ?? getHeroMaxResource(current, forgeEndgameRef.current),
+      ward: 0,
+      statuses: [],
+      statMods: [],
+    });
+    setDungeonPrompt(null);
+    setDungeonIntermissionMode(null);
+    setActiveDungeonRun(initialRun);
+    const isAscended = Boolean(getEffectiveAscensionId(current));
+    const wave1Entity = buildDungeonWaveEntity(
+      dungeon,
+      1,
+      current.tier,
+      current.level,
+      x,
+      y,
+      tile,
+      isAscended
+    );
+    soundFx.playEncounter();
+    initiateCombat(wave1Entity, { closeModals: true });
+  };
+
+  const handleRetreatDungeon = () => {
+    const run = activeDungeonRunRef.current;
+    setDungeonIntermissionMode(null);
+    setActiveDungeonRun(null);
+    setDungeonCarryover(null);
+    setHero((prev) => ({
+      ...prev,
+      dungeonCarryover: null,
+      hp: getEffectiveAscensionId(prev) === 'blood_mage_reaver' ? prev.maxHp : prev.hp,
+    }));
+    if (run) {
+      setWorldMessage(
+        run.wavesCleared >= DUNGEON_TOTAL_WAVES
+          ? `${run.dungeonName} conquered! Banked +${run.totalXpEarned.toLocaleString()} XP, +${run.totalGoldEarned.toLocaleString()}g, and ${run.earnedLoot.length} gear pieces.`
+          : `Exited ${run.dungeonName} after Wave ${run.wavesCleared}/${DUNGEON_TOTAL_WAVES} with all earned spoils banked.`
+      );
+    }
+  };
+
+  const handleChallengeBoss = (bossId: string) => {
+    if (isImmortalEnemyId(bossId)) {
+      launchImmortalTrial(bossId);
+      return;
+    }
+    const bossTpl = ENEMY_BESTIARY[bossId];
+    if (!bossTpl) return;
+    const node = [...WORLD_NODES, ...GREECE_NODES].find((n) => n.enemyId === bossId);
+    const existing = entities.find((e) => e.enemyId === bossId) ?? {
+      id: `direct-${bossId}`,
+      enemyId: bossId,
+      sprite: bossId as SpriteKey,
+      name: bossTpl.name,
+      x: node?.x ?? 29,
+      y: node?.y ?? 15,
+      biome: bossTpl.biome,
+      tier: bossTpl.tier,
+      level: bossTpl.level,
+      isBoss: true,
+      defeated: false,
+    };
+    soundFx.playEncounter();
+    initiateCombat({ ...existing, defeated: false }, { closeModals: true });
+  };
+
+  const handleToggleTrackQuest = (questId: string) => {
+    soundFx.playUiConfirm();
+    const snap = heroRef.current;
+    const nextTracked = snap.trackedQuestId === questId ? null : questId;
+    const nextHero: HeroBuildState = {
+      ...snap,
+      trackedQuestId: nextTracked,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+  };
+
+  const handleOpenTrackedQuest = (snapshot: TrackedQuestHudSnapshot) => {
+    soundFx.playUiConfirm();
+    if (snapshot.kind === 'zone') {
+      setActiveZoneQuestId(snapshot.questId);
+    } else if (snapshot.kind === 'van_helsing') {
+      setShowVanHelsingModal(true);
+    } else {
+      setFocusedQuestId(snapshot.questId);
+      setIsQuestLogOpen(true);
+    }
+  };
+
+  const handleAcceptVanHelsingQuest = () => {
+    const snap = heroRef.current;
+    soundFx.playObelisk();
+    const nextHero: HeroBuildState = {
+      ...snap,
+      trackedQuestId: snap.trackedQuestId ?? VAN_HELSING_BLOOD_MAGE_QUEST.id,
+      vanHelsingQuest: {
+        accepted: true,
+        vampiresSlain: snap.vanHelsingQuest?.vampiresSlain ?? 0,
+        completed: Boolean(snap.vanHelsingQuest?.completed),
+      },
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+    appendLiveFeed({
+      category: 'overworld',
+      title: 'The Crimson Covenant Accepted',
+      detail: 'Abraham Van Helsing tasked you with purging 10 Vampires in Eastern Europe & Russia for a Soul & Gold bounty.',
+      biomeLabel: BIOMES.eastern_europe.name,
+    });
+    setWorldMessage(
+      'Quest Accepted: The Crimson Covenant! Slay 10 Vampires in Eastern Europe & Russia and return to Van Helsing.'
+    );
+  };
+
+  const handleCompleteVanHelsingQuest = (switchToRevenant: boolean) => {
+    const snap = heroRef.current;
+    const quest = snap.vanHelsingQuest ?? { accepted: false, vampiresSlain: 0, completed: false };
+    if (
+      !quest.accepted ||
+      quest.vampiresSlain < VAN_HELSING_QUEST_REQUIREMENT
+    ) {
+      return;
+    }
+    soundFx.playVictory();
+    soundFx.playBloodMageUnlockChime();
+    setBloodMageAccountUnlocked(false);
+    setBloodMageUnlocked(false);
+
+    const unlocked = snap.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+    const nextUnlocked = unlocked.includes('blood_mage_7') ? unlocked : [...unlocked, 'blood_mage_7'];
+    const xpRes = applyXpGain(snap.level, snap.xp, VAN_HELSING_REWARD_XP);
+    const nextTier = Math.max(snap.tier, getTierForLevel(xpRes.newLevel));
+    const draftBase: HeroBuildState = {
+      ...snap,
+      level: xpRes.newLevel,
+      tier: nextTier,
+      xp: xpRes.newXp,
+      souls: (snap.souls ?? 0) + VAN_HELSING_REWARD_SOULS,
+      gold: snap.gold + VAN_HELSING_REWARD_GOLD,
+      bossRunes: (snap.bossRunes ?? 0) + VAN_HELSING_REWARD_BOSS_RUNES,
+      unlockedSubClasses: nextUnlocked,
+      trackedQuestId:
+        snap.trackedQuestId === VAN_HELSING_BLOOD_MAGE_QUEST.id ? null : snap.trackedQuestId,
+      vanHelsingQuest: {
+        accepted: true,
+        vampiresSlain: Math.max(VAN_HELSING_QUEST_REQUIREMENT, snap.vanHelsingQuest?.vampiresSlain ?? 0),
+        completed: true,
+      },
+    };
+    const totals = computeHeroTotalStats(draftBase, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...draftBase,
+      maxHp: totals.maxHp,
+      hp: xpRes.levelsGained > 0 ? totals.maxHp : Math.min(totals.maxHp, draftBase.hp),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+
+    setQuestCelebration({
+      id: `vh-${Date.now()}`,
+      headline: 'Crimson Covenant Completed!',
+      questTitle: VAN_HELSING_BLOOD_MAGE_QUEST.title,
+      giverName: 'Abraham Van Helsing',
+      regionLabel: `Carpathia ${VAN_HELSING_POS_LABEL}`,
+      sprite: 'npc_van_helsing',
+      isGrandFinale: true,
+      xpGained: VAN_HELSING_REWARD_XP,
+      goldGained: VAN_HELSING_REWARD_GOLD,
+      soulsGained: VAN_HELSING_REWARD_SOULS,
+      itemRewards: ['Crimson Covenant Tribute', `${VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune`],
+      leveledUpTo: xpRes.levelsGained > 0 ? xpRes.newLevel : undefined,
+      nextStageHint: 'All 8 Lineages (including Blood Mage) are unlocked—spend your Souls to rank up Vampire skills.',
+    });
+
+    appendLiveFeed({
+      category: 'overworld',
+      title: 'Crimson Covenant Fulfilled!',
+      detail: `Van Helsing’s Crimson Covenant is fulfilled. +${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, and +${VAN_HELSING_REWARD_BOSS_RUNES} Boss Rune awarded.`,
+      biomeLabel: BIOMES.eastern_europe.name,
+    });
+    setShowVanHelsingModal(false);
+    if (switchToRevenant) {
+      window.setTimeout(() => handleChangeArchetype('blood_mage'), 0);
+    } else {
+      setWorldMessage(
+        `The Crimson Covenant Complete! (+${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g).`
+      );
+    }
+  };
+
+  const handleAcceptZoneQuest = (questId: string) => {
+    const def = ZONE_QUEST_NPCS_BY_ID[questId];
+    if (!def) return;
+    soundFx.playObelisk();
+    const snap = heroRef.current;
+    const acceptedHero = acceptZoneQuest(snap, questId);
+    const nextHero: HeroBuildState = {
+      ...acceptedHero,
+      trackedQuestId: acceptedHero.trackedQuestId ?? questId,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+    appendLiveFeed({
+      category: 'overworld',
+      title: `Quest Accepted: ${def.npcName}`,
+      detail: `Stage 1/5 — ${def.stages[0]?.objectiveText ?? def.greeting}`,
+      biomeLabel: BIOMES[def.biome]?.name,
+    });
+    setWorldMessage(
+      `Accepted ${def.npcName}’s 5-Stage Quest! Stage 1: ${def.stages[0]?.objectiveText ?? ''}`
+    );
+  };
+
+  const handleClaimZoneQuestStage = (questId: string) => {
+    const def = ZONE_QUEST_NPCS_BY_ID[questId];
+    if (!def) return;
+    const res = claimReadyZoneQuestStage(heroRef.current, questId);
+    if (!res.claimedStage) return;
+    soundFx.playVictory();
+
+    const totals = computeHeroTotalStats(res.hero, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...res.hero,
+      maxHp: totals.maxHp,
+      hp: res.leveledUpTo ? totals.maxHp : Math.min(totals.maxHp, res.hero.hp),
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+
+    const stage = res.claimedStage;
+    const completedAll = stage.stageNumber >= 5;
+    const nextStageDef = completedAll
+      ? undefined
+      : def.stages.find((s) => s.stageNumber === stage.stageNumber + 1);
+    const itemLabels = stage.rewardItems.map((it) =>
+      it.count && it.count > 1 ? `${it.count}× ${it.label}` : it.label
+    );
+
+    setQuestCelebration({
+      id: `zq-${questId}-s${stage.stageNumber}-${Date.now()}`,
+      headline: completedAll
+        ? 'Regional Quest Complete!'
+        : `Stage ${stage.stageNumber} of 5 Claimed!`,
+      questTitle: `${def.npcName}: ${stage.title}`,
+      giverName: def.npcName,
+      regionLabel: BIOMES[def.biome]?.countryLabel ?? def.npcTitle,
+      sprite: def.sprite,
+      isGrandFinale: completedAll,
+      xpGained: res.xpGained,
+      goldGained: stage.rewardGold,
+      soulsGained: stage.rewardSouls,
+      itemRewards: itemLabels,
+      leveledUpTo: res.leveledUpTo,
+      nextStageHint: completedAll
+        ? def.completionText
+        : nextStageDef
+          ? `Next Stage (${nextStageDef.stageNumber}/5): ${nextStageDef.objectiveText}`
+          : undefined,
+    });
+
+    appendLiveFeed({
+      category: 'loot',
+      title: completedAll
+        ? `Zone Quest Completed: ${def.npcName}!`
+        : `${def.npcName} — Stage ${stage.stageNumber}/5 Claimed`,
+      detail: `${stage.title} · ${stage.rewardLabel}${
+        completedAll && stage.rewardSkinId ? ' · Wardrobe Skin Unlocked!' : ''
+      }`,
+      biomeLabel: BIOMES[def.biome]?.name,
+    });
+    setWorldMessage(
+      completedAll
+        ? `${def.npcName} Quest Completed! ${stage.rewardLabel}`
+        : `Stage ${stage.stageNumber}/5 Claimed (${stage.rewardLabel})!`
+    );
+  };
+
+  const handleClaimTrackedQuest = (snapshot: TrackedQuestHudSnapshot) => {
+    if (snapshot.kind === 'zone') {
+      handleClaimZoneQuestStage(snapshot.questId);
+    } else if (snapshot.kind === 'van_helsing') {
+      setShowVanHelsingModal(true);
+    }
+  };
+
+  const handleUnlockSubClass = (subClassId: string, cost: number) => {
+    const unlockedFrag = getFragmentByMilestoneId(subClassId);
+    const potentialBridges = getTier5BridgedUnlocksOnMilestone(subClassId, heroRef.current.level);
+    const existingUnlockedSet = new Set(heroRef.current.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES);
+    const newlyBridged = potentialBridges.filter((b) => !existingUnlockedSet.has(b.milestoneId));
+
+    setHero((prev) => {
+      const currentSouls = prev.souls ?? 150;
+      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+      const effectiveCost = cost;
+      if (currentSouls < effectiveCost || unlocked.includes(subClassId)) return prev;
+      soundFx.playVictory();
+      const bridgedForPrev = getTier5BridgedUnlocksOnMilestone(subClassId, prev.level)
+        .map((b) => b.milestoneId)
+        .filter((id) => !unlocked.includes(id));
+      const newUnlocked = Array.from(new Set([...unlocked, subClassId, ...bridgedForPrev]));
+      const newTier = computeActiveHeroTier(prev.level, prev.archetype, newUnlocked);
+      const draft: HeroBuildState = {
+        ...prev,
+        souls: currentSouls - effectiveCost,
+        unlockedSubClasses: newUnlocked,
+        tier: Math.max(prev.tier, newTier),
+      };
+      const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+      return {
+        ...draft,
+        maxHp: totals.maxHp,
+        hp: Math.min(totals.maxHp, prev.hp + Math.max(0, totals.maxHp - prev.maxHp)),
+        resource: Math.max(
+          0,
+          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+        ),
+      };
+    });
+    const bridgeNotice =
+      newlyBridged.length > 0
+        ? ` Tier 5 Bridging Convergence also unlocked: ${newlyBridged.map((b) => b.label).join(', ')}!`
+        : '';
+    if (unlockedFrag) {
+      setWorldMessage(
+        `Unlocked ${unlockedFrag.sourceClassTitle}! Permanently added Ancestral Fragment "${unlockedFrag.name}" (${ECHO_FLAVOR_CATEGORY_LABELS[unlockedFrag.flavorCategory]}) to your Spell Book.${bridgeNotice}`
+      );
+    } else if (bridgeNotice) {
+      setWorldMessage(`Tier 5 Convergence Checkpoint reached!${bridgeNotice}`);
+    }
+  };
+
+  const handleClaimBounty = (bountyId: string) => {
+    setHero((prev) => {
+      const bounties = prev.bounties ?? createInitialBounties();
+      const target = bounties.find((b) => b.id === bountyId);
+      if (!target || target.completed || target.currentCount < target.targetCount) return prev;
+      soundFx.playVictory();
+      const soulMultiplier = computeSoulMultiplier(prev);
+      const gainedSouls = Math.round(target.rewardSouls * soulMultiplier);
+      return {
+        ...prev,
+        souls: (prev.souls ?? 150) + gainedSouls,
+        bounties: bounties.map((b) => (b.id === bountyId ? { ...b, completed: true } : b)),
+      };
+    });
+  };
+
+  const handleRefreshBounties = () => {
+    setHero((prev) => ({
+      ...prev,
+      bounties: createInitialBounties(),
+    }));
+  };
+
+  const handleStartNewGameFromTitle = (preferredSlot?: SaveSlotId) => {
+    const firstEmpty = saveSlotSummaries.find((s) => s.isEmpty)?.slot;
+    setPreferredNewGameSlot(preferredSlot ?? firstEmpty ?? activeSaveSlot);
+    setScreenState('character_select');
+  };
+
+  const handleConfirmNewCharacter = (
+    archetype: ArchetypeId,
+    heroName: string,
+    targetSlot: SaveSlotId
+  ) => {
+    const devModeActive = Boolean(
+      devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+    );
+    const baseFreshHero = createInitialHero(archetype, heroName);
+    const baseDefaultForge = createDefaultForgeEndgameSave();
+    const unlockedBundle = devModeActive
+      ? applyDeveloperFullUnlock(baseFreshHero, baseDefaultForge)
+      : { hero: baseFreshHero, forgeEndgame: baseDefaultForge };
+    const freshHero = unlockedBundle.hero;
+    const initialForge = unlockedBundle.forgeEndgame;
+
+    const freshMap: SavedMapState = {
+      heroPos: { ...DEFAULT_SPAWN },
+      fogGrid: devModeActive
+        ? buildFullUnlockedFogGrid(MAP_WIDTH, MAP_HEIGHT)
+        : createEmptyFog(MAP_WIDTH, MAP_HEIGHT),
+      permanentRevealCenters: [],
+    };
+    const freshGreeceMap: SavedMapState = {
+      heroPos: { ...GREECE_DEFAULT_SPAWN },
+      fogGrid: devModeActive
+        ? buildFullUnlockedFogGrid(GREECE_MAP_WIDTH, GREECE_MAP_HEIGHT)
+        : createEmptyFog(GREECE_MAP_WIDTH, GREECE_MAP_HEIGHT),
+      permanentRevealCenters: [],
+    };
+    const freshEntities = createInitialEntities(
+      mapGrid,
+      freshHero.tier,
+      Math.random,
+      freshHero.level,
+      getTimeOfDay()
+    );
+    inactiveWorldMapRef.current = freshMap;
+    inactiveWorldEntitiesRef.current = null;
+    inactiveGreeceMapRef.current = freshGreeceMap;
+    inactiveGreeceEntitiesRef.current = createInitialGreeceEntities(
+      greeceMapGrid,
+      freshHero.tier,
+      Math.random,
+      freshHero.level,
+      getTimeOfDay()
+    );
+
+    setActiveMapId('world');
+    setActiveSaveSlot(targetSlot);
+    activeSaveSlotRef.current = targetSlot;
+    setStoredActiveSlot(targetSlot);
+    setMaritimeWarning(null);
+    forgeEndgameRef.current = initialForge;
+    setForgeEndgame(initialForge);
+    saveForgeEndgameExtras(slotExtrasKey(targetSlot), initialForge);
+    setShrineNodeCooldowns({});
+    setGauntletActiveRun(null);
+    setDungeonCarryover(null);
+    saveGauntletAndWorldExtras(slotExtrasKey(targetSlot), {
+      activeShrineBuffs: {},
+      shrineNodeCooldowns: {},
+      discoveredLoreObeliskIds: freshHero.discoveredLoreObeliskIds ?? [],
+      unlockedMerchantSkins: freshHero.unlockedMerchantSkins ?? [],
+      gauntletHighestFloor: freshHero.gauntletHighestFloor ?? 0,
+      gauntletActiveRun: null,
+      dungeonCarryover: null,
+      updatedAt: Date.now(),
+    });
+    setWanderingMerchant(null);
+    setCaravanAmbush(null);
+    setActiveStygianRift(null);
+    setColosseumSession(null);
+    setActiveOuterRealmSanctuaryId(null);
+    const nextRealmProg = devModeActive
+      ? {
+          attunedRealmIds: Object.keys(OUTER_REALM_MAP) as OuterRealmId[],
+          brokenSealImmortalIds: [],
+          bestDamageByImmortal: {},
+        }
+      : createEmptyOuterRealmProgress();
+    setOuterRealmProgress(nextRealmProg);
+    writeOuterRealmProgress(targetSlot, nextRealmProg);
+    setCustomCombatTemplate(undefined);
+    setHero(freshHero);
+    heroRef.current = freshHero;
+    prevPosRef.current = { ...DEFAULT_SPAWN };
+    stepCounterRef.current = 0;
+    setHeroPos({ ...DEFAULT_SPAWN });
+    setHeroDir('down');
+    setCameraPan({ x: 0, y: 0 });
+    setCameraZoom(DEFAULT_OVERWORLD_ZOOM);
+    defeatedWorldEventsRef.current.clear();
+    announcedWorldEventIdsRef.current.clear();
+    setFogGrid(freshMap.fogGrid);
+    setPermanentRevealCenters([]);
+    setEntities(freshEntities);
+    setActiveTownId(null);
+    setTownHeroPos({ ...TOWN_SPAWN_POS });
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setActiveCombatEntity(null);
+    setPlayerScreenOpen(false);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setShowOptionsModal(false);
+    setShowTaweretModal(false);
+    setShowVanHelsingModal(false);
+    setBuildGuideModal((prev) => ({ ...prev, open: false }));
+    setActiveZoneQuestId(null);
+    setIsQuestLogOpen(false);
+    const ukPort = getBiomePort('uk');
+    setWorldMessage(
+      devModeActive
+        ? `Developer Playtest Started: ${freshHero.name} (Tier 10 · Lv.${freshHero.level}) with all gear, classes, skills, pets & maps unlocked.`
+        : `${freshHero.name} begins in Albion (UK). Starting Quest: Enter Londinium and talk to the Forge Master at the Forge & Anvil (Port of Dover: ${ukPort.x},${ukPort.y}).`
+    );
+
+    const createdRec = writeSaveSlotRecord(targetSlot, freshHero, freshMap, mapGrid, {
+      activeMapId: 'world',
+      greeceMap: freshGreeceMap,
+    });
+    setSaveSlotSummaries(listSaveSlotSummaries());
+    pushRecordToCloud(createdRec, true, freshHero);
+    sessionStartMsRef.current = Date.now();
+    setScreenState('playing');
+  };
+
+  const handleLoadSaveSlot = (slot: SaveSlotId) => {
+    const record = readSaveSlotRecord(slot);
+    if (!record) return;
+    const slotKey = slotExtrasKey(slot);
+    const loadedForge = loadForgeEndgameExtras(slotKey);
+    const loadedGauntlet = loadGauntletAndWorldExtras(slotKey);
+    const baseLoadedHero = sanitizeLoadedHero(record.hero);
+    const mergedSkins = Array.from(
+      new Set([
+        ...(baseLoadedHero.unlockedMerchantSkins ?? []),
+        ...(loadedGauntlet?.unlockedMerchantSkins ?? []),
+        ...(loadedForge.unlockedEndgameSkins ?? []),
+      ])
+    ) as HeroSpriteSkinId[];
+    const mergedHeroDraft: HeroBuildState = {
+      ...baseLoadedHero,
+      activeShrineBuffs:
+        loadedGauntlet?.activeShrineBuffs ?? baseLoadedHero.activeShrineBuffs ?? {},
+      discoveredLoreObeliskIds: Array.from(
+        new Set([
+          ...(baseLoadedHero.discoveredLoreObeliskIds ?? []),
+          ...(loadedGauntlet?.discoveredLoreObeliskIds ?? []),
+        ])
+      ),
+      unlockedMerchantSkins: mergedSkins,
+      gauntletHighestFloor: Math.max(
+        baseLoadedHero.gauntletHighestFloor ?? 0,
+        loadedGauntlet?.gauntletHighestFloor ?? 0
+      ),
+      gauntletActiveRun:
+        loadedGauntlet?.gauntletActiveRun ?? baseLoadedHero.gauntletActiveRun ?? null,
+      dungeonCarryover:
+        loadedGauntlet?.dungeonCarryover ?? baseLoadedHero.dungeonCarryover ?? null,
+    };
+    const loadedTotals = computeHeroTotalStats(mergedHeroDraft, loadedForge);
+    const loadedHero: HeroBuildState = {
+      ...mergedHeroDraft,
+      maxHp: loadedTotals.maxHp,
+      hp: Math.min(loadedTotals.maxHp, mergedHeroDraft.hp),
+      resource:
+        typeof mergedHeroDraft.resource === 'number'
+          ? Math.max(0, Math.min(loadedTotals.maxResource, mergedHeroDraft.resource))
+          : loadedTotals.maxResource,
+    };
+    forgeEndgameRef.current = loadedForge;
+    setForgeEndgame(loadedForge);
+    setShrineNodeCooldowns(loadedGauntlet?.shrineNodeCooldowns ?? {});
+    setGauntletActiveRun(loadedHero.gauntletActiveRun ?? null);
+    setDungeonCarryover(loadedHero.dungeonCarryover ?? null);
+    setWanderingMerchant(null);
+    setCaravanAmbush(null);
+    setActiveStygianRift(null);
+    setColosseumSession(null);
+    setActiveOuterRealmSanctuaryId(null);
+    setOuterRealmProgress(readOuterRealmProgress(slot));
+    setCustomCombatTemplate(undefined);
+    const targetActiveMap: ActiveWorldMapId =
+      record.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world';
+    const loadedWorldMap = sanitizeLoadedMapState(record.map, mapGrid);
+    const loadedGreeceMap = migrateMapStateToCurrentDimensions(
+      record.greeceMap,
+      greeceMapGrid,
+      GREECE_DEFAULT_SPAWN
+    );
+
+    const nowPhase = getTimeOfDay();
+    const isLoadedAscended = Boolean(getEffectiveAscensionId(loadedHero));
+    const restoredWorldBase = createInitialEntities(
+      mapGrid,
+      loadedHero.tier,
+      Math.random,
+      loadedHero.level,
+      nowPhase,
+      isLoadedAscended
+    ).map((ent) =>
+      ent.isBoss && loadedHero.defeatedBossIds.includes(ent.enemyId)
+        ? { ...ent, defeated: true }
+        : ent
+    );
+    const savedWorldRaids = (loadedWorldMap.worldRaids ?? [])
+      .filter(
+        (r) =>
+          (r.isRaid || r.isBossRuneSpawn) &&
+          !r.defeated &&
+          (!r.raidState || r.raidState.currentHp > 0)
+      )
+      .map((r) =>
+        auditEntityAtCoordinate(
+          r,
+          mapGrid,
+          loadedHero.tier,
+          loadedWorldMap.heroPos,
+          loadedHero.level,
+          nowPhase,
+          { isAscended: isLoadedAscended }
+        )
+      );
+    const restoredWorldEntities = [...restoredWorldBase, ...savedWorldRaids];
+
+    const restoredGreeceBase = createInitialGreeceEntities(
+      greeceMapGrid,
+      loadedHero.tier,
+      Math.random,
+      loadedHero.level,
+      nowPhase,
+      isLoadedAscended
+    ).map((ent) =>
+      ent.isBoss && loadedHero.defeatedBossIds.includes(ent.enemyId)
+        ? { ...ent, defeated: true }
+        : ent
+    );
+    const savedGreeceRaids = (loadedGreeceMap.worldRaids ?? [])
+      .filter(
+        (r) =>
+          (r.isRaid || r.isBossRuneSpawn) &&
+          !r.defeated &&
+          (!r.raidState || r.raidState.currentHp > 0)
+      )
+      .map((r) =>
+        auditEntityAtCoordinate(
+          r,
+          greeceMapGrid,
+          loadedHero.tier,
+          loadedGreeceMap.heroPos,
+          loadedHero.level,
+          nowPhase,
+          { isAscended: isLoadedAscended }
+        )
+      );
+    const restoredGreeceEntities = [...restoredGreeceBase, ...savedGreeceRaids];
+
+    inactiveWorldMapRef.current = loadedWorldMap;
+    inactiveWorldEntitiesRef.current = restoredWorldEntities;
+    inactiveGreeceMapRef.current = loadedGreeceMap;
+    inactiveGreeceEntitiesRef.current = restoredGreeceEntities;
+
+    const activeLoadedMap = targetActiveMap === 'ancient_greece' ? loadedGreeceMap : loadedWorldMap;
+    const activeLoadedEntities =
+      targetActiveMap === 'ancient_greece' ? restoredGreeceEntities : restoredWorldEntities;
+
+    setActiveMapId(targetActiveMap);
+    const restoredTownArea = getTownAreaById(record.activeTownId);
+    if (restoredTownArea) {
+      const savedTownPos = record.townHeroPos;
+      const validTownPos =
+        savedTownPos &&
+        restoredTownArea.mapGrid[savedTownPos.y]?.[savedTownPos.x]?.walkable
+          ? { ...savedTownPos }
+          : { ...TOWN_SPAWN_POS };
+      setActiveTownId(restoredTownArea.town.id);
+      setTownHeroPos(validTownPos);
+    } else {
+      setActiveTownId(null);
+      setTownHeroPos({ ...TOWN_SPAWN_POS });
+    }
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setActiveSaveSlot(slot);
+    activeSaveSlotRef.current = slot;
+    setStoredActiveSlot(slot);
+    scheduleCloudSettingsSync(loadedHero);
+    setMaritimeWarning(null);
+    setHero(loadedHero);
+    heroRef.current = loadedHero;
+    prevPosRef.current = { ...activeLoadedMap.heroPos };
+    stepCounterRef.current = loadedHero.grind?.totalSteps ?? 0;
+    setHeroPos({ ...activeLoadedMap.heroPos });
+    setHeroDir('down');
+    setCameraPan({ x: 0, y: 0 });
+    setCameraZoom(DEFAULT_OVERWORLD_ZOOM);
+    defeatedWorldEventsRef.current.clear();
+    announcedWorldEventIdsRef.current.clear();
+    setFogGrid(activeLoadedMap.fogGrid);
+    setPermanentRevealCenters(activeLoadedMap.permanentRevealCenters);
+    setEntities(activeLoadedEntities);
+    setActiveCombatEntity(null);
+    setDungeonPrompt(null);
+    setActiveDungeonRun(null);
+    setDungeonIntermissionMode(null);
+    setPlayerScreenOpen(false);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setShowOptionsModal(false);
+    setShowTaweretModal(false);
+    setShowVanHelsingModal(false);
+    setActiveZoneQuestId(null);
+    setBuildGuideModal((prev) => ({ ...prev, open: false }));
+    setIsQuestLogOpen(false);
+    setWorldMessage(
+      `Loaded Slot ${slot}: ${loadedHero.name} (Lv.${loadedHero.level} · Tier ${loadedHero.tier}) in ${
+        restoredTownArea
+          ? restoredTownArea.town.name
+          : targetActiveMap === 'ancient_greece'
+            ? 'Ancient Greece Archipelago'
+            : record.countryLabel
+      }.`
+    );
+
+    sessionStartMsRef.current = Date.now();
+    setScreenState('playing');
+  };
+
+  const handleDeleteSaveSlot = (slot: SaveSlotId) => {
+    deleteSaveSlot(slot);
+    setSaveSlotSummaries(listSaveSlotSummaries());
+    const user = cloudUserRef.current;
+    if (user) {
+      deleteCloudSlot(user, slot, buildCurrentCloudSettings())
+        .then(() => {
+          setCloudPrimarySummary((prev) => (prev?.slot === slot ? null : prev));
+        })
+        .catch(() => {
+          setCloudError('Failed to remove cloud save slot.');
+        });
+    }
+  };
+
+  const handleExitToTitle = () => {
+    persistGameState('exit_to_title');
+    sessionStartMsRef.current = null;
+    regionalMusic.stopAmbient();
+    if (coopSessionRef.current && mpIsConnectedRef.current) {
+      mpSendRef.current({
+        type: 'combat_player_left',
+        battleId: coopSessionRef.current.battleId,
+        leaverRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+        reason: 'fled',
+      });
+    }
+    setCoopSession(null);
+    setPendingCombatInvite(null);
+    setShowOptionsModal(false);
+    setPlayerScreenOpen(false);
+    setActiveCombatEntity(null);
+    setDungeonPrompt(null);
+    setActiveDungeonRun(null);
+    setDungeonIntermissionMode(null);
+    setActiveTownId(null);
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setShowTaweretModal(false);
+    setShowVanHelsingModal(false);
+    setBuildGuideModal((prev) => ({ ...prev, open: false }));
+    setActiveZoneQuestId(null);
+    setIsQuestLogOpen(false);
+    setMaritimeWarning(null);
+    setTitleSubView('menu');
+    setScreenState('title');
+  };
+
+  const handleEnterWorldWithHost = () => {
+    const existing = saveSlotSummaries.find((s) => !s.isEmpty);
+    if (existing) {
+      handleLoadSaveSlot(existing.slot);
+      return;
+    }
+    setPreferredNewGameSlot(1);
+    setScreenState('character_select');
+  };
+
+  const handleOpenOptionsModal = (initialTab: OptionsTab = 'graphics') => {
+    const heroWithPlaytime = flushSessionPlaytime(heroRef.current);
+    setOptionsPlaytimeSnapshot(heroWithPlaytime.playtimeSeconds ?? 0);
+    if (heroWithPlaytime.playtimeSeconds !== heroRef.current.playtimeSeconds) {
+      setHero((prev) => ({ ...prev, playtimeSeconds: heroWithPlaytime.playtimeSeconds }));
+    }
+    setOptionsInitialTab(initialTab);
+    setShowOptionsModal(true);
+  };
+
+  const handleDevRevealAllMaps = useCallback(() => {
+    const fullWorldFog = buildFullUnlockedFogGrid(MAP_WIDTH, MAP_HEIGHT);
+    const fullGreeceFog = buildFullUnlockedFogGrid(GREECE_MAP_WIDTH, GREECE_MAP_HEIGHT);
+    inactiveWorldMapRef.current = {
+      ...inactiveWorldMapRef.current,
+      fogGrid: fullWorldFog,
+    };
+    inactiveGreeceMapRef.current = {
+      ...inactiveGreeceMapRef.current,
+      fogGrid: fullGreeceFog,
+    };
+    setFogGrid(activeMapIdRef.current === 'ancient_greece' ? fullGreeceFog : fullWorldFog);
+    setHero((prev) => ({
+      ...prev,
+      grind: {
+        ...prev.grind,
+        mapExploredPct: 100,
+      },
+    }));
+  }, []);
+
+  const verifyActiveDevSession = useCallback(async (overrideSession?: DevSessionState) => {
+    const active = overrideSession ?? devSessionRef.current;
+    if (!active || active.expiresAt <= Date.now()) {
+      setDevSession(null);
+      devSessionRef.current = null;
+      return false;
+    }
+    const ok = await verifyDevSession(active.token);
+    if (!ok) {
+      setDevSession(null);
+      devSessionRef.current = null;
+      return false;
+    }
+    return true;
+  }, []);
+
+  const handleApplyDevUnlockEverything = useCallback(
+    async (overrideSession?: DevSessionState) => {
+      const ok = await verifyActiveDevSession(overrideSession);
+      if (!ok) {
+        setWorldMessage('Developer Mode session expired. Please sign in again.');
+        return;
+      }
+      setBloodMageAccountUnlocked(true);
+      setBloodMageUnlocked(true);
+      const { hero: unlockedHero, forgeEndgame: unlockedForge } = applyDeveloperFullUnlock(
+        heroRef.current,
+        forgeEndgameRef.current
+      );
+      forgeEndgameRef.current = unlockedForge;
+      setForgeEndgame(unlockedForge);
+      saveForgeEndgameExtras(slotExtrasKey(activeSaveSlotRef.current), unlockedForge);
+      heroRef.current = unlockedHero;
+      setHero(unlockedHero);
+      setOuterRealmProgress((prev) => ({
+        ...prev,
+        attunedRealmIds: Object.keys(OUTER_REALM_MAP) as OuterRealmId[],
+      }));
+      handleDevRevealAllMaps();
+      saveGauntletAndWorldExtras(slotExtrasKey(activeSaveSlotRef.current), {
+        activeShrineBuffs: unlockedHero.activeShrineBuffs ?? {},
+        shrineNodeCooldowns: shrineNodeCooldownsRef.current,
+        discoveredLoreObeliskIds: unlockedHero.discoveredLoreObeliskIds ?? [],
+        unlockedMerchantSkins: unlockedHero.unlockedMerchantSkins ?? [],
+        gauntletHighestFloor: unlockedHero.gauntletHighestFloor ?? 100,
+        gauntletActiveRun: gauntletActiveRunRef.current,
+        dungeonCarryover: dungeonCarryoverRef.current,
+        updatedAt: Date.now(),
+      });
+      soundFx.playAscensionChord();
+      setWorldMessage(
+        'Developer Mode: All classes, Mythics & Ultra-Mythics, skills, pets, echoes, quests, Pale Bastion Lv.5 & maps unlocked!'
+      );
+    },
+    [handleDevRevealAllMaps, slotExtrasKey, verifyActiveDevSession]
+  );
+
+  const handleDevAuthenticated = useCallback(
+    (session: DevSessionState) => {
+      setDevSession(session);
+      devSessionRef.current = session;
+      setBloodMageAccountUnlocked(true);
+      setBloodMageUnlocked(true);
+      if (screenState === 'playing') {
+        void handleApplyDevUnlockEverything(session);
+      }
+    },
+    [handleApplyDevUnlockEverything, screenState]
+  );
+
+  const handleDevSignedOut = useCallback(() => {
+    setDevSession(null);
+    devSessionRef.current = null;
+    setBloodMageAccountUnlocked(false);
+    setBloodMageUnlocked(false);
+  }, []);
+
+  const handleDevEquipBestGear = useCallback(async () => {
+    if (!(await verifyActiveDevSession())) return;
+    soundFx.playVictory();
+    setHero((prev) => equipBestClassMythicGear(prev, forgeEndgameRef.current));
+    setWorldMessage('Equipped best Ultra-Mythic / Mythic gear for active class.');
+  }, [verifyActiveDevSession]);
+
+  const handleDevHealHero = useCallback(async () => {
+    if (!(await verifyActiveDevSession())) return;
+    soundFx.playObelisk();
+    setHero((prev) => {
+      const totals = computeHeroTotalStats(prev, forgeEndgameRef.current);
+      return {
+        ...prev,
+        maxHp: totals.maxHp,
+        hp: totals.maxHp,
+        resource: totals.maxResource,
+        overworldAfflictions: [],
+      };
+    });
+    setWorldMessage('Developer Heal: Full HP, Resource, and cleansed afflictions.');
+  }, [verifyActiveDevSession]);
+
+  const handleDevRespawnWorldEntities = useCallback(async () => {
+    if (!(await verifyActiveDevSession())) return;
+    const nowPhase = getTimeOfDay();
+    const h = heroRef.current;
+    const isAscended = Boolean(getEffectiveAscensionId(h));
+    const freshWorld = createInitialEntities(mapGrid, h.tier, Math.random, h.level, nowPhase, isAscended);
+    const freshGreece = createInitialGreeceEntities(
+      greeceMapGrid,
+      h.tier,
+      Math.random,
+      h.level,
+      nowPhase,
+      isAscended
+    );
+    inactiveWorldEntitiesRef.current = freshWorld;
+    inactiveGreeceEntitiesRef.current = freshGreece;
+    setEntities(activeMapIdRef.current === 'ancient_greece' ? freshGreece : freshWorld);
+    soundFx.playEncounter();
+    setWorldMessage('Developer Mode: Respawned roaming enemies and bosses across the map.');
+  }, [verifyActiveDevSession]);
+
+  const handleDevSetAscension = useCallback(
+    async (ascId: ClassAscensionId | null) => {
+      if (!(await verifyActiveDevSession())) return;
+      if (ascId === null) {
+        soundFx.playObelisk();
+        setHero((prev) => {
+          const draft: HeroBuildState = {
+            ...prev,
+            ascensionId: null,
+            classAscensions: {
+              ...(prev.classAscensions ?? {}),
+              [prev.archetype]: null,
+            },
+          };
+          const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+          return {
+            ...draft,
+            maxHp: totals.maxHp,
+            hp: Math.min(totals.maxHp, draft.hp),
+            resource: totals.maxResource,
+          };
+        });
+        return;
+      }
+      soundFx.playAscensionChord();
+      setHero((prev) => applyAscensionToHeroState(prev, ascId));
+      setEntities((prev) =>
+        prev.map((ent) =>
+          auditEntityAtCoordinate(
+            ent,
+            activeMapGrid,
+            heroRef.current.tier,
+            heroPosRef.current,
+            heroRef.current.level,
+            timeOfDayRef.current,
+            { isAscended: true }
+          )
+        )
+      );
+    },
+    [activeMapGrid, verifyActiveDevSession]
+  );
+
+  const handleDevSetTierAndLevel = useCallback(
+    async (tier: number, level: number) => {
+      if (!(await verifyActiveDevSession())) return;
+      soundFx.playObelisk();
+      setHero((prev) => {
+        const draft: HeroBuildState = {
+          ...prev,
+          tier: Math.max(1, Math.min(10, tier)),
+          level: Math.max(1, Math.min(250, level)),
+        };
+        const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+        return {
+          ...draft,
+          maxHp: totals.maxHp,
+          hp: totals.maxHp,
+          resource: totals.maxResource,
+        };
+      });
+    },
+    [verifyActiveDevSession]
+  );
+
+  const handleDevWarpToTarget = useCallback(
+    async (target: DevWarpTarget) => {
+      if (!(await verifyActiveDevSession())) return;
+      if (target.kind === 'town') {
+        handleTeleportToTown(target.townId);
+        return;
+      }
+      const nowPhase = getTimeOfDay();
+      if (target.kind === 'pale_bastion') {
+        handleEnterPaleBastionRealm({ bypassTierGate: true });
+        return;
+      }
+      if (target.kind === 'astral_spire') {
+        handleEnterAstralSpireRealm({ bypassTierGate: true });
+        return;
+      }
+      if (target.kind === 'greece') {
+        const dest = { ...GREECE_DEFAULT_SPAWN };
+        if (activeMapIdRef.current !== 'ancient_greece') {
+          inactiveWorldMapRef.current = {
+            heroPos: { ...heroPosRef.current },
+            fogGrid: fogGridRef.current,
+            permanentRevealCenters: permanentRevealCentersRef.current,
+            worldRaids: entitiesRef.current.filter(
+              (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+            ),
+          };
+          inactiveWorldEntitiesRef.current = entitiesRef.current;
+          const greeceEnts =
+            inactiveGreeceEntitiesRef.current ??
+            createInitialGreeceEntities(
+              greeceMapGrid,
+              heroRef.current.tier,
+              Math.random,
+              heroRef.current.level,
+              nowPhase,
+              Boolean(getEffectiveAscensionId(heroRef.current))
+            );
+          const rawGFog = inactiveGreeceMapRef.current.fogGrid;
+          const gFog =
+            rawGFog.length === GREECE_MAP_HEIGHT && rawGFog[0]?.length === GREECE_MAP_WIDTH
+              ? rawGFog
+              : createEmptyFog(GREECE_MAP_WIDTH, GREECE_MAP_HEIGHT);
+          setActiveMapId('ancient_greece');
+          setFogGrid(revealFogAtPos(gFog, dest.x, dest.y, 9));
+          setPermanentRevealCenters(inactiveGreeceMapRef.current.permanentRevealCenters);
+          setEntities(greeceEnts);
+        }
+        prevPosRef.current = dest;
+        setHeroPos(dest);
+      } else {
+        const dest =
+          target.kind === 'tartarus'
+            ? { x: GATES_OF_TARTARUS_COORDS.x, y: GATES_OF_TARTARUS_COORDS.y }
+            : (() => {
+                const port = getBiomePort(target.biomeId);
+                return { x: port.x, y: port.y };
+              })();
+        if (activeMapIdRef.current !== 'world') {
+          inactiveGreeceMapRef.current = {
+            heroPos: { ...heroPosRef.current },
+            fogGrid: fogGridRef.current,
+            permanentRevealCenters: permanentRevealCentersRef.current,
+            worldRaids: entitiesRef.current.filter(
+              (e) => (e.isRaid || e.isBossRuneSpawn) && !e.defeated
+            ),
+          };
+          inactiveGreeceEntitiesRef.current = entitiesRef.current;
+          const worldEnts =
+            inactiveWorldEntitiesRef.current ??
+            createInitialEntities(
+              mapGrid,
+              heroRef.current.tier,
+              Math.random,
+              heroRef.current.level,
+              nowPhase,
+              Boolean(getEffectiveAscensionId(heroRef.current))
+            );
+          const rawWFog = inactiveWorldMapRef.current.fogGrid;
+          const wFog =
+            rawWFog.length === MAP_HEIGHT && rawWFog[0]?.length === MAP_WIDTH
+              ? rawWFog
+              : createEmptyFog(MAP_WIDTH, MAP_HEIGHT);
+          setActiveMapId('world');
+          setFogGrid(revealFogAtPos(wFog, dest.x, dest.y, 9));
+          setPermanentRevealCenters(inactiveWorldMapRef.current.permanentRevealCenters);
+          setEntities(worldEnts);
+        }
+        prevPosRef.current = dest;
+        setHeroPos(dest);
+      }
+      setActiveTownId(null);
+      setActiveTownInnModal(null);
+      setActiveTownProvisionerModal(null);
+      setActiveCombatEntity(null);
+      setActivePortModal(null);
+      setActiveShopBiome(null);
+      setShowPortsDirectory(false);
+      setCameraPan({ x: 0, y: 0 });
+      soundFx.playObelisk();
+    },
+    [handleEnterAstralSpireRealm, handleEnterPaleBastionRealm, verifyActiveDevSession]
+  );
+
+  const handleResetExpedition = () => {
+    try {
+      localStorage.removeItem(PRE_DEFEAT_SAVE_KEY);
+    } catch {
+      // Ignore storage access errors in restricted contexts
+    }
+    setMaritimeWarning(null);
+    const freshHero = createInitialHero(heroRef.current.archetype, heroRef.current.name);
+    const freshMap: SavedMapState = {
+      heroPos: { ...DEFAULT_SPAWN },
+      fogGrid: createEmptyFog(MAP_WIDTH, MAP_HEIGHT),
+      permanentRevealCenters: [],
+    };
+    const freshGreeceMap: SavedMapState = {
+      heroPos: { ...GREECE_DEFAULT_SPAWN },
+      fogGrid: createEmptyFog(GREECE_MAP_WIDTH, GREECE_MAP_HEIGHT),
+      permanentRevealCenters: [],
+    };
+    inactiveWorldMapRef.current = freshMap;
+    inactiveWorldEntitiesRef.current = null;
+    inactiveGreeceMapRef.current = freshGreeceMap;
+    inactiveGreeceEntitiesRef.current = createInitialGreeceEntities(greeceMapGrid, 1);
+
+    setActiveMapId('world');
+    const resetForge = createDefaultForgeEndgameSave();
+    forgeEndgameRef.current = resetForge;
+    setForgeEndgame(resetForge);
+    saveForgeEndgameExtras(slotExtrasKey(activeSaveSlot), resetForge);
+    setShrineNodeCooldowns({});
+    setGauntletActiveRun(null);
+    setDungeonCarryover(null);
+    saveGauntletAndWorldExtras(slotExtrasKey(activeSaveSlot), {
+      activeShrineBuffs: {},
+      shrineNodeCooldowns: {},
+      discoveredLoreObeliskIds: [],
+      unlockedMerchantSkins: [],
+      gauntletHighestFloor: 0,
+      gauntletActiveRun: null,
+      dungeonCarryover: null,
+      updatedAt: Date.now(),
+    });
+    setWanderingMerchant(null);
+    setCaravanAmbush(null);
+    setActiveStygianRift(null);
+    setColosseumSession(null);
+    setActiveOuterRealmSanctuaryId(null);
+    const resetRealmProg = createEmptyOuterRealmProgress();
+    setOuterRealmProgress(resetRealmProg);
+    writeOuterRealmProgress(activeSaveSlot, resetRealmProg);
+    setCustomCombatTemplate(undefined);
+    setHero(freshHero);
+    prevPosRef.current = { ...DEFAULT_SPAWN };
+    stepCounterRef.current = 0;
+    sessionStartMsRef.current = Date.now();
+    setHeroPos({ ...DEFAULT_SPAWN });
+    setCameraPan({ x: 0, y: 0 });
+    setCameraZoom(DEFAULT_OVERWORLD_ZOOM);
+    defeatedWorldEventsRef.current.clear();
+    announcedWorldEventIdsRef.current.clear();
+    setFogGrid(freshMap.fogGrid);
+    setPermanentRevealCenters([]);
+    setEntities(createInitialEntities(mapGrid, 1));
+    setActiveTownId(null);
+    setTownHeroPos({ ...TOWN_SPAWN_POS });
+    setActiveTownInnModal(null);
+    setActiveTownProvisionerModal(null);
+    setActiveCombatEntity(null);
+    setDungeonPrompt(null);
+    setActiveDungeonRun(null);
+    setDungeonIntermissionMode(null);
+    setPlayerScreenOpen(false);
+    setShowPortsDirectory(false);
+    setActivePortModal(null);
+    setActiveShopBiome(null);
+    setActiveZoneQuestId(null);
+    setBuildGuideModal((prev) => ({ ...prev, open: false }));
+    const resetRec = writeSaveSlotRecord(activeSaveSlot, freshHero, freshMap, mapGrid, {
+      activeMapId: 'world',
+      greeceMap: freshGreeceMap,
+    });
+    setSaveSlotSummaries(listSaveSlotSummaries());
+    pushRecordToCloud(resetRec, true, freshHero);
+    setWorldMessage(
+      `Slot ${activeSaveSlot} reset. Begin anew in Albion (United Kingdom) near Port of Dover.`
+    );
+  };
+
+  const handleReturnToPlayer = useCallback(() => {
+    setCameraPan({ x: 0, y: 0 });
+    setCameraZoom(DEFAULT_OVERWORLD_ZOOM);
+  }, []);
+
+  const isPannedAway = Math.abs(cameraPan.x) > 4 || Math.abs(cameraPan.y) > 4;
+
+  useEffect(() => {
+    if (!activeShopBiome && !activePortModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.key === 'Escape') {
+        setActiveShopBiome(null);
+        setActivePortModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeShopBiome, activePortModal]);
+
+  useEffect(() => {
+    const onEncyclopediaShortcut = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (screenState !== 'playing') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const isF1 = e.key === 'F1';
+      const isH = (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (!isF1 && !isH) return;
+      if (isF1) e.preventDefault();
+
+      if (playerScreenOpen && playerMenuTab === 'encyclopaedia') {
+        setPlayerScreenOpen(false);
+        return;
+      }
+
+      if (activeCombatEntity) {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          articleId: 'damage_hierarchy_formulas',
+          returnTo: { label: 'Return to Combat', closeToOverlay: true },
+        });
+      } else if (showPaleBastionModal) {
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          articleId:
+            paleBastionInitialTab === 'crafting'
+              ? 'runic_affix_forge'
+              : paleBastionInitialTab === 'pale_altar'
+                ? 'endgame_ascensions'
+                : 'pale_bastion_wings',
+          returnTo: { label: 'Return to Bastion', closeToOverlay: true },
+        });
+      } else if (playerScreenOpen && playerMenuTab === 'astral_web') {
+        handleOpenEncyclopaedia({
+          tab: 'constellation',
+          articleId: 'zodiac_astral_loom',
+          returnTo: { label: 'Return to Zodiac Loom', playerTab: 'astral_web' },
+        });
+      } else {
+        const returnableTabs = new Set([
+          'status',
+          'loadout',
+          'equipment',
+          'skills',
+          'pets',
+          'event_shop',
+          'deck_builder',
+          'combat',
+          'encyclopaedia',
+          'astral_web',
+        ]);
+        const canReturnToTab = playerScreenOpen && returnableTabs.has(playerMenuTab);
+        handleOpenEncyclopaedia({
+          tab: 'guide',
+          returnTo: canReturnToTab
+            ? {
+                label: 'Return',
+                playerTab: playerMenuTab as NonNullable<EncyclopaediaReturnContext['playerTab']>,
+              }
+            : { label: 'Return to World', closeToOverlay: true },
+        });
+      }
+    };
+    window.addEventListener('keydown', onEncyclopediaShortcut);
+    return () => window.removeEventListener('keydown', onEncyclopediaShortcut);
+  }, [
+    activeCombatEntity,
+    handleOpenEncyclopaedia,
+    paleBastionInitialTab,
+    playerMenuTab,
+    playerScreenOpen,
+    screenState,
+    showPaleBastionModal,
+  ]);
+
+  const isOverworldModalOpen =
+    playerScreenOpen ||
+    Boolean(activeCombatEntity) ||
+    Boolean(activePortModal) ||
+    Boolean(activeShopBiome) ||
+    Boolean(activeChestReward) ||
+    showSeasonalHubModal ||
+    Boolean(dungeonPrompt) ||
+    Boolean(dungeonIntermissionMode) ||
+    Boolean(activeShrineModal) ||
+    Boolean(activeTownInnModal) ||
+    Boolean(activeTownProvisionerModal) ||
+    showTownWaystoneModal ||
+    showPeddlerModal ||
+    showCaravanModal ||
+    showGauntletModal ||
+    showDeathsLedgerModal ||
+    showPaleBastionModal ||
+    showDeathsBastionModal ||
+    showAquariusSpireModal ||
+    showAetherReliquaryModal ||
+    showTrainingDummyModal ||
+    Boolean(activeColosseumArenaId) ||
+    showStygianRiftModal ||
+    Boolean(activeOuterRealmSanctuaryId) ||
+    showLeaderboardsModal ||
+    showRealmShrinesModal ||
+    Boolean(pendingLeaderboardNamePrompt) ||
+    showOptionsModal ||
+    showTaweretModal ||
+    showVanHelsingModal ||
+    buildGuideModal.open ||
+    Boolean(activeZoneQuestId) ||
+    Boolean(activeDuelistId) ||
+    Boolean(maritimeWarning) ||
+    showDevModeModal ||
+    logOverlayOpen;
+
+  const activeMenuContextKey = `${screenState}:${playerScreenOpen ? playerMenuTab : 'closed'}:${isOverworldModalOpen}:${Boolean(activeCombatEntity)}:${showOptionsModal}:${showDevModeModal}`;
+
+  useEffect(() => {
+    dispatchInputFlush();
+  }, [activeMenuContextKey]);
+
+  useEffect(() => {
+    const onMenuNavDefaultGuard = (e: KeyboardEvent) => {
+      const isMenuOrModalActive =
+        screenState !== 'playing' || isOverworldModalOpen || hasOpenDialogInDom();
+      if (!isMenuOrModalActive) return;
+      if (shouldPreventMenuDefaultKey(e)) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onMenuNavDefaultGuard, { capture: true });
+    return () => window.removeEventListener('keydown', onMenuNavDefaultGuard, { capture: true });
+  }, [screenState, isOverworldModalOpen]);
+
+  const devModeModalElement = (
+    <DeveloperModeModal
+      isOpen={showDevModeModal}
+      isInGame={screenState === 'playing'}
+      hero={screenState === 'playing' ? hero : undefined}
+      devSession={devSession}
+      onClose={() => setShowDevModeModal(false)}
+      onAuthenticated={handleDevAuthenticated}
+      onSignedOut={handleDevSignedOut}
+      onUnlockEverything={() => {
+        void handleApplyDevUnlockEverything();
+      }}
+      onEquipBestGear={() => {
+        void handleDevEquipBestGear();
+      }}
+      onHealFull={() => {
+        void handleDevHealHero();
+      }}
+      onRevealAllMaps={() => {
+        handleDevRevealAllMaps();
+      }}
+      onRespawnEntities={() => {
+        void handleDevRespawnWorldEntities();
+      }}
+      onSetClass={(archetype) => {
+        handleChangeArchetype(archetype);
+      }}
+      onSetAscension={(ascId) => {
+        void handleDevSetAscension(ascId);
+      }}
+      onSetTierAndLevel={(tier, level) => {
+        void handleDevSetTierAndLevel(tier, level);
+      }}
+      onWarp={(target) => {
+        void handleDevWarpToTarget(target);
+      }}
+      onOpenGauntlet={() => setShowGauntletModal(true)}
+    />
+  );
+
+  const handleExportSoulKey = useCallback(() => {
+    if (screenStateRef.current === 'playing') {
+      persistGameState('manual');
+    }
+    return exportSoulKey();
+  }, [persistGameState]);
+
+  const handleImportSoulKey = useCallback(
+    (rawKey: string): { ok: boolean; message: string } => {
+      const res = importSoulKey(rawKey, mapGrid, greeceMapGrid, sanitizeLoadedHero);
+      if (!res.ok) {
+        return { ok: false, message: res.error ?? 'Invalid PANGAEA1 Soul-Key.' };
+      }
+      setSaveSlotSummaries(listSaveSlotSummaries());
+      setActiveSaveSlot(res.activeSlot);
+      setStoredActiveSlot(res.activeSlot);
+      const restoredRec = readSaveSlotRecord(res.activeSlot);
+      if (restoredRec && cloudUserRef.current) {
+        pushRecordToCloud(restoredRec, true, restoredRec.hero);
+      }
+      if (screenStateRef.current === 'playing' && restoredRec) {
+        setHero(sanitizeLoadedHero(restoredRec.hero));
+      }
+      return {
+        ok: true,
+        message: `Restored ${res.restoredSlots.length} save slot(s) from Soul-Key (Active Slot ${res.activeSlot}).`,
+      };
+    },
+    [greeceMapGrid, mapGrid, pushRecordToCloud]
+  );
+
+  const optionsModalElement = (
+    <OptionsModal
+      isOpen={showOptionsModal}
+      initialTab={optionsInitialTab}
+      isInGame={screenState === 'playing'}
+      hero={hero}
+      muted={muted}
+      showCollisionOverlay={showCollisionOverlay}
+      activeSaveSlot={activeSaveSlot}
+      playtimeSeconds={optionsPlaytimeSnapshot}
+      onClose={() => setShowOptionsModal(false)}
+      onToggleMute={toggleMute}
+      onToggleCollision={toggleCollisionOverlay}
+      onToggleAutoEquip={handleToggleAutoEquip}
+      onSetSalvageThreshold={handleSetSalvageThreshold}
+      onRenameHero={handleRenameHero}
+      onUpdateHudScale={handleUpdateHudScale}
+      onResetWorld={handleResetExpedition}
+      onManualSave={() => persistGameState('manual')}
+      onExitToTitle={handleExitToTitle}
+      onSettingsChanged={() => scheduleCloudSettingsSync()}
+      devModeActive={Boolean(devSession)}
+      onOpenDevMode={() => setShowDevModeModal(true)}
+      cloudUser={cloudUser}
+      cloudAuthLoading={cloudAuthLoading}
+      cloudSyncStatus={cloudSyncStatus}
+      cloudError={cloudError}
+      onSignInWithGoogle={handleSignInWithGoogle}
+      onSignOutGoogle={handleSignOutGoogle}
+      onExportSoulKey={handleExportSoulKey}
+      onImportSoulKey={handleImportSoulKey}
+      onOpenSeasonalHub={() => setShowSeasonalHubModal(true)}
+      isNetworkConnected={mp.isConnected}
+      isNetworkWaiting={mp.status === 'waiting' || mp.status === 'connecting'}
+      networkPanel={
+        <MultiplayerConnectionBar
+          embedded
+          mode={mp.mode}
+          status={mp.status}
+          statusDetail={mp.statusDetail}
+          roomId={mp.roomId}
+          errorMsg={mp.errorMsg}
+          copied={mp.copied}
+          partnerName={remotePresence?.name ?? null}
+          partnerCoords={
+            screenState === 'playing' && remotePresence
+              ? { x: remotePresence.x, y: remotePresence.y, mapId: remotePresence.mapId }
+              : null
+          }
+          isOnTitleScreen={screenState !== 'playing'}
+          onHostGame={mp.hostGame}
+          onJoinGame={mp.joinGame}
+          onRetryJoin={mp.retryJoin}
+          onCopyRoomId={mp.copyRoomId}
+          onPlaySolo={mp.playSolo}
+          onEnterWorldWithHost={
+            screenState !== 'playing'
+              ? () => {
+                  setShowOptionsModal(false);
+                  handleEnterWorldWithHost();
+                }
+              : undefined
+          }
+          onWarpToPartner={
+            screenState === 'playing' && remotePresence
+              ? () => {
+                  setShowOptionsModal(false);
+                  handleWarpToPartner();
+                }
+              : undefined
+          }
+        />
+      }
+    />
+  );
+
+  const handleClaimSeasonalQuest = (eventId: SeasonalEventId, questId: string) => {
+    const def = SEASONAL_EVENT_BY_ID[eventId];
+    const quest = def?.quests.find((q) => q.id === questId);
+    if (!def || !quest) return;
+    const curProg = getHeroSeasonalProgress(heroRef.current, eventId);
+    if (!evaluateSeasonalQuestStatus(quest, curProg).ready) return;
+
+    setHero((prev) => {
+      const prog = getHeroSeasonalProgress(prev, eventId);
+      if (!evaluateSeasonalQuestStatus(quest, prog).ready) return prev;
+      const xpRes = applyXpGain(prev.level, prev.xp, quest.rewardXp);
+      const nextTier = Math.max(
+        prev.tier,
+        computeActiveHeroTier(
+          xpRes.newLevel,
+          prev.archetype,
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+        )
+      );
+      const nextDraft: HeroBuildState = {
+        ...prev,
+        level: xpRes.newLevel,
+        tier: nextTier,
+        xp: xpRes.newXp,
+        gold: prev.gold + quest.rewardGold,
+        eventCurrency: (prev.eventCurrency ?? 0) + quest.rewardAetherMarks,
+        seasonalEventProgress: {
+          ...(prev.seasonalEventProgress ?? {}),
+          [eventId]: {
+            ...prog,
+            currency: prog.currency + quest.rewardCurrency,
+            totalEarnedCurrency: (prog.totalEarnedCurrency ?? prog.currency) + quest.rewardCurrency,
+            claimedQuestIds: quest.isDaily
+              ? prog.claimedQuestIds
+              : Array.from(new Set([...prog.claimedQuestIds, questId])),
+            dailyClaimedQuestIds: quest.isDaily
+              ? Array.from(new Set([...(prog.dailyClaimedQuestIds ?? []), questId]))
+              : prog.dailyClaimedQuestIds,
+          },
+        },
+      };
+      const totals = computeHeroTotalStats(nextDraft, forgeEndgameRef.current);
+      return {
+        ...nextDraft,
+        maxHp: totals.maxHp,
+        hp: xpRes.levelsGained > 0 ? totals.maxHp : Math.min(totals.maxHp, prev.hp),
+        resource: xpRes.levelsGained > 0 ? totals.maxResource : prev.resource,
+      };
+    });
+    setWorldMessage(
+      `${def.name}: Claimed "${quest.title}" (+${quest.rewardCurrency} ${def.currencyName}, +${quest.rewardGold}g, +${quest.rewardXp} XP, +${quest.rewardAetherMarks} ${WORLD_EVENT_CURRENCY_NAME})!`
+    );
+  };
+
+  const handleToggleEquipTitle = (titleId: string | null) => {
+    if (!titleId) {
+      setHero((prev) => ({ ...prev, equippedTitle: null }));
+      setWorldMessage('Unequipped active player title.');
+      return;
+    }
+    const titleDef = PLAYER_TITLE_CATALOG[titleId];
+    if (!titleDef) return;
+    setHero((prev) => {
+      const unlocked = prev.unlockedTitles ?? [];
+      if (!unlocked.includes(titleId)) return prev;
+      const nextTitle = prev.equippedTitle === titleId ? null : titleId;
+      return {
+        ...prev,
+        equippedTitle: nextTitle,
+      };
+    });
+    const willUnequip = heroRef.current.equippedTitle === titleId;
+    setWorldMessage(
+      willUnequip
+        ? `Unequipped player title "${titleDef.label}".`
+        : `Equipped player title: "${titleDef.label}"!`
+    );
+  };
+
+  const handlePurchaseSeasonalReward = (eventId: SeasonalEventId, rewardId: string) => {
+    const def = SEASONAL_EVENT_BY_ID[eventId];
+    const reward = def?.rewards.find((r) => r.id === rewardId);
+    if (!def || !reward) return;
+    const curProg = getHeroSeasonalProgress(heroRef.current, eventId);
+    if (curProg.currency < reward.costCurrency) {
+      soundFx.playLockedLatch();
+      setWorldMessage(
+        `Need ${reward.costCurrency} ${def.currencyName} for ${reward.name} (have ${curProg.currency}).`
+      );
+      return;
+    }
+
+    if (reward.kind === 'weapon' && reward.templateId) {
+      const tpl = EQUIPMENT_LOOT_POOL.find((t) => t.templateId === reward.templateId);
+      if (!tpl) return;
+      const newInstance: LootItemInstance = {
+        instanceId: `seasonal-${eventId}-${tpl.templateId}-${Date.now()}`,
+        templateId: tpl.templateId,
+        rarity: tpl.rarity,
+        rarityRollPct: rollRarityRollPct(tpl.rarity),
+        dropBiome: currentBiome.id,
+        acquiredAtTurnOrTime: Date.now(),
+      };
+      setForgeEndgame((prevForge) => ({
+        ...prevForge,
+        itemRarityRollPcts: {
+          ...prevForge.itemRarityRollPcts,
+          [newInstance.instanceId]: newInstance.rarityRollPct ?? 100,
+        },
+        itemDropBiomes: {
+          ...prevForge.itemDropBiomes,
+          [newInstance.instanceId]: currentBiome.id,
+        },
+        updatedAt: Date.now(),
+      }));
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        return {
+          ...prev,
+          lootInventory: [newInstance, ...(prev.lootInventory ?? [])],
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+              claimedRewardIds: Array.from(new Set([...prog.claimedRewardIds, reward.id])),
+            },
+          },
+        };
+      });
+      setWorldMessage(`Claimed Seasonal Weapon: ${tpl.name}! Equip it in your Equipment Vault.`);
+      return;
+    }
+
+    if (reward.kind === 'pet' && reward.petId) {
+      const petDef = getPetById(reward.petId);
+      if (!petDef) return;
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        const owned = prev.ownedPetIds ?? [];
+        const nextOwned = owned.includes(petDef.id) ? owned : [...owned, petDef.id];
+        return {
+          ...prev,
+          ownedPetIds: nextOwned,
+          equippedPetId:
+            canHeroUsePets(prev.archetype) && !prev.equippedPetId
+              ? petDef.id
+              : prev.equippedPetId,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+              claimedRewardIds: Array.from(new Set([...prog.claimedRewardIds, reward.id])),
+            },
+          },
+        };
+      });
+      setWorldMessage(`Claimed Seasonal Companion Pet: ${petDef.name}!`);
+      return;
+    }
+
+    if (reward.kind === 'title' && reward.titleId) {
+      const titleDef = PLAYER_TITLE_CATALOG[reward.titleId];
+      if (!titleDef) return;
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        const nextUnlocked = Array.from(new Set([...(prev.unlockedTitles ?? []), titleDef.id]));
+        return {
+          ...prev,
+          unlockedTitles: nextUnlocked,
+          equippedTitle: titleDef.id,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+              claimedRewardIds: Array.from(new Set([...prog.claimedRewardIds, reward.id])),
+            },
+          },
+        };
+      });
+      setWorldMessage(`Unlocked & Equipped Player Title: "${titleDef.label}"!`);
+      return;
+    }
+
+    if (reward.kind === 'booster_pack') {
+      const pool =
+        reward.boosterCardPool && reward.boosterCardPool.length > 0
+          ? reward.boosterCardPool
+          : MIDWINTER_BOOSTER_CARD_POOL;
+      const featuredIds = [
+        'ymir_vane_glacial_regent',
+        'pet_midwinter_frost_fox_pup',
+        'trainer_solstice_lantern',
+      ].filter((id) => pool.includes(id));
+      const drawn: string[] = [];
+      if (featuredIds.length > 0) {
+        drawn.push(featuredIds[Math.floor(Math.random() * featuredIds.length)]);
+      }
+      while (drawn.length < 3 && pool.length > 0) {
+        drawn.push(pool[Math.floor(Math.random() * pool.length)]);
+      }
+      setHero((prev) => {
+        const prog = getHeroSeasonalProgress(prev, eventId);
+        if (prog.currency < reward.costCurrency) return prev;
+        const nextBonusCards: Record<string, number> = { ...(prev.unlockedBonusCards ?? {}) };
+        for (const cardId of drawn) {
+          nextBonusCards[cardId] = Math.min(99, (nextBonusCards[cardId] ?? 0) + 1);
+        }
+        return {
+          ...prev,
+          unlockedBonusCards: nextBonusCards,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...prog,
+              currency: prog.currency - reward.costCurrency,
+            },
+          },
+        };
+      });
+      const drawnNames = drawn.map((id) => DUELIST_CARDS_BY_ID[id]?.name ?? id).join(', ');
+      setWorldMessage(
+        `Opened ${reward.name}! Added 3 permanent cards to your Chronicle Deck: ${drawnNames}.`
+      );
+      return;
+    }
+
+    // Repeatable Seasonal Provisions Coffer
+    setHero((prev) => {
+      const prog = getHeroSeasonalProgress(prev, eventId);
+      if (prog.currency < reward.costCurrency) return prev;
+      return {
+        ...prev,
+        potions: prev.potions + 3,
+        manaPotions: (prev.manaPotions ?? 2) + 3,
+        bossRunes: (prev.bossRunes ?? 0) + 1,
+        eventCurrency: (prev.eventCurrency ?? 0) + 12,
+        seasonalEventProgress: {
+          ...(prev.seasonalEventProgress ?? {}),
+          [eventId]: {
+            ...prog,
+            currency: prog.currency - reward.costCurrency,
+          },
+        },
+      };
+    });
+    setWorldMessage(
+      `Opened ${reward.name}: +3 Health Potions, +3 Mana Potions, +1 Boss Rune & +12 ${WORLD_EVENT_CURRENCY_NAME}!`
+    );
+  };
+
+  const handleChallengeSeasonalEncounter = (
+    eventId: SeasonalEventId,
+    kind: 'boss' | 'raid' | 'mini_boss'
+  ) => {
+    const resolved = seasonalEventsState.resolvedEvents.find((e) => e.def.id === eventId);
+    if (!resolved || !resolved.isActive) return;
+    const spec =
+      kind === 'mini_boss'
+        ? resolved.def.miniBossEncounter
+        : kind === 'boss'
+          ? resolved.def.bossEncounter
+          : resolved.def.raidEncounter;
+    if (!spec) return;
+    const prog = getHeroSeasonalProgress(heroRef.current, eventId);
+    const nowMs = Date.now();
+    if (kind !== 'mini_boss') {
+      const cooldownMs = kind === 'boss' ? SEASONAL_BOSS_COOLDOWN_MS : SEASONAL_RAID_COOLDOWN_MS;
+      const lastAt = kind === 'boss' ? prog.lastBossSummonAt : prog.lastRaidSummonAt;
+      const remainingMs = devSession ? 0 : getSafeCooldownRemainingMs(lastAt, cooldownMs, nowMs);
+      if (remainingMs > 0) {
+        soundFx.playLockedLatch();
+        setWorldMessage(
+          `${spec.title} is on cooldown (${formatCooldownMmSs(remainingMs)} remaining).`
+        );
+        return;
+      }
+    }
+
+    const rawTpl =
+      ENEMY_BESTIARY[spec.enemyId] ??
+      CUSTOM_ENDGAME_BESTIARY[spec.enemyId] ??
+      Object.values(ENEMY_BESTIARY)[0];
+    if (!rawTpl) return;
+
+    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+    const targetTier = isAscended
+      ? 12
+      : Math.max(1, Math.min(10, heroRef.current.tier + spec.tierBonus));
+    const { minLevel, maxLevel } = getTierLevelBounds(targetTier);
+    const targetLevel = isAscended ? 300 : Math.round((minLevel + maxLevel) / 2);
+    const scaledBase = scaleEnemyForHeroTier(rawTpl, targetTier, {
+      level: targetLevel,
+      tier: targetTier,
+      biome: spec.biome,
+      forceAscendedTier12: isAscended,
+    });
+    const scaledTpl: EnemyTemplate = {
+      ...rawTpl,
+      id: rawTpl.id,
+      name: spec.title,
+      tier: targetTier,
+      level: targetLevel,
+      isBoss: true,
+      hp: Math.round(scaledBase.hp * (kind === 'raid' ? 1.35 : kind === 'mini_boss' ? 1.12 : 1.05)),
+      atk: Math.round(scaledBase.atk * (kind === 'raid' ? 1.12 : 1.0)),
+      mag: Math.round(scaledBase.mag * (kind === 'raid' ? 1.12 : 1.0)),
+      def: scaledBase.def,
+      spd: scaledBase.spd,
+      xpReward: Math.round(scaledBase.xpReward * (kind === 'raid' ? 1.6 : 1.25)),
+      goldReward: Math.round(scaledBase.goldReward * (kind === 'raid' ? 1.6 : 1.25)),
+    };
+
+    if (kind !== 'mini_boss') {
+      setHero((prev) => {
+        const cur = getHeroSeasonalProgress(prev, eventId);
+        return {
+          ...prev,
+          seasonalEventProgress: {
+            ...(prev.seasonalEventProgress ?? {}),
+            [eventId]: {
+              ...cur,
+              ...(kind === 'boss' ? { lastBossSummonAt: nowMs } : { lastRaidSummonAt: nowMs }),
+            },
+          },
+        };
+      });
+    }
+
+    const seasonalEntity: RoamingEntity = {
+      id: `seasonal-${eventId}-${kind}-${nowMs}`,
+      enemyId: rawTpl.id,
+      sprite: spec.sprite,
+      name: spec.title,
+      x: heroPosRef.current.x,
+      y: heroPosRef.current.y,
+      biome: spec.biome,
+      tier: targetTier,
+      level: targetLevel,
+      isBoss: true,
+      isRaid: kind === 'raid',
+      seasonalEventId: eventId,
+      isRimeTouched: eventId === 'midwinter',
+      seasonalCurrencyReward: spec.rewardCurrency,
+      seasonalRelicDropPool: spec.relicDropPool,
+      worldEventCurrencyReward: spec.rewardAetherMarks,
+      worldEventWeather: resolved.def.weatherLabel,
+      defeated: false,
+    };
+
+    setShowSeasonalHubModal(false);
+    soundFx.playBossFloorHorn();
+    initiateCombat(seasonalEntity, { closeModals: true, customTemplate: scaledTpl });
+  };
+
+  if (showStartupIntro) {
+    return (
+      <StartupVideoIntro
+        initialMuted={muted}
+        onComplete={() => setShowStartupIntro(false)}
+      />
+    );
+  }
+
+  if (screenState === 'title') {
+    return (
+      <>
+        <GamepadGlobalBridge
+          isInCombat={false}
+          isOverworldFree={false}
+          contextKey={activeMenuContextKey}
+        />
+        <TitleScreen
+          slots={saveSlotSummaries}
+          initialSubView={titleSubView}
+          onStartNewGame={handleStartNewGameFromTitle}
+          onLoadSlot={handleLoadSaveSlot}
+          onDeleteSlot={handleDeleteSaveSlot}
+          cloudUser={cloudUser}
+          cloudAuthLoading={cloudAuthLoading}
+          cloudSyncStatus={cloudSyncStatus}
+          cloudError={cloudError}
+          cloudPrimarySummary={cloudPrimarySummary}
+          onSignInWithGoogle={handleSignInWithGoogle}
+          onSignOutGoogle={handleSignOutGoogle}
+          devModeActive={Boolean(devSession)}
+          onOpenDevMode={() => setShowDevModeModal(true)}
+          onOpenOptions={() => {
+            setOptionsInitialTab('graphics');
+            setShowOptionsModal(true);
+          }}
+          onOpenMultiplayer={() => {
+            setOptionsInitialTab('network');
+            setShowOptionsModal(true);
+          }}
+          muted={muted}
+          onToggleMute={toggleMute}
+        />
+        {optionsModalElement}
+        {devModeModalElement}
+      </>
+    );
+  }
+
+  if (screenState === 'character_select') {
+    return (
+      <>
+        <GamepadGlobalBridge
+          isInCombat={false}
+          isOverworldFree={false}
+          contextKey={activeMenuContextKey}
+        />
+        <CharacterSelectScreen
+          slots={saveSlotSummaries}
+          initialSlot={preferredNewGameSlot}
+          bloodMageUnlocked={bloodMageUnlocked}
+          onConfirmCharacter={handleConfirmNewCharacter}
+          onBack={() => {
+            setTitleSubView('menu');
+            setScreenState('title');
+          }}
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 w-full h-dvh overflow-hidden overscroll-none bg-[#090C12] text-[#E6E8EE] select-none">
+      <GamepadGlobalBridge
+        isInCombat={Boolean(activeCombatEntity)}
+        isOverworldFree={!isOverworldModalOpen}
+        contextKey={activeMenuContextKey}
+        onOverworldInteract={() => gamepadInteractRef.current?.()}
+        onOpenMenu={() => openPlayerScreenAt('menu')}
+        onOpenSkills={() => openPlayerScreenAt('skills')}
+        onOpenAtlas={() => openPlayerScreenAt('atlas')}
+        onOpenOptions={handleOpenOptionsModal}
+        onZoomDelta={(delta) =>
+          setCameraZoom((z) =>
+            Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, Number((z + delta).toFixed(2))))
+          )
+        }
+      />
+
+      {/* LAYER 0: Full-Viewport Playable 2D Pixel Overworld (Zero Gridlines) */}
+      <OverworldCanvas
+        timeOfDay={timeOfDay}
+        mapGrid={activeTownArea ? activeTownArea.mapGrid : activeMapGrid}
+        activeNodes={activeTownArea ? activeTownArea.nodes : activeNodes}
+        activePorts={activeTownArea ? EMPTY_TOWN_PORTS : activePorts}
+        isGreeceMap={!activeTownArea && activeMapId === 'ancient_greece'}
+        isTownMap={Boolean(activeTownArea)}
+        isPaleBastionRealm={activeTownArea?.town.id === PALE_BASTION_REALM_ID}
+        isAstralSpireRealm={activeTownArea?.town.id === ASTRAL_SPIRE_REALM_ID}
+        onEnterPortal={handleEnterPortal}
+        onOpenZoneQuestModal={(qId) => setActiveZoneQuestId(qId)}
+        hero={hero}
+        heroPos={activeTownArea ? townHeroPos : heroPos}
+        setHeroPos={activeTownArea ? setTownHeroPos : handlePositionChange}
+        fogGrid={activeTownArea ? activeTownArea.fullFogGrid : fogGrid}
+        entities={activeTownArea ? EMPTY_TOWN_ENTITIES : entities}
+        showCollisionOverlay={showCollisionOverlay}
+        isModalOpen={isOverworldModalOpen}
+        onTriggerCombat={(ent) => initiateCombat(ent)}
+        onActivateObelisk={handleActivateObelisk}
+        onUseShrine={handleUseShrine}
+        onEnterPort={handleEnterPort}
+        onEnterShop={(biome) => {
+          setShowPortsDirectory(false);
+          setActivePortModal(null);
+          setActiveShopBiome(biome);
+        }}
+        heroDir={heroDir}
+        setHeroDir={setHeroDir}
+        onStepMoveRef={stepMoveRef}
+        onHoldMoveRef={holdMoveRef}
+        onGamepadInteractRef={gamepadInteractRef}
+        cameraZoom={cameraZoom}
+        onChangeCameraZoom={setCameraZoom}
+        cameraPan={cameraPan}
+        onChangeCameraPan={setCameraPan}
+        onOpenTaweretGuide={handleOpenTaweretQuest}
+        onOpenHorsemanModal={handleOpenHorsemanQuest}
+        onOpenVanHelsingModal={() => setShowVanHelsingModal(true)}
+        onOpenDuelistModal={(id) => setActiveDuelistId(id)}
+        activeWeather={activeWeather}
+        onOpenChest={handleOpenChest}
+        onEnterDungeon={handleOpenDungeonAt}
+        shrineCooldowns={shrineNodeCooldowns}
+        wanderingMerchant={activeTownArea ? null : wanderingMerchant}
+        caravanAmbush={activeTownArea ? null : caravanAmbush}
+        onInteractTown={handleInteractTown}
+        onInteractTownNpc={handleInteractTownNpc}
+        onInteractAstralSpire={() => handleEnterAstralSpireRealm()}
+        onInteractMerchant={() => setShowPeddlerModal(true)}
+        onInteractCaravanAmbush={() => setShowCaravanModal(true)}
+        stygianRift={!activeTownArea && hero.tier >= 10 ? activeStygianRift : null}
+        strongholdMountSpeedBonusPct={strongholdBonuses.mountSpeedBonusPct}
+        onInteractPaleBastion={() => handleEnterPaleBastionRealm()}
+        onInteractGatesTartarus={() => {
+          if (hero.tier >= 10) setShowDeathsLedgerModal(true);
+        }}
+        onInteractColosseum={(arenaId) => setActiveColosseumArenaId(arenaId)}
+        onInteractStygianRift={() => {
+          if (hero.tier >= 10) setShowStygianRiftModal(true);
+        }}
+        remotePlayer={mp.isConnected ? remotePresence : null}
+        remotePeerSummons={mp.isConnected ? remoteOverworldSummons : []}
+        currentMapScopeId={activeMapId}
+        currentTownScopeId={activeTownArea?.town.id ?? null}
+        inBattleEntityIds={inBattleEntityIds}
+        isMultiplayerGuest={mp.mode === 'guest' && mp.isConnected}
+        onLocalFloatChange={handleLocalFloatChange}
+        activeTrainingTargetType={lastTrainingConfig.encounterType}
+        isMidwinterActive={isMidwinterActive && !activeTownArea}
+      />
+
+      {/* LAYER 0.5: Subtle Screen-Edge Weather VFX & Blood Moon Rim Overlay (hidden in Combat, where CombatArena renders its own) */}
+      {!activeCombatEntity && <ScreenEdgeWeatherVfx weather={activeWeather} timeOfDay={timeOfDay} />}
+
+      {/* LAYER 1: Modular Fluid-Grid Overworld HUD */}
+      {!playerScreenOpen && !activeCombatEntity && (
+        <GameHud
+          currentBiome={currentBiome}
+          subLocationLabel={
+            activeTownArea
+              ? `${activeTownArea.town.name} · Safe Sanctuary`
+              : currentGreeceIsland
+                ? `${currentGreeceIsland.name} · T${currentGreeceIsland.tier}`
+                : undefined
+          }
+          timeOfDay={timeOfDay}
+          dayNightRemainingSec={dayNightInfo.remainingSec}
+          heroPos={activeTownArea ? townHeroPos : heroPos}
+          activeTownName={activeTownArea?.town.name ?? null}
+          onExitTown={activeTownArea ? handleExitTown : undefined}
+          onOpenTownWaystone={
+            activeTownArea &&
+            activeTownArea.town.id !== PALE_BASTION_REALM_ID &&
+            activeTownArea.town.id !== ASTRAL_SPIRE_REALM_ID
+              ? () => setShowTownWaystoneModal(true)
+              : undefined
+          }
+          exploredPct={exploredPct}
+          activeWeather={activeWeather}
+          weatherCycleSecLeft={weatherCycleSecLeft}
+          entities={activeTownArea ? EMPTY_TOWN_ENTITIES : entities}
+          hero={hero}
+          heroDir={heroDir}
+          onOpenLogOverlay={handleOpenLogOverlay}
+          liveFeedCount={liveFeed.length}
+          currentPort={currentPort}
+          currentRegionPort={currentRegionPort}
+          showCollisionOverlay={showCollisionOverlay}
+          muted={muted}
+          showPortsDirectory={showPortsDirectory}
+          setShowPortsDirectory={setShowPortsDirectory}
+          cameraZoom={cameraZoom}
+          isPannedAway={isPannedAway}
+          isQuestLogOpen={isQuestLogOpen}
+          focusedQuestId={focusedQuestId}
+          onToggleQuestLog={() => {
+            setFocusedQuestId(null);
+            setIsQuestLogOpen((v) => !v);
+          }}
+          onCloseQuestLog={() => setIsQuestLogOpen(false)}
+          onCompleteOnboarding={handleCompleteOnboarding}
+          onOpenTaweretMechanics={() => setShowTaweretModal(true)}
+          onOpenBuildGuide={(tab) => setBuildGuideModal({ open: true, tab })}
+          onOpenZoneQuest={(qId) => {
+            setIsQuestLogOpen(false);
+            setActiveZoneQuestId(qId);
+          }}
+          onToggleTrackQuest={handleToggleTrackQuest}
+          onOpenTrackedQuest={handleOpenTrackedQuest}
+          onClaimTrackedQuest={handleClaimTrackedQuest}
+          onChangeZoom={setCameraZoom}
+          onReturnToPlayer={handleReturnToPlayer}
+          onStep={(dx, dy) => stepMoveRef.current?.(dx, dy)}
+          onHoldDirection={(dx, dy) => holdMoveRef.current?.(dx, dy)}
+          onOpenPlayerTab={openPlayerScreenAt}
+          onOpenWorldEvents={openWorldEventsPanel}
+          primarySeasonalEvent={seasonalEventsState.primaryActiveEvent}
+          claimableSeasonalQuestCount={countClaimableSeasonalQuests(
+            hero,
+            seasonalEventsState.activeEvents
+          )}
+          onOpenSeasonalHub={() => {
+            soundFx.playUiConfirm();
+            setShowSeasonalHubModal(true);
+          }}
+          forgeEndgame={forgeEndgame}
+          activeStygianRift={activeStygianRift}
+          onOpenDeathsLedger={() => setShowDeathsLedgerModal(true)}
+          onOpenStygianRift={() => setShowStygianRiftModal(true)}
+          onOpenPortModal={(port) => setActivePortModal(port)}
+          onToggleCollision={toggleCollisionOverlay}
+          onToggleMute={toggleMute}
+          onResetWorld={handleResetExpedition}
+          onHoldItemsRefill={handleHoldItemsRefill}
+          onOpenOptions={handleOpenOptionsModal}
+          onManualSave={() => persistGameState('manual')}
+          onExitToTitle={handleExitToTitle}
+          devModeActive={Boolean(devSession)}
+          onOpenDevMode={() => setShowDevModeModal(true)}
+          onOpenLeaderboards={() => {
+            soundFx.playUiConfirm();
+            setShowLeaderboardsModal(true);
+          }}
+          onOpenRealmShrines={() => {
+            soundFx.playUiConfirm();
+            setShowRealmShrinesModal(true);
+          }}
+          onOpenEncyclopaedia={() => {
+            soundFx.playUiConfirm();
+            handleOpenEncyclopaedia({
+              tab: 'guide',
+              returnTo: { label: 'Return to World', closeToOverlay: true },
+            });
+          }}
+          multiplayerHudSlot={
+            <div className="relative pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playUiConfirm();
+                  setShowHudMpPanel((v) => !v);
+                }}
+                title="2-Player P2P Co-Op Settings"
+                className={`h-8 px-2.5 rounded-[5px] border text-[11px] font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  mp.isConnected
+                    ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200 hover:bg-emerald-900/90'
+                    : mp.status === 'waiting' || mp.status === 'connecting'
+                      ? 'bg-sky-950/85 border-sky-400/70 text-sky-200 hover:bg-sky-900/90'
+                      : 'rpg-btn-stone border-[#D4A24C]/50 text-[#F6E2B3] hover:border-[#FDE68A]'
+                }`}
+              >
+                {mp.isConnected ? (
+                  <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Users className="w-3.5 h-3.5 text-[#D4A24C]" />
+                )}
+                <span>
+                  {mp.isConnected
+                    ? remotePresence?.name
+                      ? `2P · ${remotePresence.name}`
+                      : '2P Connected'
+                    : mp.mode === 'host' && mp.roomId
+                      ? mp.roomId
+                      : '2P Co-Op'}
+                </span>
+              </button>
+              {showHudMpPanel && (
+                <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[62] w-[min(95vw,820px)]">
+                  <MultiplayerConnectionBar
+                    mode={mp.mode}
+                    status={mp.status}
+                    statusDetail={mp.statusDetail}
+                    roomId={mp.roomId}
+                    errorMsg={mp.errorMsg}
+                    copied={mp.copied}
+                    partnerName={remotePresence?.name ?? null}
+                    partnerCoords={
+                      remotePresence
+                        ? { x: remotePresence.x, y: remotePresence.y, mapId: remotePresence.mapId }
+                        : null
+                    }
+                    onHostGame={mp.hostGame}
+                    onJoinGame={mp.joinGame}
+                    onRetryJoin={mp.retryJoin}
+                    onCopyRoomId={mp.copyRoomId}
+                    onPlaySolo={mp.playSolo}
+                    onWarpToPartner={remotePresence ? handleWarpToPartner : undefined}
+                    onClose={() => setShowHudMpPanel(false)}
+                  />
+                </div>
+              )}
+            </div>
+          }
+        />
+      )}
+
+      {/* Non-blocking Co-op Battle Invite Notification */}
+      {pendingCombatInvite && !activeCombatEntity && (
+        <CombatInviteBanner
+          invite={pendingCombatInvite}
+          onAccept={handleAcceptCombatInvite}
+          onDecline={handleDeclineCombatInvite}
+        />
+      )}
+
+      {/* Non-blocking Disconnection Notification Banner */}
+      {disconnectNotice && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[70] max-w-md rpg-frame-bronze border border-rose-400/70 rounded-lg px-3.5 py-2 shadow-2xl flex items-center gap-2 text-xs font-semibold text-rose-100"
+        >
+          <WifiOff className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{disconnectNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDisconnectNotice(null)}
+            aria-label="Dismiss notice"
+            className="text-rose-200/80 hover:text-white ml-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* TAWERET CORE MECHANICS & LORE GUIDE MODAL */}
+      <TaweretGuideModal
+        isOpen={showTaweretModal}
+        onClose={() => setShowTaweretModal(false)}
+        hero={hero}
+        onManualSave={() => persistGameState('manual')}
+        onLaunchTutorialAction={handleLaunchTaweretTutorialAction}
+        onMarkTutorialComplete={handleMarkTaweretTutorialComplete}
+        onOpenEncyclopaedia={(focus) => {
+          setShowTaweretModal(false);
+          handleOpenEncyclopaedia(focus);
+        }}
+      />
+
+      {/* ABRAHAM VAN HELSING · TIER 7 BLOOD MAGE UNLOCK QUEST MODAL */}
+      <VanHelsingQuestModal
+        isOpen={showVanHelsingModal}
+        hero={hero}
+        isTracked={hero.trackedQuestId === VAN_HELSING_BLOOD_MAGE_QUEST.id}
+        onToggleTrackQuest={handleToggleTrackQuest}
+        onClose={() => setShowVanHelsingModal(false)}
+        onAcceptQuest={handleAcceptVanHelsingQuest}
+        onCompleteQuest={handleCompleteVanHelsingQuest}
+        onSwitchToRevenant={() => handleChangeArchetype('blood_mage')}
+      />
+
+      {/* REGIONAL 5-STAGE ZONE QUEST NPC MODAL */}
+      {activeZoneQuestId && (
+        <ZoneQuestModal
+          questId={activeZoneQuestId}
+          hero={hero}
+          isTracked={hero.trackedQuestId === activeZoneQuestId}
+          onToggleTrackQuest={handleToggleTrackQuest}
+          onAcceptQuest={handleAcceptZoneQuest}
+          onClaimReadyStage={handleClaimZoneQuestStage}
+          onClose={() => setActiveZoneQuestId(null)}
+        />
+      )}
+
+      {/* CLAIM REWARD CELEBRATION BANNER */}
+      <QuestRewardCelebrationBanner
+        celebration={questCelebration}
+        onDismiss={() => setQuestCelebration(null)}
+      />
+
+      {/* FORGE MASTER TIER 1-10 BUILD HELPER & GUILD MASTER CLASS BUILD CRAFTING MODAL */}
+      <BuildGuideModal
+        isOpen={buildGuideModal.open && !activeCombatEntity}
+        initialTab={buildGuideModal.tab}
+        townName={activeTownArea?.town.name ?? null}
+        hero={hero}
+        forgeEndgame={forgeEndgame}
+        onClose={() => setBuildGuideModal((prev) => ({ ...prev, open: false }))}
+        onClaimForgeTierQuest={handleClaimForgeTierQuest}
+        onCompleteGuildBuildStep={handleCompleteGuildBuildStep}
+        onSelectGuildStepIndex={handleSelectGuildStepIndex}
+        onOpenRuneForge={() => openPlayerScreenAt('equipment')}
+        onOpenCampaignQuests={() => {
+          setFocusedQuestId(null);
+          setIsQuestLogOpen(true);
+        }}
+      />
+
+      {/* REGIONAL NPC CARD DUELIST MINI-GAME MODAL */}
+      <NpcDuelistModal
+        duelistId={activeDuelistId}
+        hero={hero}
+        onClose={() => setActiveDuelistId(null)}
+        onOpenDeckBuilder={() => {
+          setActiveDuelistId(null);
+          setPlayerMenuTab('deck_builder');
+          setPlayerScreenOpen(true);
+        }}
+        onSelectPreset={handleSelectDuelistDeck}
+        onRecordOutcome={handleRecordDuelistOutcome}
+        onEquipUnlockedCosmetic={handleEquipDuelistRewardCosmetic}
+        onSaveActivityLoadout={handleSaveActivityLoadout}
+        onApplyActivityLoadout={handleApplyActivityLoadout}
+      />
+
+      {/* OVERWORLD TREASURE CHEST LOOT POP-UP */}
+      {activeChestReward && (
+        <ChestRewardModal
+          reward={activeChestReward}
+          heroArchetype={hero.archetype}
+          heroAscensionId={getEffectiveAscensionId(hero)}
+          onClose={() => setActiveChestReward(null)}
+          onInspectEncyclopaedia={(focus) =>
+            handleOpenEncyclopaedia({
+              ...focus,
+              returnTo: { label: 'Chest Spoils', closeToOverlay: true },
+            })
+          }
+        />
+      )}
+
+      {/* STONEHENGE & PYRAMID 20-WAVE DUNGEON MODAL */}
+      {dungeonPrompt && !activeCombatEntity && (
+        <DungeonModal
+          mode="briefing"
+          dungeon={dungeonPrompt.dungeon}
+          hero={hero}
+          activeRun={null}
+          onClose={() => setDungeonPrompt(null)}
+          onStartDungeon={handleStartDungeon}
+          onRetreatDungeon={handleRetreatDungeon}
+          onInspectEncyclopaedia={(focus) =>
+            handleOpenEncyclopaedia({
+              ...focus,
+              returnTo: { label: 'Dungeon Briefing', closeToOverlay: true },
+            })
+          }
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
+        />
+      )}
+
+      {!dungeonPrompt && dungeonIntermissionMode && activeDungeonRun && !activeCombatEntity && (() => {
+        const activeDungeonDef = STONEHENGE_DUNGEONS[activeDungeonRun.dungeonId];
+        if (!activeDungeonDef) return null;
+        return (
+          <DungeonModal
+            mode={dungeonIntermissionMode}
+            dungeon={activeDungeonDef}
+            hero={hero}
+            activeRun={activeDungeonRun}
+            onClose={handleRetreatDungeon}
+            onStartDungeon={handleStartDungeon}
+            onRetreatDungeon={handleRetreatDungeon}
+            onInspectEncyclopaedia={(focus) =>
+              handleOpenEncyclopaedia({
+                ...focus,
+                returnTo: { label: 'Dungeon Sanctum', closeToOverlay: true },
+              })
+            }
+            onSaveActivityLoadout={handleSaveActivityLoadout}
+            onApplyActivityLoadout={handleApplyActivityLoadout}
+          />
+        );
+      })()}
+
+      {/* SEASONAL LIVE EVENT HUB MODAL */}
+      <SeasonalEventHubModal
+        isOpen={showSeasonalHubModal && !activeCombatEntity}
+        hero={hero}
+        resolvedEvents={seasonalEventsState.resolvedEvents}
+        activeEvents={seasonalEventsState.activeEvents}
+        devModeActive={Boolean(devSession)}
+        onClose={() => setShowSeasonalHubModal(false)}
+        onClaimQuest={handleClaimSeasonalQuest}
+        onPurchaseReward={handlePurchaseSeasonalReward}
+        onToggleEquipTitle={handleToggleEquipTitle}
+        onChallengeEncounter={handleChallengeSeasonalEncounter}
+        onOpenWorldEvents={openWorldEventsPanel}
+        onOpenSettings={seasonalEventsState.canUsePreview ? handleOpenOptionsModal : undefined}
+      />
+
+      {/* OPTIONS MODAL */}
+      {optionsModalElement}
+
+      {/* LAYER 2: Harbor Sea-Voyage Modal (Opens when stepping on any Coastal Port) */}
+      {activePortModal && !playerScreenOpen && !activeCombatEntity && (
+        <div
+          className="fixed inset-0 z-30 bg-[#090708]/65 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActivePortModal(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Harbor Sea Voyage"
+        >
+          <div className="w-full max-w-[680px] max-h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 sm:py-4 bg-[#1E191B] border-b border-white/10 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-mono text-[#22D3EE] flex flex-wrap items-center gap-1.5 leading-snug break-words">
+                  <PixelPortAnchorIcon className="w-3.5 h-3.5 shrink-0" /> Docked at {activePortModal.name} ({activePortModal.x}, {activePortModal.y})
+                </p>
+                <h2 className="text-base sm:text-xl font-display font-bold text-[#F6E2B3] leading-tight break-words mt-0.5">
+                  Maritime Voyage Routes · {activePortModal.countryLabel}
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => persistGameState('manual')}
+                  aria-label="Save Game Now"
+                  title="Manual Save (Floppy Disk)"
+                  className="p-2 rounded-lg rpg-btn-stone text-[#D4A24C] transition-colors shrink-0 cursor-pointer"
+                >
+                  <PixelFloppyIcon className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePortModal(null)}
+                  aria-label="Disembark and Close Harbor"
+                  className="w-10 h-10 rounded-full rpg-close-circle flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3 flex-1 min-h-0 overflow-y-auto">
+              <p className="text-xs text-[#9AA4B2]">
+                Select a destination harbor to sail across the world’s oceans and explore its ancient civilizations:
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {WORLD_PORTS.filter((p) => p.id !== activePortModal.id).map((dest) => {
+                  const destBiome = BIOMES[dest.biome];
+                  const gate = checkMaritimeTierGate(hero.tier, dest.biome);
+                  return (
+                    <div
+                      key={dest.id}
+                      className={`rpg-panel-recessed rounded-lg p-3.5 flex flex-col justify-between gap-3 transition-colors ${
+                        gate.allowed
+                          ? 'hover:border-[#22D3EE]/50'
+                          : 'opacity-60 grayscale-[50%] border-white/10'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold text-[#F3F4F6] flex items-center gap-1.5 leading-snug break-words min-w-0">
+                            {!gate.allowed && <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0" />}
+                            <span className="leading-snug break-words">{dest.countryLabel}</span>
+                          </h3>
+                          <span className="font-mono text-[11px] text-[#D4A24C] shrink-0">
+                            {destBiome.tierRange.split('(')[0].trim()}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#7DD3FC] font-medium leading-snug break-words">{dest.name}</p>
+                        <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
+                          {destBiome.civilization}
+                        </p>
+                        <p className="text-[10px] font-mono text-[#7E8999] tabular-nums">
+                          {gate.allowed
+                            ? `Sea Lane: ${dest.seaLabel} · (${dest.x},${dest.y})`
+                            : `Locked: Waters Tier ${gate.requiredMinTier}+ · Requires Hero Tier ${gate.requiredHeroTierToUnlock}+`}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={portVoyageLockedUntil > Date.now()}
+                        onClick={() => handleSailToPort(dest)}
+                        className={`w-full py-2 rounded-lg border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                          portVoyageLockedUntil > Date.now()
+                            ? 'bg-[#151B26] border-white/10 text-[#64748B] cursor-not-allowed'
+                            : gate.allowed
+                              ? 'bg-[#22D3EE] hover:bg-[#38BDF8] border-[#A5F3FC]/60 text-[#09111A] cursor-pointer'
+                              : 'bg-[#181D27] hover:bg-[#222836] border-white/15 text-[#94A3B8] cursor-pointer'
+                        }`}
+                      >
+                        {portVoyageLockedUntil > Date.now() ? (
+                          <span>Setting Sail...</span>
+                        ) : gate.allowed ? (
+                          <>
+                            <PixelGalleonShipIcon className="w-3.5 h-3.5 shrink-0" /> Set Sail
+                          </>
+                        ) : (
+                          <>
+                            <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0" /> Helm Locked (Waters T{gate.requiredMinTier}+)
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LAYER 2: Physical Zone Spell & Skill Shop Modal */}
+      {activeShopBiome && !playerScreenOpen && !activeCombatEntity && (
+        <div
+          className="fixed inset-0 z-30 bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center safe-area-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveShopBiome(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Regional Spell and Skill Shop"
+        >
+          <div className="w-full max-w-[1040px] max-h-[92dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#1E191B] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-[#D8B4FE] flex items-center gap-1.5">
+                  <PixelStoreStallIcon className="w-3.5 h-3.5 shrink-0" /> {BIOMES[activeShopBiome].name} · {BIOMES[activeShopBiome].tierRange}
+                </p>
+                <h2 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] leading-tight break-words mt-0.5">
+                  {BIOME_SPELL_SHOPS[activeShopBiome].shopName}
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => persistGameState('manual')}
+                  aria-label="Save Game Now"
+                  title="Manual Save (Floppy Disk)"
+                  className="p-2 rounded-lg rpg-btn-stone text-[#D4A24C] transition-colors shrink-0 cursor-pointer"
+                >
+                  <PixelFloppyIcon className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveShopBiome(null)}
+                  aria-label="Leave Shop"
+                  className="w-10 h-10 rounded-full rpg-close-circle flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-3 sm:p-5 overflow-y-auto flex-1 min-h-0 bg-[#141112]">
+              <SpellShopView
+                hero={hero}
+                currentBiomeId={activeShopBiome}
+                onPurchaseSkill={handlePurchaseShopSkill}
+                onPurchaseProvision={handlePurchaseProvision}
+                onPurchasePet={handlePurchasePet}
+                onEquipPet={handleEquipPet}
+                onToggleActiveSkill={handleToggleActiveSkill}
+                onInspectSkill={(skillId) =>
+                  handleInspectSkillInEncyclopaedia(skillId, {
+                    label: `${BIOME_SPELL_SHOPS[activeShopBiome].shopName.split(' ')[0]} Shop`,
+                    shopBiome: activeShopBiome,
+                  })
+                }
+                onOpenEncyclopaedia={(focus) =>
+                  handleOpenEncyclopaedia({
+                    ...focus,
+                    returnTo: {
+                      label: `${BIOME_SPELL_SHOPS[activeShopBiome].shopName.split(' ')[0]} Shop`,
+                      shopBiome: activeShopBiome,
+                    },
+                  })
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LAYER 2: Nested Player Screen Modal */}
+      <PlayerScreenModal
+        isOpen={playerScreenOpen}
+        activeTab={playerMenuTab}
+        setActiveTab={setPlayerMenuTab}
+        onClose={() => {
+          setPlayerScreenOpen(false);
+          setEncyclopaediaFocus(null);
+        }}
+        hero={hero}
+        bloodMageUnlocked={bloodMageUnlocked}
+        mapGrid={activeMapGrid}
+        fogGrid={fogGrid}
+        heroPos={heroPos}
+        entities={entities}
+        activeMapId={activeMapId}
+        worldMapGrid={mapGrid}
+        worldFogGrid={
+          activeMapId === 'world' ? fogGrid : inactiveWorldMapRef.current.fogGrid
+        }
+        worldHeroPos={
+          activeMapId === 'world' ? heroPos : inactiveWorldMapRef.current.heroPos
+        }
+        greeceMapGrid={greeceMapGrid}
+        greeceFogGrid={
+          activeMapId === 'ancient_greece' ? fogGrid : inactiveGreeceMapRef.current.fogGrid
+        }
+        greeceHeroPos={
+          activeMapId === 'ancient_greece' ? heroPos : inactiveGreeceMapRef.current.heroPos
+        }
+        onChangeArchetype={handleChangeArchetype}
+        onSelectAscension={handleSelectAscension}
+        onToggleInheritedSkill={handleToggleInheritedSkill}
+        onSetEchoSlot={handleSetEchoSlot}
+        onToggleActiveSkill={handleToggleActiveSkill}
+        onUpgradeSkillSoulRank={handleUpgradeSkillSoulRank}
+        onApplySkillLoadout={handleApplySkillLoadout}
+        onUnlockSpecialisation={handleUnlockSpecialisation}
+        onEquipSpecialisation={handleEquipSpecialisation}
+        onSelectMonkMastery={handleSelectMonkMastery}
+        onSelectSwordDancerMastery={handleSelectSwordDancerMastery}
+        onAssignEquipmentSlot={handleAssignEquipmentSlot}
+        onSaveActivityLoadout={handleSaveActivityLoadout}
+        onApplyActivityLoadout={handleApplyActivityLoadout}
+        onSalvageLootItem={handleSalvageLootItem}
+        forgeEndgame={forgeEndgame}
+        activeStygianRift={activeStygianRift}
+        inventoryCapacity={strongholdBonuses.inventoryCapacity}
+        onForgeAndSocketRune={handleForgeAndSocketRune}
+        onUnsocketRune={handleUnsocketRune}
+        onUnlockSkillSupportSocket={handleUnlockSkillSupportSocket}
+        onSocketSkillSupportRune={handleSocketSkillSupportRune}
+        onToggleLoomNode={handleToggleLoomNode}
+        onSocketHoroscope={handleSocketHoroscope}
+        onResetAstralLoom={handleResetAstralLoom}
+        onOpenTaweretGuide={() => {
+          setPlayerScreenOpen(false);
+          setShowTaweretModal(true);
+        }}
+        onOpenDeathsLedger={handleOpenDeathsLedger}
+        onOpenStygianRift={handleOpenStygianRift}
+        onEquipSpriteSkin={handleEquipSpriteSkin}
+        onEquipCrownAccessory={handleEquipCrownAccessory}
+        onEquipPet={handleEquipPet}
+        onRenamePet={handleRenamePet}
+        currentPort={currentPort}
+        onSailToBiomePort={handleSailToBiomePort}
+        onTeleportToTown={handleTeleportToTown}
+        onChallengeBoss={handleChallengeBoss}
+        onUseOverworldPotion={handleUseOverworldPotion}
+        onUseConsumable={handleUseConsumable}
+        onActivateRaidRune={handleActivateRaidRune}
+        onActivateBossRune={handleActivateBossRune}
+        onSummonRaid={handleSummonRaid}
+        onResumeRaid={handleResumeRaid}
+        onSetRaidIntensity={handleSetRaidIntensity}
+        onUnlockSubClass={handleUnlockSubClass}
+        onClaimBounty={handleClaimBounty}
+        onRefreshBounties={handleRefreshBounties}
+        onPurchaseWorldEventReward={handlePurchaseWorldEventReward}
+        onGrantStorePurchase={handleGrantStorePurchase}
+        onRestoreStorePurchases={handleRestoreStorePurchases}
+        encyclopaediaFocus={encyclopaediaFocus}
+        onOpenEncyclopaedia={handleOpenEncyclopaedia}
+        onInspectSkillInEncyclopaedia={handleInspectSkillInEncyclopaedia}
+        onReturnFromEncyclopaedia={handleReturnFromEncyclopaedia}
+        onClearEncyclopaediaFocus={handleClearEncyclopaediaFocus}
+        onSaveDuelistDeckPreset={handleSaveDuelistDeckPreset}
+        onSelectDuelistDeck={handleSelectDuelistDeck}
+        onChallengeDuelist={handleChallengeDuelistFromPlayer}
+        bountiesSubTabFocus={bountiesSubTabFocus}
+        onManualSave={handleManualSaveFromPlayer}
+        outerRealmProgress={outerRealmProgress}
+        isDevRealmsUnlocked={Boolean(devSession)}
+        onEnterOuterRealm={handleEnterOuterRealm}
+        onEnterIcelandRealm={() => {
+          setPlayerScreenOpen(false);
+          soundFx.playObelisk();
+          setActiveOuterRealmSanctuaryId('iceland');
+        }}
+        onOpenRealmThroneRoom={(rId) => {
+          setPlayerScreenOpen(false);
+          soundFx.playObelisk();
+          setActiveOuterRealmSanctuaryId(rId);
+        }}
+        onOpenRealmShrines={() => {
+          setPlayerScreenOpen(false);
+          soundFx.playUiConfirm();
+          setShowRealmShrinesModal(true);
+        }}
+        onChallengeImmortal={(immId) => {
+          setPlayerScreenOpen(false);
+          soundFx.playObelisk();
+          setActiveOuterRealmSanctuaryId(resolveRealmIdFromImmortal(immId));
+        }}
+        onOpenOptions={() => {
+          setPlayerScreenOpen(false);
+          setEncyclopaediaFocus(null);
+          handleOpenOptionsModal('graphics');
+        }}
+        onOpenMultiplayer={() => {
+          setPlayerScreenOpen(false);
+          setEncyclopaediaFocus(null);
+          handleOpenOptionsModal('network');
+        }}
+      />
+
+      {/* OVERWORLD LANDMARK, SHRINE, TOWN, PEDDLER, CARAVAN & SHATTERED GAUNTLET MODALS */}
+      {activeShrineModal && !activeCombatEntity && (
+        <ShrineChoiceModal
+          shrineLabel={activeShrineModal.label}
+          nodeId={activeShrineModal.nodeId}
+          hero={hero}
+          shrineCooldownUntil={shrineNodeCooldowns[activeShrineModal.nodeId]}
+          activeShrineBuffs={hero.activeShrineBuffs ?? {}}
+          nowMs={dayNightNowMs}
+          onActivateBlessing={handleActivateShrineBlessing}
+          onClose={() => setActiveShrineModal(null)}
+        />
+      )}
+
+      {activeTownInnModal && !activeCombatEntity && (
+        <TownInnkeeperModal
+          town={activeTownInnModal}
+          hero={hero}
+          onRestAtInn={handleRestAtTownInn}
+          onClose={() => setActiveTownInnModal(null)}
+        />
+      )}
+
+      {activeTownProvisionerModal && !activeCombatEntity && (
+        <TownProvisionerModal
+          town={activeTownProvisionerModal}
+          hero={hero}
+          onBuyTownItem={handleBuyTownItem}
+          onOpenSpellShop={() => setActiveShopBiome(activeTownProvisionerModal.biomeId)}
+          onClose={() => setActiveTownProvisionerModal(null)}
+        />
+      )}
+
+      {showTownWaystoneModal && activeTownArea && !activeCombatEntity && (
+        <TownWaystoneModal
+          currentTown={activeTownArea.town}
+          discoveredTownIds={hero.discoveredTownIds ?? []}
+          onTeleportToTown={handleTeleportToTown}
+          onExitToOverworld={handleExitTown}
+          onClose={() => setShowTownWaystoneModal(false)}
+        />
+      )}
+
+      {showPeddlerModal && wanderingMerchant && !activeCombatEntity && (
+        <WanderingPeddlerModal
+          merchant={wanderingMerchant}
+          hero={hero}
+          nowMs={dayNightNowMs}
+          onBuyOffer={handleBuyPeddlerOffer}
+          onClose={() => setShowPeddlerModal(false)}
+        />
+      )}
+
+      {showCaravanModal && caravanAmbush && !activeCombatEntity && (
+        <CaravanAmbushModal
+          ambush={caravanAmbush}
+          nowMs={dayNightNowMs}
+          onStartAmbushWave={handleStartCaravanWave}
+          onClose={() => setShowCaravanModal(false)}
+        />
+      )}
+
+      {showGauntletModal && !activeCombatEntity && (
+        <ShatteredGauntletModal
+          hero={hero}
+          runState={gauntletActiveRun}
+          onStartNewRun={handleStartGauntletRun}
+          onFightCurrentFloor={() => handleFightGauntletFloor()}
+          onChooseSanctuaryBoon={handleChooseSanctuaryBoon}
+          onAbandonRun={handleAbandonGauntletRun}
+          onClose={() => setShowGauntletModal(false)}
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
+        />
+      )}
+
+      {/* ENDGAME STORY, STRONGHOLD, COLOSSEUM & STYGIAN RIFT MODALS */}
+      <DeathsLedgerHadesModal
+        isOpen={showDeathsLedgerModal && !activeCombatEntity}
+        hero={hero}
+        forgeEndgame={forgeEndgame}
+        onClose={() => setShowDeathsLedgerModal(false)}
+        onChallengeHades={handleChallengeHades}
+      />
+
+      <DeathsBastionQuestModal
+        isOpen={showDeathsBastionModal && !activeCombatEntity}
+        hero={hero}
+        forgeEndgame={forgeEndgame}
+        onClose={() => setShowDeathsBastionModal(false)}
+        onClaimDeathsPaleSeal={handleClaimDeathsPaleSeal}
+        onOpenDeathsLedger={() => setShowDeathsLedgerModal(true)}
+      />
+
+      <AquariusSpireQuestModal
+        isOpen={showAquariusSpireModal && !activeCombatEntity}
+        hero={hero}
+        onClose={() => setShowAquariusSpireModal(false)}
+        onClaimAquariusReward={handleClaimAquariusSpireReward}
+        onEnterShatteredGauntlet={() => setShowGauntletModal(true)}
+        onOpenConstellationWeb={() => openPlayerScreenAt('astral_web')}
+      />
+
+      <PaleBastionModal
+        isOpen={showPaleBastionModal && !activeCombatEntity}
+        initialTab={paleBastionInitialTab}
+        hero={hero}
+        forgeEndgame={forgeEndgame}
+        onClose={() => setShowPaleBastionModal(false)}
+        onCollectCrucible={handleCollectCrucible}
+        onUpgradeWing={handleUpgradeStrongholdWing}
+        onSelectAscension={handleSelectAscension}
+        onRespecAscension={handleRespecAscension}
+        onToggleItemAffixLock={handleToggleItemAffixLock}
+        onCraftItemAffixes={handleCraftItemAffixes}
+        onOpenEncyclopaedia={(articleId) => {
+          setShowPaleBastionModal(false);
+          handleOpenEncyclopaedia({
+            tab: 'guide',
+            articleId,
+            returnTo: { label: 'Return to Bastion', closeToOverlay: true },
+          });
+        }}
+      />
+
+      <PaleBastionTrainingDummyModal
+        isOpen={showTrainingDummyModal && !activeCombatEntity}
+        hero={hero}
+        forgeEndgame={forgeEndgame}
+        initialConfig={lastTrainingConfig}
+        onPreviewTargetChange={(targetType) =>
+          setLastTrainingConfig((prev) => ({ ...prev, encounterType: targetType }))
+        }
+        onSummonEncounter={handleSummonTrainingEncounter}
+        onClose={() => setShowTrainingDummyModal(false)}
+      />
+
+      {showAetherReliquaryModal && !activeCombatEntity && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm safe-area-modal-backdrop"
+          onClick={() => setShowAetherReliquaryModal(false)}
+        >
+          <div
+            className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-xl bg-[#100D16] border border-rose-500/45 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-4 py-3 bg-[#181120] border-b border-rose-500/30">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-emerald-300/90">
+                  The Pale Bastion · Wing of Famine
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-[#F6E2B3] truncate">
+                  Aether Reliquary
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAetherReliquaryModal(false)}
+                className="min-h-[40px] min-w-[40px] px-3 py-1.5 rounded-lg bg-[#23192D] hover:bg-[#2F213D] border border-rose-500/35 text-xs font-mono font-bold text-rose-100 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+              <EventShopView
+                hero={hero}
+                onPurchaseWorldEventReward={handlePurchaseWorldEventReward}
+                onOpenEncyclopaedia={(focus) => {
+                  setShowAetherReliquaryModal(false);
+                  handleOpenEncyclopaedia(focus);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeColosseumArenaId && !activeCombatEntity && (
+        <ColosseumTournamentModal
+          isOpen={true}
+          hero={hero}
+          forgeEndgame={forgeEndgame}
+          focusedArenaId={activeColosseumArenaId}
+          session={colosseumSession}
+          onClose={() => setActiveColosseumArenaId(null)}
+          onStartTournament={handleStartColosseumTournament}
+          onFightCurrentRound={() => handleFightColosseumRound()}
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
+        />
+      )}
+
+      <StygianRiftModal
+        isOpen={showStygianRiftModal && !activeCombatEntity}
+        hero={hero}
+        rift={activeStygianRift}
+        hadesDefeated={forgeEndgame.hadesDefeated}
+        stygianRiftsClosed={forgeEndgame.stygianRiftsClosed}
+        isAscended={Boolean(getEffectiveAscensionId(hero))}
+        onClose={() => setShowStygianRiftModal(false)}
+        onEnterRiftStage={handleEnterStygianRiftStage}
+        onSaveActivityLoadout={handleSaveActivityLoadout}
+        onApplyActivityLoadout={handleApplyActivityLoadout}
+      />
+
+      {activeOuterRealmSanctuaryId && !activeCombatEntity && (
+        <RealmThroneRoomModal
+          realmId={activeOuterRealmSanctuaryId}
+          hero={hero}
+          heroTier={hero.tier}
+          currentUid={cloudUser?.uid ?? null}
+          outerRealmProgress={outerRealmProgress}
+          defeatedStandardRealms={
+            hero.defeatedStandardRealms ?? outerRealmProgress.defeatedStandardRealms ?? []
+          }
+          claimedRealmBlessings={
+            hero.claimedRealmBlessings ?? outerRealmProgress.claimedRealmBlessings ?? []
+          }
+          isDevRealmsUnlocked={Boolean(devSession)}
+          onClose={() => setActiveOuterRealmSanctuaryId(null)}
+          onLaunchBattle={(immortalId, mode, rId) =>
+            launchImmortalTrial(immortalId, { realmId: rId, mode })
+          }
+          onClaimRealmShrineBlessing={handleClaimRealmShrineBlessing}
+          onOpenFullLeaderboards={(rId) => {
+            setActiveOuterRealmSanctuaryId(null);
+            setLeaderboardsInitialRealmId(rId);
+            setShowLeaderboardsModal(true);
+          }}
+          onEnterCitadelSanctuary={(outerId) => {
+            if (outerId === 'pale_bastion') {
+              handleEnterPaleBastionRealm();
+            } else if (outerId === 'astral_archive') {
+              handleEnterAstralSpireRealm();
+            }
+          }}
+          onSaveActivityLoadout={handleSaveActivityLoadout}
+          onApplyActivityLoadout={handleApplyActivityLoadout}
+        />
+      )}
+
+      {showRealmShrinesModal && !activeCombatEntity && (
+        <RealmShrinesTrackerModal
+          isOpen={showRealmShrinesModal}
+          heroTier={hero.tier}
+          defeatedStandardRealms={
+            hero.defeatedStandardRealms ?? outerRealmProgress.defeatedStandardRealms ?? []
+          }
+          claimedRealmBlessings={
+            hero.claimedRealmBlessings ?? outerRealmProgress.claimedRealmBlessings ?? []
+          }
+          icelandRealmRoomUnlocked={Boolean(
+            hero.icelandRealmRoomUnlocked || outerRealmProgress.icelandRealmRoomUnlocked
+          )}
+          isDevRealmsUnlocked={Boolean(devSession)}
+          onClose={() => setShowRealmShrinesModal(false)}
+          onClaimShrineBlessing={handleClaimRealmShrineBlessing}
+          onOpenRealmThroneRoom={(rId) => {
+            setShowRealmShrinesModal(false);
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId(rId);
+          }}
+        />
+      )}
+
+      {showIcelandUnlockBanner && !activeCombatEntity && (
+        <div
+          className="fixed inset-x-0 top-16 sm:top-20 z-[60] flex justify-center px-3 pointer-events-none"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="pointer-events-auto w-full max-w-2xl rounded-xl border-2 border-sky-300/85 bg-gradient-to-r from-[#071526]/95 via-[#0E1E38]/95 to-[#24160A]/95 shadow-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="space-y-0.5 text-center sm:text-left">
+              <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-300 font-bold">
+                ⚡ World Event Unlocked · 17/17 Standard Realm Gods Bested
+              </p>
+              <p className="text-sm sm:text-base font-display font-bold text-white">
+                Iceland · Glacial Caldera Throne Room Unsealed!
+              </p>
+              <p className="text-xs text-sky-100/90">
+                Thor awaits in the storm-lit caldera — claim his +5% All Core Stats Shrine and
+                challenge him at Tier 10 for Mjölnir!
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowIcelandUnlockBanner(false);
+                  soundFx.playObelisk();
+                  setActiveOuterRealmSanctuaryId('iceland');
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-gradient-to-r from-sky-400 via-indigo-400 to-amber-400 hover:brightness-110 text-[#070B12] font-bold text-xs cursor-pointer shadow-lg"
+              >
+                Enter Iceland Throne
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowIcelandUnlockBanner(false)}
+                className="min-h-[44px] px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-xs cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLeaderboardsModal && !activeCombatEntity && (
+        <LeaderboardsModal
+          isOpen={showLeaderboardsModal}
+          initialRealmId={leaderboardsInitialRealmId}
+          hero={hero}
+          currentUid={cloudUser?.uid ?? null}
+          onClose={() => setShowLeaderboardsModal(false)}
+          onEnterThroneRoom={(rId) => {
+            setShowLeaderboardsModal(false);
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId(rId);
+          }}
+        />
+      )}
+
+      {pendingLeaderboardNamePrompt && !activeCombatEntity && (
+        <CharacterNamePromptModal
+          isOpen={true}
+          initialName={hero.name}
+          realmName={pendingLeaderboardNamePrompt.realmName}
+          damageScore={pendingLeaderboardNamePrompt.damage}
+          onCancel={() => setPendingLeaderboardNamePrompt(null)}
+          onConfirmName={(validName) => {
+            const prompt = pendingLeaderboardNamePrompt;
+            setPendingLeaderboardNamePrompt(null);
+            handleRenameHero(validName);
+            const curHero = heroRef.current;
+            void submitRealmDamageScore({
+              realmId: prompt.realmId,
+              uid: cloudUserRef.current?.uid ?? null,
+              characterName: validName,
+              classId: curHero.archetype,
+              ascensionId: getEffectiveAscensionId(curHero),
+              tier: curHero.tier,
+              maxDamage: prompt.damage,
+              turnsSurvived: prompt.turnsSurvived,
+            }).then((res) => {
+              if (res.isNewPersonalBest) {
+                combatAudio.playDamagePushRecord();
+              }
+            });
+          }}
+        />
+      )}
+
+      {/* LAYER 3: Full-Screen Turn-Based Combat Arena */}
+      {activeCombatEntity && (
+        <div
+          className="fixed inset-0 z-40 bg-[#070A10] overflow-hidden flex flex-col"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Turn-Based Combat Arena"
+        >
+          <div className="w-full h-full flex-1 flex flex-col">
+            <CombatArena
+              key={`${activeCombatEntity.id}:${coopSession?.mode ?? 'solo'}:${coopSession?.battleId ?? ''}`}
+              hero={hero}
+              entity={activeCombatEntity}
+              forgeEndgame={forgeEndgame}
+              outerRealmProgress={outerRealmProgress}
+              carryover={
+                activeCombatEntity.id.startsWith('gauntlet-')
+                  ? gauntletActiveRun?.carryover ?? null
+                  : activeCombatEntity.isDungeonEncounter
+                  ? dungeonCarryover
+                  : null
+              }
+              customEnemyTemplate={customCombatTemplate}
+              activeWeather={activeWeather}
+              timeOfDay={timeOfDay}
+              coopConfig={
+                coopSession
+                  ? ({
+                      battleId: coopSession.battleId,
+                      mode: coopSession.mode,
+                      localRole: coopSession.localRole,
+                      localPeerId: mp.localPeerId,
+                      remotePeerId: mp.connectedPeerId ?? remotePresence?.peerId ?? null,
+                      partnerHero: coopSession.partnerHero,
+                      enemyMaxHpOverride: coopSession.enemyMaxHpOverride,
+                      initialEnemyHp: coopSession.initialEnemyHp,
+                      incomingSync: coopSession.incomingSync,
+                      incomingGuestAction: coopSession.incomingGuestAction,
+                      incomingSummonSync: coopSession.incomingSummonSync,
+                      incomingAggroReset: coopSession.incomingAggroReset,
+                      partnerDisconnected: coopSession.partnerDisconnected,
+                      onHostSyncState: handleHostSyncCombatState,
+                      onGuestSendAction: handleGuestSendCombatAction,
+                      onSendSummonSync: handleSendCoopSummonSync,
+                      onBroadcastDeathAggroReset: handleBroadcastDeathAggroReset,
+                      onClearGuestAction: handleClearGuestCombatAction,
+                    } satisfies CombatArenaCoopConfig)
+                  : undefined
+              }
+              onRecentCastsChange={handleUpdateRecentCasts}
+              onOpenLogOverlay={(snapshot) => {
+                setActiveBattleSnapshot(snapshot);
+                setLogOverlayTab('battle');
+                setLogOverlayOpen(true);
+              }}
+              onSyncActiveBattle={(snapshot) => setActiveBattleSnapshot(snapshot)}
+              onCombatLogStreamEntry={handleCombatLogStreamEntry}
+              onBattleArchiveReady={(archive) => setLastBattleArchive(archive)}
+              onVictory={handleCombatVictory}
+              onDefeat={handleCombatDefeat}
+              onFlee={handleCombatFlee}
+              onEchoTriggered={handleEchoTriggered}
+              onRaidProgressUpdate={handleRaidProgressUpdate}
+              onUseBattleConsumable={handleUseBattleConsumable}
+              onClaimRealmShrineBlessing={handleClaimRealmShrineBlessing}
+              trainingConfig={activeTrainingConfig}
+              onTrainingEnd={handleTrainingEnd}
+              onInspectEncyclopaedia={(focus, returnLabel) =>
+                handleOpenEncyclopaedia({
+                  ...focus,
+                  returnTo: {
+                    label: returnLabel ?? 'Combat',
+                    closeToOverlay: true,
+                  },
+                })
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Immersive 64-Bit Maritime Helm Lockout Warning Prompt */}
+      {maritimeWarning && (
+        <div
+          className="fixed inset-0 z-50 bg-[#05070C]/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMaritimeWarning(null);
+          }}
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Helm Navigation Locked"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rpg-frame-bronze rounded-xl p-5 sm:p-6 space-y-4 shadow-2xl border-2 border-amber-500/60">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-lg bg-amber-950/60 border-2 border-amber-400/70 flex items-center justify-center shrink-0">
+                <PixelShieldAlertIcon className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono uppercase tracking-widest text-amber-300 font-bold">
+                  Helm Navigation Locked
+                </p>
+                <h3 className="text-lg font-display font-bold text-[#F6E2B3] leading-snug mt-0.5">
+                  Treacherous Waters: {maritimeWarning.destPort.countryLabel}
+                </h3>
+              </div>
+            </div>
+
+            <div className="rpg-panel-recessed rounded-lg p-3.5 space-y-2 text-xs text-[#CBD5E1] leading-relaxed">
+              <p>
+                The sea-lanes toward{' '}
+                <strong className="text-[#F6E2B3]">{maritimeWarning.destPort.name}</strong> sweep into{' '}
+                <strong className="text-amber-300">
+                  Tier {maritimeWarning.gate.requiredMinTier}+ waters
+                </strong>{' '}
+                — too treacherous for your current{' '}
+                <strong className="text-[#38BDF8]">Tier {maritimeWarning.gate.heroTier}</strong> standing.
+              </p>
+              <div className="pt-2 border-t border-white/10 grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
+                <div>
+                  <span className="text-[#8892A0] block">Current Helm Limit</span>
+                  <span className="text-[#38BDF8] font-bold">
+                    Up to Tier {maritimeWarning.gate.maxAllowedTier}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[#8892A0] block">Required Rank</span>
+                  <span className="text-amber-300 font-bold">
+                    Hero Tier {maritimeWarning.gate.requiredHeroTierToUnlock}+
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMaritimeWarning(null)}
+              className="w-full min-h-[44px] py-2.5 rounded-lg rpg-btn-bronze text-sm font-bold text-[#0D1017] cursor-pointer"
+            >
+              Hold Helm &amp; Chart Closer Shores
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Chronicle Log & Last Battle History Archive Overlay */}
+      <LogArchiveOverlay
+        isOpen={logOverlayOpen}
+        onClose={() => setLogOverlayOpen(false)}
+        defaultTab={logOverlayTab}
+        liveFeed={liveFeed}
+        petTameLogs={hero.petTameLogs ?? []}
+        lastBattle={lastBattleArchive}
+        activeBattle={activeCombatEntity ? activeBattleSnapshot : null}
+        onClearFeed={() => setLiveFeed([])}
+      />
+
+      {devModeModalElement}
+    </div>
+  );
+}

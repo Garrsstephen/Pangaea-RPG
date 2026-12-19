@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "765162253777",
+    "project_id": "pangaea-rpg",
+    "storage_bucket": "pangaea-rpg.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:765162253777:android:bfafc79c8326d6507144f0",
+        "android_client_info": {
+          "package_name": "com.garrsstudios.pangaea_rpg"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "765162253777-4qukvs94o86garpketeg6kb41e559ddn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBbkni4amSJ8Xd8trmUM3O2l5qc7tq6oio"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "765162253777-4qukvs94o86garpketeg6kb41e559ddn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
