@@ -4,15 +4,19 @@ import type {
   HeroBuildState,
   ItemAffixRoll,
   ItemAffixStatKey,
+  ItemAffixTradeoffKey,
   LootItemInstance,
   LootItemTemplate,
   LootRarity,
 } from '../types/game';
 import type { SalvageMaterialBag, SalvageMaterialId } from './forgeEndgameData';
 
+export type AffixMechanicCategory = 'core' | 'tradeoff' | 'conditional' | 'penetration' | 'trigger';
+
 export interface AffixDefinition {
   statKey: ItemAffixStatKey;
   kind: AffixSlotKind;
+  category?: AffixMechanicCategory;
   label: string;
   unit: '' | '%';
   tierNames: [string, string, string, string, string];
@@ -24,6 +28,13 @@ export interface AffixDefinition {
     [number, number],
     [number, number],
   ];
+  /** Optional trade-off drawback paired with high-ceiling prefixes */
+  tradeoff?: {
+    statKey: ItemAffixTradeoffKey;
+    label: string;
+    tierPenalties: [number, number, number, number, number];
+  };
+  mechanicHint?: string;
   allowedSlots?: EquipmentSlot[];
 }
 
@@ -227,6 +238,217 @@ export const AFFIX_CATALOG: AffixDefinition[] = [
       [26, 34],
     ],
   },
+
+  // ── EXPANDED PREFIXES: TRADE-OFFS, CONDITIONALS & PIERCE (7) ─────────────
+  {
+    statKey: 'overchargedMagTradeoff',
+    kind: 'prefix',
+    category: 'tradeoff',
+    label: 'Magic Power (Overcharged)',
+    unit: '%',
+    tierNames: ['Volatile', 'Siphoning', 'Overcharged', 'Mana-Rift', 'Abyssal-Mind'],
+    tierRanges: [
+      [6, 9],
+      [10, 14],
+      [15, 20],
+      [21, 27],
+      [28, 36],
+    ],
+    tradeoff: {
+      statKey: 'maxHpPct',
+      label: 'Max HP',
+      tierPenalties: [4, 6, 8, 10, 12],
+    },
+    mechanicHint: 'High Magic amplification at the cost of Max HP.',
+  },
+  {
+    statKey: 'berserkAtkTradeoff',
+    kind: 'prefix',
+    category: 'tradeoff',
+    label: 'Attack & Crit Mult (Reckless)',
+    unit: '%',
+    tierNames: ['Frenzied', 'Berserk', 'Bloodlust', 'Ravaging', 'Doom-Sworn'],
+    tierRanges: [
+      [5, 8],
+      [9, 13],
+      [14, 19],
+      [20, 26],
+      [27, 34],
+    ],
+    tradeoff: {
+      statKey: 'defPct',
+      label: 'Defense',
+      tierPenalties: [4, 6, 8, 10, 12],
+    },
+    mechanicHint: 'Grants +ATK% and half that value as +Crit Mult%, lowering DEF%.',
+  },
+  {
+    statKey: 'bastionWardTradeoff',
+    kind: 'prefix',
+    category: 'tradeoff',
+    label: 'Max Ward & RES (Bastion)',
+    unit: '%',
+    tierNames: ['Anchored', 'Ironclad', 'Bastion', 'Juggernaut', 'Unmovable'],
+    tierRanges: [
+      [8, 12],
+      [14, 20],
+      [22, 30],
+      [32, 42],
+      [44, 56],
+    ],
+    tradeoff: {
+      statKey: 'spdPct',
+      label: 'Speed',
+      tierPenalties: [3, 5, 7, 9, 11],
+    },
+    mechanicHint: 'Grants +Max Ward% and +RES% (1/3 value), trading away SPD%.',
+  },
+  {
+    statKey: 'dmgVsBleedingPct',
+    kind: 'prefix',
+    category: 'conditional',
+    label: 'Damage vs Bleeding',
+    unit: '%',
+    tierNames: ['Blood-Scented', 'Ravenous', 'Flaying', 'Carnifex', 'Crimson-Apex'],
+    tierRanges: [
+      [6, 10],
+      [11, 16],
+      [17, 23],
+      [24, 32],
+      [34, 44],
+    ],
+    mechanicHint: 'Multiplies hit damage whenever the target is Bleeding.',
+  },
+  {
+    statKey: 'dmgVsBurningPct',
+    kind: 'prefix',
+    category: 'conditional',
+    label: 'Damage vs Burning / Oiled',
+    unit: '%',
+    tierNames: ['Kindled', 'Cinderforged', 'Pyre-Stoked', 'Hellfire', 'Solar-Bane'],
+    tierRanges: [
+      [6, 10],
+      [11, 16],
+      [17, 23],
+      [24, 32],
+      [34, 44],
+    ],
+    mechanicHint: 'Multiplies hit damage against Burning or Oiled foes.',
+  },
+  {
+    statKey: 'dmgVsCursedPct',
+    kind: 'prefix',
+    category: 'conditional',
+    label: 'Damage vs Cursed / Hexed',
+    unit: '%',
+    tierNames: ['Omen-Carved', 'Bane-Bound', 'Hex-Rending', 'Anathema', 'Exorcist-Crown'],
+    tierRanges: [
+      [6, 10],
+      [11, 16],
+      [17, 23],
+      [24, 32],
+      [34, 44],
+    ],
+    mechanicHint: 'Multiplies hit damage against Cursed or Hexed foes.',
+  },
+  {
+    statKey: 'armorResPiercePct',
+    kind: 'prefix',
+    category: 'penetration',
+    label: 'Armor & Ward Pierce',
+    unit: '%',
+    tierNames: ['Bodkin', 'Shattering', 'Rift-Edge', 'Void-Piercing', 'Absolute-Breach'],
+    tierRanges: [
+      [4, 7],
+      [8, 12],
+      [13, 18],
+      [19, 25],
+      [26, 34],
+    ],
+    mechanicHint: 'Bypasses a portion of enemy DEF and enemy Ward on strikes & skills.',
+  },
+
+  // ── EXPANDED SUFFIXES: CONDITIONAL FINISHERS & TRIGGERS (5) ─────────────
+  {
+    statKey: 'executeLowHpPct',
+    kind: 'suffix',
+    category: 'conditional',
+    label: 'Damage vs Low HP (<35%)',
+    unit: '%',
+    tierNames: ['of Mercy-End', 'of Finishing', 'of the Guillotine', 'of the Executioner', 'of Final Verdict'],
+    tierRanges: [
+      [7, 11],
+      [12, 18],
+      [19, 26],
+      [27, 35],
+      [36, 48],
+    ],
+    mechanicHint: 'Deals bonus damage to enemies below 35% HP.',
+  },
+  {
+    statKey: 'dmgAtHighWardPct',
+    kind: 'suffix',
+    category: 'conditional',
+    label: 'Damage at High Ward (>=60%)',
+    unit: '%',
+    tierNames: ['of Poise', 'of the Sentinel', 'of the Sanctum', 'of Radiance', 'of Seraphic Aegis'],
+    tierRanges: [
+      [5, 8],
+      [9, 14],
+      [15, 21],
+      [22, 28],
+      [30, 38],
+    ],
+    mechanicHint: 'Amplifies damage while your Ward holds at 60% or above.',
+  },
+  {
+    statKey: 'resourceOnHit',
+    kind: 'suffix',
+    category: 'trigger',
+    label: 'Resource on Hit',
+    unit: '',
+    tierNames: ['of Sparking', 'of Channeling', 'of Attunement', 'of the Conduit', 'of Infinite Well'],
+    tierRanges: [
+      [1, 2],
+      [2, 4],
+      [4, 6],
+      [7, 10],
+      [11, 16],
+    ],
+    mechanicHint: 'Restores Mana/Resource (or Charges/Blood-Ward) on Basic & Skill hits.',
+  },
+  {
+    statKey: 'wardOnParryBlock',
+    kind: 'suffix',
+    category: 'trigger',
+    label: 'Ward on Parry / Guard',
+    unit: '',
+    tierNames: ['of Bracing', 'of Guarding', 'of Aegis-Riposte', 'of the Phalanx', 'of Astral Counter'],
+    tierRanges: [
+      [8, 15],
+      [18, 30],
+      [34, 54],
+      [60, 95],
+      [105, 165],
+    ],
+    mechanicHint: 'Restores Ward whenever you Parry, Block, Dodge, or Defend.',
+  },
+  {
+    statKey: 'siphonOnKillPct',
+    kind: 'suffix',
+    category: 'trigger',
+    label: 'HP & Resource on Kill',
+    unit: '%',
+    tierNames: ['of Harvest', 'of Vigor', 'of Soul-Feast', 'of the Soul-Reaper', 'of Crimson Dawn'],
+    tierRanges: [
+      [4, 6],
+      [7, 10],
+      [11, 15],
+      [16, 21],
+      [22, 28],
+    ],
+    mechanicHint: 'Restores % Max HP & Resource whenever an enemy falls.',
+  },
 ];
 
 export const PREFIX_DEFS = AFFIX_CATALOG.filter((a) => a.kind === 'prefix');
@@ -335,13 +557,23 @@ function getArmourAffixScaleMultiplier(
     case 'statusResistPct':
     case 'dodgeParryPct':
     case 'onHitRecovery':
+    case 'wardOnParryBlock':
       return armourSize === 'big' ? 1.1 : 0.92;
     case 'flatWeaponDmg':
     case 'flatSpellDmg':
       return armourSize === 'big' ? 0.35 : 0.22;
     case 'elementalPct':
     case 'bleedDotPct':
-      return armourSize === 'big' ? 0.65 : 0.45;
+    case 'dmgVsBleedingPct':
+    case 'dmgVsBurningPct':
+    case 'dmgVsCursedPct':
+    case 'armorResPiercePct':
+      return armourSize === 'big' ? 0.7 : 0.5;
+    case 'overchargedMagTradeoff':
+    case 'berserkAtkTradeoff':
+      return armourSize === 'big' ? 0.75 : 0.65;
+    case 'bastionWardTradeoff':
+      return armourSize === 'big' ? 1.15 : 0.85;
     default:
       return armourSize === 'big' ? 1.0 : 0.9;
   }
@@ -357,15 +589,16 @@ function pickWeightedAffixDef(
     return avail[Math.floor(rng() * avail.length)];
   }
   const weights = avail.map((def) => {
-    if (def.statKey === 'maxHp' || def.statKey === 'maxWard') {
-      return armourSize === 'big' ? 3.2 : 2.4;
+    if (def.statKey === 'maxHp' || def.statKey === 'maxWard' || def.statKey === 'bastionWardTradeoff') {
+      return armourSize === 'big' ? 3.0 : 2.2;
     }
     if (
       def.statKey === 'statusResistPct' ||
       def.statKey === 'dodgeParryPct' ||
-      def.statKey === 'onHitRecovery'
+      def.statKey === 'onHitRecovery' ||
+      def.statKey === 'wardOnParryBlock'
     ) {
-      return 2.0;
+      return 1.9;
     }
     if (def.statKey === 'flatWeaponDmg' || def.statKey === 'flatSpellDmg') {
       return 0.65;
@@ -394,6 +627,9 @@ export function buildSingleAffixRoll(
   const minRoll = Math.max(1, Math.round(rawMin * mult));
   const maxRoll = Math.max(minRoll, Math.round(rawMax * mult));
   const value = minRoll + Math.floor(rng() * (maxRoll - minRoll + 1));
+  const tradeoffVal = def.tradeoff
+    ? Math.max(1, Math.round(def.tradeoff.tierPenalties[tIdx] * (armourSize === 'small' ? 0.85 : 1)))
+    : undefined;
   return {
     id: `${def.statKey}_${affixTier}_${idSuffix}`,
     kind: def.kind,
@@ -405,6 +641,14 @@ export function buildSingleAffixRoll(
     maxRoll,
     unit: def.unit,
     locked: false,
+    ...(def.tradeoff && tradeoffVal
+      ? {
+          tradeoffStatKey: def.tradeoff.statKey,
+          tradeoffValue: tradeoffVal,
+          tradeoffLabel: def.tradeoff.label,
+        }
+      : {}),
+    ...(def.mechanicHint ? { mechanicHint: def.mechanicHint } : {}),
   };
 }
 
@@ -465,9 +709,21 @@ function isAffixAllowedForWeaponIsolation(
   isolation: WeaponAffixIsolationKind,
   disallowWard = false
 ): boolean {
-  if (disallowWard && statKey === 'maxWard') return false;
-  if (isolation === 'magic_only' && statKey === 'flatWeaponDmg') return false;
-  if (isolation === 'attack_only' && statKey === 'flatSpellDmg') return false;
+  if (
+    disallowWard &&
+    (statKey === 'maxWard' ||
+      statKey === 'bastionWardTradeoff' ||
+      statKey === 'dmgAtHighWardPct' ||
+      statKey === 'wardOnParryBlock')
+  ) {
+    return false;
+  }
+  if (isolation === 'magic_only' && (statKey === 'flatWeaponDmg' || statKey === 'berserkAtkTradeoff')) {
+    return false;
+  }
+  if (isolation === 'attack_only' && (statKey === 'flatSpellDmg' || statKey === 'overchargedMagTradeoff')) {
+    return false;
+  }
   return true;
 }
 
@@ -605,8 +861,41 @@ export function resolveItemAffixes(
 
 export function formatAffixLine(affix: ItemAffixRoll): string {
   const def = AFFIX_CATALOG.find((a) => a.statKey === affix.statKey);
+  if (affix.statKey === 'berserkAtkTradeoff') {
+    const critHalf = Math.max(1, Math.round(affix.value * 0.5));
+    const pen = affix.tradeoffValue ? ` / -${affix.tradeoffValue}% DEF` : '';
+    return `+${affix.value}% ATK & +${critHalf}% Crit Mult${pen}`;
+  }
+  if (affix.statKey === 'bastionWardTradeoff') {
+    const resThird = Math.max(1, Math.round(affix.value / 3));
+    const pen = affix.tradeoffValue ? ` / -${affix.tradeoffValue}% SPD` : '';
+    return `+${affix.value}% Max Ward & +${resThird}% RES${pen}`;
+  }
+  if (affix.statKey === 'overchargedMagTradeoff') {
+    const pen = affix.tradeoffValue ? ` / -${affix.tradeoffValue}% Max HP` : '';
+    return `+${affix.value}% MAG${pen}`;
+  }
+  if (affix.statKey === 'siphonOnKillPct') {
+    return `+${affix.value}% HP & Resource on Kill`;
+  }
   const label = def?.label ?? affix.statKey;
   return `+${affix.value}${affix.unit} ${label}`;
+}
+
+export function getAffixCategoryBadgeLabel(statKey: ItemAffixStatKey): string {
+  const def = AFFIX_CATALOG.find((a) => a.statKey === statKey);
+  switch (def?.category) {
+    case 'tradeoff':
+      return 'Pact';
+    case 'conditional':
+      return 'Cond.';
+    case 'penetration':
+      return 'Pierce';
+    case 'trigger':
+      return 'Trigger';
+    default:
+      return '';
+  }
 }
 
 // =============================================================================
@@ -733,7 +1022,11 @@ export function executeCraftingBenchAction(
             !used.has(d.statKey) &&
             isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
         )
-      : SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
+      : SUFFIX_DEFS.filter(
+          (d) =>
+            !used.has(d.statKey) &&
+            isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
+        );
     const picked = pickWeightedAffixDef(pool, rng, armourSize);
     if (!picked) {
       return { ok: false, affixes: current, reason: 'No open affix families remain.' };
@@ -767,7 +1060,11 @@ export function executeCraftingBenchAction(
     const used = new Set([...prefixes, ...lockedSuffixes].map((a) => a.statKey));
     const newSuffixes: ItemAffixRoll[] = [...lockedSuffixes];
     while (newSuffixes.length < targetSuffixCount) {
-      const avail = SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
+      const avail = SUFFIX_DEFS.filter(
+        (d) =>
+          !used.has(d.statKey) &&
+          isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
+      );
       const picked = pickWeightedAffixDef(avail, rng, armourSize);
       if (!picked) break;
       used.add(picked.statKey);
@@ -802,7 +1099,11 @@ export function executeCraftingBenchAction(
     );
   }
   while (nextSuffixes.length < limits.maxSuffixes) {
-    const avail = SUFFIX_DEFS.filter((d) => !used.has(d.statKey));
+    const avail = SUFFIX_DEFS.filter(
+      (d) =>
+        !used.has(d.statKey) &&
+        isAffixAllowedForWeaponIsolation(d.statKey, weaponIsolation, disallowWard)
+    );
     const picked = pickWeightedAffixDef(avail, rng, armourSize);
     if (!picked) break;
     used.add(picked.statKey);
@@ -834,6 +1135,22 @@ export interface EquippedAffixBonuses {
   dodgeParryPct: number;
   onHitRecovery: number;
   statusResistPct: number;
+  // Expanded prefix & suffix rollups
+  magPctBonus: number;
+  atkPctBonus: number;
+  wardPctBonus: number;
+  maxHpPctPenalty: number;
+  defPctPenalty: number;
+  spdPctPenalty: number;
+  dmgVsBleedingPct: number;
+  dmgVsBurningPct: number;
+  dmgVsCursedPct: number;
+  armorResPiercePct: number;
+  executeLowHpPct: number;
+  dmgAtHighWardPct: number;
+  resourceOnHit: number;
+  wardOnParryBlock: number;
+  siphonOnKillPct: number;
 }
 
 export function createEmptyAffixBonuses(): EquippedAffixBonuses {
@@ -852,6 +1169,21 @@ export function createEmptyAffixBonuses(): EquippedAffixBonuses {
     dodgeParryPct: 0,
     onHitRecovery: 0,
     statusResistPct: 0,
+    magPctBonus: 0,
+    atkPctBonus: 0,
+    wardPctBonus: 0,
+    maxHpPctPenalty: 0,
+    defPctPenalty: 0,
+    spdPctPenalty: 0,
+    dmgVsBleedingPct: 0,
+    dmgVsBurningPct: 0,
+    dmgVsCursedPct: 0,
+    armorResPiercePct: 0,
+    executeLowHpPct: 0,
+    dmgAtHighWardPct: 0,
+    resourceOnHit: 0,
+    wardOnParryBlock: 0,
+    siphonOnKillPct: 0,
   };
 }
 
@@ -878,10 +1210,28 @@ export function computeEquippedAffixBonuses(
     const isMain1HWeapon = isMainOneHandedWeaponForAffix(tpl);
     for (const a of affixes) {
       if (isMain1HWeapon && a.statKey === 'maxWard') continue;
+      if (a.statKey === 'overchargedMagTradeoff') {
+        out.magPctBonus += a.value;
+        out.maxHpPctPenalty += a.tradeoffValue ?? Math.max(3, Math.round(a.tier * 2 + 2));
+        continue;
+      }
+      if (a.statKey === 'berserkAtkTradeoff') {
+        out.atkPctBonus += a.value;
+        out.critMultPct += Math.max(1, Math.round(a.value * 0.5));
+        out.defPctPenalty += a.tradeoffValue ?? Math.max(3, Math.round(a.tier * 2 + 2));
+        continue;
+      }
+      if (a.statKey === 'bastionWardTradeoff') {
+        if (isMain1HWeapon) continue;
+        out.wardPctBonus += a.value;
+        out.statusResistPct += Math.max(1, Math.round(a.value / 3));
+        out.spdPctPenalty += a.tradeoffValue ?? Math.max(2, Math.round(a.tier * 2 + 1));
+        continue;
+      }
       if (isMythicHybrid && (a.statKey === 'flatWeaponDmg' || a.statKey === 'flatSpellDmg')) {
         out[a.statKey] += Math.max(1, Math.round(a.value * 0.8));
-      } else {
-        out[a.statKey] += a.value;
+      } else if (a.statKey in out) {
+        (out[a.statKey as keyof EquippedAffixBonuses] as number) += a.value;
       }
     }
   }

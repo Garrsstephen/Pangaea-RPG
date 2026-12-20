@@ -350,12 +350,13 @@ export function WeatherRadialOrb({ weather, isRadialOpen, onClick }: WeatherRadi
   }, [weather.id, weather.accentHex, perfSettings.reduceAnimations]);
 
   return (
-    <div className="pointer-events-none absolute -top-[3px] -right-[3px] z-20 w-[58px] h-[58px]">
+    <div className="pointer-events-none absolute top-[1px] right-[1px] z-20 w-[56px] h-[56px]">
       {/* Animated Particle & Aura Canvas extending gently around orb */}
       <canvas
         ref={canvasRef}
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-[13px] w-[84px] h-[84px]"
+        style={{ imageRendering: 'pixelated' }}
+        className="pointer-events-none absolute -inset-[14px] w-[84px] h-[84px]"
       />
       <button
         type="button"
@@ -366,38 +367,38 @@ export function WeatherRadialOrb({ weather, isRadialOpen, onClick }: WeatherRadi
         style={{
           background: theme.bgGradient,
           borderColor: theme.ringBorder,
-          boxShadow: theme.outerGlow,
+          boxShadow: 'inset 1px 1px 0 rgba(255,255,255,0.28), inset -1px -2px 0 rgba(6,8,13,0.9), 0 2px 0 #090B10',
         }}
-        className="pointer-events-auto relative w-full h-full rounded-full border-[3px] ring-2 ring-[#07090E] hover:brightness-115 flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer overflow-visible"
+        className="pointer-events-auto relative w-full h-full rounded-full border-[2.5px] ring-2 ring-[#090B10] hover:brightness-115 flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer overflow-visible"
       >
         {/* Inner Chiseled Bezel Rim + Cardinal Rivets */}
         <span
           aria-hidden="true"
           style={{ borderColor: theme.bezelHighlight }}
-          className="pointer-events-none absolute inset-[2px] rounded-full border opacity-35"
+          className="pointer-events-none absolute inset-[2px] rounded-full border opacity-45"
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -top-[3px] left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-[#FDE68A] border border-[#07090E]"
+          className="pointer-events-none absolute -top-[3px] left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-[#E2E8F0] border border-[#090B10]"
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 -left-[3px] -translate-y-1/2 w-1.5 h-1.5 bg-[#D4A24C] border border-[#07090E]"
+          className="pointer-events-none absolute top-1/2 -left-[3px] -translate-y-1/2 w-1.5 h-1.5 bg-[#94A3B8] border border-[#090B10]"
         />
 
         <PixelWeatherIcon
           weatherId={weather.id}
-          className="w-[18px] h-[18px] z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.95)]"
+          className="w-[18px] h-[18px] z-10 drop-shadow-[0_1px_0_#090B10]"
         />
         <span
           style={{ color: theme.textColor }}
-          className="text-[7px] font-mono font-extrabold tracking-tight leading-none mt-0.5 z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+          className="text-[7px] font-mono font-extrabold tracking-tight leading-none mt-0.5 z-10 drop-shadow-[0_1px_0_#090B10]"
         >
           {weather.shortTag}
         </span>
         <span
           style={{ borderColor: theme.badgeBorder }}
-          className="absolute -bottom-2 px-1.5 py-0.5 bg-[#090C14] border text-[7px] font-mono font-bold text-[#F3F4F6] uppercase tracking-wider leading-none shadow-md z-20"
+          className="absolute -bottom-2 px-1.5 py-0.5 bg-[#090B10] border-2 text-[7px] font-mono font-bold text-[#F3F4F6] uppercase tracking-wider leading-none shadow-[0_1px_0_#090B10] z-20"
         >
           {weather.name.split(' ')[0]}
         </span>

@@ -1,5 +1,6 @@
 import type { HeroBuildState, TaweretTutorialState } from '../types/game';
 import type { ArchetypeId } from './classData';
+import { CRIMSON_MOON_DLC_ENABLED } from './classCodexData';
 
 export type EncyclopediaChapterId =
   | 'hud_controls'
@@ -89,6 +90,7 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
       'radial_hub_status',
       'activity_loadouts',
       'quest_markers_tracking',
+      'card_duels_guide',
       'shortcuts_navigation',
       'combat_hud_autoloot',
       'ui_scaling_modes',
@@ -131,10 +133,14 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
     summary:
       'Legacy Tier 1–10 class progression is removed. Character identity is governed by 8 Lineages, Soul Skill Leveling (Ranks 1–5), and 16 Ascensions (2 per Lineage), each with a dedicated 4-Skill Ascension Showcase.',
     keyTakeaways: [
-      '8 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), and Blood Mage (Vampire).',
+      CRIMSON_MOON_DLC_ENABLED
+        ? '8 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), and Blood Mage (Vampire).'
+        : '8 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), and Exorcist (Occult Investigator).',
       'Soul Skill Leveling (Ranks 1–5): Spend Souls to rank up Lineage skills/spells (150 -> 400 -> 950 -> 2,200 Souls) for +12%, +25%, +40%, and +60% Potency (+ Apex secondary effect at Rank 5), with +15% resource cast cost per rank.',
-      'Each of the 16 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Astral Elementalist 250% auto-cast Echo & +300% Mana Burn stacks, Spirit Warden non-summoner offensive spirit spells, Monk top-bar stance rotation, Master Ansei 8-blade / 11.5x Atom Split, Crimson Lord 3.0x Sanguine Detonation & Crimson Chalice, and Reaver Mage 3.6x Reave & 2T 1 HP Immunity Shield).',
-      'Zodiac Astral Loom unifies the 12 real constellations across Physical, Magic, and Summon sky domains—starting with 1 Astral Point at your Lineage’s Origin Anchor Node and unlocking up to 12 Horoscope Socket Slots.',
+      CRIMSON_MOON_DLC_ENABLED
+        ? 'Each of the 16 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Astral Elementalist 250% auto-cast Echo & +300% Mana Burn stacks, Spirit Warden non-summoner offensive spirit spells, Monk top-bar stance rotation, Master Ansei 8-blade / 11.5x Atom Split, Crimson Lord 3.0x Sanguine Detonation & Crimson Chalice, and Reaver Mage 3.6x Reave & 2T 1 HP Immunity Shield).'
+        : 'Each of the 16 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Astral Elementalist 250% auto-cast Echo & +300% Mana Burn stacks, Spirit Warden non-summoner offensive spirit spells, Monk top-bar stance rotation, Master Ansei 8-blade / 11.5x Atom Split, Vessel of Grace 4-Sigil Sanctified Ward & Decrees, and Vessel of Damnation 5-Sigil Hellfire Execution).',
+      'Zodiac Astral Loom unifies the 12 real constellations across Physical, Magic, and Summon sky domains—starting with 1 Astral Point at your Lineage’s Origin Anchor Node, branching through Exclusive Doctrine Forks, 12 Keystones, Cross-Constellation Convergences, and up to 12 Horoscope Socket Slots.',
       'At the Altar of Ascension in The Pale Bastion, awaken 1 of 16 Endgame Ascensions (2 per Lineage) and respec between siblings using Reaped Souls and Astral Dust.',
     ],
     featuredArticleIds: [
@@ -195,6 +201,7 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
       'one_handed_no_ward',
       'mythic_hybrid_cap',
       'big_small_armor_balance',
+      'affix_depth_guide',
       'runic_affix_forge',
       'mythological_artifacts',
     ],
@@ -242,6 +249,7 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
     ],
     featuredArticleIds: [
       'pale_bastion_wings',
+      'bounties_exploration_guide',
       'boss_raid_cooldowns',
       'realm_portals_damage_push',
       'realm_shrines_iceland',
@@ -538,15 +546,15 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     category: 'Classes & Resources',
     shortTag: 'Astral Loom',
     summary:
-      'The unified Zodiac Astral Loom weaves across all 12 real constellations divided into Physical, Magic, and Summon sky domains, complete with Astral Keystones and up to 12 Horoscope Socket Slots.',
+      'The unified Zodiac Astral Loom weaves across 12 constellations in Physical, Magic, and Summon sky domains, pairing Exclusive Doctrine Forks and 12 Keystones with Cross-Constellation Convergences and 12 Horoscope Sockets.',
     formulaLine:
-      '1 Starting Astral Point at Lineage Origin Anchor -> Weave 12 Real Constellations -> Unlock Astral Keystones & up to 12 Horoscope Socket Slots (Stats / Luck / EXP Gain)',
+      'Origin Anchor -> Exclusive Doctrine Forks (Trade-Offs) -> 12 Constellation Keystones -> Cross-Constellation Convergences -> 12 Horoscope Sockets',
     bullets: [
       'Three Sky Domains across 12 Real Constellations: Physical Sky (Aries, Taurus, Leo, Scorpio) for martial ATK/DEF/SPD; Magic Sky (Virgo, Libra, Aquarius, Pisces) for MAG/RES/Ward; Summon Sky (Gemini, Cancer, Sagittarius, Capricorn) for Companion/Summon & Hybrid power.',
-      'Origin Anchor & Weaving: Every hero begins with 1 starting Astral Point at their Lineage’s Origin Anchor Node, then weaves outward across connected stars to reach neighboring constellations and build-defining Major Astral Keystones.',
-      'Horoscope Socket Slots (Up to 12): Completing any constellation unlocks a dedicated Horoscope Socket Slot—complete all 12 constellations to open all 12 slots.',
+      'Origin Anchor & Exclusive Doctrine Forks: Start with 1 Astral Point at your Lineage’s Origin Anchor (Exorcist begins in the Magic Sky). Each domain features mutually exclusive Fork Stars that lock out their rival branch in exchange for sharp specialization (e.g., +Crit vs +DoT, +Ward vs +Glass Burst).',
+      '12 Constellation Keystones & Convergence Synergies: Completing a constellation unlocks its Major Keystone AND Horoscope Socket Slot. Claiming Keystones from two paired constellations ignites a Cross-Constellation Convergence (up to 6 Astral Bonds) for multiplicative bonus power.',
       'Horoscope Categories & Loadouts: Socket earned Horoscopes focused on Combat Stats (ATK/MAG/DEF/RES/HP/Ward/Summon), Luck (Loot Rarity, Gold, Chests, Seasonal Currency, Pet Taming), or EXP Gain—and save different Horoscope presets inside your Activity-Based Loadouts.',
-      'Free Respec: Refund outer stars or reset your Astral Loom routing anytime to test new Sky Domain paths without penalty.',
+      'Free Respec: Refund outer stars or reset your Astral Loom routing anytime to pivot between Fork choices and Convergence pairings without penalty.',
     ],
     keywords: [
       'zodiac',
@@ -562,6 +570,10 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'astral point',
       'astral keystone',
       'keystones',
+      'fork',
+      'exclusive fork',
+      'convergence',
+      'convergences',
       'horoscope',
       'horoscopes',
       'horoscope socket',
@@ -600,9 +612,13 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Monk (Physical Elementalist — Air, Earth, Storm, Water): Rotates stances on the top bar above the combat bar; ascends into Eight-Limb Grandmaster (3 stances @ 100%, 2T Meditate Hyper-Burst) or Astral Monk (MAG + 75% pierce + Celestial Aegis).',
       'Shadowmancer (Realmshifter — Magic Melee: Curses, Hexes, Astral Rush): Fires spectral rush attacks by default; ascends into Necro-Sovereign (6 summons, Soul-Link & Abomination Sacrifice) or Void-Channeler (True Damage & Hex Siphon with 1 HP recoil floor).',
       'Sword-Dancer (Conjuration — Magic Melee: Astral Blade Swarm, Bleed): Ascends into Master Ansei (start w/ 3 blades, +3/turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split w/ 3-blade refund) or Astral Sword-Dancer.',
-      'Blood Mage (Vampire — Physical & Magic, Bleed): Ascends into Crimson Lord (+75% HP, 3.0x Sanguine Detonation w/ 0 self-stun & Crimson Chalice) or Reaver Mage (3.6x Reave Execution, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon).',
+      CRIMSON_MOON_DLC_ENABLED
+        ? 'Blood Mage (Vampire — Physical & Magic, Bleed): Ascends into Crimson Lord (+75% HP, 3.0x Sanguine Detonation w/ 0 self-stun & Crimson Chalice) or Reaver Mage (3.6x Reave Execution, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon).'
+        : 'Exorcist (Occult Investigator — Holy, Curse & Ward, 0 HP Cost): Channels Binding Sigils and Anathema (+25% DMG vs Unholy, Undead, Fiends, Cursed, or Hexed); ascends into Vessel of Grace (4 Grace Sigils, Sanctified Ward) or Vessel of Damnation (5 Infernal Sigils, Hellfire Execution).',
     ],
-    keywords: ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'blood mage'],
+    keywords: CRIMSON_MOON_DLC_ENABLED
+      ? ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'blood mage']
+      : ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'exorcist', 'anathema', 'sigils'],
     relatedIds: ['soul_skill_leveling', 'class_resources', 'elemental_triad', 'flow_spirit_blades', 'endgame_ascensions'],
     deepLink: { tab: 'classes', label: 'Open Lineages & Ascensions Tree' },
   },
@@ -623,9 +639,11 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Shadowmancer: Shadow Focus — sustains Hexes, Curses, spectral rush strikes, and Necro-Sovereign summons.',
       'Monk: Chi Mana — flows alongside top-bar Stance Rotation and Harmonic Flow / Elemental Enlightenment.',
       'Sword-Dancer: Flow & Spirit Blades — builds blade count for Master Ansei Atom Split or Astral Sword-Dancer bursts.',
-      'Blood Mage: Blood Pact & Blood Charge / Reave — fuels Crimson Lord Blood-Ward & Detonation or Reaver Mage execution cycles.',
+      CRIMSON_MOON_DLC_ENABLED
+        ? 'Blood Mage: Blood Pact & Blood Charge / Reave — fuels Crimson Lord Blood-Ward & Detonation or Reaver Mage execution cycles.'
+        : 'Exorcist: Binding Sigils & Mana — builds up to 3–5 Sigils from wards and hexes with strictly 0 HP drain to detonate Banishment finishers.',
     ],
-    keywords: ['resource', 'mana', 'astral mana', 'stance poise', 'shadow', 'spirit bond', 'blood pact', 'chi mana', 'shadow focus', 'flow', 'reave'],
+    keywords: ['resource', 'mana', 'astral mana', 'stance poise', 'shadow', 'spirit bond', 'chi mana', 'shadow focus', 'flow', 'binding sigils', 'sigils', ...(CRIMSON_MOON_DLC_ENABLED ? ['blood pact', 'reave'] : [])],
     relatedIds: ['eight_base_classes', 'soul_skill_leveling', 'elemental_triad', 'flow_spirit_blades'],
   },
   {
@@ -699,9 +717,11 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Monk: Eight-Limb Grandmaster (top-bar 3-stance rotation @ 100%, +35% Martial DMG, 2T Meditate Hyper-Burst w/ 0 Exposed) & Astral Monk (MAG scaling, 75% DEF/RES pierce, +40% MAG, +65% Ward, Celestial Aegis).',
       'Shadowmancer: Necro-Sovereign (6 summons, Soul-Link, Sacrifice -> Abomination & 4-skill summon/support showcase) & Void-Channeler (0 summons, +18–35% True DMG, Hex Siphon, 4% recoil w/ 1 HP floor).',
       'Sword-Dancer: Master Ansei (start w/ 3 blades, +3/turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split w/ 3-blade refund) & Astral Sword-Dancer (135% MAG + 50% Max Mana, 75% RES pierce, +50% Crit DMG, Starlight Ward).',
-      'Blood Mage: Crimson Lord (+75% HP, 3.0x Sanguine Detonation w/ 0 self-stun & 50% Ward kept, Crimson Chalice) & Reaver Mage (2x Reave charge, 3.6x True Blood Reave Execution, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon).',
+      CRIMSON_MOON_DLC_ENABLED
+        ? 'Blood Mage: Crimson Lord (+75% HP, 3.0x Sanguine Detonation w/ 0 self-stun & 50% Ward kept, Crimson Chalice) & Reaver Mage (2x Reave charge, 3.6x True Blood Reave Execution, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon).'
+        : 'Exorcist: Vessel of Grace (4 Grace Sigils, cleanses, +20–35% Sanctified Ward conversion & Anathema RES decrees) & Vessel of Damnation (5 Infernal Sigils, +40% Fire/Curse DMG, +12% Crit DMG per Sigil & 75% RES-piercing Condemnation Engine).',
     ],
-    keywords: ['ascension', 'ascensions', 'altar of ascension', '16', 'endgame', 'crimson lord', 'reaver mage', 'master ansei', 'crimson duelist', 'nightblade'],
+    keywords: ['ascension', 'ascensions', 'altar of ascension', '16', 'endgame', 'master ansei', 'crimson duelist', 'nightblade', ...(CRIMSON_MOON_DLC_ENABLED ? ['crimson lord', 'reaver mage'] : ['exorcist', 'vessel of grace', 'vessel of damnation'])],
     relatedIds: ['eight_base_classes', 'soul_skill_leveling', 'pale_bastion_wings', 'summon_cap_rules'],
     deepLink: { tab: 'classes', label: 'Explore All 16 Ascensions' },
   },
@@ -850,6 +870,27 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     relatedIds: ['defense_vs_resistance', 'one_handed_no_ward', 'runic_affix_forge'],
   },
   {
+    id: 'affix_depth_guide',
+    title: 'Prefixes, Suffixes, Pacts & Combat Triggers',
+    letter: 'P',
+    chapterId: 'gear_crafting',
+    category: 'Gear & Crafting',
+    shortTag: 'Affix Depth',
+    summary:
+      'Non-Ultra-Mythic gear rolls tiered Prefixes (P · offense/pierce/pacts) and Suffixes (S · defense/triggers/utility) across T1–T5 rarity brackets.',
+    formulaLine:
+      'Prefix (T1–T5): Stats, Armor/RES/Ward Pierce, Conditional DMG, Pact Trade-Offs · Suffix (T1–T5): Defenses, Ward-on-Parry, Resource-on-Hit/Kill',
+    bullets: [
+      'Prefixes & Suffixes Follow Rarity Brackets: Higher rarities and Tiers unlock T3–T5 mod bands (up to 3 Prefixes + 3 Suffixes on Mythics) with visible min–max roll ranges.',
+      'Offensive & Conditional Prefixes: Roll Armor Pierce, RES Pierce, Ward Penetration, or conditional multipliers (+DMG vs Bleeding/Burning/Cursed foes, Execute <35% HP, High Ward >=60% Mastery).',
+      'Build-Defining Pact Trade-Offs: Pacts pair explosive power with real risk—such as Titan’s (+DMG / -SPD), Glassweaver (+MAG / -HP), Executioner’s (+Crit DMG / -DEF), or Martyr’s (+Skill DMG / Self-Burn recoil).',
+      'Reactive Suffix Triggers: Roll Mana/Resource-on-hit, Siphon-on-kill, Ward-on-Parry/Block, Elemental Reaction Boost (+%), or DoT Acceleration so every gear slot reinforces your loop.',
+    ],
+    keywords: ['prefix', 'suffix', 'affix', 'affixes', 'pact', 'pierce', 'trigger', 'on-hit', 'on-kill', 'conditional', 'tier bracket', 't5'],
+    relatedIds: ['runic_affix_forge', 'weapon_stat_split', 'damage_hierarchy'],
+    deepLink: { tab: 'weapons', label: 'Browse Armory & Gear' },
+  },
+  {
     id: 'runic_affix_forge',
     title: 'Runic Affix Crafting Forge & Support Runes',
     letter: 'R',
@@ -857,14 +898,14 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     category: 'Gear & Crafting',
     shortTag: 'Crafting',
     summary:
-      'Located in the East Sanctum of The Pale Bastion, the Runic Affix Crafting Forge lets you lock prized item affixes, reforge stats, and socket Support Runes.',
+      'Combine Slot Runes, Skill Support Runes, and Pale Bastion Affix Reforging to lock prized Prefix/Suffix mods and tailor any non-Ultra-Mythic piece.',
     bullets: [
-      'Lock your best rolls with Astral Dust before reforging remaining affixes on high-tier weapons and armor.',
-      'Socket Support Runes onto equipped skills inside your Skills menu to alter scaling, cost, or status potency.',
-      'Salvaging surplus loot feeds Gold and Astral Dust straight into your crafting economy.',
+      'Lock up to 1 Prefix or Suffix at the Pale Bastion Crafting Bench, then Reroll Suffixes, Reforge unlocked mods, or Augment open affix slots using Salvage Materials.',
+      'Socket Slot Runes directly in the Rune Forge tab of Equipment & Gear, and link up to 3 Support Runes per active skill in Spells & Skills.',
+      'Salvaging surplus Rare+ gear feeds Gold, Astral Dust, Frost-Iron Ore, and regional reagents directly into your crafting economy.',
     ],
     keywords: ['forge', 'crafting', 'runic', 'affix', 'affixes', 'rune', 'runes', 'support runes', 'lock', 'reroll', 'astral dust'],
-    relatedIds: ['pale_bastion_wings', 'one_handed_no_ward', 'mythic_hybrid_cap'],
+    relatedIds: ['affix_depth_guide', 'pale_bastion_wings', 'one_handed_no_ward', 'mythic_hybrid_cap'],
   },
   {
     id: 'mythological_artifacts',
@@ -1049,6 +1090,42 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     relatedIds: ['live_events_midwinter', 'turn_order_and_ultimates', 'activity_loadouts'],
     deepLink: { tab: 'live_events', label: 'Inspect Live Events & Boss Rules' },
   },
+  {
+    id: 'card_duels_guide',
+    title: 'Chronicles of Aether: 42-Card Deck Rules',
+    letter: 'C',
+    chapterId: 'hud_controls',
+    category: 'HUD & Controls',
+    shortTag: 'Card Duels',
+    summary:
+      'Build 42-card decks inside Deck Builder, collect species from packs & Champions, and challenge NPC Duelists across Pangaea.',
+    formulaLine:
+      'Deck Size: 42 Cards Exact · Max Copies: 4 Standard / 1–2 Boss & Mythic · Save up to 3 Biome Affinity Presets',
+    bullets: [
+      'Use Auto-Build 42 or Auto-Fill to rapidly construct a legal deck balancing Energy, Creatures/Pets, Trainers, and Mythic finishers.',
+      'Drag cards or tap + from your Binder to customize, then assign a Region Affinity before saving into your 3 preset slots.',
+      'Challenge Regional Champions in the Duelists tab or duel roving NPCs on the map to earn Gold, Booster Packs, and Champion Badges.',
+    ],
+    keywords: ['card', 'cards', 'deck', 'deck builder', 'duel', 'duelist', 'chronicles of aether', '42', 'champion', 'binder'],
+    relatedIds: ['radial_hub_status', 'quest_markers_tracking'],
+  },
+  {
+    id: 'bounties_exploration_guide',
+    title: 'Bounties, Milestones, Raids & Boss Runes',
+    letter: 'B',
+    chapterId: 'stronghold_realms',
+    category: 'Stronghold & Realms',
+    shortTag: 'Bounties & Raids',
+    summary:
+      'Track regional extermination Bounties, tiered Soul Milestones, Raid Intensity difficulty, and World Event Bosses from your hub.',
+    bullets: [
+      'Bounties & Milestones: Complete regional contracts and lifetime tracks for steady Souls, then claim unlocked Mythic Avatars for your Wardrobe.',
+      'Boss & Raid Runes: Burn Runes from your Bag to summon tier-scaled Bosses or persistent multi-phase Raids anytime; scale Raid Intensity for bonus drops.',
+      'Celestial World Events: Weather-triggered bosses spawn across Pangaea—defeat them for Aether Marks redeemable in the Aether Reliquary.',
+    ],
+    keywords: ['bounty', 'bounties', 'milestone', 'milestones', 'boss rune', 'raid rune', 'raid intensity', 'world event', 'aether mark'],
+    relatedIds: ['boss_raid_cooldowns', 'pale_bastion_wings', 'quest_markers_tracking'],
+  },
 
   // Chapter 8 — Live Events & Seasons
   {
@@ -1128,8 +1205,11 @@ export const QUICK_CROSSLINK_KEYWORDS: Array<{ label: string; articleId: string 
   { label: '8 Lineages & Ascensions', articleId: 'eight_base_classes' },
   { label: '16 Ascensions', articleId: 'endgame_ascensions' },
   { label: 'Zodiac Astral Loom', articleId: 'zodiac_astral_loom' },
+  { label: 'Affixes & Pacts', articleId: 'affix_depth_guide' },
   { label: 'Midwinter Event', articleId: 'live_events_midwinter' },
   { label: '30m Boss Cooldowns', articleId: 'boss_raid_cooldowns' },
+  { label: 'Bounties & Raids', articleId: 'bounties_exploration_guide' },
+  { label: '42-Card Duels', articleId: 'card_duels_guide' },
   { label: 'Activity Loadouts', articleId: 'activity_loadouts' },
   { label: 'Quest Tracking', articleId: 'quest_markers_tracking' },
   { label: 'Damage Hierarchy', articleId: 'damage_hierarchy' },
@@ -1142,10 +1222,17 @@ export const QUICK_CROSSLINK_KEYWORDS: Array<{ label: string; articleId: string 
 
 const SEARCH_SYNONYMS: Record<string, string[]> = {
   soul: ['souls', 'skill leveling', 'potency', 'rank 5', 'apex'],
-  zodiac: ['astral loom', 'constellation', 'horoscope', 'aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces'],
-  loom: ['zodiac astral loom', 'horoscope', 'origin anchor', 'sky domain', 'keystone'],
+  zodiac: ['astral loom', 'constellation', 'horoscope', 'fork', 'convergence', 'aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces'],
+  loom: ['zodiac astral loom', 'horoscope', 'origin anchor', 'sky domain', 'keystone', 'fork', 'convergence'],
   horoscope: ['zodiac astral loom', 'socket', 'luck', 'exp gain', 'stats'],
   constellation: ['zodiac astral loom', 'stars', 'horoscope', 'sky domain'],
+  exorcist: ['sigils', 'binding sigils', 'anathema', 'vessel of grace', 'vessel of damnation'],
+  affix: ['prefix', 'suffix', 'pact', 'pierce', 'trigger', 'crafting', 'forge'],
+  prefix: ['affix', 'suffix', 'pact', 'pierce'],
+  suffix: ['affix', 'prefix', 'trigger', 'ward'],
+  pact: ['affix', 'trade-off', 'titan', 'glassweaver', 'martyr'],
+  card: ['deck', 'duel', 'duelist', 'chronicles of aether', '42'],
+  bounty: ['bounties', 'milestone', 'raid rune', 'boss rune', 'world event'],
   midwinter: ['frostbound sovereign', 'ymir-vane', 'frost shards', 'frost-fox pup', 'rime-touched', 'glacierbreaker', 'rimefang', 'solstice longbow', 'permafrost sceptre'],
   ymir: ['ymir-vane', 'glacial regent', 'midwinter', 'lockout', '30m'],
   cooldown: ['30-minute', 'lockout', 'boss', 'raid', 'timer'],

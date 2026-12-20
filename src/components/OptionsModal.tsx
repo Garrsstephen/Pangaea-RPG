@@ -24,7 +24,7 @@ import {
   Wifi,
   Wrench,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { HeroBuildState, LootRarity } from '../types/game';
 import { SaveSlotId, formatPlaytime } from '../utils/saveSystem';
 import {

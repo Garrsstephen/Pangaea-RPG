@@ -5010,6 +5010,7 @@ export function scaleEnemyForHeroTier(
     biome?: BiomeId;
     isBossRuneSpawn?: boolean;
     isDungeonEncounter?: boolean;
+    isEliteChampion?: boolean;
     dungeonWavePowerMult?: number;
     forceAscendedTier12?: boolean;
   }
@@ -5080,24 +5081,29 @@ export function scaleEnemyForHeroTier(
   const computeCurveFor = (lvl: number, tier: number, catchupEdge = 1) => {
     const L = Math.max(0, lvl - 1);
     const T = Math.max(0, tier - 1);
-    // Calibrated for 7 equipped gear slots (Weapon, Off-Hand, Helmet, Armor, Legs, Feet, Amulet) plus equipped Sub-Class Specialisation
-    // plus up to 3 active battlefield companions so regular mobs take ~3–6 turns and World Bosses ~7–12 turns.
+    const isChampion = Boolean(spawnOverride?.isEliteChampion && !template.isBoss);
+    // Calibrated for 7 equipped gear slots + Sub-Class Specialisation + Astral Loom + Companions
+    // so enemy hits at every tier (T1–T10) pose genuine combat threat rather than chip damage.
     const earlySlotBaselineHp = Math.max(0, 2 - T) * 0.24;
-    const earlySlotBaselineOff = Math.max(0, 2 - T) * 0.22;
-    const gearPowerCreepHp = (1.52 + earlySlotBaselineHp + T * 0.045) * (template.isBoss ? 1.56 : 1.0);
-    const gearPowerCreepOff = (1.46 + earlySlotBaselineOff + T * 0.032) * (template.isBoss ? 1.12 : 1.0);
+    const earlySlotBaselineOff = Math.max(0, 2 - T) * 0.18;
+    const gearPowerCreepHp =
+      (1.52 + earlySlotBaselineHp + T * 0.045) *
+      (template.isBoss ? 1.56 : isChampion ? 1.32 : 1.0);
+    const gearPowerCreepOff =
+      (1.52 + earlySlotBaselineOff + T * 0.085) *
+      (template.isBoss ? 1.22 : isChampion ? 1.24 : 1.0);
     const gearPowerCreepDef = 1.24 + T * 0.024;
-    const gearPowerCreepSpd = 1.1 + T * 0.012;
+    const gearPowerCreepSpd = (1.1 + T * 0.012) * (isChampion ? 1.12 : 1.0);
     return {
       hp: (1 + L * 0.142 + T * 0.92 + Math.pow(T, 1.78) * 0.34) * gearPowerCreepHp * catchupEdge,
-      off: (1 + L * 0.108 + T * 0.56 + Math.pow(T, 1.6) * 0.19) * gearPowerCreepOff * catchupEdge,
+      off: (1 + L * 0.145 + T * 0.78 + Math.pow(T, 1.72) * 0.28) * gearPowerCreepOff * catchupEdge,
       def: (1 + L * 0.094 + T * 0.52 + Math.pow(T, 1.48) * 0.13) * gearPowerCreepDef * catchupEdge,
       spd: (1 + L * 0.014 + T * 0.14) * gearPowerCreepSpd,
     };
   };
 
   const nativeCurve = computeCurveFor(template.level, template.tier, 1);
-  const zoneEdge = tierGap > 0 ? 0.92 : 1.0;
+  const zoneEdge = tierGap > 0 ? 0.96 : 1.0;
   const activeCurve = computeCurveFor(scaledLevel, effectiveTier, zoneEdge);
 
   const waveMult = isDungeonEncounter ? Math.max(0.7, dungeonWavePowerMult) : 1;
@@ -5178,6 +5184,7 @@ export function scaleRoamingEntity(
     tier?: number;
     biome?: BiomeId;
     isBoss?: boolean;
+    isRoamingChampion?: boolean;
     isBossRuneSpawn?: boolean;
     isDungeonEncounter?: boolean;
     dungeonWavePowerMult?: number;
@@ -5208,6 +5215,7 @@ export function scaleRoamingEntity(
     biome: entity.biome ?? baseTpl.biome,
     isBossRuneSpawn: entity.isBossRuneSpawn,
     isDungeonEncounter: entity.isDungeonEncounter,
+    isEliteChampion: Boolean(entity.isRoamingChampion),
     dungeonWavePowerMult: entity.dungeonWavePowerMult,
     forceAscendedTier12,
   });
@@ -7116,19 +7124,23 @@ export function computeAuthoritativeIncomingMitigation(
   const mitigationCapFrac = mitigationCapPct / 100;
 
   // Step 1: Domain-Specific Mitigation (DEF for Physical/Bleed/Poison; RES for Magic/Elemental/Astral/Curse/Hex)
+  // Smooth percentage curve prevents flat DEF from trivially capping mitigation at 65% and lets Guard/Passives remain meaningful.
   let domainMitFrac = 0;
   if (domain === 'defense' && rawDmg > 0) {
     const defIgnoreFrac = Math.max(0, Math.min(1, input.defIgnoreFrac ?? 0));
     const fractureDefLossFrac = Math.min(0.6, fractureStacks * 0.12);
     const effectiveDef = Math.max(0, input.heroDef * Math.max(0, 1 - defIgnoreFrac - fractureDefLossFrac));
     const defEff = Math.max(0.1, input.defEfficiency ?? 0.4);
-    const defReductionAmount = effectiveDef * defEff;
-    // Express DEF reduction cleanly as a fraction of incoming raw damage, bounded by the 65% mitigation cap
-    domainMitFrac = Math.min(mitigationCapFrac, defReductionAmount / Math.max(1, rawDmg));
+    const effectiveDefScore = effectiveDef * defEff;
+    const defPivot = Math.max(40, rawDmg * 1.15);
+    const rawDefMitFrac = effectiveDefScore / (effectiveDefScore + defPivot);
+    const armorDomainCapFrac = Math.min(mitigationCapFrac, 0.45);
+    domainMitFrac = Math.min(armorDomainCapFrac, rawDefMitFrac);
   } else if (domain === 'resistance' && input.heroResPct > 0) {
     const resScale = input.resScaleFactor ?? 0.72;
     const clampedResPct = Math.max(0, Math.min(75, input.heroResPct));
-    domainMitFrac = Math.min(mitigationCapFrac, (clampedResPct * resScale) / 100);
+    const resDomainCapFrac = Math.min(mitigationCapFrac, 0.5);
+    domainMitFrac = Math.min(resDomainCapFrac, (clampedResPct * resScale) / 100);
   }
 
   // Step 2: Combine Domain Mitigation + Passive DR + Active Guard/Stance DR, HARD-CAPPED AT 65%

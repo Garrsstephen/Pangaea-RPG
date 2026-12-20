@@ -1,4 +1,3 @@
-import { EXORCIST_ASCENSIONS } from './exorcistData';
 import type { ArchetypeId, SkillDefinition } from './classData';
 import type { LocalForgeEndgameSave } from './forgeEndgameData';
 import type { ClassAscensionId, DruidFormId, HeroBuildState } from '../types/game';
@@ -66,8 +65,44 @@ export const DRUID_FORM_DEFS: Record<DruidFormId, DruidFormDef> = {
 export const DRUID_FORM_ORDER: DruidFormId[] = ['bear', 'dire_wolf', 'storm_eagle'];
 
 export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
-  EXORCIST_ASCENSIONS.exorcist_grace as unknown as ClassAscensionDef,
-  EXORCIST_ASCENSIONS.exorcist_damnation as unknown as ClassAscensionDef,
+  {
+    id: 'exorcist_grace',
+    archetype: 'exorcist',
+    name: 'Vessel of Grace',
+    title: 'God / Celestial Absolution',
+    tagline:
+      '4 Grace Sigils · Zero HP cost · Mutates Covenant Bargain & Rite of Banishment into Judicator’s Vow & Decree of Absolution.',
+    accentHex: '#FDE047',
+    secondaryHex: '#38BDF8',
+    lore: 'Kneeling before the Pale Altar of Absolution, the Exorcist binds luminous choir-seals to their trench-coat reliquaries—converting Curses and Pact Marks into near-impervious Sanctified Wards while shattering Undead & Fiend resistances.',
+    bonusesSummary: [
+      'Raises Sigil Cap to 4 Grace Sigils with strictly 0 HP-cost mechanics across the entire kit',
+      'Judicator’s Vow (Slot 8): +2 Grace Sigils, cleanses 1 debuff, converts Pact Mark into +20% RES-scaled Sanctified Ward (+15% RES vs Anathema targets)',
+      'Decree of Absolution (Slot 9): Consumes 1–4 Grace Sigils for MAG+RES smite ignoring 100% RES on Undead/Fiends/Summons, clears 2 buffs, refunds 1 Sigil on kill/Cursed, Staggers at 4 Sigils',
+    ],
+    sacrificeSummary:
+      'Trades Damnation’s high-crit Hellbrand burst ceiling for impervious RES Ward sustain and purification tempo.',
+    statHighlights: ['4 Grace Sigils', '100% RES Ignore (Unholy)', '0 HP Cost · Sanctified Ward'],
+  },
+  {
+    id: 'exorcist_damnation',
+    archetype: 'exorcist',
+    name: 'Vessel of Damnation',
+    title: 'Devil / Infernal Pact',
+    tagline:
+      '5 Infernal Sigils · Zero HP cost · Mutates Covenant Bargain & Rite of Banishment into Infernal Tithe & Condemnation Engine.',
+    accentHex: '#F97316',
+    secondaryHex: '#EF4444',
+    lore: 'Signing an infernal counter-contract in smoldering brimstone, the Exorcist surrenders passive ward regeneration to wield a crown of embers—extending every Hex and Burn to fuel 5-Sigil Condemnation Engine executions.',
+    bonusesSummary: [
+      'Raises Sigil Cap to 5 Infernal Sigils with strictly 0 HP-cost mechanics across the entire kit',
+      'Infernal Tithe (Slot 8): +3 Infernal Sigils, +40% Fire/Curse DMG (2T), applies Hellbrand (+20% threat & debuff susceptibility, 0 HP drain), and extends Hexed/Cursed/Burning by +1T',
+      'Condemnation Engine (Slot 9): Consumes 1–5 Infernal Sigils (+12% Crit DMG/Sigil), detonates Cursed & Burning debuffs, and pierces 75% RES + Stagger (1T) + Vulnerable (2T) at 5 Sigils',
+    ],
+    sacrificeSummary:
+      'Surrenders passive Ward restoration and takes on Hellbrand threat & debuff vulnerability for explosive execution nukes.',
+    statHighlights: ['5 Infernal Sigils', '+12% Crit DMG/Sigil', '75% RES Pierce + Stagger'],
+  },
   // 1. WARDEN
   {
     id: 'warden_spirit',
@@ -398,10 +433,7 @@ export const ASCENSIONS_BY_ID: Record<ClassAscensionId, ClassAscensionDef> = CLA
 );
 
 export const ASCENSIONS_BY_ARCHETYPE: Record<ArchetypeId, [ClassAscensionDef, ClassAscensionDef]> = {
-  exorcist: [
-    EXORCIST_ASCENSIONS.exorcist_grace as unknown as ClassAscensionDef,
-    EXORCIST_ASCENSIONS.exorcist_damnation as unknown as ClassAscensionDef,
-  ],
+  exorcist: [ASCENSIONS_BY_ID.exorcist_grace, ASCENSIONS_BY_ID.exorcist_damnation],
   warden: [ASCENSIONS_BY_ID.warden_spirit, ASCENSIONS_BY_ID.warden_druid],
   warrior: [ASCENSIONS_BY_ID.warrior_dreadnought, ASCENSIONS_BY_ID.warrior_berserker],
   mage: [ASCENSIONS_BY_ID.mage_astral_omnimancer, ASCENSIONS_BY_ID.mage_shadow_weaver],
@@ -533,7 +565,9 @@ export type AscensionSpriteKey =
   | 'asc_sword_dancer_master_ansei'
   | 'asc_sword_dancer_astral'
   | 'asc_blood_mage_crimson_lord'
-  | 'asc_blood_mage_reaver';
+  | 'asc_blood_mage_reaver'
+  | 'asc_exorcist_grace'
+  | 'asc_exorcist_damnation';
 
 const ASC_KEY_MAP: Record<ClassAscensionId, AscensionSpriteKey> = {
   warden_spirit: 'asc_warden_spirit',
@@ -552,8 +586,8 @@ const ASC_KEY_MAP: Record<ClassAscensionId, AscensionSpriteKey> = {
   sword_dancer_astral: 'asc_sword_dancer_astral',
   blood_mage_crimson_lord: 'asc_blood_mage_crimson_lord',
   blood_mage_reaver: 'asc_blood_mage_reaver',
-  exorcist_grace: 'asc_exorcist_grace' as any,
-  exorcist_damnation: 'asc_exorcist_damnation' as any,
+  exorcist_grace: 'asc_exorcist_grace',
+  exorcist_damnation: 'asc_exorcist_damnation',
 };
 
 export function getAscensionSpriteKey(

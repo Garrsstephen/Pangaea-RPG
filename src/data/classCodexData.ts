@@ -9,10 +9,18 @@ export interface ClassCodexLore {
   unlockTag?: string;
 }
 
+export const CRIMSON_MOON_DLC_ENABLED = false;
+
 export const BLOOD_MAGE_UNLOCKED_STORAGE_KEY = 'bloodMageUnlocked';
 
 export function isBloodMageAccountUnlocked(): boolean {
-  return true;
+  if (!CRIMSON_MOON_DLC_ENABLED) return false;
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(BLOOD_MAGE_UNLOCKED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 export function setBloodMageAccountUnlocked(unlocked: boolean): void {
@@ -100,8 +108,8 @@ export const CLASS_CODEX_LORE: Record<ArchetypeId, ClassCodexLore> = {
     className: 'Exorcist',
     lineageName: 'Exorcist Lineage',
     origin:
-      'Forbidden heretics who discovered that divine ichor and mortal blood share the same spark.',
+      'Street-hardened occult detectives and relic-binders who guard the veil between mortal settlements and ancient astral haunts.',
     creed:
-      'Aristocratic nocturnal predators who burn vitality and weave crimson blood-arts, turning spilled Bleed into impenetrable Blood-Ward and cheating death on a razor’s edge.',
+      'Relying strictly on Binding Mana and Binding Sigils with zero HP-cost sacrifice, they draw chalk salt circles, ignite Brimstone Flares, and banish Unholy threats under Anathema.',
   },
 };

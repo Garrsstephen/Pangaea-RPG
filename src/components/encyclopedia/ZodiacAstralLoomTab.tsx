@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Compass, Search, Sparkles, Star, X } from 'lucide-react';
+import { Compass, Search, Sparkles, Star, X } from '@/src/components/LucideIcons';
 import { ASTRAL_CONSTELLATION_NODES } from '../../data/astralConstellationData';
 import { ZODIAC_BRANCHES } from '../../data/zodiacConstellationData';
 import {

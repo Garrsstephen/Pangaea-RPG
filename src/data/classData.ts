@@ -4,6 +4,7 @@ import type {
   HeroBuildState,
   MonkMasteryBranchId,
   MonkStanceId,
+  SkillTargetingMode,
   SwordDancerMasteryBranchId,
 } from '../types/game';
 import { isSkillForbiddenByAscension } from './ascensionData';
@@ -61,6 +62,7 @@ export function normalizeArchetypeId(
   if (cleaned === 'mage' || cleaned === 'omnimancer') return 'mage';
   if (cleaned === 'blood_mage' || cleaned === 'bloodmage') return 'blood_mage';
   if (cleaned === 'sword_dancer' || cleaned === 'sworddancer') return 'sword_dancer';
+  if (cleaned === 'exorcist' || cleaned === 'occult_banisher') return 'exorcist';
   if (
     cleaned === 'warrior' ||
     cleaned === 'rogue' ||
@@ -274,6 +276,18 @@ export interface SkillDefinition {
   scalesOffIntRanged?: boolean;
   manaDrainAmt?: number;
   splashSecondaryPct?: number;
+  /** Explicit multi-target / multi-hit targeting archetype */
+  targetMode?: SkillTargetingMode;
+  /** Cleave splash damage fraction dealt to secondary targets (e.g. 0.55 = 55%) */
+  cleaveSplashPct?: number;
+  /** Number of total enemies hit by a Chain skill (primary + bounces, e.g. 3) */
+  chainTargets?: number;
+  /** Damage multiplier retained per Chain bounce (e.g. 0.72 = 72% per jump) */
+  chainDecayPct?: number;
+  /** Per-target damage scalar for AoE attacks against secondary enemies */
+  aoeDamageScale?: number;
+  /** Whether a multi-hit barrage can randomly bounce hits across living enemies */
+  randomMultiTarget?: boolean;
   grantSpiritBladeBuff?: 'blade_orbit' | 'blade_hymn' | 'astral_reign' | 'star_edge' | 'soul_awakening';
   critChanceBonus?: number;
   critDamageBonusPct?: number;
@@ -1538,69 +1552,143 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     id: 'exorcist',
     title: 'Exorcist Lineage',
     fantasy:
-      'Forbidden hemomancy unlocked via Abraham Van Helsing’s Tier 7 Carpathian hunt. Spends Max HP instead of Mana, turning massive Vitality & Ward barriers into catastrophic crimson blasts and unyielding lifesteal.',
-    resourceName: 'Blood Pact (HP)',
+      'An occult detective who weaves chalk boundary circles, consecrated salt wards, silver-dusted shot, and Binding Sigils powered purely by Binding Mana (zero HP-cost mechanics).',
+    resourceName: 'Binding Mana',
     resourceMax: 100,
     resourceGainRule:
-      'Every Exorcist art pays % Max HP instead of Mana/Energy; stacking Max HP & Ward exponentially amplifies damage, absorption, and vampiric healing.',
-    accentHex: '#EF4444',
-    baseStats: { hp: 260, atk: 16, mag: 38, def: 28, spd: 20, crit: 3 },
-    milestonesT1toT5: [],
+      'Generates Binding Sigils (Base Cap 3; Grace Cap 4; Damnation Cap 5) via Salt-Circle Ward, Hexed Chalk Sigil, Purge & Absolve, and Covenant Bargain; Anathema deals +25% DMG vs Unholy/Undead/Fiend/Cursed targets.',
+    accentHex: '#F59E0B',
+    baseStats: { hp: 220, atk: 18, mag: 36, def: 24, spd: 24, crit: 5 },
+    milestonesT1toT5: [
+      {
+        tier: 1,
+        levelReq: 1,
+        soulCost: 0,
+        milestoneId: 'exorcist_1',
+        name: 'Hedge Initiate',
+        branchFocus: 'Occult Conviction & Turn-1 Anathema Setup',
+        statFocus: 'MAG & RES Scaling · Zero HP-Cost Binding Mana',
+        signaturePassive:
+          'Anathema (+25% non-stacking DMG vs Unholy, Undead, Fiend, or Cursed targets). Hexed Chalk Sigil exposes neutral foes on Turn 1.',
+        unlockedSkillName: 'Salt-Circle Ward / Hexed Chalk Sigil / Brimstone Flare',
+      },
+      {
+        tier: 2,
+        levelReq: 15,
+        soulCost: 500,
+        milestoneId: 'exorcist_2',
+        name: 'Salt-Circle Acolyte',
+        branchFocus: 'Sanctified Ward & Debuff Cleansing',
+        statFocus: '+18% MAG, +18% RES & Ward Absorption',
+        signaturePassive:
+          'Consecrated Boundary: Salt-Circle Ward erects RES-scaled Sanctified Ward (+28% Max Ward) while purging active debuffs.',
+        unlockedSkillName: 'Purge & Absolve',
+      },
+      {
+        tier: 3,
+        levelReq: 30,
+        soulCost: 2200,
+        milestoneId: 'exorcist_3',
+        name: 'Reliquary Binder',
+        branchFocus: 'Relic Retribution & Buff Dispel',
+        statFocus: '+28% MAG, +25% RES & Reflect Power',
+        signaturePassive:
+          'Warded Reliquary: Purge & Absolve strips enemy buffs and grants +1 Binding Sigil even when no effect is dispelled.',
+        unlockedSkillName: 'Reliquary Anchor',
+      },
+      {
+        tier: 4,
+        levelReq: 55,
+        soulCost: 7500,
+        milestoneId: 'exorcist_4',
+        name: 'Hexbreaker',
+        branchFocus: 'Spectral Restraint & Silver-Dusted Armor Break',
+        statFocus: '+40% MAG, +25% SPD, 40% DEF Pierce',
+        signaturePassive:
+          'Sanctified Lead: Silver-Dusted Shot punches through 40% enemy DEF and deals +30% bonus DMG to Undead, Fiends, and Summons.',
+        unlockedSkillName: 'Ironbound Chain / Silver-Dusted Shot',
+      },
+      {
+        tier: 5,
+        levelReq: 85,
+        soulCost: 25000,
+        milestoneId: 'exorcist_5',
+        name: 'Sigil Warden',
+        branchFocus: 'Binding Sigil Mastery & Covenant Rites',
+        statFocus: '+55% MAG, +40% RES & Sigil Tempo',
+        signaturePassive:
+          'Sealed Ledger: Rapidly cycles Binding Sigils via Covenant Bargain (+2 Sigils, +25% Spell/Hex DMG) without sacrificing HP.',
+        unlockedSkillName: 'Covenant Bargain',
+      },
+    ],
     milestonesT6toT10: [
+      {
+        tier: 6,
+        levelReq: 115,
+        soulCost: 60000,
+        milestoneId: 'exorcist_6',
+        name: 'Inquisitor of Ash',
+        branchFocus: 'Occult Flame & Relentless Pursuit',
+        statFocus: '+75% MAG, +55% RES, +18% Crit',
+        signaturePassive:
+          'Cursed Cinders: Brimstone Flare burns for +25% bonus DMG on Cursed targets while Ironbound Chain suppresses enemy Crit.',
+        unlockedSkillName: 'Rite of Banishment',
+      },
       {
         tier: 7,
         levelReq: 150,
-        soulCost: 0,
-        milestoneId: 'blood_mage_7',
-        name: 'Blood Acolyte',
-        branchFocus: 'Blood-for-Power Casting & DEF/RES/HP Mitigation',
-        statFocus: '+32% Max HP, +28% DEF, +18% MAG & RES Mastery',
+        soulCost: 120000,
+        milestoneId: 'exorcist_7',
+        name: 'Hellfire Exorcist',
+        branchFocus: 'High-Intensity Banishment & RES Reflect',
+        statFocus: '+100% MAG, +75% RES & True Damage Finisher',
         signaturePassive:
-          'Hemomantic Covenant: Skills spend Max HP instead of Mana; from Tier 7+, DEF, Resistance (RES), and Max Vitality become your primary damage mitigation. (Unlocked via Van Helsing in Eastern Europe)',
-        unlockedSkillName: 'Crimson Lancet / Sanguine Aegis',
+          'Pyre of Abjuration: Reliquary Anchor reflects RES back at attackers with zero self-damage while feeding Rite of Banishment.',
+        unlockedSkillName: 'Consecrated Pyre Resonance',
       },
       {
         tier: 8,
         levelReq: 175,
         soulCost: 240000,
-        milestoneId: 'blood_mage_8',
-        name: 'Hemomancer',
-        branchFocus: 'Iron-Blood Bastion & Soul-Siphon',
-        statFocus: '+105% HP & DEF/RES Mitigation, +90% MAG',
+        milestoneId: 'exorcist_8',
+        name: 'Covenant Arbiter',
+        branchFocus: 'Reliquary Dominion & True Banishment',
+        statFocus: '+125% MAG, +95% RES & Ward Endurance',
         signaturePassive:
-          'Coagulated Bastion: DEF, RES, and Max HP harden incoming blows while crimson rites trigger heavy Lifesteal siphons.',
-        unlockedSkillName: 'Vein-Shatter Ward / Scarlet Exsanguinate',
+          'Arbiter’s Seal: Full-stack Binding Sigils guarantee Stagger/Stun (1T) on Rite of Banishment.',
+        unlockedSkillName: 'Arbiter’s Banishment Seal',
       },
       {
         tier: 9,
         levelReq: 200,
         soulCost: 480000,
-        milestoneId: 'blood_mage_9',
-        name: 'Crimson Lord',
-        branchFocus: 'Carpathian Undying Dominion & Hex Mastery',
-        statFocus: '+140% Vitality & DEF/RES Power, +125% Hex/MAG',
+        milestoneId: 'exorcist_9',
+        name: 'Arch-Banisher',
+        branchFocus: 'Master Abjuration & Anathema Supremacy',
+        statFocus: '+155% MAG, +115% RES & Pierce Mastery',
         signaturePassive:
-          'Crimson Tithe: High Vitality, DEF, and RES sustain every Exorcist cast; Blood Pact sacrifices cleave straight through defenses.',
-        unlockedSkillName: 'Carpathian Crimson Tide / Voivode Ward-Burst',
+          'Scrolls of Excommunication: Every Sigil generator chains seamlessly into True-damage finishers and RES-scaled Wards.',
+        unlockedSkillName: 'Excommunication Scroll',
       },
       {
         tier: 10,
         levelReq: 225,
         soulCost: 960000,
-        milestoneId: 'blood_mage_10',
-        name: 'Blood Lord',
-        branchFocus: 'Immortal Night Sovereign & Total HP/DEF/RES Apocalypse',
-        statFocus: '+185% Max HP/DEF/RES Scaling, +160% MAG',
+        milestoneId: 'exorcist_10',
+        name: 'Sovereign of the Veil',
+        branchFocus: 'Apex Occult Arbiter & Pale Altar Readiness',
+        statFocus: '+185% MAG, +140% RES & Max Binding Potency',
         signaturePassive:
-          'Eternal Blood-Moon: Sacrificed HP surges into undying DEF/RES resilience while draining enemies for massive healing.',
-        unlockedSkillName: 'Immortal Blood-Moon Eclipse / Count Apocalypse',
+          'Veil Sovereign: Total mastery of Binding Sigils and Anathema — primes Vessel of Grace or Vessel of Damnation at Level 250.',
+        unlockedSkillName: 'Sovereign Banishment Mandate',
       },
     ],
     apexHorizonT6toT10: [
-      { tier: 7, levelReq: 150, name: 'Blood Acolyte', focus: 'Unlock via Van Helsing T7 Quest · HP-cost spells & DEF/RES/HP mitigation' },
-      { tier: 8, levelReq: 175, name: 'Hemomancer', focus: 'Hardened DEF/RES fortification & heavy vampiric lifesteal' },
-      { tier: 9, levelReq: 200, name: 'Crimson Lord', focus: 'Crimson hex dominion & unyielding vitality scaling' },
-      { tier: 10, levelReq: 225, name: 'Blood Lord', focus: 'Apex HP + DEF + RES mitigation apocalypse & immortal sustain' },
+      { tier: 6, levelReq: 115, name: 'Inquisitor of Ash', focus: 'Occult flame pressure & Banishment unlocks' },
+      { tier: 7, levelReq: 150, name: 'Hellfire Exorcist', focus: 'RES-scaled relic reflect & True-damage Rite of Banishment' },
+      { tier: 8, levelReq: 175, name: 'Covenant Arbiter', focus: 'Full-Sigil Stagger banishment & multi-turn Ward sustain' },
+      { tier: 9, levelReq: 200, name: 'Arch-Banisher', focus: 'Relentless Anathema uptime & dispel/cleanse cadence' },
+      { tier: 10, levelReq: 225, name: 'Sovereign of the Veil', focus: 'Apex Exorcist · Primes Vessel of Grace / Damnation (Lv 250+)' },
     ],
   },
   shadowmancer: {
@@ -2164,6 +2252,20 @@ export function getArchetypeTierSpriteKey(archId: ArchetypeId, tier: number): st
       'sword_dancer_t10_ansei',
     ][clampedIdx];
   }
+  if (archId === 'exorcist') {
+    return [
+      'exorcist_t1_hedge_initiate',
+      'exorcist_t2_salt_circle_acolyte',
+      'exorcist_t3_reliquary_binder',
+      'exorcist_t4_hexbreaker',
+      'exorcist_t5_sigil_warden',
+      'exorcist_t6_inquisitor_of_ash',
+      'exorcist_t7_hellfire_exorcist',
+      'exorcist_t8_covenant_arbiter',
+      'exorcist_t9_arch_banisher',
+      'exorcist_t10_sovereign_of_the_veil',
+    ][clampedIdx];
+  }
   return [
     'rogue_t1_pathfinder',
     'rogue_t2_jaguar',
@@ -2717,6 +2819,18 @@ const BLOOD_MAGE_EXCLUSIVE_9 = [
   'bm_vampiric_apotheosis',
 ];
 
+const EXORCIST_EXCLUSIVE_9 = [
+  'exorcist_salt_circle_ward',
+  'exorcist_hexed_chalk_sigil',
+  'exorcist_brimstone_flare',
+  'exorcist_purge_and_absolve',
+  'exorcist_ironbound_chain',
+  'exorcist_silver_dusted_shot',
+  'exorcist_reliquary_anchor',
+  'exorcist_covenant_bargain',
+  'exorcist_rite_of_banishment',
+];
+
 const allTiersLoadout = (skills: string[]): Record<number, string[]> => ({
   1: skills,
   2: skills,
@@ -2749,6 +2863,7 @@ export function getLineageDefaultSkillKit(archetype: ArchetypeId): string[] {
     case 'blood_mage':
       return [...BLOOD_MAGE_EXCLUSIVE_9];
     case 'exorcist':
+      return [...EXORCIST_EXCLUSIVE_9];
     default:
       return [];
   }
@@ -2845,12 +2960,14 @@ export const CLASS_SHOWCASE_LOADOUTS: Record<ArchetypeId, ClassShowcaseLoadoutSp
   },
   exorcist: {
     archetype: 'exorcist',
-    loadoutName: 'Exorcist — Banishment Kit',
-    playstyleTag: 'Sigils · Sacred & Profane Rites · Anathema Purges',
-    summary: 'Occult banisher kit balancing Sigil generation, status primers, and Anathema finishers.',
-    rotationGuide: 'Prime rites and Sigils, ward through counter-phases, and execute with Anathema purges.',
+    loadoutName: 'Occult Banisher — 9-Skill Lineage Kit',
+    playstyleTag: 'Binding Mana · Sigils (0 HP Cost) · Anathema +25%',
+    summary:
+      'Complete 9-skill Occult Banisher roster: apply Turn-1 Anathema via Hexed Chalk Sigil, raise RES-scaled Salt-Circle & Reliquary Wards, and cash out Binding Sigils with Rite of Banishment.',
+    rotationGuide:
+      'Open with Hexed Chalk Sigil & Salt-Circle Ward to lock Turn-1 Anathema & build Sigils, weave Brimstone Flare & Silver-Dusted Shot, and Stagger at max Sigils with Rite of Banishment.',
     minTier: 1,
-    tierLoadouts: allTiersLoadout([]),
+    tierLoadouts: allTiersLoadout(EXORCIST_EXCLUSIVE_9),
   }
 };
 
@@ -3044,20 +3161,24 @@ export const ASCENSION_SHOWCASE_LOADOUTS: Record<ClassAscensionId, AscensionShow
   exorcist_damnation: {
     ascensionId: 'exorcist_damnation',
     archetype: 'exorcist',
-    loadoutName: 'Damnation Rite',
-    playstyleTag: 'Profane Sigils · Banish Burst · Attrition',
-    summary: 'Channels profane sigils and status pressure into high-impact exorcism finishers.',
-    rotationGuide: 'Stack profane primers, build Sigils, and detonate with Anathema purges.',
-    tier10Loadout: [],
+    loadoutName: 'Vessel of Damnation — Infernal Pact',
+    playstyleTag: '5 Infernal Sigils · Infernal Tithe · Condemnation Engine (0 HP Cost)',
+    summary:
+      'Aligns Slots 8 & 9 with infernal authority: Infernal Tithe (+3 Sigils, +40% Fire/Curse DMG, extends target debuffs) feeds full-stack 5-Sigil Condemnation Engine executions.',
+    rotationGuide:
+      'Apply Hexed Chalk Sigil & Brimstone Flare, cast Infernal Tithe to hit 5 Infernal Sigils and extend debuffs, and detonate with Condemnation Engine.',
+    tier10Loadout: EXORCIST_EXCLUSIVE_9,
   },
   exorcist_grace: {
     ascensionId: 'exorcist_grace',
     archetype: 'exorcist',
-    loadoutName: 'Grace Rite',
-    playstyleTag: 'Sacred Sigils · Ward & Sustain · Purge',
-    summary: 'Balances consecrated wards, cleanse sustain, and controlled banishment rites.',
-    rotationGuide: 'Raise sacred wards early, cycle Sigil generators, and purge debuffs on cue.',
-    tier10Loadout: [],
+    loadoutName: 'Vessel of Grace — Absolution',
+    playstyleTag: '4 Grace Sigils · Sanctified Ward · Decree of Absolution (0 HP Cost)',
+    summary:
+      'Aligns Slots 8 & 9 with celestial absolution: Judicator’s Vow (+2 Grace Sigils, cleanse, RES Ward) fuels Decree of Absolution ignoring 100% RES on Undead, Fiends & Summons.',
+    rotationGuide:
+      'Maintain Salt-Circle Ward & Reliquary Anchor, convert Pact Marks via Judicator’s Vow, and cash in 4 Grace Sigils with Decree of Absolution.',
+    tier10Loadout: EXORCIST_EXCLUSIVE_9,
   }
 };
 

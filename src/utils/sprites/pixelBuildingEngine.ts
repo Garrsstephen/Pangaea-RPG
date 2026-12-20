@@ -301,7 +301,7 @@ export function getBiomeArchPalette64(biome: BiomeId): BiomeArchPalette {
 }
 
 const INK = '#0B0E14';
-const SPRITE_GRID = 128;
+const SPRITE_GRID = 256;
 const bakedBuildingCache = new Map<string, HTMLCanvasElement>();
 
 function makePixelBuffer(): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
@@ -311,7 +311,9 @@ function makePixelBuffer(): [HTMLCanvasElement, CanvasRenderingContext2D] | null
   c.height = SPRITE_GRID;
   const g = c.getContext('2d');
   if (!g) return null;
-  g.imageSmoothingEnabled = false;
+  g.scale(2, 2);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
   return [c, g];
 }
 
@@ -714,12 +716,15 @@ function drawCachedSprite(
     cached = c;
   }
   const prev = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = false;
+  const prevQuality = ctx.imageSmoothingQuality;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   const drawSize = Math.round(size);
   const dx = Math.round(cx - drawSize / 2);
   const dy = Math.round(cy - drawSize * 0.58);
   ctx.drawImage(cached, dx, dy, drawSize, drawSize);
   ctx.imageSmoothingEnabled = prev;
+  ctx.imageSmoothingQuality = prevQuality;
 }
 
 // =============================================================================

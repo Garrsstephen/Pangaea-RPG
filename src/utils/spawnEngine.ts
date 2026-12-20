@@ -799,10 +799,35 @@ export function spawnRandomTreasureChests({
     if (!pool || pool.length === 0) continue;
 
     let placed = false;
-    for (let attempt = 0; attempt < 24; attempt++) {
-      const candidate = pool[Math.floor(rng() * pool.length)];
-      if (!candidate) continue;
-      if (!isTileValidForChest(candidate.x, candidate.y)) continue;
+    // Prefer off-road rough terrain (forests, marshes, ruins, plateaus) for hidden chests
+    const offRoadCandidates: { x: number; y: number }[] = [];
+    const fallbackCandidates: { x: number; y: number }[] = [];
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const cand = pool[Math.floor(rng() * pool.length)];
+      if (!cand || !isTileValidForChest(cand.x, cand.y)) continue;
+      const t = mapGrid[cand.y]?.[cand.x]?.tile;
+      if (t === 'road' || t === 'forum') {
+        fallbackCandidates.push(cand);
+      } else if (
+        t === 'pine' ||
+        t === 'jungle' ||
+        t === 'cherry_grove' ||
+        t === 'reed' ||
+        t === 'tundra' ||
+        t === 'plateau' ||
+        t === 'red_outback' ||
+        t === 'clay_ruin' ||
+        t === 'stone_circle' ||
+        t === 'labyrinth'
+      ) {
+        offRoadCandidates.push(cand);
+        break;
+      } else {
+        fallbackCandidates.push(cand);
+      }
+    }
+    const candidate = offRoadCandidates[0] ?? fallbackCandidates[0];
+    if (candidate) {
       const nonce = Math.floor(rng() * 1_000_000).toString(36);
       const makeFrostbound =
         midwinterActive &&
@@ -825,7 +850,6 @@ export function spawnRandomTreasureChests({
         currentBiomeFrostCount++;
       }
       placed = true;
-      break;
     }
 
     if (!placed) {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Play, RotateCcw, RotateCw } from 'lucide-react';
+import { Play, RotateCcw, RotateCw } from '@/src/components/LucideIcons';
 import { ACHIEVEMENTS_CATALOG } from '../data/achievementData';
 import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
 import {

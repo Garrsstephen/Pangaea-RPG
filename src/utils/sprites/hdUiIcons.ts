@@ -34,11 +34,31 @@ export type HdUiIconKey =
   | 'icon_status_crown'
   | 'icon_astral_star'
   | 'icon_store'
-  | 'icon_astral_web';
+  | 'icon_astral_web'
+  | 'icon_floppy_save'
+  | 'icon_boss_skull'
+  | 'icon_heart_vital'
+  | 'icon_shield_guard'
+  | 'icon_sword_slash'
+  | 'icon_port_anchor'
+  | 'icon_sun_day'
+  | 'icon_moon_night'
+  | 'icon_lock_padlock'
+  | 'icon_compass_reset'
+  | 'icon_hourglass_timer'
+  | 'icon_scroll_quill'
+  | 'icon_exit_door'
+  | 'icon_eye_sight'
+  | 'icon_lightning_bolt'
+  | 'icon_crosshair_target'
+  | 'icon_users_guild'
+  | 'icon_wind_gust';
 
 interface UiIconSheetSpec {
   url: string;
   layout?: '3x3' | 'single';
+  /** For sheets with thin uniform grid divider lines, split into exact thirds and trim cell margins by this fraction. */
+  uniformGridInsetPct?: number;
   slots: readonly HdUiIconKey[];
 }
 
@@ -80,6 +100,35 @@ const UI_ICON_SHEETS: readonly UiIconSheetSpec[] = [
     url: '/src/assets/images/ui_icon_astral_web_1796598505476.webp',
     layout: 'single',
     slots: ['icon_astral_web'],
+  },
+  {
+    url: '/src/assets/images/ui_sheet_hud_a_64_1797694104667.webp',
+    slots: [
+      'icon_floppy_save',
+      'icon_boss_skull',
+      'icon_heart_vital',
+      'icon_shield_guard',
+      'icon_sword_slash',
+      'icon_port_anchor',
+      'icon_sun_day',
+      'icon_moon_night',
+      'icon_lock_padlock',
+    ],
+  },
+  {
+    url: '/src/assets/images/ui_sheet_hud_b_64_1797694106422.webp',
+    uniformGridInsetPct: 0.032,
+    slots: [
+      'icon_compass_reset',
+      'icon_hourglass_timer',
+      'icon_scroll_quill',
+      'icon_exit_door',
+      'icon_eye_sight',
+      'icon_lightning_bolt',
+      'icon_crosshair_target',
+      'icon_users_guild',
+      'icon_wind_gust',
+    ],
   },
 ];
 
@@ -339,7 +388,7 @@ function processUiCellCutout(
   return url;
 }
 
-function sliceUiIconSheet3x3(img: HTMLImageElement): string[] {
+function sliceUiIconSheet3x3(img: HTMLImageElement, uniformGridInsetPct?: number): string[] {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
 
@@ -352,6 +401,26 @@ function sliceUiIconSheet3x3(img: HTMLImageElement): string[] {
   wctx.imageSmoothingEnabled = false;
   wctx.drawImage(img, 0, 0, w, h);
   const sheetData = wctx.getImageData(0, 0, w, h).data;
+
+  const cells: string[] = [];
+
+  if (uniformGridInsetPct && uniformGridInsetPct > 0) {
+    const colBounds = [0, Math.round(w / 3), Math.round((w * 2) / 3), w];
+    const rowBounds = [0, Math.round(h / 3), Math.round((h * 2) / 3), h];
+    const padX = Math.max(4, Math.round((w / 3) * uniformGridInsetPct));
+    const padY = Math.max(4, Math.round((h / 3) * uniformGridInsetPct));
+    for (let r = 0; r < 3; r++) {
+      const y0 = Math.min(rowBounds[r + 1] - 4, rowBounds[r] + padY);
+      const y1 = Math.max(y0 + 4, rowBounds[r + 1] - padY);
+      for (let c = 0; c < 3; c++) {
+        const x0 = Math.min(colBounds[c + 1] - 4, colBounds[c] + padX);
+        const x1 = Math.max(x0 + 4, colBounds[c + 1] - padX);
+        cells.push(processUiCellCutout(sheetData, w, x0, y0, x1, y1));
+      }
+    }
+    disposeCanvas(work);
+    return cells;
+  }
 
   const rowDensity = new Int32Array(h);
   for (let y = 0; y < h; y++) {
@@ -369,8 +438,6 @@ function sliceUiIconSheet3x3(img: HTMLImageElement): string[] {
   const splitY1 = findValleySplit(rowDensity, Math.floor(h * 0.24), Math.floor(h * 0.42), Math.round(h / 3));
   const splitY2 = findValleySplit(rowDensity, Math.floor(h * 0.58), Math.floor(h * 0.76), Math.round((h * 2) / 3));
   const rowBounds = [0, splitY1, splitY2, h];
-
-  const cells: string[] = [];
 
   for (let r = 0; r < 3; r++) {
     const ry0 = rowBounds[r];
@@ -420,7 +487,7 @@ function sliceSingleUiIcon(img: HTMLImageElement): string[] {
 
 function ensureSheetLoaded(sheet: UiIconSheetSpec): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
-  const { url, layout = '3x3', slots } = sheet;
+  const { url, layout = '3x3', slots, uniformGridInsetPct } = sheet;
   if (slicedSheetDataUrlCache.has(url) || loadingUrls.has(url)) return;
 
   loadingUrls.add(url);
@@ -429,7 +496,10 @@ function ensureSheetLoaded(sheet: UiIconSheetSpec): void {
     (img) => {
       loadingUrls.delete(url);
       try {
-        const sliced = layout === 'single' ? sliceSingleUiIcon(img) : sliceUiIconSheet3x3(img);
+        const sliced =
+          layout === 'single'
+            ? sliceSingleUiIcon(img)
+            : sliceUiIconSheet3x3(img, uniformGridInsetPct);
         if (sliced.length === slots.length) {
           slicedSheetDataUrlCache.set(url, sliced);
           notifyLoadListeners();

@@ -465,6 +465,54 @@ class RetroSoundEngine {
     this.playTone(659.25, 0.52, 'triangle', 0.085, 0.2, 'combat');
     this.playTone(880.0, 0.68, 'sine', 0.08, 0.28, 'combat');
   }
+
+  playMultiTargetImpact(opts: {
+    mode: 'aoe' | 'cleave' | 'chain' | 'barrage' | 'status';
+    isCrit?: boolean;
+    hopIndex?: number;
+  }) {
+    const hop = Math.max(0, Math.min(6, opts.hopIndex ?? 0));
+    const critBoost = opts.isCrit ? 1.18 : 1;
+    if (opts.mode === 'chain') {
+      const baseFreq = 310 + hop * 85;
+      this.playTone(baseFreq, 0.07, 'sawtooth', 0.052, 0, 'combat');
+      this.playTone(baseFreq * 1.48 * critBoost, 0.095, 'triangle', 0.055, 0.025, 'combat');
+      return;
+    }
+    if (opts.mode === 'cleave') {
+      this.playTone(175 + hop * 22, 0.08, 'sawtooth', 0.055, 0, 'combat');
+      this.playTone(120 * critBoost, 0.11, 'triangle', 0.048, 0.03, 'combat');
+      return;
+    }
+    if (opts.mode === 'barrage') {
+      const baseFreq = 210 + hop * 46;
+      this.playTone(baseFreq * critBoost, 0.065, 'triangle', 0.055, 0, 'combat');
+      this.playTone(baseFreq * 0.68, 0.085, 'sawtooth', 0.045, 0.025, 'combat');
+      if (opts.isCrit) {
+        this.playTone(880 + hop * 55, 0.1, 'sine', 0.05, 0.035, 'combat');
+      }
+      return;
+    }
+    if (opts.mode === 'status') {
+      this.playTone(460 + hop * 40, 0.08, 'sine', 0.042, 0, 'combat');
+      this.playTone(620 + hop * 45, 0.11, 'triangle', 0.038, 0.04, 'combat');
+      return;
+    }
+    // True AoE wave impact
+    const baseFreq = 155 + hop * 24;
+    this.playTone(baseFreq, 0.1, 'sawtooth', 0.052, 0, 'combat');
+    this.playTone(baseFreq * 1.5 * critBoost, 0.12, 'triangle', 0.048, 0.035, 'combat');
+    if (opts.isCrit) {
+      this.playTone(780 + hop * 40, 0.11, 'sine', 0.05, 0.04, 'combat');
+    }
+  }
+
+  playDangerProximityPulse(isBoss = false) {
+    // Low atmospheric heartbeat/drone cue near lurking elites & bosses (automatically gated by muted)
+    const root = isBoss ? 68 : 82;
+    this.playTone(root, 0.28, 'sine', 0.036, 0, 'world');
+    this.playTone(root * 1.5, 0.22, 'triangle', 0.022, 0.09, 'world');
+  }
 }
 
 export const soundFx = new RetroSoundEngine();

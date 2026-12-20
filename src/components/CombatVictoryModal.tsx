@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check } from '@/src/components/LucideIcons';
 import { HeroBuildState, LootItemInstance, PetDefinition, RaidIntensity, RiftMutatorId } from '../types/game';
 import { getClassManaPotionConfig } from '../data/classData';
 import { ENEMY_BESTIARY, EnemyTemplate } from '../data/combatData';
@@ -60,6 +60,8 @@ interface CombatVictoryModalProps {
   gauntletInfo?: {
     floor: number;
     isSanctuaryNext: boolean;
+    isPhysicalFloor?: boolean;
+    stairsUnlockedNow?: boolean;
   };
   droppedLoot: LootItemInstance[];
   droppedConsumables: ConsumableDrops;
@@ -648,9 +650,13 @@ export function CombatVictoryModal({
                   ? `Fight Wave ${dungeonInfo.wave + 1} / ${dungeonInfo.totalWaves}`
                   : 'Claim Dungeon Victory'
                 : gauntletInfo
-                  ? gauntletInfo.isSanctuaryNext
-                    ? 'Enter Astral Sanctuary'
-                    : `Ascend to Floor ${gauntletInfo.floor + 1}`
+                  ? gauntletInfo.isPhysicalFloor
+                    ? gauntletInfo.stairsUnlockedNow
+                      ? `Return to Floor ${gauntletInfo.floor} · Stairs Open!`
+                      : `Return to Floor ${gauntletInfo.floor}`
+                    : gauntletInfo.isSanctuaryNext
+                      ? 'Enter Astral Sanctuary'
+                      : `Enter Floor ${gauntletInfo.floor}`
                   : 'Claim Rewards & Return to Expedition'}
           </button>
           {onExitSequence &&

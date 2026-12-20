@@ -1,4 +1,4 @@
-import { Pin, Sparkles, X } from 'lucide-react';
+import { Pin, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   TrackedQuestHudSnapshot,
   resolveTrackedQuestHudSnapshot,

@@ -28,6 +28,7 @@ const BASE_ARCHETYPE_KEYS = new Set<string>([
   'shadowmancer',
   'monk',
   'sword_dancer',
+  'exorcist',
 ]);
 
 interface PixelSpriteProps {
@@ -123,7 +124,7 @@ export const PixelSprite = memo(function PixelSprite({
 
     const dpr =
       typeof window !== 'undefined'
-        ? Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)))
+        ? Math.max(1, window.devicePixelRatio || 1)
         : 1;
     const renderSize = Math.round(size * dpr);
     if (canvas.width !== renderSize || canvas.height !== renderSize) {
@@ -139,10 +140,7 @@ export const PixelSprite = memo(function PixelSprite({
 
     const paint = () => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.imageSmoothingEnabled = isHdSprite;
-      if (isHdSprite) {
-        ctx.imageSmoothingQuality = 'high';
-      }
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, renderSize, renderSize);
       if (flipX) {
         ctx.setTransform(-1, 0, 0, 1, renderSize, 0);
@@ -219,12 +217,20 @@ export const PixelSprite = memo(function PixelSprite({
         ref={canvasRef}
         width={size}
         height={size}
-        style={
-          isHdSprite
-            ? { width: size, height: size, maxWidth: '100%', maxHeight: '100%', aspectRatio: '1 / 1', objectFit: 'contain' }
-            : { width: size, height: size, maxWidth: '100%', maxHeight: '100%', aspectRatio: '1 / 1', objectFit: 'contain', imageRendering: 'pixelated' }
-        }
-        className={`${isHdSprite ? '' : 'pixelated '}shrink-0 ${className}`.trim()}
+        style={{
+          width: size,
+          height: size,
+          maxWidth: '100%',
+          maxHeight: '100%',
+          aspectRatio: '1 / 1',
+          objectFit: 'contain',
+          overflow: 'hidden',
+          imageRendering: 'pixelated',
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+        }}
+        className={`shrink-0 select-none ${className}`.trim()}
         aria-hidden="true"
       />
     );
@@ -323,12 +329,18 @@ export const PixelSprite = memo(function PixelSprite({
         ref={canvasRef}
         width={size}
         height={size}
-        style={
-          isHdSprite
-            ? { width: '100%', height: '100%', aspectRatio: '1 / 1', objectFit: 'contain' }
-            : { width: '100%', height: '100%', aspectRatio: '1 / 1', objectFit: 'contain', imageRendering: 'pixelated' }
-        }
-        className={`${isHdSprite ? '' : 'pixelated '}relative z-[1] shrink-0`}
+        style={{
+          width: '100%',
+          height: '100%',
+          aspectRatio: '1 / 1',
+          objectFit: 'contain',
+          overflow: 'hidden',
+          imageRendering: 'pixelated',
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+        }}
+        className="relative z-[1] shrink-0 select-none"
         aria-hidden="true"
       />
     </span>

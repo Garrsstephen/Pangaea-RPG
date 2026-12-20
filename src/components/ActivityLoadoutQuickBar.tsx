@@ -8,7 +8,7 @@ import {
   Layers,
   Save,
   Swords,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { PET_BY_ID, getPetDisplayName } from '../data/petData';
 import type { ActivityLoadoutId, HeroBuildState } from '../types/game';
 import {

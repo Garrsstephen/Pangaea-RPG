@@ -2,7 +2,7 @@ import { initializeApp } from "@firebase/app";
 import { getAuth, GoogleAuthProvider } from "@firebase/auth";
 import { createFirestoreRestClient } from "./firestoreRest";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyDaEquQnY2pwCnCy55iEtnW8mwJMVu8VDQ",
   authDomain: "pangaea-rpg.firebaseapp.com",
   projectId: "pangaea-rpg",

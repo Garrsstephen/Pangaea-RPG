@@ -1,13 +1,6 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged } from '@firebase/auth';
-import {
-  fetchAndActivate,
-  getRemoteConfig,
-  getValue,
-  isSupported,
-  type RemoteConfig,
-} from '@firebase/remote-config';
-import { app, auth } from '../firebase';
+import { auth, firebaseConfig } from '../firebase';
 import {
   SEASONAL_EVENTS,
   type ResolvedSeasonalEvent,
@@ -52,11 +45,14 @@ function buildAdminUidSet(): ReadonlySet<string> {
 export const ADMIN_UIDS: ReadonlySet<string> = buildAdminUidSet();
 
 const RC_CACHE_STORAGE_KEY = 'pangaea_seasonal_rc_cache_v2';
+const RC_META_STORAGE_KEY = 'pangaea_seasonal_rc_meta_v1';
+const FID_STORAGE_KEY = 'pangaea_firebase_fid_v1';
 const LOCAL_PREVIEW_STORAGE_KEY = 'pangaea_seasonal_preview_v1';
 
 const LOCAL_TEST_FETCH_INTERVAL_MS = 60 * 1000; // 1 minute in local testing
 const PROD_FETCH_INTERVAL_MS = 3 * 60 * 60 * 1000; // 3 hours in normal play
 const RESUME_DEBOUNCE_MS = 30 * 1000;
+const FETCH_TIMEOUT_MS = 8000;
 
 export interface LocalEventSchedulePreviewState {
   unlocked: boolean;
@@ -69,6 +65,18 @@ export interface SeasonalRemoteConfigSnapshot {
   status: 'idle' | 'fetching' | 'synced' | 'offline_fallback';
   lastFetchAt: number | null;
   lastError: string | null;
+}
+
+interface CachedInstallation {
+  fid: string;
+  refreshToken: string;
+  authToken: string;
+  expiresAt: number;
+}
+
+interface RemoteConfigMeta {
+  lastSuccessAt: number;
+  etag?: string;
 }
 
 function isViteDevBuild(): boolean {
@@ -119,6 +127,31 @@ function saveCachedRemoteModes(modes: Record<SeasonalRemoteConfigKey, SeasonalEv
   }
 }
 
+function loadRemoteConfigMeta(): RemoteConfigMeta | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(RC_META_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<RemoteConfigMeta>;
+    if (typeof parsed.lastSuccessAt !== 'number') return null;
+    return {
+      lastSuccessAt: parsed.lastSuccessAt,
+      etag: typeof parsed.etag === 'string' ? parsed.etag : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveRemoteConfigMeta(meta: RemoteConfigMeta): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(RC_META_STORAGE_KEY, JSON.stringify(meta));
+  } catch {
+    // Safe to ignore
+  }
+}
+
 function loadLocalPreviewState(): LocalEventSchedulePreviewState {
   const empty: LocalEventSchedulePreviewState = { unlocked: false, overrides: {} };
   if (typeof window === 'undefined') return empty;
@@ -159,8 +192,182 @@ function saveLocalPreviewState(state: LocalEventSchedulePreviewState): void {
   }
 }
 
-let remoteConfigInstance: RemoteConfig | null = null;
-let initAttempted = false;
+function generateValidFid(): string {
+  const bytes = new Uint8Array(17);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  // Firebase FID format: 4-bit constant prefix 0b0111 followed by 128 random bits, base64url (22 chars)
+  bytes[0] = 0b01110000 + (bytes[0] % 0b00010000);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 22);
+}
+
+function parseExpiresInMs(expiresIn: unknown): number {
+  if (typeof expiresIn === 'string') {
+    const match = expiresIn.match(/^(\d+(?:\.\d+)?)s$/);
+    if (match) return Math.max(60_000, Number(match[1]) * 1000);
+  }
+  return 6 * 24 * 60 * 60 * 1000;
+}
+
+function loadCachedInstallation(): CachedInstallation | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(FID_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedInstallation>;
+    if (
+      typeof parsed.fid === 'string' &&
+      typeof parsed.refreshToken === 'string' &&
+      typeof parsed.authToken === 'string' &&
+      typeof parsed.expiresAt === 'number'
+    ) {
+      return parsed as CachedInstallation;
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+function saveCachedInstallation(inst: CachedInstallation): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(FID_STORAGE_KEY, JSON.stringify(inst));
+  } catch {
+    // Ignore
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller?.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function ensureInstallationAuth(): Promise<CachedInstallation | null> {
+  const now = Date.now();
+  const cached = loadCachedInstallation();
+  if (cached && cached.expiresAt > now + 60_000) {
+    return cached;
+  }
+
+  const baseUrl = `https://firebaseinstallations.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/installations`;
+
+  // Refresh existing installation token if we have a refresh token
+  if (cached?.fid && cached?.refreshToken) {
+    try {
+      const refreshRes = await fetchWithTimeout(
+        `${baseUrl}/${encodeURIComponent(cached.fid)}/authTokens:generate`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'x-goog-api-key': firebaseConfig.apiKey,
+            Authorization: `FIS_v2 ${cached.refreshToken}`,
+          },
+          body: JSON.stringify({
+            installation: { sdkVersion: 'w:0.6.13' },
+          }),
+        }
+      );
+      if (refreshRes.ok) {
+        const data = (await refreshRes.json()) as { token?: string; expiresIn?: string };
+        if (typeof data.token === 'string' && data.token.length > 0) {
+          const updated: CachedInstallation = {
+            ...cached,
+            authToken: data.token,
+            expiresAt: Date.now() + parseExpiresInMs(data.expiresIn),
+          };
+          saveCachedInstallation(updated);
+          return updated;
+        }
+      }
+    } catch {
+      // Fall through to fresh registration
+    }
+  }
+
+  // Register a new anonymous Firebase Installation
+  const createRes = await fetchWithTimeout(baseUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'x-goog-api-key': firebaseConfig.apiKey,
+    },
+    body: JSON.stringify({
+      fid: generateValidFid(),
+      appId: firebaseConfig.appId,
+      authVersion: 'FIS_v2',
+      sdkVersion: 'w:0.6.13',
+    }),
+  });
+
+  if (!createRes.ok) {
+    return null;
+  }
+
+  const created = (await createRes.json()) as {
+    fid?: string;
+    refreshToken?: string;
+    authToken?: { token?: string; expiresIn?: string };
+  };
+
+  if (
+    typeof created.fid !== 'string' ||
+    typeof created.refreshToken !== 'string' ||
+    typeof created.authToken?.token !== 'string'
+  ) {
+    return null;
+  }
+
+  const inst: CachedInstallation = {
+    fid: created.fid,
+    refreshToken: created.refreshToken,
+    authToken: created.authToken.token,
+    expiresAt: Date.now() + parseExpiresInMs(created.authToken.expiresIn),
+  };
+  saveCachedInstallation(inst);
+  return inst;
+}
+
+function readModesFromEntries(
+  entries: Record<string, unknown> | undefined
+): Record<SeasonalRemoteConfigKey, SeasonalEventMode> {
+  const next: Record<SeasonalRemoteConfigKey, SeasonalEventMode> = {
+    ...SEASONAL_REMOTE_CONFIG_DEFAULTS,
+  };
+  if (!entries || typeof entries !== 'object') return next;
+  for (const key of Object.keys(next) as SeasonalRemoteConfigKey[]) {
+    const raw = entries[key];
+    next[key] = typeof raw === 'string' ? sanitizeSeasonalMode(raw.trim().toLowerCase()) : 'auto';
+  }
+  return next;
+}
+
 let inFlightFetch: Promise<void> | null = null;
 let lastAttemptMs = 0;
 let lifecycleListenersBound = false;
@@ -169,7 +376,7 @@ let currentSnapshot: SeasonalRemoteConfigSnapshot = {
   remoteModes: loadCachedRemoteModes(),
   preview: loadLocalPreviewState(),
   status: 'idle',
-  lastFetchAt: null,
+  lastFetchAt: loadRemoteConfigMeta()?.lastSuccessAt ?? null,
   lastError: null,
 };
 
@@ -185,52 +392,9 @@ function emitChange(): void {
   }
 }
 
-async function ensureRemoteConfigInstance(): Promise<RemoteConfig | null> {
-  if (remoteConfigInstance) return remoteConfigInstance;
-  if (initAttempted) return null;
-  initAttempted = true;
-
-  if (typeof window === 'undefined') return null;
-
-  try {
-    const supported = await isSupported();
-    if (!supported) return null;
-
-    const rc = getRemoteConfig(app);
-    rc.defaultConfig = { ...SEASONAL_REMOTE_CONFIG_DEFAULTS };
-    rc.settings = {
-      minimumFetchIntervalMillis: isViteDevBuild()
-        ? LOCAL_TEST_FETCH_INTERVAL_MS
-        : PROD_FETCH_INTERVAL_MS,
-      fetchTimeoutMillis: 8000,
-    };
-    remoteConfigInstance = rc;
-    return rc;
-  } catch {
-    return null;
-  }
-}
-
-function readModesFromRemoteConfig(
-  rc: RemoteConfig
-): Record<SeasonalRemoteConfigKey, SeasonalEventMode> {
-  const next: Record<SeasonalRemoteConfigKey, SeasonalEventMode> = {
-    ...SEASONAL_REMOTE_CONFIG_DEFAULTS,
-  };
-  for (const key of Object.keys(next) as SeasonalRemoteConfigKey[]) {
-    try {
-      const rawVal = getValue(rc, key).asString().trim().toLowerCase();
-      next[key] = sanitizeSeasonalMode(rawVal);
-    } catch {
-      next[key] = 'auto';
-    }
-  }
-  return next;
-}
-
 /**
- * Safely fetches & activates Firebase Remote Config values without ever throwing
- * or blocking offline play. Safe to invoke on startup, resume, or manual refresh.
+ * Safely fetches & activates Firebase Remote Config values via lightweight REST
+ * without ever throwing or blocking offline play.
  */
 export async function refreshSeasonalRemoteConfig(options?: {
   force?: boolean;
@@ -256,6 +420,29 @@ export async function refreshSeasonalRemoteConfig(options?: {
     return currentSnapshot;
   }
 
+  const minFetchIntervalMs =
+    options?.force && isEventSchedulePreviewAllowed(currentSignedInUid)
+      ? 0
+      : isViteDevBuild()
+        ? LOCAL_TEST_FETCH_INTERVAL_MS
+        : PROD_FETCH_INTERVAL_MS;
+
+  const meta = loadRemoteConfigMeta();
+  if (
+    minFetchIntervalMs > 0 &&
+    meta &&
+    now - meta.lastSuccessAt < minFetchIntervalMs
+  ) {
+    currentSnapshot = {
+      ...currentSnapshot,
+      status: 'synced',
+      lastFetchAt: meta.lastSuccessAt,
+      lastError: null,
+    };
+    emitChange();
+    return currentSnapshot;
+  }
+
   const runFetch = async () => {
     currentSnapshot = {
       ...currentSnapshot,
@@ -265,8 +452,7 @@ export async function refreshSeasonalRemoteConfig(options?: {
     emitChange();
 
     try {
-      const rc = await ensureRemoteConfigInstance();
-      if (!rc) {
+      if (typeof window === 'undefined' || typeof fetch !== 'function') {
         currentSnapshot = {
           ...currentSnapshot,
           remoteModes: { ...SEASONAL_REMOTE_CONFIG_DEFAULTS },
@@ -277,23 +463,80 @@ export async function refreshSeasonalRemoteConfig(options?: {
         return;
       }
 
-      if (options?.force && isEventSchedulePreviewAllowed(currentSignedInUid)) {
-        rc.settings.minimumFetchIntervalMillis = 0;
-      } else {
-        rc.settings.minimumFetchIntervalMillis = isViteDevBuild()
-          ? LOCAL_TEST_FETCH_INTERVAL_MS
-          : PROD_FETCH_INTERVAL_MS;
+      const installation = await ensureInstallationAuth();
+      if (!installation) {
+        currentSnapshot = {
+          ...currentSnapshot,
+          status: 'offline_fallback',
+          lastError: null,
+        };
+        emitChange();
+        return;
       }
 
-      await fetchAndActivate(rc);
-      const nextModes = readModesFromRemoteConfig(rc);
+      const fetchUrl = `https://firebaseremoteconfig.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseConfig.projectId
+      )}/namespaces/firebase:fetch?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Goog-Firebase-Installations-Auth': installation.authToken,
+      };
+      if (meta?.etag && !options?.force) {
+        headers['If-None-Match'] = meta.etag;
+      }
+
+      const res = await fetchWithTimeout(fetchUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          appId: firebaseConfig.appId,
+          appInstanceId: installation.fid,
+          appInstanceIdToken: installation.authToken,
+          languageCode:
+            typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US',
+          sdkVersion: '0.10.1',
+        }),
+      });
+
+      const fetchedAt = Date.now();
+      if (res.status === 304) {
+        saveRemoteConfigMeta({ lastSuccessAt: fetchedAt, etag: meta?.etag });
+        currentSnapshot = {
+          ...currentSnapshot,
+          status: 'synced',
+          lastFetchAt: fetchedAt,
+          lastError: null,
+        };
+        emitChange();
+        return;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Remote Config HTTP ${res.status}`);
+      }
+
+      const payload = (await res.json()) as {
+        state?: string;
+        entries?: Record<string, unknown>;
+      };
+
+      const nextModes =
+        payload.state === 'NO_CHANGE'
+          ? currentSnapshot.remoteModes
+          : readModesFromEntries(payload.entries);
+
       saveCachedRemoteModes(nextModes);
+      saveRemoteConfigMeta({
+        lastSuccessAt: fetchedAt,
+        etag: res.headers.get('ETag') ?? meta?.etag,
+      });
 
       currentSnapshot = {
         ...currentSnapshot,
         remoteModes: nextModes,
         status: 'synced',
-        lastFetchAt: Date.now(),
+        lastFetchAt: fetchedAt,
         lastError: null,
       };
       emitChange();

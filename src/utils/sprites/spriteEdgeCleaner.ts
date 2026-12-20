@@ -291,18 +291,18 @@ function finalizePainterlyInkCutout(
   const reinforceDarkOutline = options?.reinforceDarkOutline ?? true;
 
   if (options?.applyStylePass !== false) {
-    applyDarkFantasyStylePass(canvas, { contrast: 1.09, inkPull: 0.16, vibrance: 0.12, sharpen: 0.2 });
+    applyDarkFantasyStylePass(canvas, { contrast: 1.12, inkPull: 0.18, vibrance: 0.16, sharpen: 0.24 });
   }
 
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   const total = w * h;
 
-  // Clean pale semi-transparent halo fringe & de-matte boundary anti-alias pixels
+  // Clean pale semi-transparent halo fringe & snap border pixels to crisp 16-bit opacity
   for (let i = 0; i < total; i++) {
     const p = i * 4;
     const a = d[p + 3];
-    if (a < 28) {
+    if (a < 84) {
       d[p] = 0;
       d[p + 1] = 0;
       d[p + 2] = 0;
@@ -314,16 +314,18 @@ function finalizePainterlyInkCutout(
     const b = d[p + 2];
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const mean = (r + g + b) / 3;
-    if (a < 180 && mean >= 186 && sat <= 34) {
+    if (a < 210 && mean >= 176 && sat <= 38) {
       d[p] = 0;
       d[p + 1] = 0;
       d[p + 2] = 0;
       d[p + 3] = 0;
-    } else if (a < 230 && sat <= 28 && mean >= 142) {
-      // Shift semi-transparent neutral edge toward dark ink rather than grey/white bleed
-      d[p] = Math.round(r * 0.42);
-      d[p + 1] = Math.round(g * 0.44);
-      d[p + 2] = Math.round(b * 0.52);
+    } else if (a < 240) {
+      d[p + 3] = 255;
+      if (sat <= 32 && mean >= 132) {
+        d[p] = inkR;
+        d[p + 1] = inkG;
+        d[p + 2] = inkB;
+      }
     }
   }
 
@@ -346,7 +348,7 @@ function finalizePainterlyInkCutout(
     }
   }
 
-  // Reinforce exposed bright perimeter edges with a delicate #090C14 dark-ink outline rim
+  // Reinforce exposed silhouette edges with a bold, unbroken 16-bit dark-ink outline rim
   if (reinforceDarkOutline) {
     const addInk = new Uint8Array(total);
     for (let y = 1; y < h - 1; y++) {
@@ -357,9 +359,9 @@ function finalizePainterlyInkCutout(
         let brightAdj = false;
         const check = (n: number) => {
           const np = n * 4;
-          if (d[np + 3] < 190) return;
+          if (d[np + 3] < 180) return;
           const lum = 0.2126 * d[np] + 0.7152 * d[np + 1] + 0.0722 * d[np + 2];
-          if (lum > 92) brightAdj = true;
+          if (lum > 48) brightAdj = true;
         };
         check(idx - 1);
         check(idx + 1);
@@ -374,7 +376,7 @@ function finalizePainterlyInkCutout(
       d[p] = inkR;
       d[p + 1] = inkG;
       d[p + 2] = inkB;
-      d[p + 3] = 205;
+      d[p + 3] = 255;
     }
   }
 

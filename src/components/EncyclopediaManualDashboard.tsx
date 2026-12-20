@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, Circle, Compass, Search, Sparkles, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Circle, Compass, Search, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   ENCYCLOPEDIA_GLOSSARY_BY_ID,
   ENCYCLOPEDIA_GLOSSARY_ENTRIES,

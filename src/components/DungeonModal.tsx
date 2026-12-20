@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, X } from '@/src/components/LucideIcons';
 import {
   ActiveDungeonRunState,
   DUNGEON_TOTAL_WAVES,

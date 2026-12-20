@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Lock, Sparkles } from 'lucide-react';
+import { Check, Lock, Sparkles } from '@/src/components/LucideIcons';
 import {
   ALL_THRONE_REALM_IDS,
   countDefeatedStandardRealms,

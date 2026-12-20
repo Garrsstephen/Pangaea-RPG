@@ -407,7 +407,8 @@ export function renderWhisperingBarrowsBackdrop(
     frameBuf.setPx(wx, wy + 1, parseHex('#7DD3FC'));
   }
 
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   frameBuf.blitToContext(ctx);
 }
 

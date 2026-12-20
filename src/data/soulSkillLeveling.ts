@@ -184,7 +184,10 @@ export function isSkillRankableWithSouls(
   if (typeof skillOrRank === 'object' && skillOrRank !== null) {
     return Boolean(skillOrRank.id);
   }
-  return canUpgradeSkillRank(skillOrRank, availableSouls ?? 0);
+  return canUpgradeSkillRank(
+    typeof skillOrRank === 'number' ? skillOrRank : undefined,
+    availableSouls ?? 0
+  );
 }
 
 export function getSkillPotencyMultiplier(rank?: number | null): number {

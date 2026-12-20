@@ -17,6 +17,7 @@ import {
   SKILL_CATALOG,
   getAllArchetypeMilestones,
 } from '../data/classData';
+import { CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import { DUELIST_CARD_CATALOG, NPC_DUELISTS } from '../data/duelistCardData';
 import {
   EUROPEAN_COLOSSEUMS,
@@ -105,7 +106,8 @@ const ALL_ARCHETYPES: ArchetypeId[] = [
   'shadowmancer',
   'monk',
   'sword_dancer',
-  'blood_mage',
+  'exorcist',
+  ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
 ];
 
 const EQUIPMENT_SLOTS_ORDER: EquipmentSlot[] = [

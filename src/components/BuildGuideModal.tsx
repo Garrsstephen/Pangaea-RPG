@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from '@/src/components/LucideIcons';
 import { ARCHETYPE_TREES } from '../data/classData';
 import { LocalForgeEndgameSave } from '../data/forgeEndgameData';
 import {

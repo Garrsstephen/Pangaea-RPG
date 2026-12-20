@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Compass, RotateCcw, Shield, Skull, X } from '@/src/components/LucideIcons';
+import {
+  CAMPAIGN_ACTS,
+  CAMPAIGN_ZONES,
+  CAMPAIGN_ZONES_BY_ID,
+  type CampaignActId,
+} from '../data/campaignZonesData';
 import {
   SAFE_TOWNS,
   SHRINE_BLESSING_CATALOG,
@@ -668,12 +674,14 @@ export function TownWaystoneModal({
   discoveredTownIds,
   onTeleportToTown,
   onExitToOverworld,
+  onOpenCampaignWaypoints,
   onClose,
 }: {
   currentTown: SafeTownDef;
   discoveredTownIds: string[];
   onTeleportToTown: (townId: string) => void;
   onExitToOverworld: () => void;
+  onOpenCampaignWaypoints?: () => void;
   onClose: () => void;
 }) {
   const discoveredSet = new Set(['town_londinium', ...discoveredTownIds]);
@@ -768,18 +776,283 @@ export function TownWaystoneModal({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
           <p className="text-[11px] text-[#A69C96]">
-            Discover new Towns on the Earth World map to attune their Waystones permanently.
+            Discover new Towns and Zone Waypoints across Acts I–V to attune instant travel permanently.
           </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenCampaignWaypoints && (
+              <button
+                type="button"
+                onClick={onOpenCampaignWaypoints}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B2230] hover:bg-[#113144] border border-sky-400/60 text-xs font-bold text-sky-200 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Compass className="w-4 h-4 shrink-0" /> Campaign Waypoints
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onExitToOverworld();
+              }}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0A2622] hover:bg-[#0F3530] border border-teal-400/60 text-xs font-bold text-teal-200 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <PixelExitGateIcon className="w-4 h-4 shrink-0" /> Enter Adjacent Zone
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============================================================================
+// 2D. POE2-STYLE CAMPAIGN WAYPOINTS & INTERCONNECTED ZONE NAVIGATOR MODAL
+// =============================================================================
+
+export function CampaignWaypointsModal({
+  activeZoneId,
+  activeTownId,
+  discoveredZoneIds,
+  discoveredTownIds,
+  heroTier,
+  defeatedBossIds,
+  onTravelToZone,
+  onTravelToTown,
+  onClose,
+}: {
+  activeZoneId: string | null;
+  activeTownId: string | null;
+  discoveredZoneIds: string[];
+  discoveredTownIds: string[];
+  heroTier: number;
+  defeatedBossIds: string[];
+  onTravelToZone: (zoneId: string, forceFresh?: boolean) => void;
+  onTravelToTown: (townId: string) => void;
+  onClose: () => void;
+}) {
+  const currentZone = activeZoneId ? CAMPAIGN_ZONES_BY_ID[activeZoneId] : null;
+  const [selectedAct, setSelectedAct] = useState<CampaignActId>(currentZone?.act ?? 1);
+
+  const discoveredZoneSet = new Set(['zone_uk_downs', ...discoveredZoneIds]);
+  const discoveredTownSet = new Set(['town_londinium', ...discoveredTownIds]);
+  const adjacentZoneIds = new Set<string>(
+    (currentZone?.exits ?? []).filter((e) => e.targetKind === 'zone').map((e) => e.targetId)
+  );
+  const zonesInAct = CAMPAIGN_ZONES.filter((z) => z.act === selectedAct);
+  const townsInAct = SAFE_TOWNS.filter((t) =>
+    zonesInAct.some((z) => z.townHubId === t.id)
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="rpg-frame-bronze w-full max-w-4xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-[#091D2C] border border-sky-400/60 flex items-center justify-center shrink-0">
+              <Compass className="w-7 h-7 text-sky-300" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono text-sky-300 uppercase tracking-wider">
+                Pangaea Campaign Waypoints · Structured Dungeon Zones
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words">
+                Interconnected World Zones ({discoveredZoneSet.size}/{CAMPAIGN_ZONES.length} Discovered)
+              </h2>
+              <p className="text-xs text-[#A69C96]">
+                Warp to any discovered or connected themed zone, jump into regional Town Hubs, or spin up a fresh zone instance.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => {
-              onClose();
-              onExitToOverworld();
-            }}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0A2622] hover:bg-[#0F3530] border border-teal-400/60 text-xs font-bold text-teal-200 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1A1617] border border-white/15 text-[#C8BEB4] hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close Campaign Waypoints"
           >
-            <PixelExitGateIcon className="w-4 h-4 shrink-0" /> Step Outside Gate ({currentTown.centerX}, {currentTown.centerY + 1})
+            <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Act I - V Selector */}
+        <div className="flex flex-wrap gap-1.5 border-b border-white/10 pb-3">
+          {CAMPAIGN_ACTS.map((act) => {
+            const active = selectedAct === act.act;
+            return (
+              <button
+                key={act.act}
+                type="button"
+                onClick={() => setSelectedAct(act.act)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#2A2013] border-[#D4A24C] text-[#FDE68A]'
+                    : 'bg-[#141117] border-white/10 text-[#B5AAA4] hover:border-white/30'
+                }`}
+              >
+                Act {act.act} · <span className="text-[10px] opacity-80">{act.tierRange}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Town Hubs in Selected Act */}
+        {townsInAct.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-teal-300">
+              Regional Safe Town Hubs
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {townsInAct.map((town) => {
+                const isHere = activeTownId === town.id;
+                const unlocked = discoveredTownSet.has(town.id) || zonesInAct.some((z) => z.townHubId === town.id && discoveredZoneSet.has(z.id));
+                return (
+                  <button
+                    key={town.id}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onTravelToTown(town.id);
+                    }}
+                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                      isHere
+                        ? 'bg-[#0C2621] border-teal-400 text-teal-200'
+                        : unlocked
+                          ? 'bg-[#0F1E22] hover:bg-[#152B30] border-teal-500/45 text-[#E2DBD4]'
+                          : 'bg-[#12151C] hover:bg-[#19202B] border-white/15 text-[#A69C96]'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                    <span>{town.name}</span>
+                    <span className="text-[10px] font-mono text-teal-300/80">
+                      {isHere ? 'Here' : BIOMES[town.biomeId]?.countryLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Themed Dungeon Zones in Selected Act */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {zonesInAct.map((zone) => {
+            const isHere = activeZoneId === zone.id && !activeTownId;
+            const isDiscovered = discoveredZoneSet.has(zone.id);
+            const isAdjacent = adjacentZoneIds.has(zone.id);
+            const isVanHelsingZone = zone.nodeIds.includes('van-helsing-quest');
+            const bossesCleared = zone.bossEnemyIds.filter((b) => defeatedBossIds.includes(b)).length;
+            const canWarp = isDiscovered || isAdjacent || heroTier >= Math.max(1, zone.minTier - 1);
+
+            return (
+              <div
+                key={zone.id}
+                className={`rounded-xl p-3.5 border flex flex-col justify-between gap-2.5 ${
+                  isHere
+                    ? 'bg-[#1D1810] border-[#D4A24C]'
+                    : isDiscovered || isAdjacent
+                      ? 'bg-[#13141C] border-white/15'
+                      : 'bg-[#0E0F15] border-white/10 opacity-85'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-sm font-bold text-[#F6E2B3] truncate">{zone.name}</h3>
+                        <span
+                          className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border"
+                          style={{
+                            color: zone.accentHex,
+                            borderColor: `${zone.accentHex}66`,
+                            backgroundColor: `${zone.accentHex}18`,
+                          }}
+                        >
+                          T{zone.minTier}
+                          {zone.maxTier > zone.minTier ? `–${zone.maxTier}` : ''}
+                        </span>
+                        {isVanHelsingZone && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-red-950/80 border border-red-400/50 text-red-200">
+                            Van Helsing
+                          </span>
+                        )}
+                        {zone.isPeaceful && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-400/50 text-emerald-200">
+                            Peaceful
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#C8BEB4]">{zone.subtitle}</p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#9E948E] leading-snug">{zone.loreBlurb}</p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-[#A69C96]">
+                    <span>{BIOMES[zone.biomeId]?.countryLabel}</span>
+                    {zone.bossEnemyIds.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-amber-300">
+                        <Skull className="w-3 h-3" />
+                        Bosses: {bossesCleared}/{zone.bossEnemyIds.length}
+                      </span>
+                    )}
+                    {isAdjacent && !isHere && (
+                      <span className="text-sky-300 font-bold">Adjacent Gate</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <span className="text-[10px] font-mono text-[#8B817C] truncate">
+                    Exits: {zone.exits.map((e) => e.label.split('→').pop()?.trim()).slice(0, 2).join(' · ')}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isHere ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onTravelToZone(zone.id, true);
+                        }}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#231B12] hover:bg-[#322618] border border-[#D4A24C]/60 text-[11px] font-mono font-bold text-[#FDE68A] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Fresh Instance
+                      </button>
+                    ) : canWarp ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onTravelToZone(zone.id, false);
+                          }}
+                          className="min-h-[34px] px-3 py-1 rounded-lg rpg-btn-gold text-[11px] font-mono font-bold cursor-pointer"
+                        >
+                          Travel
+                        </button>
+                        <button
+                          type="button"
+                          title="Enter a freshly generated instance of this zone"
+                          onClick={() => {
+                            onClose();
+                            onTravelToZone(zone.id, true);
+                          }}
+                          className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1822] hover:bg-[#262333] border border-white/15 text-[10px] font-mono text-[#CBD5E1] cursor-pointer"
+                        >
+                          New
+                        </button>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-[10px] font-mono text-[#7C8594]">
+                        <PixelLockPadlockIcon className="w-3 h-3" /> T{Math.max(1, zone.minTier - 1)}+
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -1240,7 +1513,7 @@ export function ShatteredGauntletModal({
                 className="min-h-[44px] px-6 py-2.5 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
               >
                 <PixelEquipmentIcon className="w-4 h-4 shrink-0" />
-                {spec.isBossFloor ? `Challenge Floor ${runState.floor} Apex Guardian` : `Engage Floor ${runState.floor}`}
+                {`Enter Floor ${runState.floor}${runState.blueprintName ? ` · ${runState.blueprintName}` : ''}`}
               </button>
             </div>
           </div>
@@ -1249,12 +1522,12 @@ export function ShatteredGauntletModal({
           <div className="space-y-4">
             <div className="rpg-frame-stone rounded-xl p-4 space-y-2 text-xs text-[#E2DBD4]">
               <p>
-                Ascend the endless <strong>Shattered Gauntlet</strong> from Floor 1 upward. Enemy level, tier, Gold, XP, and Mythic drop rates scale relentlessly with depth.
+                Ascend the physical 2.5D <strong>Shattered Gauntlet Spire</strong> from Floor 1 upward. Each floor rolls one of <strong>20 celestial architectural layouts</strong> with rotated orientations, living cosmic packs, and an Ascendant Stairs Guardian.
               </p>
               <ul className="list-disc pl-4 space-y-1 text-[#C8BEB4]">
-                <li><strong>Carryover Survival:</strong> HP, Mana/Resource, Ward, Buffs (Shrines, Stances, Spirit Blades, Flow) &amp; Debuffs persist across floors until cleansed or expired.</li>
-                <li><strong>Every 5th Floor:</strong> Astral Sanctuary 3-card choice (60% Spring + Cleanse, Stacking Blessing, or Elite Gamble for a Boss Rune).</li>
-                <li><strong>Every 10th Floor:</strong> Apex Guardian Raid/World Boss with escalated Rare &amp; Mythic loot odds.</li>
+                <li><strong>Living Celestial Floors:</strong> Navigate 2.5D astral walls, pillars, void chasms, Starlight Shrines, and Reliquary Caches while fighting rushing packs and defensive rallies.</li>
+                <li><strong>Carryover Survival:</strong> HP, Resource, Ward, Buffs &amp; Debuffs persist across encounters. Defeat the Floor Guardian to unseal the <strong>Ascendant Stairs</strong>.</li>
+                <li><strong>Every 5th Floor:</strong> Apex Celestial Sovereign &amp; Astral Sanctuary 3-card boon choice before ascending.</li>
               </ul>
             </div>
 
@@ -1273,7 +1546,7 @@ export function ShatteredGauntletModal({
                 onClick={() => onStartNewRun(1)}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
               >
-                <PixelEquipmentIcon className="w-4 h-4 shrink-0" /> Begin Ascent (Floor 1)
+                <PixelEquipmentIcon className="w-4 h-4 shrink-0" /> Enter Floor 1
               </button>
             </div>
           </div>

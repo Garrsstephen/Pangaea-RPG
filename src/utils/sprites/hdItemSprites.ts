@@ -491,11 +491,15 @@ function buildProceduralScytheCanvas(key: string): HTMLCanvasElement | null {
   if (!spec) return null;
 
   const size = 64;
+  const hdSize = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = hdSize;
+  canvas.height = hdSize;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  ctx.scale(hdSize / size, hdSize / size);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   if (spec.aura) {
     const glow = ctx.createRadialGradient(28, 22, 4, 28, 24, 28);
@@ -766,17 +770,18 @@ function buildProceduralWandCanvas(key: string): HTMLCanvasElement | null {
     pruneStrayDust: false,
   });
 
-  // Nearest-neighbor 2x scale to 64x64 for sharp 64-bit pixel-art display
+  // High-DPI 4x scale to 128x128 for crisp HD-2D wand rendering
   const out = document.createElement('canvas');
-  out.width = 64;
-  out.height = 64;
+  out.width = 128;
+  out.height = 128;
   const octx = out.getContext('2d');
   if (!octx) {
     disposeCanvas(mini);
     return null;
   }
-  octx.imageSmoothingEnabled = false;
-  octx.drawImage(mini, 0, 0, 64, 64);
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(mini, 0, 0, 128, 128);
   disposeCanvas(mini);
 
   proceduralWandCache.set(key, out);
@@ -895,7 +900,8 @@ function cropAndCenterRegion(
   const octx = out.getContext('2d', { willReadFrequently: true });
   if (!octx) return workCanvas;
 
-  octx.imageSmoothingEnabled = false;
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
   const dx = Math.round(((cropSide - bw) / 2 / cropSide) * outSize);
   const dy = Math.round(((cropSide - bh) / 2 / cropSide) * outSize);
   const dw = Math.max(1, Math.round((bw / cropSide) * outSize));
@@ -1454,8 +1460,11 @@ export function drawHdCrownOverlay(
   const dy = Math.round(by - bSize * 0.04);
 
   const prevSmoothing = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = false;
+  const prevQuality = ctx.imageSmoothingQuality;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(crownCanvas, dx, dy, cw, ch);
   ctx.imageSmoothingEnabled = prevSmoothing;
+  ctx.imageSmoothingQuality = prevQuality;
   return true;
 }

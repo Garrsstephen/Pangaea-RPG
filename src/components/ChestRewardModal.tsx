@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@/src/components/LucideIcons';
 import { ArchetypeId, getClassManaPotionConfig } from '../data/classData';
 import { ClassAscensionId, LootItemInstance } from '../types/game';
 import {

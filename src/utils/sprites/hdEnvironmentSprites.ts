@@ -3,7 +3,7 @@ let terrainPatternVersion = 1;
 // for all 64-bit retro pixel art structures, trees, mountains, ships, chests, flora bits & ground textures.
 // Never imports binary image files directly so Node/tsx tooling remains unaffected.
 
-import { TileType } from '../../data/worldData';
+import { BiomeId, TileType } from '../../data/worldData';
 import {
   createCoalescedNotifier,
   disposeCanvas,
@@ -93,7 +93,34 @@ export type HdEnvPropKey =
   | 'astral_wall_h'
   | 'astral_wall_v'
   | 'astral_corner_tower'
-  | 'astral_aquarius_leader';
+  | 'astral_aquarius_leader'
+  | 'obs_ruin_wall_stone'
+  | 'obs_ruin_wall_marble'
+  | 'obs_ruin_wall_sandstone'
+  | 'obs_ruin_pillar_stone'
+  | 'obs_ruin_pillar_marble'
+  | 'obs_ruin_pillar_astral'
+  | 'obs_cliff_ridge_rock'
+  | 'obs_cliff_ridge_frost'
+  | 'obs_cliff_ridge_arid'
+  | 'obs_tree_cluster_temperate'
+  | 'obs_tree_cluster_frost'
+  | 'obs_tree_cluster_cherry'
+  | 'obs_tree_cluster_jungle'
+  | 'obs_hedge_wall_moss'
+  | 'obs_hedge_wall_frost'
+  | 'obs_boulder_moss'
+  | 'obs_boulder_frost'
+  | 'obs_boulder_arid'
+  | 'prop_dungeon_brazier'
+  | 'prop_astral_brazier'
+  | 'prop_zone_waypoint'
+  | 'prop_zone_gate_arch'
+  | 'prop_dungeon_shrine_altar'
+  | 'prop_bone_cairn'
+  | 'prop_moss_archway'
+  | 'prop_loot_urn_cache'
+  | 'prop_rune_monolith';
 
 export type HdTerrainSwatchKey =
   | 'terrain_meadow'
@@ -118,11 +145,21 @@ export type HdTerrainSwatchKey =
   | 'terrain_throne_ivory_court'
   | 'terrain_throne_mist'
   | 'terrain_astral_flagstone'
-  | 'terrain_astral_void';
+  | 'terrain_astral_void'
+  | 'terrain_dungeon_flagstone'
+  | 'terrain_dungeon_moss_stone'
+  | 'terrain_dungeon_crypt_slate'
+  | 'terrain_dungeon_marble_court'
+  | 'terrain_dungeon_sandstone_floor'
+  | 'terrain_dungeon_frost_stone'
+  | 'terrain_dungeon_astral_tile'
+  | 'terrain_dungeon_crimson_brick'
+  | 'terrain_dungeon_mire_earth';
 
 interface EnvPropSheetSpec {
   url: string;
   grid?: 2 | 3;
+  chromaKey?: 'white' | 'magenta';
   slots: readonly HdEnvPropKey[];
 }
 
@@ -241,6 +278,54 @@ const ENV_PROP_SHEETS: readonly EnvPropSheetSpec[] = [
       'bastion_wing_death',
     ],
   },
+  {
+    url: '/src/assets/images/dungeon_obstacles_stone_sheet_1797698866266.webp',
+    grid: 3,
+    chromaKey: 'magenta',
+    slots: [
+      'obs_ruin_wall_stone',
+      'obs_ruin_wall_marble',
+      'obs_ruin_wall_sandstone',
+      'obs_ruin_pillar_stone',
+      'obs_ruin_pillar_marble',
+      'obs_ruin_pillar_astral',
+      'obs_cliff_ridge_rock',
+      'obs_cliff_ridge_frost',
+      'obs_cliff_ridge_arid',
+    ],
+  },
+  {
+    url: '/src/assets/images/dungeon_obstacles_nature_sheet_1797698867930.webp',
+    grid: 3,
+    chromaKey: 'magenta',
+    slots: [
+      'obs_tree_cluster_temperate',
+      'obs_tree_cluster_frost',
+      'obs_tree_cluster_cherry',
+      'obs_tree_cluster_jungle',
+      'obs_hedge_wall_moss',
+      'obs_hedge_wall_frost',
+      'obs_boulder_moss',
+      'obs_boulder_frost',
+      'obs_boulder_arid',
+    ],
+  },
+  {
+    url: '/src/assets/images/dungeon_props_shrines_sheet_1797698870097.webp',
+    grid: 3,
+    chromaKey: 'magenta',
+    slots: [
+      'prop_dungeon_brazier',
+      'prop_astral_brazier',
+      'prop_zone_waypoint',
+      'prop_zone_gate_arch',
+      'prop_dungeon_shrine_altar',
+      'prop_bone_cairn',
+      'prop_moss_archway',
+      'prop_loot_urn_cache',
+      'prop_rune_monolith',
+    ],
+  },
 ];
 
 const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
@@ -267,6 +352,15 @@ const GROUND_TILE_SLOTS: readonly HdTerrainSwatchKey[] = [
   'terrain_road_dirt',
   'terrain_road_sand',
   'terrain_road_weathered_stone',
+  'terrain_dungeon_flagstone',
+  'terrain_dungeon_moss_stone',
+  'terrain_dungeon_crypt_slate',
+  'terrain_dungeon_marble_court',
+  'terrain_dungeon_sandstone_floor',
+  'terrain_dungeon_frost_stone',
+  'terrain_dungeon_astral_tile',
+  'terrain_dungeon_crimson_brick',
+  'terrain_dungeon_mire_earth',
 ];
 
 const SINGLE_ENV_PROP_URLS: Partial<Record<HdEnvPropKey, string>> = {
@@ -342,6 +436,15 @@ function isPureWhitePocket(r: number, g: number, b: number): boolean {
   return r >= 244 && g >= 244 && b >= 244 && maxC - minC <= 10;
 }
 
+// Pure #FF00FF magenta chroma-key detector (generous enough for JPEG edge compression while protecting cherry/amethyst tones)
+function isMagentaChromaBg(r: number, g: number, b: number): boolean {
+  return r >= 168 && b >= 168 && g <= Math.min(r, b) - 52 && Math.abs(r - b) <= 64;
+}
+
+function isMagentaFringe(r: number, g: number, b: number): boolean {
+  return r >= 132 && b >= 132 && g <= Math.min(r, b) - 34 && Math.abs(r - b) <= 72;
+}
+
 function findValleySplit(density: Int32Array, minIdx: number, maxIdx: number, fallbackIdx: number): number {
   let bestIdx = fallbackIdx;
   let bestScore = Number.POSITIVE_INFINITY;
@@ -362,11 +465,14 @@ function processEnvCellCutout(
   x0: number,
   y0: number,
   x1: number,
-  y1: number
+  y1: number,
+  chromaKey: 'white' | 'magenta' = 'white'
 ): HTMLCanvasElement {
   const cw = Math.max(1, x1 - x0);
   const ch = Math.max(1, y1 - y0);
   const total = cw * ch;
+  const isBgPixel = chromaKey === 'magenta' ? isMagentaChromaBg : isLightNeutralBg;
+  const isPocketPixel = chromaKey === 'magenta' ? isMagentaChromaBg : isPureWhitePocket;
 
   const cellCanvas = document.createElement('canvas');
   cellCanvas.width = cw;
@@ -390,7 +496,7 @@ function processEnvCellCutout(
     }
   }
 
-  // 1. Exterior BFS flood-fill from cell border through pure-white backdrop
+  // 1. Exterior BFS flood-fill from cell border through backdrop
   const isBg = new Uint8Array(total);
   const visited = new Uint8Array(total);
   const queue = new Int32Array(total);
@@ -401,7 +507,7 @@ function processEnvCellCutout(
     if (visited[idx]) return;
     visited[idx] = 1;
     const p = idx * 4;
-    if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+    if (isBgPixel(data[p], data[p + 1], data[p + 2])) {
       isBg[idx] = 1;
       queue[tail++] = idx;
     }
@@ -426,7 +532,7 @@ function processEnvCellCutout(
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (isBgPixel(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -437,7 +543,7 @@ function processEnvCellCutout(
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (isBgPixel(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -448,7 +554,7 @@ function processEnvCellCutout(
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (isBgPixel(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -459,7 +565,7 @@ function processEnvCellCutout(
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (isBgPixel(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -467,15 +573,18 @@ function processEnvCellCutout(
     }
   }
 
-  // 2. Enclosed pure-white pockets (e.g. gaps between tree branches, arches, pillars)
-  const pocketAreaThreshold = Math.max(16, Math.floor((total / (1024 * 1024)) * 280));
+  // 2. Enclosed backdrop pockets (e.g. inside archways, between tree trunks/branches, brazier bars)
+  const pocketAreaThreshold =
+    chromaKey === 'magenta'
+      ? Math.max(8, Math.floor((total / (1024 * 1024)) * 90))
+      : Math.max(16, Math.floor((total / (1024 * 1024)) * 280));
   const pocketVisited = new Uint8Array(total);
   const compIndices = new Int32Array(total);
 
   for (let i = 0; i < total; i++) {
     if (isBg[i] || pocketVisited[i]) continue;
     const p = i * 4;
-    if (!isPureWhitePocket(data[p], data[p + 1], data[p + 2])) continue;
+    if (!isPocketPixel(data[p], data[p + 1], data[p + 2])) continue;
 
     let cHead = 0;
     let cTail = 0;
@@ -495,7 +604,7 @@ function processEnvCellCutout(
       for (const n of neighbors) {
         if (n < 0 || isBg[n] || pocketVisited[n]) continue;
         const np = n * 4;
-        if (isPureWhitePocket(data[np], data[np + 1], data[np + 2])) {
+        if (isPocketPixel(data[np], data[np + 1], data[np + 2])) {
           pocketVisited[n] = 1;
           compIndices[cTail++] = n;
         }
@@ -509,8 +618,54 @@ function processEnvCellCutout(
     }
   }
 
-  // 3. Two-pass white-halo matte strip & strict 1-bit alpha snap
-  stripWhiteHaloAndSnapAlpha(data, cw, ch, isBg);
+  // 3. Matte strip & 1-bit alpha snap
+  if (chromaKey === 'magenta') {
+    // Strip 1px JPEG magenta spill bordering background pixels, then snap alpha
+    const fringe = new Uint8Array(total);
+    for (let y = 0; y < ch; y++) {
+      const rowOff = y * cw;
+      for (let x = 0; x < cw; x++) {
+        const idx = rowOff + x;
+        if (isBg[idx]) continue;
+        const touchesBg =
+          (x > 0 && isBg[idx - 1]) ||
+          (x < cw - 1 && isBg[idx + 1]) ||
+          (y > 0 && isBg[idx - cw]) ||
+          (y < ch - 1 && isBg[idx + cw]);
+        if (!touchesBg) continue;
+        const p = idx * 4;
+        if (isMagentaFringe(data[p], data[p + 1], data[p + 2])) {
+          fringe[idx] = 1;
+        }
+      }
+    }
+    for (let i = 0; i < total; i++) {
+      const p = i * 4;
+      if (isBg[i] || fringe[i]) {
+        data[p] = 0;
+        data[p + 1] = 0;
+        data[p + 2] = 0;
+        data[p + 3] = 0;
+      } else {
+        // Gentle magenta despill on remaining edge pixels touching transparency
+        const x = i % cw;
+        const y = (i - x) / cw;
+        const nearAlpha =
+          (x > 0 && (isBg[i - 1] || fringe[i - 1])) ||
+          (x < cw - 1 && (isBg[i + 1] || fringe[i + 1])) ||
+          (y > 0 && (isBg[i - cw] || fringe[i - cw])) ||
+          (y < ch - 1 && (isBg[i + cw] || fringe[i + cw]));
+        if (nearAlpha && data[p] > data[p + 1] + 24 && data[p + 2] > data[p + 1] + 24) {
+          const avg = Math.round((data[p] + data[p + 1] * 2 + data[p + 2]) / 4);
+          data[p] = Math.min(data[p], avg);
+          data[p + 2] = Math.min(data[p + 2], avg);
+        }
+        data[p + 3] = 255;
+      }
+    }
+  } else {
+    stripWhiteHaloAndSnapAlpha(data, cw, ch, isBg);
+  }
 
   let minX = cw;
   let minY = ch;
@@ -608,9 +763,13 @@ function slicePropSheet2x2(img: HTMLImageElement): HTMLCanvasElement[] {
   return cells;
 }
 
-function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
+function slicePropSheet3x3(
+  img: HTMLImageElement,
+  chromaKey: 'white' | 'magenta' = 'white'
+): HTMLCanvasElement[] {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
+  const isBgPixel = chromaKey === 'magenta' ? isMagentaChromaBg : isLightNeutralBg;
 
   const work = document.createElement('canvas');
   work.width = w;
@@ -628,7 +787,7 @@ function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
     const rowOff = y * w;
     for (let x = 0; x < w; x++) {
       const p = (rowOff + x) * 4;
-      if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+      if (!isBgPixel(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
         cnt++;
       }
     }
@@ -649,7 +808,7 @@ function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
       let cnt = 0;
       for (let y = ry0; y < ry1; y++) {
         const p = (y * w + x) * 4;
-        if (!isLightNeutralBg(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
+        if (!isBgPixel(sheetData[p], sheetData[p + 1], sheetData[p + 2])) {
           cnt++;
         }
       }
@@ -661,7 +820,9 @@ function slicePropSheet3x3(img: HTMLImageElement): HTMLCanvasElement[] {
     const colBounds = [0, splitX1, splitX2, w];
 
     for (let c = 0; c < 3; c++) {
-      cells.push(processEnvCellCutout(sheetData, w, colBounds[c], ry0, colBounds[c + 1], ry1));
+      cells.push(
+        processEnvCellCutout(sheetData, w, colBounds[c], ry0, colBounds[c + 1], ry1, chromaKey)
+      );
     }
   }
 
@@ -676,6 +837,83 @@ const TAU = Math.PI * 2;
 
 function clampByte(n: number): number {
   return n < 0 ? 0 : n > 255 ? 255 : Math.round(n);
+}
+
+function gradeDarkFantasyTerrainPixel(
+  r: number,
+  g: number,
+  b: number,
+  key: HdTerrainSwatchKey
+): [number, number, number] {
+  // Keep Astral Spire & Pale Bastion signature palettes intact
+  if (
+    key === 'terrain_astral_flagstone' ||
+    key === 'terrain_astral_void' ||
+    key === 'terrain_dungeon_astral_tile' ||
+    key === 'terrain_bastion_obsidian_court' ||
+    key === 'terrain_bastion_storm_sky' ||
+    key === 'terrain_throne_ivory_court' ||
+    key === 'terrain_throne_mist' ||
+    key === 'terrain_savathun_flagstone' ||
+    key === 'terrain_savathun_water'
+  ) {
+    return [clampByte(r), clampByte(g), clampByte(b)];
+  }
+
+  const lum = r * 0.299 + g * 0.587 + b * 0.114;
+  // Crisp 16-bit GBA dark-fantasy palette: muted sage/slate/parchment tones without murky dark muddiness
+  let desat = 0.16;
+  let darkMul = 0.92;
+  let ashShiftR = 0;
+  let ashShiftG = 2;
+  let ashShiftB = 3;
+
+  if (key === 'terrain_meadow' || key === 'terrain_prairie' || key === 'terrain_jungle_floor') {
+    desat = 0.22;
+    darkMul = 0.93;
+    ashShiftR = -3;
+    ashShiftG = 6;
+    ashShiftB = 7;
+  } else if (key === 'terrain_water') {
+    desat = 0.18;
+    darkMul = 0.88;
+    ashShiftR = -4;
+    ashShiftG = 2;
+    ashShiftB = 8;
+  } else if (key === 'terrain_tundra' || key === 'terrain_dungeon_frost_stone') {
+    desat = 0.16;
+    darkMul = 0.95;
+    ashShiftR = -2;
+    ashShiftG = 1;
+    ashShiftB = 6;
+  } else if (key === 'terrain_sand' || key === 'terrain_road_sand' || key === 'terrain_red_outback' || key === 'terrain_savanna') {
+    desat = 0.18;
+    darkMul = 0.94;
+    ashShiftR = 4;
+    ashShiftG = 2;
+    ashShiftB = -2;
+  } else if (key === 'terrain_road_dirt' || key === 'terrain_road_cobble' || key === 'terrain_road_weathered_stone') {
+    desat = 0.14;
+    darkMul = 0.96;
+    ashShiftR = 5;
+    ashShiftG = 4;
+    ashShiftB = 1;
+  } else if (key === 'terrain_dungeon_crimson_brick') {
+    desat = 0.22;
+    darkMul = 0.84;
+    ashShiftR = -3;
+    ashShiftG = -4;
+    ashShiftB = -2;
+  }
+
+  const dr = r + (lum - r) * desat;
+  const dg = g + (lum - g) * desat;
+  const db = b + (lum - b) * desat;
+  return [
+    clampByte(dr * darkMul + ashShiftR),
+    clampByte(dg * darkMul + ashShiftG),
+    clampByte(db * darkMul + ashShiftB),
+  ];
 }
 
 function lerpNum(a: number, b: number, t: number): number {
@@ -832,21 +1070,21 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
 
       switch (key) {
         case 'terrain_meadow': {
-          // Layered calm sage-emerald turf with soft warm moss drifts (muted midtone contrast)
-          const mossMix = smoothStep(0.32, 0.72, broad * 0.65 + mid * 0.35);
-          const cloverPatch = smoothStep(0.56, 0.84, mid);
-          r = lerpNum(50, 74, mossMix) + cloverPatch * 8 + grain * 7;
-          g = lerpNum(84, 114, mossMix) + cloverPatch * 10 + grain * 8;
-          b = lerpNum(52, 66, mossMix) + cloverPatch * 4 + grain * 5;
+          // Crisp 16-bit GBA dark-fantasy sage-teal turf with soft cel moss bands
+          const mossMix = smoothStep(0.30, 0.74, broad * 0.65 + mid * 0.35);
+          const cloverPatch = smoothStep(0.58, 0.86, mid);
+          r = lerpNum(84, 108, mossMix) + cloverPatch * 10 + grain * 5;
+          g = lerpNum(132, 162, mossMix) + cloverPatch * 12 + grain * 6;
+          b = lerpNum(108, 130, mossMix) + cloverPatch * 6 + grain * 5;
           break;
         }
         case 'terrain_prairie': {
-          // Soft sun-warmed olive meadow with gentle dry-grass clouds
+          // Crisp sage-olive downs with muted golden dry-grass bands
           const turfMix = smoothStep(0.28, 0.74, broad * 0.7 + mid * 0.3);
           const goldDrift = smoothStep(0.58, 0.86, periodicFbm(wu + 0.2, wv, 6, 3, 307));
-          r = lerpNum(76, 102, turfMix) + goldDrift * 12 + grain * 7;
-          g = lerpNum(92, 115, turfMix) + goldDrift * 8 + grain * 7;
-          b = lerpNum(49, 63, turfMix) - goldDrift * 3 + grain * 5;
+          r = lerpNum(100, 128, turfMix) + goldDrift * 14 + grain * 5;
+          g = lerpNum(126, 152, turfMix) + goldDrift * 10 + grain * 5;
+          b = lerpNum(84, 102, turfMix) - goldDrift * 2 + grain * 4;
           break;
         }
         case 'terrain_jungle_floor': {
@@ -927,13 +1165,13 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
           break;
         }
         case 'terrain_road_dirt': {
-          // Packed wilderness loam & worn wagon dirt with fine gravel flecks
+          // Crisp GBA parchment-tan packed dirt path with subtle fine gravel flecks
           const pebble = periodicStoneWorley(u + warpX * 0.3, v + warpY * 0.3, 10, 10, 0.85, 823);
           const pebbleDot = smoothStep(0.14, 0.22, pebble.edgeDist) * (pebble.cellHash > 0.68 ? 1 : 0);
           const soilMix = smoothStep(0.2, 0.82, broad * 0.6 + mid * 0.4);
-          r = lerpNum(94, 126, soilMix) + pebbleDot * 16 + grain * 7;
-          g = lerpNum(72, 98, soilMix) + pebbleDot * 13 + grain * 6;
-          b = lerpNum(49, 68, soilMix) + pebbleDot * 10 + grain * 5;
+          r = lerpNum(148, 178, soilMix) + pebbleDot * 14 + grain * 5;
+          g = lerpNum(124, 150, soilMix) + pebbleDot * 12 + grain * 5;
+          b = lerpNum(88, 108, soilMix) + pebbleDot * 9 + grain * 4;
           break;
         }
         case 'terrain_road_sand': {
@@ -1101,9 +1339,19 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         }
       }
 
-      data[idx] = clampByte(r);
-      data[idx + 1] = clampByte(g);
-      data[idx + 2] = clampByte(b);
+      // Apply crisp 16-bit GBA 2px-clustered Bayer 4x4 cel-stepped quantization
+      const bx = (px >> 1) & 3;
+      const by = (py >> 1) & 3;
+      const bayer = (((bx ^ by) & 1) * 8 + (by & 1) * 4 + (((bx >> 1) ^ (by >> 1)) & 1) * 2 + ((by >> 1) & 1) - 7.5) / 16;
+      const quantStep = 14;
+      const qr = Math.round((r + bayer * quantStep) / quantStep) * quantStep;
+      const qg = Math.round((g + bayer * quantStep) / quantStep) * quantStep;
+      const qb = Math.round((b + bayer * quantStep) / quantStep) * quantStep;
+
+      const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(qr, qg, qb, key);
+      data[idx] = gr;
+      data[idx + 1] = gg;
+      data[idx + 2] = gb;
       data[idx + 3] = 255;
     }
   }
@@ -1113,7 +1361,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
 }
 
 function ensurePropSheetLoaded(sheet: EnvPropSheetSpec): void {
-  const { url, grid = 3 } = sheet;
+  const { url, grid = 3, chromaKey = 'white' } = sheet;
   if (typeof document === 'undefined' || typeof Image === 'undefined') return;
   if (slicedPropSheetCache.has(url) || loadingUrls.has(url)) return;
 
@@ -1122,7 +1370,7 @@ function ensurePropSheetLoaded(sheet: EnvPropSheetSpec): void {
     url,
     (img) => {
       try {
-        const sliced = grid === 2 ? slicePropSheet2x2(img) : slicePropSheet3x3(img);
+        const sliced = grid === 2 ? slicePropSheet2x2(img) : slicePropSheet3x3(img, chromaKey);
         const expected = grid * grid;
         if (sliced.length === expected) {
           slicedPropSheetCache.set(url, sliced);
@@ -1153,10 +1401,235 @@ const STANDALONE_TERRAIN_URLS: Partial<Record<HdTerrainSwatchKey, string>> = {
   terrain_astral_flagstone: '/src/assets/images/terrain_astral_flagstone.webp',
 };
 
+interface TerrainQuadrantTint {
+  rMul: number;
+  gMul: number;
+  bMul: number;
+  rAdd?: number;
+  gAdd?: number;
+  bAdd?: number;
+}
+
+interface TerrainQuadrantEntry {
+  key: HdTerrainSwatchKey;
+  col: 0 | 1 | 2;
+  row: 0 | 1 | 2;
+  tint?: TerrainQuadrantTint;
+}
+
+interface TerrainPack2x2Spec {
+  url: string;
+  grid?: 2 | 3;
+  entries: readonly TerrainQuadrantEntry[];
+}
+
+const TERRAIN_2X2_PACKS: readonly TerrainPack2x2Spec[] = [
+  {
+    url: '/src/assets/images/terrain_pack_world_64_1797694099675.webp',
+    grid: 2,
+    entries: [
+      { key: 'terrain_water', col: 0, row: 0 },
+      { key: 'terrain_savanna', col: 1, row: 0 },
+      { key: 'terrain_road_cobble', col: 0, row: 1 },
+      { key: 'terrain_road_dirt', col: 1, row: 1 },
+      {
+        key: 'terrain_road_sand',
+        col: 1,
+        row: 1,
+        tint: { rMul: 1.24, gMul: 1.18, bMul: 0.94, rAdd: 18, gAdd: 14, bAdd: 4 },
+      },
+    ],
+  },
+  {
+    url: '/src/assets/images/terrain_pack_realm_64_1797694103345.webp',
+    grid: 2,
+    entries: [
+      { key: 'terrain_ruin_stone', col: 0, row: 0 },
+      {
+        key: 'terrain_road_weathered_stone',
+        col: 0,
+        row: 0,
+        tint: { rMul: 0.84, gMul: 0.9, bMul: 1.02, rAdd: 2, gAdd: 4, bAdd: 10 },
+      },
+      {
+        key: 'terrain_savathun_flagstone',
+        col: 0,
+        row: 0,
+        tint: { rMul: 1.38, gMul: 1.36, bMul: 1.06, rAdd: 36, gAdd: 34, bAdd: 18 },
+      },
+      { key: 'terrain_arcane_slate', col: 1, row: 0 },
+      { key: 'terrain_astral_void', col: 0, row: 1 },
+      {
+        key: 'terrain_bastion_storm_sky',
+        col: 0,
+        row: 1,
+        tint: { rMul: 0.42, gMul: 0.82, bMul: 0.92, rAdd: 2, gAdd: 10, bAdd: 16 },
+      },
+      { key: 'terrain_savathun_water', col: 1, row: 1 },
+      {
+        key: 'terrain_throne_mist',
+        col: 1,
+        row: 1,
+        tint: { rMul: 0.46, gMul: 0.56, bMul: 0.54, rAdd: 2, gAdd: 6, bAdd: 6 },
+      },
+    ],
+  },
+  {
+    url: '/src/assets/images/dungeon_floor_overlays_sheet_1797698869918.webp',
+    grid: 3,
+    entries: [
+      { key: 'terrain_dungeon_flagstone', col: 0, row: 0 },
+      { key: 'terrain_dungeon_moss_stone', col: 1, row: 0 },
+      { key: 'terrain_dungeon_crypt_slate', col: 2, row: 0 },
+      { key: 'terrain_dungeon_marble_court', col: 0, row: 1 },
+      { key: 'terrain_dungeon_sandstone_floor', col: 1, row: 1 },
+      { key: 'terrain_dungeon_frost_stone', col: 2, row: 1 },
+      { key: 'terrain_dungeon_astral_tile', col: 0, row: 2 },
+      { key: 'terrain_dungeon_crimson_brick', col: 1, row: 2 },
+      { key: 'terrain_dungeon_mire_earth', col: 2, row: 2 },
+    ],
+  },
+];
+
+const TERRAIN_PACK_BY_KEY = new Map<HdTerrainSwatchKey, TerrainPack2x2Spec>();
+for (const pack of TERRAIN_2X2_PACKS) {
+  for (const entry of pack.entries) {
+    TERRAIN_PACK_BY_KEY.set(entry.key, pack);
+  }
+}
+
+function makeSeamlessTileFromQuadrant(
+  img: HTMLImageElement,
+  col: 0 | 1 | 2,
+  row: 0 | 1 | 2,
+  size: number,
+  key: HdTerrainSwatchKey,
+  tint?: TerrainQuadrantTint,
+  grid: 2 | 3 = 2
+): HTMLCanvasElement {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const qw = Math.floor(w / grid);
+  const qh = Math.floor(h / grid);
+  // Inset slightly so cell border pixels never bleed across splits
+  const insetX = Math.max(4, Math.floor(qw * 0.03));
+  const insetY = Math.max(4, Math.floor(qh * 0.03));
+  const sx = col * qw + insetX;
+  const sy = row * qh + insetY;
+  const sw = Math.max(16, qw - insetX * 2);
+  const sh = Math.max(16, qh - insetY * 2);
+
+  const raw = document.createElement('canvas');
+  raw.width = size;
+  raw.height = size;
+  const rctx = raw.getContext('2d', { willReadFrequently: true });
+  if (!rctx) return raw;
+  rctx.imageSmoothingEnabled = false;
+  rctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
+
+  const srcData = rctx.getImageData(0, 0, size, size).data;
+  const out = document.createElement('canvas');
+  out.width = size;
+  out.height = size;
+  const octx = out.getContext('2d');
+  if (!octx) {
+    disposeCanvas(raw);
+    return raw;
+  }
+
+  const outImg = octx.createImageData(size, size);
+  const dst = outImg.data;
+  const half = size >> 1;
+  const band = Math.max(12, Math.floor(size * 0.14));
+
+  // Toroidal crossfade along the tile wrap seam so atlas cells repeat seamlessly across the overworld
+  for (let y = 0; y < size; y++) {
+    const dyEdge = Math.min(y, size - 1 - y);
+    const wy = dyEdge < band ? 0.5 * (1 - Math.cos((Math.PI * dyEdge) / band)) : 1;
+    const oy = (y + half) % size;
+    for (let x = 0; x < size; x++) {
+      const dxEdge = Math.min(x, size - 1 - x);
+      const wx = dxEdge < band ? 0.5 * (1 - Math.cos((Math.PI * dxEdge) / band)) : 1;
+      const wPrimary = wx * wy;
+      const ox = (x + half) % size;
+
+      const p1 = (y * size + x) * 4;
+      const p2 = (oy * size + ox) * 4;
+      let r = srcData[p1] * wPrimary + srcData[p2] * (1 - wPrimary);
+      let g = srcData[p1 + 1] * wPrimary + srcData[p2 + 1] * (1 - wPrimary);
+      let b = srcData[p1 + 2] * wPrimary + srcData[p2 + 2] * (1 - wPrimary);
+
+      if (tint) {
+        r = r * tint.rMul + (tint.rAdd ?? 0);
+        g = g * tint.gMul + (tint.gAdd ?? 0);
+        b = b * tint.bMul + (tint.bAdd ?? 0);
+      }
+
+      // Apply subtle 16-bit cel-stepped quantization on packed atlas tiles
+      const qStep = 10;
+      const qr = Math.round(r / qStep) * qStep;
+      const qg = Math.round(g / qStep) * qStep;
+      const qb = Math.round(b / qStep) * qStep;
+      const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(qr, qg, qb, key);
+      dst[p1] = gr;
+      dst[p1 + 1] = gg;
+      dst[p1 + 2] = gb;
+      dst[p1 + 3] = 255;
+    }
+  }
+
+  octx.putImageData(outImg, 0, 0);
+  disposeCanvas(raw);
+  return out;
+}
+
 const loadedStandaloneTerrain = new Set<HdTerrainSwatchKey>();
+
+function ensureTerrainPackLoaded(pack: TerrainPack2x2Spec): void {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  if (loadingUrls.has(pack.url)) return;
+  if (pack.entries.every((e) => loadedStandaloneTerrain.has(e.key))) return;
+
+  loadingUrls.add(pack.url);
+  enqueueImageLoad(
+    pack.url,
+    (img) => {
+      try {
+        for (const entry of pack.entries) {
+          const tileCanvas = makeSeamlessTileFromQuadrant(
+            img,
+            entry.col,
+            entry.row,
+            TERRAIN_TEX_SIZE,
+            entry.key,
+            entry.tint,
+            pack.grid ?? 2
+          );
+          slicedGroundTilesCache.set(entry.key, tileCanvas);
+          loadedStandaloneTerrain.add(entry.key);
+        }
+        terrainPatternVersion += 1;
+      } catch {
+        // keep 64-bit dithered fallback if decode fails
+      } finally {
+        loadingUrls.delete(pack.url);
+        notifyLoadListeners();
+      }
+    },
+    () => {
+      loadingUrls.delete(pack.url);
+    }
+  );
+}
 
 function ensureStandaloneTerrainLoaded(key: HdTerrainSwatchKey): void {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  const pack = TERRAIN_PACK_BY_KEY.get(key);
+  if (pack) {
+    ensureTerrainPackLoaded(pack);
+    return;
+  }
+
   const url = STANDALONE_TERRAIN_URLS[key];
   if (!url || loadedStandaloneTerrain.has(key) || loadingUrls.has(url)) return;
 
@@ -1166,25 +1639,43 @@ function ensureStandaloneTerrainLoaded(key: HdTerrainSwatchKey): void {
     (img) => {
       try {
         const size = TERRAIN_TEX_SIZE;
-        const c = document.createElement('canvas');
-        c.width = size;
-        c.height = size;
-        const cctx = c.getContext('2d');
-        if (cctx) {
-          cctx.imageSmoothingEnabled = true;
-          cctx.imageSmoothingQuality = 'high';
+        const baseCanvas = document.createElement('canvas');
+        baseCanvas.width = size;
+        baseCanvas.height = size;
+        const bctx = baseCanvas.getContext('2d', { willReadFrequently: true });
+        if (bctx) {
+          bctx.imageSmoothingEnabled = true;
+          bctx.imageSmoothingQuality = 'high';
           const w = img.naturalWidth || img.width;
           const h = img.naturalHeight || img.height;
-          cctx.drawImage(img, 0, 0, w, h, 0, 0, size, size);
-          // Override any procedural fallback cached for every swatch sharing this URL
+          bctx.drawImage(img, 0, 0, w, h, 0, 0, size, size);
+          const rawImg = bctx.getImageData(0, 0, size, size);
+
+          // Bake per-swatch dark-fantasy color grading once into shared tile cache
           (Object.entries(STANDALONE_TERRAIN_URLS) as Array<[HdTerrainSwatchKey, string]>).forEach(
             ([swatchKey, swatchUrl]) => {
-              if (swatchUrl === url) {
-                slicedGroundTilesCache.set(swatchKey, c);
-                loadedStandaloneTerrain.add(swatchKey);
+              if (swatchUrl !== url) return;
+              const gradedCanvas = document.createElement('canvas');
+              gradedCanvas.width = size;
+              gradedCanvas.height = size;
+              const gctx = gradedCanvas.getContext('2d');
+              if (!gctx) return;
+              const gradedData = gctx.createImageData(size, size);
+              const src = rawImg.data;
+              const dst = gradedData.data;
+              for (let i = 0; i < src.length; i += 4) {
+                const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(src[i], src[i + 1], src[i + 2], swatchKey);
+                dst[i] = gr;
+                dst[i + 1] = gg;
+                dst[i + 2] = gb;
+                dst[i + 3] = src[i + 3];
               }
+              gctx.putImageData(gradedData, 0, 0);
+              slicedGroundTilesCache.set(swatchKey, gradedCanvas);
+              loadedStandaloneTerrain.add(swatchKey);
             }
           );
+          disposeCanvas(baseCanvas);
           terrainPatternVersion += 1;
         }
       } catch {
@@ -1376,4 +1867,91 @@ export function getHdTerrainPattern(
   ctx: CanvasRenderingContext2D
 ): CanvasPattern | null {
   return getHdTerrainPatternByKey(mapTileTypeToTerrainSwatch(tile), ctx);
+}
+
+/**
+ * Resolves the tailored 64-bit ARPG dungeon floor swatch for PoE2-style themed zones & Gauntlet floors.
+ * Returns null when standard biome ground textures (water, meadow, forest floor, sand) should remain primary.
+ */
+export function getThemedZoneTerrainSwatch(
+  biome: BiomeId,
+  tile: TileType,
+  isGauntletFloor = false
+): HdTerrainSwatchKey | null {
+  if (isGauntletFloor) {
+    if (tile === 'water' || tile === 'port') return 'terrain_astral_void';
+    if (tile === 'road' || tile === 'forum' || tile === 'portal') return 'terrain_dungeon_astral_tile';
+    return 'terrain_astral_flagstone';
+  }
+  if (tile === 'water' || tile === 'port') return null;
+
+  const isStoneRoadOrPlaza =
+    tile === 'road' ||
+    tile === 'forum' ||
+    tile === 'town' ||
+    tile === 'shrine' ||
+    tile === 'obelisk' ||
+    tile === 'portal' ||
+    tile === 'stone_circle' ||
+    tile === 'clay_ruin' ||
+    tile === 'labyrinth' ||
+    tile === 'colosseum' ||
+    tile === 'sun_temple' ||
+    tile === 'ziggurat' ||
+    tile === 'stepwell' ||
+    tile === 'pagoda' ||
+    tile === 'spell_shop';
+
+  switch (biome) {
+    case 'eastern_europe':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_crypt_slate';
+      if (tile === 'reed' || tile === 'pine' || tile === 'dense_forest') return 'terrain_dungeon_mire_earth';
+      return 'terrain_dungeon_flagstone';
+    case 'scandinavia':
+    case 'greenland':
+    case 'iceland':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_frost_stone';
+      return null;
+    case 'ancient_greece':
+    case 'southern_europe':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_marble_court';
+      return null;
+    case 'mediterranean':
+    case 'africa':
+    case 'australia':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_sandstone_floor';
+      return null;
+    case 'uk':
+    case 'europe':
+    case 'north_america':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_moss_stone';
+      if (tile === 'reed') return 'terrain_dungeon_mire_earth';
+      return null;
+    case 'japan':
+    case 'asia':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_flagstone';
+      return null;
+    case 'south_america':
+      if (isStoneRoadOrPlaza) return 'terrain_dungeon_moss_stone';
+      if (tile === 'reed') return 'terrain_dungeon_mire_earth';
+      return null;
+    default:
+      return isStoneRoadOrPlaza ? 'terrain_dungeon_flagstone' : null;
+  }
+}
+
+/**
+ * Eagerly queues the new 64-bit 3D obstacle, landmark, and dungeon floor texture sheets
+ * so themed zones display upgraded artwork immediately with zero pop-in.
+ */
+export function preloadThemedDungeonArt(): void {
+  const keys: HdEnvPropKey[] = [
+    'obs_ruin_wall_stone',
+    'obs_tree_cluster_temperate',
+    'prop_zone_waypoint',
+  ];
+  for (const k of keys) {
+    getHdEnvCanvas(k);
+  }
+  ensureStandaloneTerrainLoaded('terrain_dungeon_flagstone');
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Crown, Flame, Shield, Sparkles, Trophy } from 'lucide-react';
+import { CheckCircle2, Crown, Flame, Shield, Sparkles, Trophy } from '@/src/components/LucideIcons';
 import type { ConsumableDrops, HeroBuildState, LootItemInstance } from '../types/game';
 import type { ImmortalEncounterDef } from '../data/realmImmortalData';
 import type { ThroneRealmId } from '../data/realmThemes';

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, Circle, Compass, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Circle, Compass, Shield, Sparkles, Swords, X } from '@/src/components/LucideIcons';
 import {
   ENCYCLOPEDIA_GLOSSARY_BY_ID,
   TAWERET_ALMANAC_REWARD,

@@ -80,26 +80,26 @@ export function PlayerDock({
       {/* HEALTH BAR TO THE LEFT OF THE PLAYER BUTTON */}
       <div
         aria-label={`Health ${hero.hp} of ${hero.maxHp}`}
-        className={`flex-1 min-w-0 rpg-frame-stone rounded-[6px] ${barWidthCls}`}
+        className={`flex-1 min-w-0 rpg-frame-stone rounded-[3px] ${barWidthCls}`}
       >
-        <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-[#F3F4F6] min-w-0">
+        <div className="flex items-center justify-between gap-1 text-[8.5px] sm:text-[10px] font-mono text-[#F3F4F6] min-w-0">
           <PixelHeartVitalIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="tabular-nums font-bold text-rose-200 leading-tight text-right break-all sm:break-normal drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
+          <span className="tabular-nums font-bold text-[#FEE2E2] leading-tight text-right whitespace-nowrap truncate drop-shadow-[0_1px_0_#090B10]">
             {hero.hp}/{hero.maxHp}
           </span>
         </div>
         <div
-          className={`h-2.5 sm:h-3 rpg-gauge-track rounded-[3px] overflow-hidden ${
+          className={`h-2.5 sm:h-3 rpg-gauge-track rounded-[2px] overflow-hidden ${
             isLowHp ? 'hud-low-hp-track' : ''
           }`}
         >
           <div
-            className={`relative h-full bg-gradient-to-b from-rose-400 via-red-600 to-red-900 transition-all duration-200 ${
+            className={`relative h-full bg-gradient-to-b from-[#FB7185] via-[#DC2626] to-[#7F1D1D] transition-all duration-200 ${
               isLowHp ? 'hud-low-vital-fill' : ''
             }`}
             style={{ width: `${hpPct}%` }}
           >
-            <div className="absolute inset-x-0 top-0 h-[2px] bg-white/35" />
+            <div className="absolute inset-x-0 top-0 h-[2px] bg-white/40" />
           </div>
         </div>
       </div>
@@ -116,7 +116,7 @@ export function PlayerDock({
           onTouchEnd={handleMouseUp}
           title="Item Bag (Consumables) — Hold down to refill using potions!"
           aria-label="Open Item Bag or Hold to Refill"
-          className="px-2 sm:px-2.5 py-0.5 rounded-[4px] rpg-btn-stone text-[9.5px] sm:text-[10px] font-mono font-bold text-[#F6E2B3] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer select-none tabular-nums"
+          className="px-2 sm:px-2.5 py-0.5 rounded-[3px] rpg-btn-stone text-[9.5px] sm:text-[10px] font-mono font-bold text-[#F6E2B3] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer select-none tabular-nums"
         >
           <PixelBackpackIcon className="w-3.5 h-3.5 shrink-0" />
           <span>Items ({hero.potions})</span>
@@ -128,7 +128,7 @@ export function PlayerDock({
             onClick={() => onOpenPlayerTab('menu')}
             aria-label="Open Navigation Hub"
             title="Open Character & Arsenal Menu"
-            className={`group relative rounded-[8px] rpg-frame-bronze hover:outline-[#FEF08A] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0 overflow-hidden ${
+            className={`group relative rounded-[4px] rpg-frame-bronze hover:outline-[#FEF08A] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0 overflow-hidden ${
               compact
                 ? 'w-[52px] h-[52px]'
                 : uiLayout.isTablet
@@ -136,7 +136,7 @@ export function PlayerDock({
                   : 'w-[58px] h-[58px] sm:w-[70px] sm:h-[70px]'
             }`}
           >
-            <div className="absolute inset-[3px] rounded-[4px] bg-[radial-gradient(circle_at_50%_38%,#342B2D_0%,#191416_70%,#0D0A0B_100%)] border border-[#090708] pointer-events-none" />
+            <div className="absolute inset-[3px] rounded-[2px] bg-[#161922] border border-[#090B10] pointer-events-none" />
             <PixelSprite
               sprite={heroVisual}
               size={compact ? 42 : uiLayout.isTablet ? 52 : 58}
@@ -144,7 +144,7 @@ export function PlayerDock({
               className="z-10"
             />
             {/* Crisp bottom pixel XP progress strip inside the portrait bevel */}
-            <div className="absolute inset-x-[4px] bottom-[4px] h-[4px] bg-[#090708] border border-[#3B3235] z-20 overflow-hidden">
+            <div className="absolute inset-x-[4px] bottom-[4px] h-[4px] bg-[#090B10] border border-[#475569] z-20 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-[#D4A24C] via-[#FDE047] to-[#FEF9C3] transition-all duration-300"
                 style={{ width: `${xpPct}%` }}
@@ -158,14 +158,14 @@ export function PlayerDock({
               onClick={() => onOpenPlayerTab('loadout')}
               aria-label={`Tier ${availableTierAdvancement.tier} Advancement Available`}
               title={`Tier ${availableTierAdvancement.tier} Advancement Available (${availableTierAdvancement.name} · Lv.${availableTierAdvancement.levelReq}+ reached) — Click to open Classes`}
-              className="absolute -top-1.5 -right-1.5 z-20 w-5 h-5 sm:w-6 sm:h-6 rounded-[4px] rpg-chip-bronze border-[#FDE047] shadow-[0_0_10px_rgba(253,224,71,0.65)] flex items-center justify-center text-[#FDE047] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+              className="absolute -top-1.5 -right-1.5 z-20 w-5 h-5 sm:w-6 sm:h-6 rounded-[3px] rpg-chip-bronze border-[#FDE047] flex items-center justify-center text-[#FDE047] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
             >
               <PixelTierUpArrowIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             </button>
           )}
         </div>
 
-        <span className="rpg-chip-bronze px-2 py-[1px] text-[10px] font-mono font-bold text-[#F6E2B3] tabular-nums leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+        <span className="rpg-chip-bronze px-2 py-[1px] text-[10px] font-mono font-bold text-[#F6E2B3] tabular-nums leading-tight drop-shadow-[0_1px_0_#090B10]">
           Lv.{hero.level}
         </span>
       </div>
@@ -177,22 +177,22 @@ export function PlayerDock({
             ? `${tree.resourceName} ${hero.hp} of ${hero.maxHp}`
             : `${tree.resourceName} ${currentResource} of ${maxResource}`
         }
-        className={`flex-1 min-w-0 rpg-frame-stone rounded-[6px] ${barWidthCls}`}
+        className={`flex-1 min-w-0 rpg-frame-stone rounded-[3px] ${barWidthCls}`}
       >
-        <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-[#F3F4F6] min-w-0">
+        <div className="flex items-center justify-between gap-1 text-[8.5px] sm:text-[10px] font-mono text-[#F3F4F6] min-w-0">
           <PixelResourceOrbIcon
             className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
             colorHex={tree.accentHex}
           />
           <span
-            className="tabular-nums font-bold leading-tight text-right break-all sm:break-normal drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+            className="tabular-nums font-bold leading-tight text-right whitespace-nowrap truncate drop-shadow-[0_1px_0_#090B10]"
             style={{ color: tree.accentHex }}
           >
             {hero.archetype === 'blood_mage' ? `HP-CAST` : `${currentResource}/${maxResource}`}
           </span>
         </div>
         <div
-          className={`h-2.5 sm:h-3 rpg-gauge-track rounded-[3px] overflow-hidden ${
+          className={`h-2.5 sm:h-3 rpg-gauge-track rounded-[2px] overflow-hidden ${
             isLowResource ? 'hud-low-resource-track' : ''
           }`}
         >
@@ -202,7 +202,7 @@ export function PlayerDock({
             }`}
             style={{ width: `${resourcePct}%`, backgroundColor: tree.accentHex }}
           >
-            <div className="absolute inset-x-0 top-0 h-[2px] bg-white/35" />
+            <div className="absolute inset-x-0 top-0 h-[2px] bg-white/40" />
           </div>
         </div>
       </div>

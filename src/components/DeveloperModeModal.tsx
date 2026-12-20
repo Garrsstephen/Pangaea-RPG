@@ -13,7 +13,7 @@ import {
   Unlock,
   Wrench,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { CLASS_ASCENSIONS, getAscensionDef, getEffectiveAscensionId } from '../data/ascensionData';
 import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
 import { SAFE_TOWNS } from '../data/explorationGauntletData';

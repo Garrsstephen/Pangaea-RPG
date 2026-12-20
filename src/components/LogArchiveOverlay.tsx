@@ -3,7 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { ElementType } from '../data/classData';
 import { RARITY_CONFIG } from '../data/lootData';
 import { PET_TYPE_META } from '../data/petData';

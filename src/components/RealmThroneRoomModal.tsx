@@ -10,7 +10,7 @@ import {
   Swords,
   Trophy,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   IMMORTAL_ENCOUNTERS,
   OUTER_REALM_MAP,

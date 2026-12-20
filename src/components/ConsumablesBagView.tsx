@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { BookOpen, Check } from '@/src/components/LucideIcons';
 import {
   ARCHETYPE_TREES,
   CLASS_RESOURCE_BAR_THEMES,
@@ -64,6 +64,8 @@ export type BagConsumableType =
 
 type InventorySubTab = 'draughts' | 'materials' | 'runes';
 
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+
 interface ConsumablesBagViewProps {
   hero: HeroBuildState;
   forgeEndgame?: LocalForgeEndgameSave | null;
@@ -74,6 +76,7 @@ interface ConsumablesBagViewProps {
   onSetRaidIntensity?: (intensity: RaidIntensity) => void;
   onSaveActivityLoadout?: (presetId: ActivityLoadoutId) => void;
   onApplyActivityLoadout?: (presetId: ActivityLoadoutId) => ApplyActivityLoadoutResult | void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 function formatTimer(sec: number): string {
@@ -93,6 +96,7 @@ export function ConsumablesBagView({
   onSetRaidIntensity,
   onSaveActivityLoadout,
   onApplyActivityLoadout,
+  onOpenEncyclopaedia,
 }: ConsumablesBagViewProps) {
   const [subTab, setSubTab] = useState<InventorySubTab>('draughts');
   const [materialGroupFilter, setMaterialGroupFilter] = useState<string>('all');
@@ -214,11 +218,30 @@ export function ConsumablesBagView({
           </button>
         </div>
 
-        <span className="text-[11px] font-mono text-[#9AA4B2]">
-          {viewInfo.totalPct > 0
-            ? `Sight +${viewInfo.totalPct}% · Tap any item for full details`
-            : 'Tap any item card to inspect full details'}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[11px] font-mono text-[#9AA4B2]">
+            {viewInfo.totalPct > 0
+              ? `Sight +${viewInfo.totalPct}% · Tap card for details`
+              : 'Tap any card to inspect'}
+          </span>
+          {onOpenEncyclopaedia && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenEncyclopaedia({
+                  tab: 'guide',
+                  chapterId: 'hud_controls',
+                  articleId: 'radial_hub_status',
+                })
+              }
+              title="Open Draughts, Sight & Radial Hub Guide in Encyclopaedia"
+              aria-label="Open Draughts, Sight & Radial Hub Guide in Encyclopaedia"
+              className="w-7 h-7 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* SUB-MENU 1: DRAUGHTS & FIELD GEAR */}
@@ -541,6 +564,23 @@ export function ConsumablesBagView({
                 {grp.title}
               </button>
             ))}
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenEncyclopaedia({
+                    tab: 'guide',
+                    chapterId: 'gear_crafting',
+                    articleId: 'runic_affix_forge',
+                  })
+                }
+                title="Open Runic Socket & Affix Forging Guide in Encyclopaedia"
+                aria-label="Open Runic Socket & Affix Forging Guide in Encyclopaedia"
+                className="ml-auto w-8 h-8 rounded-lg bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -604,10 +644,29 @@ export function ConsumablesBagView({
           {/* Compact Raid Intensity Bar */}
           <div className="rpg-panel-recessed rounded-xl border border-[#D4A24C]/35 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#F6E2B3] flex items-center gap-1.5 uppercase tracking-wider font-mono">
-                <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
-                Raid Intensity
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-[#F6E2B3] flex items-center gap-1.5 uppercase tracking-wider font-mono">
+                  <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
+                  Raid Intensity
+                </span>
+                {onOpenEncyclopaedia && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenEncyclopaedia({
+                        tab: 'guide',
+                        chapterId: 'stronghold_realms',
+                        articleId: 'boss_raid_cooldowns',
+                      })
+                    }
+                    title="Open Raid Intensity & Boss Respawn Rules in Encyclopaedia"
+                    aria-label="Open Raid Intensity & Boss Respawn Rules in Encyclopaedia"
+                    className="w-6 h-6 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               <span
                 style={{ color: selectedIntensityCfg.accentHex }}
                 className="text-[11px] font-mono font-bold tabular-nums"

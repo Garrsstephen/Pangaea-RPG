@@ -21,6 +21,9 @@
     padding: 0;
     overflow: hidden;
     overscroll-behavior: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   body {
@@ -28,6 +31,19 @@
     background-color: #110E0F;
     color: #F2EDE8;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  canvas {
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    image-rendering: auto;
+  }
+
+  [class*="overflow-y-auto"],
+  [class*="overflow-auto"] {
+    touch-action: pan-y;
   }
 
   h1, h2, .font-display {
@@ -91,7 +107,7 @@
   .combat-stage-fighters {
     transform: scale(0.88);
     transform-origin: center bottom;
-    margin-bottom: 42px !important;
+    margin-bottom: 48px !important;
   }
 }
 
@@ -99,7 +115,7 @@
   .combat-stage-fighters {
     transform: scale(0.76);
     transform-origin: center bottom;
-    margin-bottom: 30px !important;
+    margin-bottom: 38px !important;
   }
 }
 
@@ -107,27 +123,23 @@
   .combat-stage-fighters {
     transform: scale(0.64);
     transform-origin: center bottom;
-    margin-bottom: 20px !important;
+    margin-bottom: 30px !important;
   }
-}
-
-.pixelated,
-canvas.pixelated,
-img.pixelated {
-  image-rendering: -moz-crisp-edges;
-  image-rendering: crisp-edges;
-  image-rendering: pixelated;
 }
 
 svg.pixelated,
 .pixelated svg {
   shape-rendering: crispEdges;
-  image-rendering: pixelated;
 }
 
 @keyframes floatSlow {
-  0%, 100% { transform: translate3d(0, 0px, 0) scale(1, 1); }
-  50% { transform: translate3d(0, -3px, 0) scale(1.012, 0.992); }
+  0%, 100% { transform: translate3d(0, 0px, 0) scale(1.012, 0.988); }
+  50% { transform: translate3d(0, -3.5px, 0) scale(0.988, 1.018); }
+}
+
+@keyframes floatSubtle {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale(1.006, 0.994); }
+  50% { transform: translate3d(0, -1.8px, 0) scale(0.994, 1.01); }
 }
 
 @keyframes hitShake {
@@ -146,6 +158,10 @@ svg.pixelated,
 
 .animate-float-slow {
   animation: floatSlow 2.8s ease-in-out infinite;
+}
+
+.animate-float-subtle {
+  animation: floatSubtle 3.1s ease-in-out infinite;
 }
 
 .animate-hit-shake {
@@ -276,37 +292,50 @@ svg.pixelated,
 }
 
 @keyframes spriteLungeRight {
-  0% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
-  36% { transform: translate3d(30px, -4px, 0) scale(1.05); filter: brightness(1.22); }
-  100% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+  0% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
+  18% { transform: translate3d(-9px, 1.5px, 0) scale(1.07, 0.91) rotate(-2deg); filter: brightness(0.96); }
+  44% { transform: translate3d(34px, -6px, 0) scale(1.09, 0.95) rotate(2.5deg); filter: brightness(1.26); }
+  72% { transform: translate3d(9px, 0, 0) scale(0.98, 1.02); filter: brightness(1.08); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
 }
 
 @keyframes spriteLungeLeft {
-  0% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
-  36% { transform: translate3d(-30px, -4px, 0) scale(1.05); filter: brightness(1.22); }
-  100% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+  0% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
+  18% { transform: translate3d(9px, 1.5px, 0) scale(1.07, 0.91) rotate(2deg); filter: brightness(0.96); }
+  44% { transform: translate3d(-34px, -6px, 0) scale(1.09, 0.95) rotate(-2.5deg); filter: brightness(1.26); }
+  72% { transform: translate3d(-9px, 0, 0) scale(0.98, 1.02); filter: brightness(1.08); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
 }
 
 @keyframes spriteCastLift {
-  0% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
-  40% { transform: translate3d(0, -8px, 0) scale(1.05); filter: brightness(1.28); }
-  100% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+  0% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
+  18% { transform: translate3d(0, 2px, 0) scale(1.06, 0.92); filter: brightness(0.95); }
+  46% { transform: translate3d(0, -10px, 0) scale(0.96, 1.08); filter: brightness(1.32); }
+  76% { transform: translate3d(0, -3px, 0) scale(1.02, 0.99); filter: brightness(1.1); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
 }
 
 @keyframes spriteHitHero {
-  0% { transform: translate3d(0, 0, 0); filter: brightness(1); }
-  20% { transform: translate3d(-10px, 0, 0); filter: brightness(1.65); }
-  45% { transform: translate3d(6px, 0, 0); filter: brightness(1.28); }
-  72% { transform: translate3d(-3px, 0, 0); filter: brightness(1.08); }
-  100% { transform: translate3d(0, 0, 0); filter: brightness(1); }
+  0% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
+  20% { transform: translate3d(-12px, -1px, 0) scale(0.94, 1.05) rotate(-4deg); filter: brightness(1.75); }
+  46% { transform: translate3d(6px, 1px, 0) scale(1.04, 0.96) rotate(1.5deg); filter: brightness(1.32); }
+  74% { transform: translate3d(-3px, 0, 0) scale(0.99, 1.01); filter: brightness(1.1); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
 }
 
 @keyframes spriteHitEnemy {
-  0% { transform: translate3d(0, 0, 0); filter: brightness(1); }
-  20% { transform: translate3d(10px, 0, 0); filter: brightness(1.65); }
-  45% { transform: translate3d(-6px, 0, 0); filter: brightness(1.28); }
-  72% { transform: translate3d(3px, 0, 0); filter: brightness(1.08); }
-  100% { transform: translate3d(0, 0, 0); filter: brightness(1); }
+  0% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
+  20% { transform: translate3d(12px, -1px, 0) scale(0.94, 1.05) rotate(4deg); filter: brightness(1.75); }
+  46% { transform: translate3d(-6px, 1px, 0) scale(1.04, 0.96) rotate(-1.5deg); filter: brightness(1.32); }
+  74% { transform: translate3d(3px, 0, 0) scale(0.99, 1.01); filter: brightness(1.1); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); filter: brightness(1); }
+}
+
+@keyframes spriteDefeatCollapse {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); filter: brightness(1.25); }
+  26% { opacity: 0.95; transform: translate3d(9px, -4px, 0) rotate(7deg) scale(0.97); filter: brightness(1.6) saturate(0.5); }
+  62% { opacity: 0.58; transform: translate3d(13px, 7px, 0) rotate(13deg) scale(0.9); filter: grayscale(0.75) brightness(0.85); }
+  100% { opacity: 0.25; transform: translate3d(14px, 12px, 0) rotate(14deg) scale(0.86); filter: grayscale(1) brightness(0.72); }
 }
 
 @keyframes spriteDodgeLeft {
@@ -393,23 +422,27 @@ svg.pixelated,
 }
 
 .animate-sprite-lunge-right {
-  animation: spriteLungeRight 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: spriteLungeRight 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-sprite-lunge-left {
-  animation: spriteLungeLeft 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: spriteLungeLeft 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-sprite-cast-lift {
-  animation: spriteCastLift 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: spriteCastLift 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-sprite-hit-hero {
-  animation: spriteHitHero 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: spriteHitHero 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-sprite-hit-enemy {
-  animation: spriteHitEnemy 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: spriteHitEnemy 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-sprite-defeat {
+  animation: spriteDefeatCollapse 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-sprite-dodge-left {
@@ -1428,17 +1461,36 @@ svg.pixelated,
    ========================================================================== */
 @keyframes critShakeHeavy {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  22% { transform: translate3d(-3px, 1.5px, 0); }
-  50% { transform: translate3d(2.5px, -1px, 0); }
-  78% { transform: translate3d(-1px, 0.5px, 0); }
+  18% { transform: translate3d(-4.5px, 2px, 0); }
+  46% { transform: translate3d(3.5px, -1.5px, 0); }
+  74% { transform: translate3d(-1.5px, 0.8px, 0); }
 }
 
 @keyframes critShakeMassive {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  18% { transform: translate3d(-4.5px, 2px, 0); }
-  44% { transform: translate3d(4px, -1.5px, 0); }
-  70% { transform: translate3d(-2px, 1px, 0); }
-  88% { transform: translate3d(1px, 0, 0); }
+  15% { transform: translate3d(-6.5px, 2.8px, 0); }
+  40% { transform: translate3d(5.5px, -2px, 0); }
+  66% { transform: translate3d(-3px, 1.4px, 0); }
+  86% { transform: translate3d(1.5px, -0.5px, 0); }
+}
+
+@keyframes combatHitStopSnap {
+  0% { transform: scale3d(1.018, 0.986, 1); filter: contrast(1.12); }
+  45% { transform: scale3d(0.992, 1.006, 1); filter: contrast(1.04); }
+  100% { transform: scale3d(1, 1, 1); filter: none; }
+}
+
+@keyframes focusTransitionVeil {
+  0% { opacity: 0.92; transform: scale3d(1.08, 1.08, 1); }
+  38% { opacity: 0.78; transform: scale3d(1.01, 1.01, 1); }
+  100% { opacity: 0; transform: scale3d(1, 1, 1); }
+}
+
+@keyframes focusTransitionPlate {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale3d(0.96, 0.96, 1); }
+  22% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  76% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  100% { opacity: 0; transform: translate3d(0, -4px, 0) scale3d(0.99, 0.99, 1); }
 }
 
 @keyframes critImpactFlash {
@@ -1450,12 +1502,27 @@ svg.pixelated,
 
 .animate-crit-shake-heavy {
   will-change: transform;
-  animation: critShakeHeavy 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: critShakeHeavy 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-crit-shake-massive {
   will-change: transform;
-  animation: critShakeMassive 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: critShakeMassive 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-combat-hitstop {
+  will-change: transform;
+  animation: combatHitStopSnap 0.085s cubic-bezier(0.18, 0.89, 0.32, 1);
+}
+
+.animate-focus-transition-veil {
+  will-change: transform, opacity;
+  animation: focusTransitionVeil 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-focus-transition-plate {
+  will-change: transform, opacity;
+  animation: focusTransitionPlate 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-crit-impact-flash {
@@ -2032,6 +2099,7 @@ svg.pixelated,
   .animate-overlay-pop,
   .animate-synergy-glow,
   .animate-float-slow,
+  .animate-float-subtle,
   .animate-hit-shake,
   .animate-float-damage,
   .animate-pet-tame-float,
@@ -2041,6 +2109,7 @@ svg.pixelated,
   .animate-sprite-cast-lift,
   .animate-sprite-hit-hero,
   .animate-sprite-hit-enemy,
+  .animate-sprite-defeat,
   .animate-sprite-dodge-left,
   .animate-sprite-dodge-right,
   .animate-sprite-status,
@@ -2125,6 +2194,9 @@ svg.pixelated,
   .vfx-wind-veil-mote,
   .animate-crit-shake-heavy,
   .animate-crit-shake-massive,
+  .animate-combat-hitstop,
+  .animate-focus-transition-veil,
+  .animate-focus-transition-plate,
   .animate-crit-impact-flash,
   .vfx-slash-a,
   .vfx-slash-b,
@@ -2244,6 +2316,7 @@ svg.pixelated,
 /* In-game Settings Optimization & Comfort Class Overrides */
 html.perf-reduce-shake .animate-crit-shake-heavy,
 html.perf-reduce-shake .animate-crit-shake-massive,
+html.perf-reduce-shake .animate-combat-hitstop,
 html.perf-reduce-shake .animate-arena-synergy-recoil,
 html.perf-reduce-shake .animate-bloodlust-quake,
 html.perf-reduce-shake .animate-hit-shake,
@@ -2262,6 +2335,8 @@ html.perf-reduce-shake .animate-bloodlust-surge-flash {
 }
 
 html.perf-reduce-motion .animate-float-slow,
+html.perf-reduce-motion .animate-float-subtle,
+html.perf-reduce-motion .animate-sprite-defeat,
 html.perf-reduce-motion .animate-synergy-glow,
 html.perf-reduce-motion .animate-arena-turn-ring,
 html.perf-reduce-motion .animate-arena-light-beam,
@@ -2436,98 +2511,109 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
    STYLIZED DARK HIGH-FANTASY SLATE, WEATHERED SILVER & ANTIQUE BRONZE UI
    ========================================================================== */
 .stone-masonry-bg {
-  background-color: #080A10;
+  background-color: #090C12;
   background-image:
-    radial-gradient(circle at 50% 26%, rgba(36, 48, 70, 0.42) 0%, rgba(14, 18, 28, 0.94) 55%, #07090E 100%),
-    radial-gradient(circle at 18% 82%, rgba(212, 162, 76, 0.08) 0%, transparent 45%),
-    radial-gradient(circle at 82% 82%, rgba(56, 189, 248, 0.06) 0%, transparent 45%),
-    linear-gradient(180deg, rgba(203, 213, 225, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(203, 213, 225, 0.022) 1px, transparent 1px),
+    radial-gradient(circle at 50% 26%, rgba(34, 44, 62, 0.36) 0%, rgba(14, 18, 26, 0.94) 55%, #07090E 100%),
+    linear-gradient(180deg, rgba(203, 213, 225, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(203, 213, 225, 0.025) 1px, transparent 1px),
     linear-gradient(90deg, rgba(0, 0, 0, 0.34) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 56px 28px, 56px 28px, 28px 28px;
+  background-size: 100% 100%, 48px 24px, 48px 24px, 24px 24px;
 }
 
 .rpg-frame-stone {
-  background: linear-gradient(180deg, #1E2533 0%, #141924 52%, #0C1018 100%);
-  border: 2px solid #06080D;
-  outline: 1px solid rgba(148, 163, 184, 0.48);
+  background: linear-gradient(180deg, #343C4A 0%, #232934 52%, #171B24 100%);
+  border: 2px solid #090B10;
+  outline: 1px solid rgba(148, 163, 184, 0.62);
   outline-offset: -3px;
   box-shadow:
-    inset 0 2px 0 rgba(226, 232, 240, 0.16),
-    inset 0 -3px 0 rgba(5, 7, 12, 0.92),
-    0 0 0 1px rgba(100, 116, 139, 0.42),
-    0 14px 34px rgba(0, 0, 0, 0.88);
+    inset 1px 1px 0 rgba(226, 232, 240, 0.28),
+    inset -1px -2px 0 rgba(7, 9, 14, 0.92),
+    0 2px 0 rgba(6, 8, 13, 0.95),
+    0 6px 14px rgba(0, 0, 0, 0.65);
+}
+
+.rpg-iron-plaque {
+  background: linear-gradient(180deg, #CBD5E1 0%, #94A3B8 14%, #3B4352 16%, #262C38 84%, #161A22 100%);
+  border: 2px solid #090B10;
+  outline: 1px solid #64748B;
+  outline-offset: -3px;
+  box-shadow:
+    inset 1px 1px 0 rgba(248, 250, 252, 0.42),
+    inset -1px -2px 0 rgba(8, 10, 16, 0.9),
+    0 2px 0 #090B10,
+    0 6px 12px rgba(0, 0, 0, 0.58);
 }
 
 .rpg-frame-bronze {
-  background: linear-gradient(180deg, #212633 0%, #151A24 50%, #0D1018 100%);
-  border: 2px solid #06080D;
-  outline: 1.5px solid rgba(212, 162, 76, 0.78);
+  background: linear-gradient(180deg, #2B313F 0%, #1D222D 52%, #12161E 100%);
+  border: 2px solid #090B10;
+  outline: 1.5px solid rgba(212, 162, 76, 0.85);
   outline-offset: -3px;
   box-shadow:
-    inset 0 2px 0 rgba(254, 240, 205, 0.24),
-    inset 0 0 24px rgba(212, 162, 76, 0.06),
-    inset 0 -3px 0 rgba(6, 7, 12, 0.94),
-    0 0 0 1px rgba(169, 132, 72, 0.52),
-    0 20px 44px rgba(0, 0, 0, 0.9);
+    inset 1px 1px 0 rgba(254, 240, 205, 0.28),
+    inset -1px -2px 0 rgba(6, 7, 12, 0.95),
+    0 2px 0 #090B10,
+    0 8px 18px rgba(0, 0, 0, 0.72);
 }
 
 .rpg-panel-recessed {
-  background: linear-gradient(180deg, #0B0E16 0%, #121722 100%);
-  border: 1.5px solid #06080D;
-  outline: 1px solid rgba(148, 163, 184, 0.26);
+  background: linear-gradient(180deg, #0D1119 0%, #151B26 100%);
+  border: 2px solid #090B10;
+  outline: 1px solid rgba(100, 116, 139, 0.4);
   outline-offset: -2px;
   box-shadow:
-    inset 0 3px 8px rgba(0, 0, 0, 0.86),
-    inset 0 -1px 0 rgba(226, 232, 240, 0.08);
+    inset 0 2px 4px rgba(0, 0, 0, 0.88),
+    inset 0 -1px 0 rgba(226, 232, 240, 0.12);
 }
 
 .rpg-chip-stone {
-  background: linear-gradient(180deg, #1E2533 0%, #121722 100%);
-  border: 1.5px solid #06080D;
+  background: linear-gradient(180deg, #2D3544 0%, #1B202B 100%);
+  border: 2px solid #090B10;
   box-shadow:
-    inset 0 1px 0 rgba(226, 232, 240, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.75),
-    0 0 0 1px rgba(148, 163, 184, 0.42);
-  border-radius: 5px;
+    inset 1px 1px 0 rgba(226, 232, 240, 0.22),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.8),
+    0 1px 0 #090B10;
+  border-radius: 3px;
 }
 
 .rpg-chip-bronze {
-  background: linear-gradient(180deg, #322618 0%, #1C150F 100%);
-  border: 1.5px solid #06080D;
+  background: linear-gradient(180deg, #3A2C1B 0%, #20180F 100%);
+  border: 2px solid #090B10;
+  outline: 1px solid rgba(212, 162, 76, 0.75);
+  outline-offset: -2px;
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 205, 0.28),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
-    0 0 0 1px rgba(212, 162, 76, 0.78);
-  border-radius: 5px;
+    inset 1px 1px 0 rgba(254, 240, 205, 0.3),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.85),
+    0 2px 0 #090B10;
+  border-radius: 3px;
 }
 
 .rpg-btn-stone {
-  background: linear-gradient(180deg, #2A3344 0%, #1B2230 54%, #121722 100%);
-  border: 2px solid #06080D;
-  outline: 1px solid rgba(148, 163, 184, 0.52);
+  background: linear-gradient(180deg, #394354 0%, #252C38 54%, #181D26 100%);
+  border: 2px solid #090B10;
+  outline: 1px solid rgba(148, 163, 184, 0.58);
   outline-offset: -3px;
   box-shadow:
-    inset 0 2px 0 rgba(241, 245, 249, 0.2),
-    inset 0 -2px 0 rgba(5, 7, 12, 0.88),
-    0 2px 0 #06080D;
+    inset 1px 1px 0 rgba(241, 245, 249, 0.24),
+    inset -1px -2px 0 rgba(5, 7, 12, 0.9),
+    0 2px 0 #090B10;
 }
 
 .rpg-btn-stone:hover {
-  background: linear-gradient(180deg, #354156 0%, #232C3D 54%, #171E2B 100%);
-  outline-color: rgba(212, 162, 76, 0.82);
+  background: linear-gradient(180deg, #475368 0%, #2E3645 54%, #1F2632 100%);
+  outline-color: rgba(212, 162, 76, 0.88);
 }
 
 .rpg-btn-bronze {
   background: linear-gradient(180deg, #E8BD67 0%, #C48F3E 54%, #8F6120 100%);
-  border: 2px solid #06080D;
-  outline: 1px solid rgba(254, 243, 199, 0.82);
+  border: 2px solid #090B10;
+  outline: 1px solid rgba(254, 243, 199, 0.84);
   outline-offset: -3px;
   color: #120C04;
   box-shadow:
-    inset 0 2px 0 rgba(255, 250, 232, 0.55),
-    inset 0 -2px 0 rgba(78, 48, 14, 0.88),
-    0 2px 0 #06080D;
+    inset 1px 1px 0 rgba(255, 250, 232, 0.58),
+    inset -1px -2px 0 rgba(78, 48, 14, 0.9),
+    0 2px 0 #090B10;
 }
 
 .rpg-btn-bronze:hover {
@@ -2536,14 +2622,14 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 
 .rpg-btn-sage {
   background: linear-gradient(180deg, #4E7A58 0%, #3A6043 56%, #284630 100%);
-  border: 2px solid #06080D;
-  outline: 1px solid rgba(134, 239, 172, 0.56);
+  border: 2px solid #090B10;
+  outline: 1px solid rgba(134, 239, 172, 0.58);
   outline-offset: -3px;
   color: #F2FBF4;
   box-shadow:
-    inset 0 1px 0 rgba(220, 252, 231, 0.28),
-    inset 0 -2px 0 rgba(12, 24, 16, 0.86),
-    0 2px 0 #06080D;
+    inset 1px 1px 0 rgba(220, 252, 231, 0.3),
+    inset -1px -2px 0 rgba(12, 24, 16, 0.88),
+    0 2px 0 #090B10;
 }
 
 .rpg-btn-sage:hover {
@@ -2551,28 +2637,28 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 }
 
 .rpg-close-circle {
-  background: linear-gradient(180deg, #212838 0%, #121722 100%);
-  border: 2px solid #06080D;
-  outline: 1.5px solid rgba(212, 162, 76, 0.78);
+  background: linear-gradient(180deg, #2D3546 0%, #171C27 100%);
+  border: 2px solid #090B10;
+  outline: 1.5px solid rgba(212, 162, 76, 0.82);
   outline-offset: -3px;
   color: #F6E2B3;
   box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.88),
-    inset 0 1px 0 rgba(226, 232, 240, 0.2);
+    0 2px 0 #090B10,
+    inset 1px 1px 0 rgba(226, 232, 240, 0.24);
 }
 
 .rpg-close-circle:hover {
-  background: linear-gradient(180deg, #2D364B 0%, #19202F 100%);
+  background: linear-gradient(180deg, #3B465C 0%, #202736 100%);
   outline-color: #FEF08A;
   color: #FFFFFF;
 }
 
 .rpg-gauge-track {
-  background: #080A10;
-  border: 1.5px solid #06080D;
+  background: #0A0D13;
+  border: 1.5px solid #090B10;
   box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.96),
-    0 0 0 1px rgba(148, 163, 184, 0.34);
+    inset 0 2px 2px rgba(0, 0, 0, 0.94),
+    0 0 0 1px rgba(100, 116, 139, 0.45);
 }
 
 @keyframes hudLowVitalFillPulse {
@@ -3979,13 +4065,10 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 }
 
 /* ==========================================================================
-   CRISP PIXEL-ART ENFORCEMENT & REALM THRONE ROOM ANIMATIONS
+   HD-2D SMOOTH RENDERING & REALM THRONE ROOM ANIMATIONS
    ========================================================================== */
-canvas.pixelated,
-img.pixelated,
-.pixelated {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+canvas {
+  image-rendering: auto;
 }
 
 @keyframes throneGodIdle {

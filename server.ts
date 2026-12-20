@@ -651,10 +651,29 @@ async function startServer() {
         middlewareMode: true,
         ...(disableHmr
           ? { hmr: false, ws: false }
-          : { ws: { server: httpServer } }),
+          : { hmr: { server: httpServer } }),
       },
       appType: 'spa',
     });
+    if (disableHmr) {
+      app.get('/@vite/client', async (_req: Request, res: Response, next) => {
+        try {
+          const transformed = await viteServer?.transformRequest('/@vite/client');
+          if (!transformed?.code) {
+            return next();
+          }
+          const patchedCode = transformed.code.replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR disabled: skip transport.connect */'
+          );
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.send(patchedCode);
+        } catch (err) {
+          next(err);
+        }
+      });
+    }
     app.use(viteServer.middlewares);
   } else {
     app.use(express.static(DIST_DIR));

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   RotateCcw,
   Search,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   ARCHETYPE_TREES,
   ASCENSION_SHOWCASE_LOADOUTS,
@@ -32,6 +33,7 @@ import {
   isSkillAllowedForClass,
   resolveClassShowcaseSkills,
 } from '../data/classData';
+import { CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import {
   ANCESTRAL_ECHO_CATALOG,
   ANCESTRAL_ECHO_RULES,
@@ -107,6 +109,8 @@ import {
   PixelXpSparkleIcon,
 } from './PixelUiIcons';
 
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+
 interface SkillLoadoutViewProps {
   hero: HeroBuildState;
   forgeEndgame?: LocalForgeEndgameSave;
@@ -128,6 +132,7 @@ interface SkillLoadoutViewProps {
   ) => void;
   onInspectSkill?: (skillOrEchoId: string) => void;
   onInspectClass?: (classArchetype: ArchetypeId) => void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 type SkillsSubTab = 'skills' | 'showcase' | 'echo' | 'shop_lineage';
@@ -145,7 +150,8 @@ const CLASS_FILTER_OPTIONS: Array<{ id: 'all' | ArchetypeId; label: string }> = 
   { id: 'shadowmancer', label: 'Shadowmancer' },
   { id: 'monk', label: 'Monk' },
   { id: 'sword_dancer', label: 'Sword-Dancer' },
-  { id: 'blood_mage', label: 'Blood Mage' },
+  { id: 'exorcist', label: 'Exorcist' },
+  ...(CRIMSON_MOON_DLC_ENABLED ? [{ id: 'blood_mage' as const, label: 'Blood Mage' }] : []),
 ];
 
 const CLASS_SECTION_ORDER: ArchetypeId[] = [
@@ -156,7 +162,8 @@ const CLASS_SECTION_ORDER: ArchetypeId[] = [
   'shadowmancer',
   'monk',
   'sword_dancer',
-  'blood_mage',
+  'exorcist',
+  ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
 ];
 
 const ELEMENT_FILTER_OPTIONS: Array<{ id: ElementType; label: string }> = [
@@ -246,6 +253,7 @@ export function SkillLoadoutView({
   onSocketSkillSupportRune,
   onInspectSkill,
   onInspectClass,
+  onOpenEncyclopaedia,
 }: SkillLoadoutViewProps) {
   const [subTab, setSubTab] = useState<SkillsSubTab>('skills');
   const [inspectedCard, setInspectedCard] = useState<{
@@ -701,11 +709,30 @@ export function SkillLoadoutView({
           {/* Equipped Combat Bar Summary Strip (Class Skills + 1 Ancestral Echo Flex Slot) */}
           <div className="bg-[#141822] border border-white/10 rounded-2xl p-3.5 sm:p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-              <span className="uppercase tracking-wider text-[#38BDF8] font-bold">
-                Active Combat Bar ({equippedBarSkills.length}/{activeSlotCap}) · Class {equippedClassSkills.length} · Ancestral Echo {equippedFlexEchoSkill ? '1/1' : '0/1'}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="uppercase tracking-wider text-[#38BDF8] font-bold">
+                  Active Combat Bar ({equippedBarSkills.length}/{activeSlotCap}) · Class {equippedClassSkills.length} · Echo {equippedFlexEchoSkill ? '1/1' : '0/1'}
+                </span>
+                {onOpenEncyclopaedia && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenEncyclopaedia({
+                        tab: 'guide',
+                        chapterId: 'classes_ascensions',
+                        articleId: 'soul_skill_leveling',
+                      })
+                    }
+                    title="Open Soul Skill Leveling & Combat Bar Guide"
+                    aria-label="Open Soul Skill Leveling & Combat Bar Guide"
+                    className="w-6 h-6 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               <span className="text-[#8892A0] hidden sm:inline">
-                Class skills + max 1 inheritable cross-class Ancestral Echo (Flex)
+                Class skills + max 1 Ancestral Echo
               </span>
             </div>
 
@@ -1741,6 +1768,8 @@ export function SkillLoadoutView({
                   const shortTitle =
                     archId === 'blood_mage'
                       ? 'Blood Mage'
+                      : archId === 'exorcist'
+                      ? 'Exorcist'
                       : archId === 'sword_dancer'
                       ? 'Sword-Dancer'
                       : archId === 'mage'
@@ -1885,57 +1914,67 @@ export function SkillLoadoutView({
               )}
             </div>
 
-            {/* 3. Lineage / Ascension Mechanics Primer (Clean 2-Column Editorial Split) */}
+            {/* 3. Lineage / Ascension Mechanics Highlights */}
             {activeShowcaseAscDef && activeShowcaseAscPrimer ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-white/10">
-                <div className="space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-4 border-t border-white/10">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
                     <h5
                       className="text-xs font-bold tracking-wide"
                       style={{ color: activeShowcaseAscDef.accentHex }}
                     >
-                      Ascension Mechanics — {activeShowcaseAscDef.name}
+                      Ascension Highlights — {activeShowcaseAscDef.name}
                     </h5>
-                    <span className="text-[11px] font-mono text-[#8892A0]">Ascension Path</span>
+                    {onOpenEncyclopaedia && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenEncyclopaedia({
+                            tab: 'guide',
+                            chapterId: 'classes_ascensions',
+                            articleId: 'endgame_ascensions',
+                          })
+                        }
+                        title="Open Ascensions & Class Codex in Encyclopaedia"
+                        aria-label="Open Ascensions & Class Codex in Encyclopaedia"
+                        className="w-6 h-6 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <dl className="space-y-2 text-xs leading-relaxed">
+                  <dl className="space-y-1.5 text-xs leading-snug">
                     <div>
-                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Signature Loop</dt>
+                      <dt className="font-mono text-[10.5px] text-[#F6E2B3]">Core Loop</dt>
                       <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.signatureMechanic}</dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[11px] text-[#7DD3FC]">Weapon &amp; Gear Pairing</dt>
+                      <dt className="font-mono text-[10.5px] text-[#7DD3FC]">Weapon Pairing</dt>
                       <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.weaponGearPairing}</dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[11px] text-rose-300">Trade-Off &amp; Restrictions</dt>
+                      <dt className="font-mono text-[10.5px] text-rose-300">Trade-Off</dt>
                       <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.sacrificeRule}</dd>
                     </div>
                   </dl>
                 </div>
 
-                <div className="space-y-2.5 lg:border-l lg:border-white/10 lg:pl-6">
-                  <div className="flex items-baseline justify-between gap-2">
+                <div className="space-y-2 lg:border-l lg:border-white/10 lg:pl-5">
+                  <div className="flex items-center justify-between gap-2">
                     <h5 className="text-xs font-bold tracking-wide text-[#7DD3FC]">
-                      Path Contrast &amp; Soul Leveling
+                      Path Contrast &amp; Stat Highlights
                     </h5>
                     <span className="text-[11px] font-mono tabular-nums text-[#8892A0]">
-                      9 Active Slots
+                      9 Slots
                     </span>
                   </div>
-                  <dl className="space-y-2 text-xs leading-relaxed">
+                  <dl className="space-y-1.5 text-xs leading-snug">
                     <div>
-                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Sibling Ascension Contrast</dt>
+                      <dt className="font-mono text-[10.5px] text-[#F6E2B3]">Sibling Contrast</dt>
                       <dd className="text-[#CBD5E1]">{activeShowcaseAscPrimer.siblingContrast}</dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[11px] text-sky-300">Defense vs. Resistance &amp; Ward</dt>
-                      <dd className="text-[#CBD5E1]">
-                        Pair Armor (DEF) against Physical hits, Resistance (RES) against Elemental/Magic damage, and Ward barriers to absorb heavy burst telegraphs.
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[11px] text-amber-300">Key Stat Highlights</dt>
+                      <dt className="font-mono text-[10.5px] text-amber-300">Key Stat Highlights</dt>
                       <dd className="text-[11px] font-mono text-[#CBD5E1]">
                         {activeShowcaseAscDef.statHighlights.join(' · ')}
                       </dd>
@@ -1944,58 +1983,69 @@ export function SkillLoadoutView({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-white/10">
-                <div className="space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-4 border-t border-white/10">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
                     <h5 className={`text-xs font-bold tracking-wide ${showcaseTheme.text}`}>
-                      Lineage Mechanics — {classPrimer.classTitle}
+                      Lineage Highlights — {classPrimer.classTitle}
                     </h5>
-                    <span className="text-[11px] font-mono text-[#8892A0]">Inherent Focus</span>
+                    {onOpenEncyclopaedia && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenEncyclopaedia({
+                            tab: 'classes',
+                            classArchetype: showcaseArch,
+                          })
+                        }
+                        title={`Open ${classPrimer.classTitle} Codex in Encyclopaedia`}
+                        aria-label={`Open ${classPrimer.classTitle} Codex in Encyclopaedia`}
+                        className="w-6 h-6 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <dl className="space-y-2 text-xs leading-relaxed">
+                  <dl className="space-y-1.5 text-xs leading-snug">
                     <div>
-                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Weapon Pairing</dt>
+                      <dt className="font-mono text-[10.5px] text-[#F6E2B3]">Weapon Pairing</dt>
                       <dd className="text-[#CBD5E1]">{classPrimer.weaponPairing}</dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[11px] text-[#7DD3FC]">Resource Flow</dt>
+                      <dt className="font-mono text-[10.5px] text-[#7DD3FC]">Resource Flow</dt>
                       <dd className="text-[#CBD5E1]">{classPrimer.resourceFlow}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[11px] text-emerald-300">Synergies &amp; Scaling</dt>
-                      <dd className="text-[#CBD5E1]">{classPrimer.synergiesSummary}</dd>
-                      <dd className="text-[11px] font-mono text-[#9AA4B2] mt-0.5">{classPrimer.coreScalingNote}</dd>
                     </div>
                   </dl>
                 </div>
 
-                <div className="space-y-2.5 lg:border-l lg:border-white/10 lg:pl-6">
-                  <div className="flex items-baseline justify-between gap-2">
+                <div className="space-y-2 lg:border-l lg:border-white/10 lg:pl-5">
+                  <div className="flex items-center justify-between gap-2">
                     <h5 className="text-xs font-bold tracking-wide text-[#7DD3FC]">
-                      Soul Skill Leveling &amp; Combat Readiness
+                      Scaling &amp; Soul Rank
                     </h5>
-                    <span className="text-[11px] font-mono tabular-nums text-[#8892A0]">
-                      9 Active Slots
-                    </span>
+                    {onOpenEncyclopaedia && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenEncyclopaedia({
+                            tab: 'guide',
+                            chapterId: 'classes_ascensions',
+                            articleId: 'soul_skill_leveling',
+                          })
+                        }
+                        title="Open Soul Skill Leveling & Defense Rules in Encyclopaedia"
+                        aria-label="Open Soul Skill Leveling & Defense Rules in Encyclopaedia"
+                        className="w-6 h-6 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <dl className="space-y-2 text-xs leading-relaxed">
+                  <dl className="space-y-1.5 text-xs leading-snug">
                     <div>
-                      <dt className="font-mono text-[11px] text-[#F6E2B3]">Spend Souls on Any Exclusive Skill</dt>
-                      <dd className="text-[#CBD5E1]">
-                        All 9 exclusive {classPrimer.classTitle} skills are unlocked from creation. Invest collected Souls in the Exclusive Skills tab to scale Ranks 1–10.
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[11px] text-sky-300">Defense vs. Resistance &amp; Ward</dt>
-                      <dd className="text-[#CBD5E1]">
-                        Armor (DEF) blunts Physical strikes, Resistance (RES) reduces elemental/magic hits and amplifies Ward generation, while HP absorbs residual burst.
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[11px] text-amber-300">Ascensions &amp; Boss Counters</dt>
-                      <dd className="text-[#CBD5E1]">
-                        Choose either of your 2 {classPrimer.classTitle} Ascensions freely in the Lineages tab, and watch enemy weakness &amp; Tank-Buster telegraphs carefully.
-                      </dd>
+                      <dt className="font-mono text-[10.5px] text-emerald-300">Synergies &amp; Scaling</dt>
+                      <dd className="text-[#CBD5E1]">{classPrimer.synergiesSummary}</dd>
+                      <dd className="text-[11px] font-mono text-[#9AA4B2] mt-0.5">{classPrimer.coreScalingNote}</dd>
                     </div>
                   </dl>
                 </div>
@@ -2126,28 +2176,29 @@ export function SkillLoadoutView({
               </div>
             </div>
 
-            {/* 5. Loadout Setup & Flex-Slot Guidance */}
-            <div className="pt-4 border-t border-white/10 grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs leading-relaxed">
-              <div className="space-y-1.5">
-                <h5 className="font-mono text-[11px] text-[#D4A24C]">
-                  How to Play &amp; Sequence This Bar
-                </h5>
-                <p className="text-[#CBD5E1]">{displayedRotation}</p>
-                <p className="text-[11px] text-[#9AA4B2]">
-                  {activeShowcaseAscPrimer?.loadoutBlueprint ?? classPrimer.loadoutBlueprint}
-                </p>
-              </div>
-              <div className="space-y-1.5 lg:border-l lg:border-white/10 lg:pl-6">
-                <h5 className="font-mono text-[11px] text-emerald-300">
-                  Customizing Flex Slots &amp; Upgrading Gear
-                </h5>
-                <p className="text-[#CBD5E1]">
-                  {activeShowcaseAscPrimer?.flexSwapAdvice ?? classPrimer.flexSwapAdvice}
-                </p>
-                <p className="text-[11px] font-mono text-[#8892A0]">
-                  Tip: Click any skill above to inspect its Soul-scaled combat card, or rank up your core payoffs with Souls on the Exclusive Skills tab.
-                </p>
-              </div>
+            {/* 5. Concise Rotation & Preset Guidance */}
+            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="text-[#CBD5E1] flex-1 min-w-[220px]">
+                <span className="font-mono text-[11px] text-[#D4A24C] mr-1.5">Rotation:</span>
+                {displayedRotation}
+              </p>
+              {onOpenEncyclopaedia && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'classes_ascensions',
+                      articleId: 'showcase_presets',
+                    })
+                  }
+                  title="Open Showcase Presets & Flex Slot Guide in Encyclopaedia"
+                  aria-label="Open Showcase Presets & Flex Slot Guide in Encyclopaedia"
+                  className="w-7 h-7 rounded-md bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         );
@@ -2167,18 +2218,37 @@ export function SkillLoadoutView({
                   +{ECHO_CHARGE_STANDARD_ACTION}% Action · +{ECHO_CHARGE_CRIT_OR_WEAKNESS}% Crit/Weakness · {unlockedFragmentsCount}/{ANCESTRAL_ECHO_CATALOG.length} Fragments ({comboCount} Combos)
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowResonanceGuides((v) => !v)}
-                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0D1017] hover:bg-[#19202D] border border-white/10 text-xs font-medium text-[#C8D0DC] flex items-center gap-1.5 shrink-0"
-              >
-                <span>Resonance Lines</span>
-                {showResonanceGuides ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenEncyclopaedia && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenEncyclopaedia({
+                        tab: 'guide',
+                        chapterId: 'classes_ascensions',
+                        articleId: 'soul_skill_leveling',
+                      })
+                    }
+                    title="Open Echo Forge & Resonance Guide in Encyclopaedia"
+                    aria-label="Open Echo Forge & Resonance Guide in Encyclopaedia"
+                    className="w-8 h-8 rounded-lg bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </button>
                 )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResonanceGuides((v) => !v)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0D1017] hover:bg-[#19202D] border border-white/10 text-xs font-medium text-[#C8D0DC] flex items-center gap-1.5 shrink-0"
+                >
+                  <span>Resonance Lines</span>
+                  {showResonanceGuides ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {showResonanceGuides && (
@@ -2475,6 +2545,8 @@ export function SkillLoadoutView({
                       >
                         {archId === 'blood_mage'
                           ? 'Blood Mage'
+                          : archId === 'exorcist'
+                          ? 'Exorcist'
                           : archId === 'sword_dancer'
                           ? 'Sword-Dancer'
                           : ARCHETYPE_TREES[archId].title.split(' ')[0]}
@@ -2544,7 +2616,8 @@ export function SkillLoadoutView({
                   <option value="shadowmancer">Shadowmancer</option>
                   <option value="monk">Monk</option>
                   <option value="sword_dancer">Sword-Dancer</option>
-                  <option value="blood_mage">Blood Mage</option>
+                  <option value="exorcist">Exorcist</option>
+                  {CRIMSON_MOON_DLC_ENABLED && <option value="blood_mage">Blood Mage</option>}
                 </select>
 
                 <select

@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  BookOpen,
   Compass,
-  HelpCircle,
   Lock,
   Maximize2,
+  Minimize2,
   RotateCcw,
+  Scan,
   Sparkles,
   ZoomIn,
   ZoomOut,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import type { AstralLoomDomainId, HeroBuildState } from '../types/game';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 import {
@@ -19,21 +22,26 @@ import {
   HOROSCOPE_EFFECT_BY_ID,
   LOOM_CONSTELLATION_BY_SIGN,
   LOOM_CONSTELLATIONS,
+  LOOM_CONVERGENCE_SYNERGIES,
   LOOM_DOMAIN_BY_ID,
   LOOM_EDGES,
   LOOM_HORIZON_Y,
   LOOM_MAX_HOROSCOPE_SLOTS,
   LOOM_NODE_BY_ID,
+  LOOM_NODES_BY_EXCLUSIVE_GROUP,
   LOOM_SKY_DOMAINS,
   LOOM_VIEWBOX_HEIGHT,
   LOOM_VIEWBOX_WIDTH,
+  TOTAL_LOOM_MAJOR_STARS,
+  TOTAL_LOOM_MINOR_STARS,
   canRefundLoomNode,
   canUnlockLoomNode,
   computeAstralLoomBonuses,
-  formatLoomNodeBonuses,
+  formatLoomNodeSplitBonuses,
   getClassOriginDomain,
   getClassOriginNodeId,
   getLoomNodePointCost,
+  getLoomUnlockRequirementsText,
   migrateAndSanitizeAstralLoomState,
   type AstralLoomNodeDef,
 } from '../data/zodiacAstralLoomData';
@@ -45,6 +53,7 @@ import {
 interface ZodiacAstralLoomViewProps {
   hero: HeroBuildState;
   isModal?: boolean;
+  returnLabel?: string;
   onClose?: () => void;
   onBackToMenu?: () => void;
   onToggleLoomNode?: (nodeId: string) => void;
@@ -262,6 +271,7 @@ function clamp(val: number, min: number, max: number): number {
 export function ZodiacAstralLoomView({
   hero,
   isModal = false,
+  returnLabel = 'Return',
   onClose,
   onBackToMenu,
   onToggleLoomNode,
@@ -282,6 +292,9 @@ export function ZodiacAstralLoomView({
     const initial = loomState.focusedNodeId;
     return initial && initial in LOOM_NODE_BY_ID ? initial : homeOriginId;
   });
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [touchTooltipNodeId, setTouchTooltipNodeId] = useState<string | null>(null);
+  const [isMapFullScreen, setIsMapFullScreen] = useState(false);
   const [dockTab, setDockTab] = useState<'inspector' | 'horoscopes'>('inspector');
   const [activeSocketIndex, setActiveSocketIndex] = useState<number | null>(null);
   const [horoscopeFilter, setHoroscopeFilter] = useState<'all' | HoroscopeBonusCategory>('all');
@@ -342,19 +355,25 @@ export function ZodiacAstralLoomView({
   const vbX = clampedCx - vbW / 2;
   const vbY = clampedCy - vbH / 2;
 
-  // Discrete Escape key handler when presented as a dedicated pop-out modal
+  // Discrete Escape key handler: exit Full-Screen Map first, then pop-out modal
   useEffect(() => {
-    if (!isModal || !onClose) return;
+    const exitHandler = onBackToMenu ?? onClose;
+    if (!isMapFullScreen && (!isModal || !exitHandler)) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        e.stopPropagation();
+        if (isMapFullScreen) {
+          setIsMapFullScreen(false);
+        } else {
+          exitHandler?.();
+        }
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModal, onClose]);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isMapFullScreen, isModal, onBackToMenu, onClose]);
 
   // Pointer pan + two-finger pinch zoom handling
   // IMPORTANT: Never call setPointerCapture on pointerdown! Capturing immediately retargets
@@ -362,6 +381,7 @@ export function ZodiacAstralLoomView({
   // Only capture once the pointer moves past the drag threshold (8px) or a 2-finger pinch begins.
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const capturedPointerIdsRef = useRef<Set<number>>(new Set());
+  const lastPointerTypeRef = useRef<string>('mouse');
   const dragStartRef = useRef<{
     x: number;
     y: number;
@@ -380,6 +400,7 @@ export function ZodiacAstralLoomView({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as Element | null)?.closest('button')) return;
+      lastPointerTypeRef.current = e.pointerType || 'mouse';
       const nodeEl = (e.target as Element | null)?.closest('[data-loom-node]');
       const pressedNodeId = nodeEl?.getAttribute('data-loom-node') ?? null;
 
@@ -437,6 +458,7 @@ export function ZodiacAstralLoomView({
         if (!dragStartRef.current.moved) {
           if (distPx <= 8) return;
           dragStartRef.current.moved = true;
+          setTouchTooltipNodeId(null);
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
             capturedPointerIdsRef.current.add(e.pointerId);
@@ -520,7 +542,7 @@ export function ZodiacAstralLoomView({
   }, []);
 
   const handleSelectNode = useCallback(
-    (node: AstralLoomNodeDef) => {
+    (node: AstralLoomNodeDef, fromTouch = false) => {
       if (dragStartRef.current?.moved) return;
       // If tapping the already-selected star and it is reachable + affordable, attune it directly!
       if (node.id === selectedNodeId && !unlockedSet.has(node.id)) {
@@ -531,6 +553,9 @@ export function ZodiacAstralLoomView({
         }
       }
       setSelectedNodeId(node.id);
+      if (fromTouch) {
+        setTouchTooltipNodeId((prev) => (prev === node.id ? null : node.id));
+      }
       setDockTab('inspector');
     },
     [hero, onToggleLoomNode, selectedNodeId, unlockedSet]
@@ -555,9 +580,13 @@ export function ZodiacAstralLoomView({
     ? selectedConstellation.starNodeIds.filter((id) => unlockedSet.has(id)).length
     : 0;
   const selectedDomain = LOOM_DOMAIN_BY_ID[selectedNode.domainId];
-  const selectedBonusStrings = useMemo(
-    () => formatLoomNodeBonuses(selectedNode),
+  const selectedSplitBonuses = useMemo(
+    () => formatLoomNodeSplitBonuses(selectedNode),
     [selectedNode]
+  );
+  const selectedRequirementText = useMemo(
+    () => getLoomUnlockRequirementsText(selectedNode.id, unlockedSet),
+    [selectedNode.id, unlockedSet]
   );
 
   // Reachable node IDs for clear availability rings & quick-attune list
@@ -570,10 +599,25 @@ export function ZodiacAstralLoomView({
     return out;
   }, [unlockedSet]);
 
+  // Track fork nodes locked out because their mutually exclusive sibling is already attuned
+  const blockedForkSet = useMemo(() => {
+    const out = new Set<string>();
+    for (const siblings of Object.values(LOOM_NODES_BY_EXCLUSIVE_GROUP)) {
+      const chosen = siblings.find((s) => unlockedSet.has(s.id));
+      if (chosen) {
+        for (const s of siblings) {
+          if (s.id !== chosen.id) out.add(s.id);
+        }
+      }
+    }
+    return out;
+  }, [unlockedSet]);
+
   // All nodes currently reachable AND affordable with available Astral Points
   const availableNodes = useMemo(() => {
     const out: AstralLoomNodeDef[] = [];
     for (const id of reachableSet) {
+      if (blockedForkSet.has(id)) continue;
       const node = LOOM_NODE_BY_ID[id];
       if (!node) continue;
       const cost = getLoomNodePointCost(id, hero.archetype);
@@ -592,7 +636,7 @@ export function ZodiacAstralLoomView({
       return a.name.localeCompare(b.name);
     });
     return out;
-  }, [bonuses.availablePoints, hero.archetype, homeDomainId, reachableSet]);
+  }, [blockedForkSet, bonuses.availablePoints, hero.archetype, homeDomainId, reachableSet]);
 
   const availableNodeIdSet = useMemo(
     () => new Set(availableNodes.map((n) => n.id)),
@@ -610,6 +654,18 @@ export function ZodiacAstralLoomView({
       }
     }
     return keys;
+  }, [completedSignSet]);
+
+  const convergenceBridgeLines = useMemo(() => {
+    return LOOM_CONVERGENCE_SYNERGIES.map((conv) => {
+      const cA = LOOM_CONSTELLATION_BY_SIGN[conv.signs[0]];
+      const cB = LOOM_CONSTELLATION_BY_SIGN[conv.signs[1]];
+      const kA = cA ? LOOM_NODE_BY_ID[cA.keystoneNodeId] : undefined;
+      const kB = cB ? LOOM_NODE_BY_ID[cB.keystoneNodeId] : undefined;
+      const active =
+        completedSignSet.has(conv.signs[0]) && completedSignSet.has(conv.signs[1]);
+      return kA && kB ? { conv, kA, kB, active } : null;
+    }).filter((item): item is NonNullable<typeof item> => Boolean(item));
   }, [completedSignSet]);
 
   // Horoscope picker helpers
@@ -654,16 +710,37 @@ export function ZodiacAstralLoomView({
     return parts.join(' · ');
   };
 
+  const tooltipNode = useMemo(() => {
+    const activeId = hoveredNodeId ?? touchTooltipNodeId;
+    return activeId ? LOOM_NODE_BY_ID[activeId] ?? null : null;
+  }, [hoveredNodeId, touchTooltipNodeId]);
+
+  const tooltipScreenPos = useMemo(() => {
+    if (!tooltipNode || stageSize.w <= 0 || stageSize.h <= 0) return null;
+    const nodePxX = ((tooltipNode.x - vbX) / Math.max(1, vbW)) * stageSize.w;
+    const nodePxY = ((tooltipNode.y - vbY) / Math.max(1, vbH)) * stageSize.h;
+    const cardW = Math.min(288, Math.max(220, stageSize.w - 24));
+    const cardH = 216;
+    const preferLeft = nodePxX > stageSize.w * 0.56;
+    const rawLeft = preferLeft ? nodePxX - cardW - 18 : nodePxX + 18;
+    const rawTop = nodePxY - cardH * 0.45;
+    return {
+      left: Math.round(clamp(rawLeft, 12, Math.max(12, stageSize.w - cardW - 12))),
+      top: Math.round(clamp(rawTop, 56, Math.max(56, stageSize.h - cardH - 12))),
+      width: cardW,
+    };
+  }, [stageSize.h, stageSize.w, tooltipNode, vbH, vbW, vbX, vbY]);
+
+  const exitPopOutHandler = onBackToMenu ?? onClose;
+
   const loomContent = (
     <div
       className={`flex flex-col w-full min-h-0 bg-[#050814] text-slate-100 overflow-hidden ${
-        isModal
-          ? 'h-full max-w-[1460px] max-h-[96dvh] rounded-xl border border-indigo-400/35 shadow-[0_24px_80px_rgba(0,0,0,0.88)]'
-          : 'h-full'
+        isModal ? 'h-full' : 'h-full'
       }`}
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Subtle compositor-only star twinkle & available-node pulse keyframes */}
+      {/* Subtle compositor-only star twinkle & major/available-node pulse keyframes */}
       <style>{`
         @keyframes loomTwinkleA {
           0%, 100% { opacity: 0.28; }
@@ -677,23 +754,28 @@ export function ZodiacAstralLoomView({
           0%, 100% { opacity: 0.42; }
           50% { opacity: 0.98; }
         }
+        @keyframes loomMajorPulse {
+          0%, 100% { opacity: 0.26; transform: scale(0.96); }
+          50% { opacity: 0.68; transform: scale(1.06); }
+        }
         .loom-twinkle-a { animation: loomTwinkleA 4.6s ease-in-out infinite; }
         .loom-twinkle-b { animation: loomTwinkleB 6.2s ease-in-out infinite; }
         .loom-avail-pulse { animation: loomAvailPulse 2.1s ease-in-out infinite; }
+        .loom-major-pulse { animation: loomMajorPulse 3.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
       `}</style>
 
       {/* Top Slim Observatory Bar */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 bg-[#080d1f] border-b border-slate-800/80">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-          {isModal && onBackToMenu && (
+          {isModal && exitPopOutHandler && (
             <button
               type="button"
-              onClick={onBackToMenu}
-              className="min-h-[34px] px-2.5 rounded-md border border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 text-[11px] font-semibold text-slate-200 flex items-center gap-1 transition-colors shrink-0"
-              title="Back to Player Menu"
+              onClick={exitPopOutHandler}
+              className="min-h-[38px] px-3 rounded-md border border-amber-400/45 bg-slate-900/90 hover:bg-slate-800 text-xs font-bold text-amber-100 flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+              title={`${returnLabel} (Esc)`}
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Menu</span>
+              <ArrowLeft className="w-3.5 h-3.5 text-amber-300" />
+              <span>{returnLabel}</span>
             </button>
           )}
           {isModal && (
@@ -720,16 +802,26 @@ export function ZodiacAstralLoomView({
                 ({bonuses.spentPoints}/{bonuses.totalPoints})
               </span>
             </span>
-            <span className="hidden lg:inline text-slate-600">·</span>
-            <span className="hidden lg:inline text-[10.5px] text-slate-400">
-              1 Pt/Tier · T10: +1/2 Lv (to 250)
+            <span className="text-slate-600">·</span>
+            <span>
+              Minor{' '}
+              <strong className="text-sky-200">
+                {bonuses.unlockedMinorStarCount}/{TOTAL_LOOM_MINOR_STARS}
+              </strong>
             </span>
             <span className="text-slate-600">·</span>
             <span>
+              Major{' '}
+              <strong className="text-amber-300">
+                {bonuses.unlockedMajorStarCount}/{TOTAL_LOOM_MAJOR_STARS}
+              </strong>
+            </span>
+            <span className="hidden sm:inline text-slate-600">·</span>
+            <span className="hidden sm:inline">
               Signs <strong className="text-slate-100">{bonuses.completedSignIds.length}/12</strong>
             </span>
-            <span className="text-slate-600">·</span>
-            <span>
+            <span className="hidden md:inline text-slate-600">·</span>
+            <span className="hidden md:inline">
               Horoscopes{' '}
               <strong className="text-emerald-300">
                 {filledHoroscopeCount}/{unlockedSlotCount}
@@ -737,16 +829,16 @@ export function ZodiacAstralLoomView({
             </span>
             {bonuses.utility.lootLuckPct > 0 && (
               <>
-                <span className="hidden md:inline text-slate-600">·</span>
-                <span className="hidden md:inline text-emerald-300">
+                <span className="hidden xl:inline text-slate-600">·</span>
+                <span className="hidden xl:inline text-emerald-300">
                   +{bonuses.utility.lootLuckPct}% Luck
                 </span>
               </>
             )}
             {bonuses.utility.xpGainPct > 0 && (
               <>
-                <span className="hidden md:inline text-slate-600">·</span>
-                <span className="hidden md:inline text-sky-300">
+                <span className="hidden xl:inline text-slate-600">·</span>
+                <span className="hidden xl:inline text-sky-300">
                   +{bonuses.utility.xpGainPct}% EXP
                 </span>
               </>
@@ -802,9 +894,10 @@ export function ZodiacAstralLoomView({
               }
               className="min-h-[34px] px-2.5 rounded-md border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800 text-[11px] font-semibold text-amber-200 flex items-center gap-1 transition-colors"
               title="Open Zodiac Astral Loom Guide & Horoscope Index"
+              aria-label="Open Zodiac Astral Loom Encyclopaedia Guide"
             >
-              <HelpCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Guide</span>
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Codex</span>
             </button>
           )}
 
@@ -832,7 +925,12 @@ export function ZodiacAstralLoomView({
           onPointerUp={handlePointerUpOrCancel}
           onPointerCancel={handlePointerUpOrCancel}
           onWheel={handleWheel}
-          className="relative flex-1 min-h-[245px] lg:min-h-0 overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing bg-[#040714]"
+          onClick={() => setTouchTooltipNodeId(null)}
+          className={
+            isMapFullScreen
+              ? 'fixed inset-0 z-[100] w-screen h-[100dvh] overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing bg-[#040714]'
+              : 'relative flex-1 min-h-[245px] lg:min-h-0 overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing bg-[#040714]'
+          }
         >
           <svg
             viewBox={`${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`}
@@ -1151,6 +1249,10 @@ export function ZodiacAstralLoomView({
                 const isBridge =
                   a.domainId !== b.domainId || a.kind === 'origin' || b.kind === 'origin';
 
+                const aIsMajor = a.isMajorStar && a.kind !== 'origin';
+                const bIsMajor = b.isMajorStar && b.kind !== 'origin';
+                const touchesMajor = aIsMajor || bIsMajor;
+
                 if (isCompletedGolden) {
                   return (
                     <g key={`${aId}-${bId}`}>
@@ -1161,7 +1263,7 @@ export function ZodiacAstralLoomView({
                         y2={b.y}
                         stroke="#F59E0B"
                         strokeOpacity={0.38}
-                        strokeWidth={6}
+                        strokeWidth={touchesMajor ? 6.5 : 5}
                         strokeLinecap="round"
                         filter="url(#goldGlow)"
                       />
@@ -1172,7 +1274,7 @@ export function ZodiacAstralLoomView({
                         y2={b.y}
                         stroke="#FDE68A"
                         strokeOpacity={0.96}
-                        strokeWidth={2.4}
+                        strokeWidth={touchesMajor ? 2.6 : 2}
                         strokeLinecap="round"
                       />
                     </g>
@@ -1190,7 +1292,7 @@ export function ZodiacAstralLoomView({
                       y2={b.y}
                       stroke={color}
                       strokeOpacity={0.86}
-                      strokeWidth={isBridge ? 2.2 : 2.6}
+                      strokeWidth={isBridge ? 2.2 : touchesMajor ? 2.6 : 2}
                       strokeLinecap="round"
                     />
                   );
@@ -1207,8 +1309,8 @@ export function ZodiacAstralLoomView({
                       x2={b.x}
                       y2={b.y}
                       stroke={color}
-                      strokeOpacity={0.44}
-                      strokeWidth={1.6}
+                      strokeOpacity={0.46}
+                      strokeWidth={1.55}
                       strokeDasharray="5 5"
                       strokeLinecap="round"
                     />
@@ -1223,10 +1325,39 @@ export function ZodiacAstralLoomView({
                     x2={b.x}
                     y2={b.y}
                     stroke="#94a3b8"
-                    strokeOpacity={isBridge ? 0.14 : 0.24}
-                    strokeWidth={isBridge ? 1.1 : 1.35}
+                    strokeOpacity={isBridge ? 0.14 : 0.22}
+                    strokeWidth={isBridge ? 1.05 : 1.15}
                     strokeDasharray={isBridge ? '3 7' : undefined}
                   />
+                );
+              })}
+            </g>
+
+            {/* ACTIVE CONVERGENCE ARCS BETWEEN PAIRED COMPLETED CONSTELLATIONS */}
+            <g pointerEvents="none">
+              {convergenceBridgeLines.map(({ conv, kA, kB, active }) => {
+                if (!active) return null;
+                const mx = (kA.x + kB.x) / 2;
+                const my = Math.min(kA.y, kB.y) - 48;
+                return (
+                  <g key={conv.id}>
+                    <path
+                      d={`M ${kA.x} ${kA.y} Q ${mx} ${my} ${kB.x} ${kB.y}`}
+                      fill="none"
+                      stroke={conv.accentHex}
+                      strokeOpacity={0.32}
+                      strokeWidth={4.5}
+                      filter="url(#starSoftGlow)"
+                    />
+                    <path
+                      d={`M ${kA.x} ${kA.y} Q ${mx} ${my} ${kB.x} ${kB.y}`}
+                      fill="none"
+                      stroke={conv.accentHex}
+                      strokeOpacity={0.85}
+                      strokeWidth={1.6}
+                      strokeDasharray="6 4"
+                    />
+                  </g>
                 );
               })}
             </g>
@@ -1266,25 +1397,42 @@ export function ZodiacAstralLoomView({
               })}
             </g>
 
-            {/* CELESTIAL NODES: HORIZON ORIGINS, STARS & FACETED ASTRAL KEYSTONES */}
+            {/* CELESTIAL NODES: HORIZON ORIGINS, MINOR STARS, MAJOR BLESSINGS & APEX KEYSTONES */}
             <g>
               {ALL_LOOM_NODES.map((node) => {
                 const isUnlocked = unlockedSet.has(node.id);
-                const isReachable = reachableSet.has(node.id);
+                const isBlockedFork = blockedForkSet.has(node.id);
+                const isReachable = !isBlockedFork && reachableSet.has(node.id);
                 const isAffordable = availableNodeIdSet.has(node.id);
                 const isSelected = node.id === selectedNode.id;
+                const isHovered = node.id === hoveredNodeId;
                 const isHomeOrigin = node.id === homeOriginId;
+                const isForkNode = Boolean(node.exclusiveGroupId);
+                const isMajor = node.isMajorStar && node.kind !== 'origin';
                 const isSignCompleted = Boolean(node.signId && completedSignSet.has(node.signId));
                 const domainAccent = LOOM_DOMAIN_BY_ID[node.domainId].accentHex;
                 const fillTone = isSignCompleted
                   ? '#FCD34D'
                   : isUnlocked
                     ? domainAccent
-                    : isAffordable
-                      ? '#FEF08A'
-                      : isReachable
-                        ? '#e2e8f0'
-                        : '#475569';
+                    : isBlockedFork
+                      ? '#1e293b'
+                      : isAffordable
+                        ? '#FEF08A'
+                        : isReachable
+                          ? '#e2e8f0'
+                          : isMajor
+                            ? '#94a3b8'
+                            : '#475569';
+
+                const haloRadius =
+                  node.kind === 'origin'
+                    ? 25
+                    : node.kind === 'keystone'
+                      ? 27
+                      : isMajor
+                        ? 23
+                        : 14;
 
                 return (
                   <g
@@ -1292,16 +1440,21 @@ export function ZodiacAstralLoomView({
                     data-loom-node={node.id}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${node.name}${isUnlocked ? ' (Attuned)' : isAffordable ? ' (Available to Attune)' : ''}`}
+                    aria-label={`${node.name} — ${node.tierTag}${isUnlocked ? ' (Attuned)' : isAffordable ? ' (Available to Attune)' : ''}`}
+                    onMouseEnter={() => setHoveredNodeId(node.id)}
+                    onMouseLeave={() =>
+                      setHoveredNodeId((prev) => (prev === node.id ? null : prev))
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleSelectNode(node);
+                      const isTouchClick = lastPointerTypeRef.current === 'touch';
+                      handleSelectNode(node, isTouchClick);
                     }}
                     onKeyDown={(e) => {
                       if (e.repeat) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        handleSelectNode(node);
+                        handleSelectNode(node, false);
                       }
                     }}
                     className="cursor-pointer focus:outline-none"
@@ -1310,22 +1463,22 @@ export function ZodiacAstralLoomView({
                     <circle
                       cx={node.x}
                       cy={node.y}
-                      r={node.kind === 'origin' ? 34 : node.kind === 'keystone' ? 30 : 28}
+                      r={node.kind === 'origin' ? 34 : isMajor ? 30 : 24}
                       fill="transparent"
                       pointerEvents="all"
                     />
 
-                    {/* Selection Halo */}
-                    {isSelected && (
+                    {/* Selection / Hover Halo */}
+                    {(isSelected || isHovered) && (
                       <circle
                         cx={node.x}
                         cy={node.y}
-                        r={node.kind === 'star' ? 18 : 25}
+                        r={haloRadius}
                         fill="none"
-                        stroke="#F8FAFC"
-                        strokeWidth={2.2}
-                        strokeDasharray="4 3"
-                        strokeOpacity={0.94}
+                        stroke={isSelected ? '#F8FAFC' : '#FDE68A'}
+                        strokeWidth={isSelected ? 2.2 : 1.5}
+                        strokeDasharray={isSelected ? '4 3' : undefined}
+                        strokeOpacity={isSelected ? 0.96 : 0.78}
                         pointerEvents="none"
                       />
                     )}
@@ -1336,18 +1489,18 @@ export function ZodiacAstralLoomView({
                         <circle
                           cx={node.x}
                           cy={node.y}
-                          r={node.kind === 'star' ? 16 : 23}
+                          r={isMajor ? 24 : 13.5}
                           fill="#34D399"
-                          fillOpacity={0.14}
+                          fillOpacity={0.16}
                         />
                         <circle
                           cx={node.x}
                           cy={node.y}
-                          r={node.kind === 'star' ? 14.5 : 21.5}
+                          r={isMajor ? 22 : 12}
                           fill="none"
                           stroke="#34D399"
-                          strokeWidth={2}
-                          strokeOpacity={0.92}
+                          strokeWidth={isMajor ? 2.2 : 1.7}
+                          strokeOpacity={0.94}
                         />
                       </g>
                     )}
@@ -1357,11 +1510,11 @@ export function ZodiacAstralLoomView({
                       <circle
                         cx={node.x}
                         cy={node.y}
-                        r={node.kind === 'star' ? 13 : 20}
+                        r={isMajor ? 20.5 : 10.5}
                         fill="none"
                         stroke={domainAccent}
-                        strokeWidth={1.4}
-                        strokeOpacity={0.55}
+                        strokeWidth={isMajor ? 1.6 : 1.2}
+                        strokeOpacity={0.58}
                         pointerEvents="none"
                       />
                     )}
@@ -1374,7 +1527,7 @@ export function ZodiacAstralLoomView({
                           cy={node.y}
                           r={20}
                           fill={domainAccent}
-                          fillOpacity={isUnlocked ? 0.2 : 0.08}
+                          fillOpacity={isUnlocked ? 0.22 : 0.08}
                         />
                         <polygon
                           points={buildCompassStar(node.x, node.y, 18, 7.5)}
@@ -1404,56 +1557,178 @@ export function ZodiacAstralLoomView({
                       </g>
                     )}
 
-                    {/* FACETED ASTRAL KEYSTONE NODE */}
+                    {/* APEX KEYSTONE MAJOR CONSTELLATION STAR */}
                     {node.kind === 'keystone' && (
                       <g>
-                        {(isUnlocked || isSignCompleted) && (
-                          <circle
-                            cx={node.x}
-                            cy={node.y}
-                            r={21}
-                            fill={isSignCompleted ? '#F59E0B' : domainAccent}
-                            fillOpacity={0.22}
-                          />
-                        )}
-                        <polygon
-                          points={buildOctagonPoints(node.x, node.y, 15.5)}
-                          fill={isUnlocked ? (isSignCompleted ? '#78350f' : '#0f172a') : '#0b1122'}
-                          stroke={fillTone}
-                          strokeWidth={isUnlocked ? 2.4 : 1.5}
-                          filter={isSignCompleted ? 'url(#goldGlow)' : isUnlocked ? 'url(#starSoftGlow)' : undefined}
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={23}
+                          fill={isSignCompleted ? '#F59E0B' : domainAccent}
+                          fillOpacity={isUnlocked || isSignCompleted ? 0.26 : 0.11}
+                          className={isUnlocked || isReachable ? 'loom-major-pulse' : undefined}
+                        />
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={19}
+                          fill="none"
+                          stroke={isSignCompleted ? '#FDE68A' : domainAccent}
+                          strokeWidth={1.1}
+                          strokeOpacity={isUnlocked ? 0.72 : 0.34}
+                          strokeDasharray="3 3"
                         />
                         <polygon
-                          points={buildFourPointStar(node.x, node.y, 10.5, 4.2)}
+                          points={buildOctagonPoints(node.x, node.y, 16.5)}
+                          fill={isUnlocked ? (isSignCompleted ? '#78350f' : '#0b132a') : '#091022'}
+                          stroke={fillTone}
+                          strokeWidth={isUnlocked ? 2.5 : 1.7}
+                          filter={isSignCompleted ? 'url(#goldGlow)' : 'url(#starSoftGlow)'}
+                        />
+                        <polygon
+                          points={buildFourPointStar(node.x, node.y, 12.2, 4.8)}
                           fill={fillTone}
-                          fillOpacity={isUnlocked ? 0.96 : 0.55}
+                          fillOpacity={isUnlocked ? 0.98 : 0.72}
+                        />
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={3.2}
+                          fill={isUnlocked ? '#ffffff' : '#cbd5e1'}
+                        />
+                        {(effectiveZoom >= 1.28 || isSelected || isHovered) && (
+                          <text
+                            x={node.x}
+                            y={node.y + 29}
+                            textAnchor="middle"
+                            fill={isSignCompleted ? '#FDE68A' : isUnlocked ? '#F8FAFC' : '#cbd5e1'}
+                            fillOpacity={isUnlocked ? 0.95 : 0.75}
+                            fontSize={9.5}
+                            fontWeight={700}
+                            letterSpacing={0.5}
+                            pointerEvents="none"
+                          >
+                            {node.name}
+                          </text>
+                        )}
+                      </g>
+                    )}
+
+                    {/* MID-JUNCTION MAJOR CONSTELLATION STAR (MAJOR BLESSING OR DOCTRINE FORK) */}
+                    {node.kind === 'major_star' && isForkNode && (
+                      <g opacity={isBlockedFork ? 0.36 : 1}>
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={18.5}
+                          fill={domainAccent}
+                          fillOpacity={isUnlocked ? 0.24 : 0.09}
+                          className={!isBlockedFork && (isUnlocked || isReachable) ? 'loom-major-pulse' : undefined}
+                        />
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={15.5}
+                          fill="none"
+                          stroke={isBlockedFork ? '#475569' : fillTone}
+                          strokeWidth={1.1}
+                          strokeOpacity={isUnlocked ? 0.75 : 0.38}
+                          strokeDasharray="2.5 2.5"
+                        />
+                        <polygon
+                          points={`${node.x},${node.y - 13} ${node.x + 13},${node.y} ${node.x},${node.y + 13} ${node.x - 13},${node.y}`}
+                          fill={isUnlocked ? domainAccent : '#0b1224'}
+                          stroke={isBlockedFork ? '#475569' : fillTone}
+                          strokeWidth={isUnlocked ? 2.1 : 1.5}
+                          filter={!isBlockedFork ? 'url(#starSoftGlow)' : undefined}
+                        />
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={3.2}
+                          fill={isUnlocked ? '#ffffff' : isBlockedFork ? '#475569' : domainAccent}
+                        />
+                        {(effectiveZoom >= 1.32 || isSelected || isHovered) && (
+                          <text
+                            x={node.x}
+                            y={node.y + 25}
+                            textAnchor="middle"
+                            fill={isBlockedFork ? '#64748b' : '#E2E8F0'}
+                            fontSize={9}
+                            fontWeight={700}
+                            pointerEvents="none"
+                          >
+                            {node.name}
+                          </text>
+                        )}
+                      </g>
+                    )}
+
+                    {node.kind === 'major_star' && !isForkNode && (
+                      <g>
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={20.5}
+                          fill={isSignCompleted ? '#F59E0B' : domainAccent}
+                          fillOpacity={isUnlocked || isSignCompleted ? 0.24 : 0.1}
+                          className={isUnlocked || isReachable ? 'loom-major-pulse' : undefined}
+                        />
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={16.5}
+                          fill="none"
+                          stroke={isSignCompleted ? '#FDE68A' : fillTone}
+                          strokeWidth={isUnlocked ? 1.6 : 1.1}
+                          strokeOpacity={isUnlocked ? 0.85 : 0.42}
+                        />
+                        <polygon
+                          points={buildCompassStar(node.x, node.y, 14.2, 5.2)}
+                          fill={fillTone}
+                          stroke={isUnlocked ? '#ffffff' : domainAccent}
+                          strokeWidth={isUnlocked ? 1.1 : 0.9}
+                          filter="url(#starSoftGlow)"
                         />
                         <circle
                           cx={node.x}
                           cy={node.y}
                           r={2.8}
-                          fill={isUnlocked ? '#ffffff' : '#94a3b8'}
+                          fill={isUnlocked ? '#ffffff' : '#e2e8f0'}
                         />
+                        {(effectiveZoom >= 1.32 || isSelected || isHovered) && (
+                          <text
+                            x={node.x}
+                            y={node.y + 26}
+                            textAnchor="middle"
+                            fill={isSignCompleted ? '#FDE68A' : '#E2E8F0'}
+                            fontSize={9}
+                            fontWeight={700}
+                            pointerEvents="none"
+                          >
+                            {node.name}
+                          </text>
+                        )}
                       </g>
                     )}
 
-                    {/* STANDARD CONSTELLATION STAR */}
+                    {/* MINOR FLAT-STAT CONSTELLATION STAR */}
                     {node.kind === 'star' && (
                       <g>
                         {(isUnlocked || isSignCompleted) && (
                           <circle
                             cx={node.x}
                             cy={node.y}
-                            r={12}
+                            r={9.5}
                             fill={isSignCompleted ? '#F59E0B' : domainAccent}
-                            fillOpacity={0.2}
+                            fillOpacity={0.22}
                           />
                         )}
                         <polygon
-                          points={buildFourPointStar(node.x, node.y, 9.5, 3.6)}
+                          points={buildFourPointStar(node.x, node.y, 6.8, 2.5)}
                           fill={fillTone}
                           stroke={isUnlocked ? '#ffffff' : '#1e293b'}
-                          strokeWidth={isUnlocked ? 0.9 : 0.8}
+                          strokeWidth={isUnlocked ? 0.8 : 0.65}
                           filter={isUnlocked ? 'url(#starSoftGlow)' : undefined}
                         />
                       </g>
@@ -1464,8 +1739,114 @@ export function ZodiacAstralLoomView({
             </g>
           </svg>
 
+          {/* FLOATING INTERACTIVE NODE TOOLTIP */}
+          {tooltipNode && tooltipScreenPos && (() => {
+            const tUnlocked = unlockedSet.has(tooltipNode.id);
+            const tBlocked = blockedForkSet.has(tooltipNode.id);
+            const tCheck = canUnlockLoomNode(hero, tooltipNode.id);
+            const tCost = getLoomNodePointCost(tooltipNode.id, hero.archetype);
+            const tDomain = LOOM_DOMAIN_BY_ID[tooltipNode.domainId];
+            const tSign = tooltipNode.signId ? LOOM_CONSTELLATION_BY_SIGN[tooltipNode.signId] : null;
+            const tSplit = formatLoomNodeSplitBonuses(tooltipNode);
+            const tReq = getLoomUnlockRequirementsText(tooltipNode.id, unlockedSet);
+            const tTraitTitle = tooltipNode.majorTraitTitle ?? tooltipNode.keystoneTitle;
+            const tTraitRule =
+              tooltipNode.majorTraitRule ?? tooltipNode.keystoneRule ?? tooltipNode.tradeoffNote;
+            const statusText = tUnlocked
+              ? 'Attuned'
+              : tBlocked
+                ? 'Fork Locked'
+                : tCheck.ok
+                  ? 'Ready'
+                  : 'Locked';
+            const statusCls = tUnlocked
+              ? 'text-amber-300'
+              : tCheck.ok
+                ? 'text-emerald-300'
+                : 'text-slate-400';
+
+            return (
+              <div
+                style={{
+                  left: `${tooltipScreenPos.left}px`,
+                  top: `${tooltipScreenPos.top}px`,
+                  width: `${tooltipScreenPos.width}px`,
+                }}
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute z-20 rounded-lg bg-[#070c1e]/95 backdrop-blur-md border border-slate-700/90 shadow-[0_14px_36px_rgba(0,0,0,0.8)] p-2.5 space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div
+                      className="text-[10px] font-bold uppercase tracking-wider truncate"
+                      style={{ color: tooltipNode.isMajorStar ? '#FDE68A' : tDomain.accentHex }}
+                    >
+                      {tooltipNode.tierTag}
+                    </div>
+                    <div className="text-xs font-extrabold text-white leading-tight">
+                      {tooltipNode.name}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {tDomain.shortName}
+                      {tSign ? ` · ${tSign.glyph} ${tSign.name}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-mono tabular-nums">
+                    <span className={statusCls}>{statusText}</span>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-200 font-bold">
+                      {tooltipNode.id === homeOriginId ? 'Origin' : `${tCost} Pt${tCost === 1 ? '' : 's'}`}
+                    </span>
+                    {touchTooltipNodeId === tooltipNode.id && hoveredNodeId !== tooltipNode.id && (
+                      <button
+                        type="button"
+                        onClick={() => setTouchTooltipNodeId(null)}
+                        className="ml-0.5 text-slate-400 hover:text-white"
+                        aria-label="Dismiss star tooltip"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {tTraitRule && (
+                  <div className="rounded bg-amber-950/35 border border-amber-500/35 px-2 py-1 text-[10.5px] text-amber-100 leading-snug">
+                    {tTraitTitle && (
+                      <span className="font-bold text-amber-300 mr-1">{tTraitTitle}:</span>
+                    )}
+                    <span>{tTraitRule}</span>
+                  </div>
+                )}
+
+                {(tSplit.flatLines.length > 0 || tSplit.statModLines.length > 0) && (
+                  <div className="space-y-0.5 text-[10.5px] font-mono tabular-nums">
+                    {tSplit.flatLines.length > 0 && (
+                      <div className="text-sky-200 font-semibold">
+                        Flat: {tSplit.flatLines.join(' · ')}
+                      </div>
+                    )}
+                    {tSplit.statModLines.length > 0 && (
+                      <div className="text-emerald-200 font-semibold">
+                        Mod: {tSplit.statModLines.join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="pt-1 border-t border-slate-800/80 text-[10px] text-slate-400">
+                  {tUnlocked ? 'Click/tap again or use Unattune in Inspector.' : tReq}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Floating Sky Domain Quick-Focus Controls (Top-Left of Panorama) */}
-          <div className="absolute top-2.5 left-2.5 flex items-center gap-1 bg-[#070c1d]/88 backdrop-blur-sm border border-slate-800/90 rounded-lg p-1 shadow-lg">
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-2.5 left-2.5 flex items-center gap-1 bg-[#070c1d]/88 backdrop-blur-sm border border-slate-800/90 rounded-lg p-1 shadow-lg"
+          >
             {LOOM_SKY_DOMAINS.map((dom) => {
               const isNear = Math.abs(clampedCx - dom.centerX) < 310;
               return (
@@ -1486,14 +1867,17 @@ export function ZodiacAstralLoomView({
             })}
           </div>
 
-          {/* Floating Zoom Controls (Top-Right of Panorama) */}
-          <div className="absolute top-2.5 right-2.5 flex items-center gap-1 bg-[#070c1d]/88 backdrop-blur-sm border border-slate-800/90 rounded-lg p-1 shadow-lg">
+          {/* Floating Zoom & Full-Screen Controls (Top-Right of Panorama) */}
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-2.5 right-2.5 flex items-center gap-1 bg-[#070c1d]/90 backdrop-blur-sm border border-slate-800/90 rounded-lg p-1 shadow-lg"
+          >
             <button
               type="button"
               onClick={() =>
                 setCamera((p) => ({ ...p, zoom: clamp(p.zoom * 1.22, minZoom, maxZoom) }))
               }
-              className="w-9 h-9 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              className="w-9 h-9 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               aria-label="Zoom in"
               title="Zoom in"
             >
@@ -1504,7 +1888,7 @@ export function ZodiacAstralLoomView({
               onClick={() =>
                 setCamera((p) => ({ ...p, zoom: clamp(p.zoom * 0.82, minZoom, maxZoom) }))
               }
-              className="w-9 h-9 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              className="w-9 h-9 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               aria-label="Zoom out"
               title="Zoom out"
             >
@@ -1519,7 +1903,7 @@ export function ZodiacAstralLoomView({
                   zoom: 1.22,
                 })
               }
-              className="w-9 h-9 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              className="w-9 h-9 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               aria-label="Center on class origin"
               title="Center on Class Origin"
             >
@@ -1534,20 +1918,94 @@ export function ZodiacAstralLoomView({
                   zoom: minZoom,
                 })
               }
-              className="hidden sm:flex w-9 h-9 rounded-md items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
-              aria-label="View full night sky"
-              title="View Full Panorama"
+              className="hidden sm:flex w-9 h-9 rounded-md items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Fit full sky panorama"
+              title="Fit Full Panorama"
             >
-              <Maximize2 className="w-4 h-4" />
+              <Scan className="w-4 h-4" />
+            </button>
+            <div className="w-px h-5 bg-slate-700/80 mx-0.5" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => setIsMapFullScreen((prev) => !prev)}
+              className={`h-9 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                isMapFullScreen
+                  ? 'bg-amber-500/20 border border-amber-400/60 text-amber-200 hover:bg-amber-500/30'
+                  : 'bg-slate-800/85 hover:bg-slate-700 text-amber-200 border border-amber-400/35'
+              }`}
+              aria-label={isMapFullScreen ? 'Exit full screen map' : 'Open full screen map'}
+              title={isMapFullScreen ? 'Exit Full Screen (Esc)' : 'Pop Out Full Screen Map'}
+            >
+              {isMapFullScreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Exit Full Screen</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Full Screen</span>
+                </>
+              )}
             </button>
           </div>
 
+          {/* Full-Screen Selected Node & Points Quick-Attune Dock */}
+          {isMapFullScreen && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[94vw] flex flex-wrap items-center justify-center gap-2 rounded-xl bg-[#070c1e]/92 backdrop-blur-md border border-slate-700/90 px-3 py-2 shadow-[0_14px_40px_rgba(0,0,0,0.85)]"
+            >
+              <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-300">
+                {bonuses.availablePoints} {bonuses.availablePoints === 1 ? 'Pt' : 'Pts'}
+              </span>
+              <span className="text-slate-600">·</span>
+              <div className="text-xs font-bold text-white truncate max-w-[200px] sm:max-w-[280px]">
+                {selectedNode.name}
+                <span className="ml-1.5 text-[10px] font-semibold text-amber-300/90">
+                  {selectedNode.tierTag}
+                </span>
+              </div>
+              {selectedIsUnlocked ? (
+                selectedNode.id !== homeOriginId && (
+                  <button
+                    type="button"
+                    disabled={!selectedRefundCheck.ok}
+                    onClick={() => onToggleLoomNode?.(selectedNode.id)}
+                    className="min-h-[34px] px-3 rounded-md border border-rose-500/45 bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-40 text-[11px] font-bold text-rose-200 cursor-pointer transition-colors"
+                  >
+                    Unattune (+{selectedCost})
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  disabled={!selectedUnlockCheck.ok}
+                  onClick={() => onToggleLoomNode?.(selectedNode.id)}
+                  className="min-h-[34px] px-3 rounded-md bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[11px] font-extrabold cursor-pointer transition-colors"
+                >
+                  Attune (-{selectedCost} {selectedCost === 1 ? 'Pt' : 'Pts'})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsMapFullScreen(false)}
+                className="min-h-[34px] px-2.5 rounded-md border border-slate-600/80 bg-slate-900 hover:bg-slate-800 text-[11px] font-semibold text-slate-200 cursor-pointer transition-colors"
+              >
+                Inspector
+              </button>
+            </div>
+          )}
+
           {/* Subtle Bottom-Left Interaction Hint */}
-          <div className="pointer-events-none absolute bottom-2 left-2.5 text-[10px] text-slate-300/85 hidden sm:block">
-            {availableNodes.length > 0
-              ? 'Tap any pulsing green star to inspect · Tap again or press Attune to spend Astral Points'
-              : 'Drag to pan · Scroll or pinch to zoom · Tap any star to inspect'}
-          </div>
+          {!isMapFullScreen && (
+            <div className="pointer-events-none absolute bottom-2 left-2.5 text-[10px] text-slate-300/85 hidden sm:block">
+              {availableNodes.length > 0
+                ? 'Tap any pulsing green star to inspect · Tap again or press Attune to spend Astral Points'
+                : 'Drag to pan · Scroll or pinch to zoom · Tap any star to inspect'}
+            </div>
+          )}
         </div>
 
         {/* FIXED-PROPORTION DOCKED INSPECTOR & HOROSCOPE SOCKET TRAY */}
@@ -1592,42 +2050,74 @@ export function ZodiacAstralLoomView({
                       {selectedDomain.name}
                       {selectedConstellation ? ` · ${selectedConstellation.glyph} ${selectedConstellation.name}` : ''}
                     </span>
-                    <span className="text-slate-400 tabular-nums">
-                      {selectedNode.kind === 'origin'
-                        ? selectedNode.id === homeOriginId
-                          ? 'Class Origin'
-                          : `${selectedCost} Pt Bridge`
-                        : selectedNode.kind === 'keystone'
-                          ? `Astral Keystone · ${selectedCost} Pts`
-                          : `Star · ${selectedCost} Pt`}
+                    <span className="text-slate-300 tabular-nums">
+                      {selectedNode.id === homeOriginId
+                        ? 'Class Origin'
+                        : `${selectedCost} Pt${selectedCost === 1 ? '' : 's'}`}
                     </span>
+                  </div>
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300/90">
+                    {selectedNode.tierTag}
                   </div>
                   <h3 className="text-base font-bold text-white leading-tight">
                     {selectedNode.name}
                   </h3>
                   <p className="text-xs text-slate-400">{selectedNode.subtitle}</p>
+                  <p className="text-[11px] text-sky-200/85">
+                    Path: {selectedRequirementText}
+                  </p>
                 </div>
 
-                {/* Keystone Build-Defining Rule Callout */}
-                {selectedNode.kind === 'keystone' && selectedNode.keystoneRule && (
-                  <div className="rounded-lg bg-amber-950/35 border border-amber-500/35 p-2.5">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-0.5">
-                      {selectedNode.keystoneTitle ?? 'Astral Keystone'}
+                {/* Major Constellation Star Unique Trait / Apex Keystone Callout */}
+                {(selectedNode.majorTraitRule || selectedNode.keystoneRule) && (
+                  <div className="rounded-lg bg-amber-950/35 border border-amber-500/40 p-2.5 space-y-0.5">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300">
+                      {selectedNode.majorTraitTitle ?? selectedNode.keystoneTitle ?? 'Major Unique Blessing'}
                     </div>
                     <p className="text-xs text-amber-100/90 leading-relaxed">
-                      {selectedNode.keystoneRule}
+                      {selectedNode.majorTraitRule ?? selectedNode.keystoneRule}
                     </p>
                   </div>
                 )}
 
-                {/* Flat & Percentage Stat Bonuses */}
-                {selectedBonusStrings.length > 0 && (
+                {/* Exclusive Doctrine Fork Callout */}
+                {selectedNode.exclusiveGroupId && (
+                  <div className="rounded-lg bg-indigo-950/40 border border-indigo-400/35 p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-indigo-200">
+                      <span>{selectedNode.exclusiveGroupLabel ?? 'Exclusive Fork'}</span>
+                      <span className="text-[10px] text-indigo-300/90">Pick 1 of 2</span>
+                    </div>
+                    {selectedNode.tradeoffNote && (
+                      <p className="text-xs text-indigo-100/90 leading-snug">
+                        {selectedNode.tradeoffNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Separated Flat Stat Increases vs. Combat Stat Modifiers */}
+                {selectedSplitBonuses.flatLines.length > 0 && (
                   <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2.5 space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Attunement Bonuses
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                      Flat Stat Increases
                     </div>
                     <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-semibold text-slate-100 tabular-nums">
-                      {selectedBonusStrings.map((line) => (
+                      {selectedSplitBonuses.flatLines.map((line) => (
+                        <div key={line} className="truncate">
+                          {line}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedSplitBonuses.statModLines.length > 0 && (
+                  <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2.5 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      Percentage &amp; Combat Modifiers
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-semibold text-emerald-100 tabular-nums">
+                      {selectedSplitBonuses.statModLines.map((line) => (
                         <div key={line} className="truncate">
                           {line}
                         </div>
@@ -1667,7 +2157,7 @@ export function ZodiacAstralLoomView({
                     <p className="text-[11px] text-slate-400 leading-snug">
                       {completedSignSet.has(selectedConstellation.signId)
                         ? `Completed! Illuminated in golden loom threads (+1 Horoscope Socket & ${HOROSCOPE_BY_ID[selectedConstellation.signatureHoroscopeId]?.name ?? 'Signature Horoscope'}).`
-                        : `Complete all 5 stars to unlock +1 Horoscope Socket and earn ${HOROSCOPE_BY_ID[selectedConstellation.signatureHoroscopeId]?.name ?? 'its signature Horoscope'}.`}
+                        : `Complete all ${selectedConstellation.starNodeIds.length} stars to unlock +1 Horoscope Socket and earn ${HOROSCOPE_BY_ID[selectedConstellation.signatureHoroscopeId]?.name ?? 'its signature Horoscope'}.`}
                     </p>
                   </div>
                 )}
@@ -1749,10 +2239,107 @@ export function ZodiacAstralLoomView({
                   )}
                 </div>
 
-                {/* Active Loom Totals Strip */}
-                <div className="pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 leading-relaxed">
-                  <span className="font-semibold text-slate-300">Active Loom:</span>{' '}
-                  <span className="tabular-nums">{bonuses.summaryText}</span>
+                {/* Separated Loom Totals: Flat Stat Increases vs. Active Major Constellation Traits */}
+                <div className="rounded-lg bg-slate-900/65 border border-slate-800 p-2.5 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    Total Flat Star Bonuses
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 text-center text-[11px] font-mono tabular-nums">
+                    {[
+                      { label: 'HP', val: bonuses.flat.hp, cls: 'text-emerald-300' },
+                      { label: 'ATK', val: bonuses.flat.atk, cls: 'text-rose-300' },
+                      { label: 'MAG', val: bonuses.flat.mag, cls: 'text-sky-300' },
+                      { label: 'DEF', val: bonuses.flat.def, cls: 'text-amber-300' },
+                      { label: 'RES', val: bonuses.flat.res, cls: 'text-violet-300' },
+                      { label: 'SPD', val: bonuses.flat.spd, cls: 'text-teal-300' },
+                      { label: 'WARD', val: bonuses.flat.ward, cls: 'text-cyan-300' },
+                      { label: 'CRIT', val: bonuses.pct.critAdd, suffix: '%', cls: 'text-yellow-300' },
+                    ].map((s) => (
+                      <div
+                        key={s.label}
+                        className="rounded bg-slate-950/80 border border-slate-800/80 px-1 py-1"
+                      >
+                        <div className="text-[9px] text-slate-500">{s.label}</div>
+                        <div className={`font-bold ${s.val > 0 ? s.cls : 'text-slate-600'}`}>
+                          +{s.val}
+                          {s.suffix ?? ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Active Major Constellation Traits & Keystones */}
+                <div className="rounded-lg bg-slate-900/65 border border-amber-500/25 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    <span>Active Major Star Traits</span>
+                    <span className="tabular-nums">
+                      {bonuses.activeMajorTraits.length}/{TOTAL_LOOM_MAJOR_STARS}
+                    </span>
+                  </div>
+                  {bonuses.activeMajorTraits.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">
+                      Attune Minor Star paths to reach Major Blessings and Apex Keystones.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                      {bonuses.activeMajorTraits.map((trait) => (
+                        <div
+                          key={trait.nodeId}
+                          className="rounded border border-amber-500/25 bg-slate-950/70 px-2 py-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                            <span className="text-amber-200 truncate">{trait.title}</span>
+                            <span className="text-[9.5px] shrink-0 text-slate-400">
+                              {trait.signLabel} · {trait.kindLabel}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-slate-300 leading-snug mt-0.5">
+                            {trait.rule}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Active Convergences & Cross-Constellation Synergies */}
+                <div className="rounded-lg bg-slate-900/55 border border-slate-800/80 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <span>Convergence Synergies</span>
+                    <span className="text-amber-300 tabular-nums">
+                      {bonuses.activeConvergences.length}/{LOOM_CONVERGENCE_SYNERGIES.length}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {LOOM_CONVERGENCE_SYNERGIES.map((conv) => {
+                      const isActive =
+                        completedSignSet.has(conv.signs[0]) && completedSignSet.has(conv.signs[1]);
+                      const cA = LOOM_CONSTELLATION_BY_SIGN[conv.signs[0]];
+                      const cB = LOOM_CONSTELLATION_BY_SIGN[conv.signs[1]];
+                      return (
+                        <div
+                          key={conv.id}
+                          className={`rounded px-2 py-1 text-[11px] border ${
+                            isActive
+                              ? 'border-amber-400/40 bg-amber-950/25 text-amber-100'
+                              : 'border-slate-800/70 bg-slate-950/40 text-slate-500'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span>
+                              {cA?.glyph ?? ''}
+                              {cB?.glyph ?? ''} {conv.name}
+                            </span>
+                            <span className="text-[10px] opacity-85">
+                              {isActive ? 'Awakened' : `${cA?.name} + ${cB?.name}`}
+                            </span>
+                          </div>
+                          <div className="text-[10px] opacity-85 tabular-nums">{conv.summary}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </>
             ) : (
@@ -1956,7 +2543,7 @@ export function ZodiacAstralLoomView({
                   </div>
                 ) : unlockedSlotCount === 0 ? (
                   <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3 text-xs text-slate-400 leading-relaxed">
-                    Complete all 5 stars of any constellation on the sky panorama to illuminate it in gold and unlock your first Horoscope Socket.
+                    Complete all 10 stars of any constellation on the sky panorama to illuminate it in gold and unlock your first Horoscope Socket.
                   </div>
                 ) : (
                   <div className="text-[11px] text-slate-400">
@@ -1979,15 +2566,20 @@ export function ZodiacAstralLoomView({
     return loomContent;
   }
 
-  return (
+  const modalShell = (
     <div
-      className="fixed inset-0 z-40 bg-[#020510]/86 backdrop-blur-md flex items-center justify-center p-1.5 sm:p-3 safe-area-modal-backdrop"
+      className="fixed inset-0 z-[90] bg-[#040714] flex flex-col w-screen h-[100dvh]"
       role="dialog"
       aria-modal="true"
-      aria-label="Zodiac Astral Loom"
-      onClick={() => onClose?.()}
+      aria-label="Zodiac Astral Loom Full-Screen Map"
     >
       {loomContent}
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalShell, document.body);
+  }
+
+  return modalShell;
 }

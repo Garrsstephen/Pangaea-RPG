@@ -12,6 +12,13 @@ import { ENEMY_BESTIARY, EnemyTemplate } from './combatData';
 import { RAID_BOSSES, RaidBossDefinition } from './raidData';
 import { BiomeId, WORLD_NODES, getTierLevelBounds, scaleWorldCoord } from './worldData';
 import type { SpriteKey } from '../utils/pixelSprites';
+import {
+  CELESTIAL_BOSS_ROSTER,
+  CELESTIAL_REGULAR_ROSTER,
+  buildScaledCelestialTemplate,
+  getCelestialEnemySpriteKey,
+  isCelestialEnemyId,
+} from './celestialGauntletData';
 
 const sc = scaleWorldCoord;
 
@@ -845,6 +852,8 @@ const GAUNTLET_BOSS_POOL: EnemyTemplate[] = (() => {
 })();
 
 export function getGauntletEnemySprite(enemyId: string): SpriteKey {
+  const celestialSprite = getCelestialEnemySpriteKey(enemyId);
+  if (celestialSprite) return celestialSprite;
   const rb = RAID_BOSSES[enemyId];
   if (rb) return rb.sprite;
   return enemyId as SpriteKey;
@@ -880,15 +889,14 @@ export function buildGauntletEncounterSpec(
     : Math.min(18, Math.max(0, Math.floor((f - 20) / 10) * 2.5));
 
   if (isBossFloor) {
-    const poolMatchTier = Math.min(10, scaledTier);
-    const candidates = GAUNTLET_BOSS_POOL.filter((b) => Math.abs(b.tier - poolMatchTier) <= 2);
-    const pool = candidates.length > 0 ? candidates : GAUNTLET_BOSS_POOL;
-    const picked = pool[(Math.floor(f / 10) - 1 + Math.floor(Math.random() * pool.length)) % pool.length];
+    const pickedBoss =
+      CELESTIAL_BOSS_ROSTER[(Math.floor(f / 10) - 1 + Math.floor(Math.random() * CELESTIAL_BOSS_ROSTER.length)) % CELESTIAL_BOSS_ROSTER.length] ??
+      CELESTIAL_BOSS_ROSTER[0];
     return {
       floor: f,
       isBossFloor: true,
       isEliteGamble: false,
-      enemyId: picked.id,
+      enemyId: pickedBoss.id,
       enemyLevel,
       scaledTier,
       statMultiplier,
@@ -896,20 +904,19 @@ export function buildGauntletEncounterSpec(
       xpMultiplier,
       rareDropFloorBoostPct,
       mythicDropChancePct,
-      floorTitle: `Floor ${f}${isAscended ? ' · T12' : ''} · Apex Guardian (${picked.name})`,
+      floorTitle: `Floor ${f}${isAscended ? ' · T12' : ''} · Apex Sovereign (${pickedBoss.name})`,
     };
   }
 
-  const poolMatchTier = Math.min(10, scaledTier);
-  const tierCandidates = GAUNTLET_STANDARD_POOL.filter((m) => Math.abs(m.tier - poolMatchTier) <= 1);
-  const pool = tierCandidates.length > 0 ? tierCandidates : GAUNTLET_STANDARD_POOL;
-  const picked = pool[Math.floor(Math.random() * pool.length)];
+  const pickedRegular =
+    CELESTIAL_REGULAR_ROSTER[Math.floor(Math.random() * CELESTIAL_REGULAR_ROSTER.length)] ??
+    CELESTIAL_REGULAR_ROSTER[0];
 
   return {
     floor: f,
     isBossFloor: false,
     isEliteGamble,
-    enemyId: picked.id,
+    enemyId: pickedRegular.id,
     enemyLevel: isEliteGamble ? enemyLevel + 4 : enemyLevel,
     scaledTier,
     statMultiplier,
@@ -918,12 +925,15 @@ export function buildGauntletEncounterSpec(
     rareDropFloorBoostPct,
     mythicDropChancePct,
     floorTitle: isEliteGamble
-      ? `Sanctuary Gamble${isAscended ? ' (T12)' : ''} · Elite Ambusher (F${f})`
-      : `Shattered Gauntlet · Floor ${f}${isAscended ? ' · T12' : ''}`,
+      ? `Sanctuary Gamble${isAscended ? ' (T12)' : ''} · Celestial Ambusher (${pickedRegular.name})`
+      : `Shattered Spire · Floor ${f}${isAscended ? ' · T12' : ''} (${pickedRegular.name})`,
   };
 }
 
 export function getGauntletBossTemplateFallback(enemyId: string): EnemyTemplate | undefined {
+  if (isCelestialEnemyId(enemyId)) {
+    return buildScaledCelestialTemplate(enemyId, 10, { isFloorGuardian: true }) ?? undefined;
+  }
   return GAUNTLET_BOSS_POOL.find((b) => b.id === enemyId);
 }
 

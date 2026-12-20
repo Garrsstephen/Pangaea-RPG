@@ -1,9 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Users, Wifi, WifiOff, X } from 'lucide-react';
+import { Users, Wifi, WifiOff, X } from '@/src/components/LucideIcons';
 import { CombatArena, CombatArenaCoopConfig } from './components/CombatArena';
 import { CombatInviteBanner, MultiplayerConnectionBar } from './components/MultiplayerOverlay';
 import { useMultiplayerPeer } from './hooks/useMultiplayerPeer';
 import { computeCoopScaledEnemyHp } from './utils/coopCombatHelper';
+import {
+  MAX_COMBAT_ADDS,
+  buildForcedCombatAddSpecs,
+  scanProximityReinforcements,
+  type CombatAddEnemySpec,
+} from './utils/proximityCombat';
+import {
+  generateGauntletFloor,
+  type GeneratedGauntletFloor,
+} from './utils/gauntletFloorGenerator';
+import {
+  buildScaledCelestialTemplate,
+  type CelestialModifierId,
+} from './data/celestialGauntletData';
+import {
+  applyPostCombatDeaggroCooldown,
+  type MonsterRuntimeState,
+} from './utils/overworldMonsterAI';
+import {
+  CAMPAIGN_ZONES_BY_ID,
+  DEFAULT_STARTING_ZONE_ID,
+  getPrimaryZoneForBiome,
+  getPrimaryZoneForTown,
+} from './data/campaignZonesData';
+import {
+  generateThemedZone,
+  revealThemedZoneFog,
+  type GeneratedThemedZone,
+} from './utils/themedZoneGenerator';
 import {
   getAutoTransformationSkinForLevel,
   isTierClassSkinPurchased,
@@ -34,6 +63,23 @@ import {
   MIN_OVERWORLD_ZOOM,
   OverworldCanvas,
 } from './components/OverworldCanvas';
+import { OverworldEventOverlay } from './components/OverworldEventOverlay';
+import {
+  getClusteredLandmarkAt,
+  getTerrainTravelProfile,
+  resolveMicroLandmarkInteraction,
+  type ClusteredLandmarkInfo,
+  type MicroInteractionOutcome,
+} from './utils/overworldLandmarksAndTerrain';
+import {
+  buildAmbushEncounterGroup,
+  createDynamicEventDirectorState,
+  evaluateStepDynamicEvent,
+  resolveOverworldDilemmaChoice,
+  type ActiveOverworldDilemma,
+  type ActiveOverworldHazard,
+  type OverworldTelegraphBanner,
+} from './utils/overworldDynamicEvents';
 import { GamepadGlobalBridge } from './components/GamepadGlobalBridge';
 import {
   dispatchInputFlush,
@@ -218,6 +264,7 @@ import { TaweretGuideModal } from './components/TaweretGuideModal';
 import {
   VAN_HELSING_REWARD_BOSS_RUNES,
   VAN_HELSING_REWARD_GOLD,
+  VAN_HELSING_REWARD_POTIONS,
   VAN_HELSING_REWARD_SOULS,
   VAN_HELSING_REWARD_XP,
   VanHelsingQuestModal,
@@ -408,7 +455,7 @@ import {
   syncMidwinterOverworldEntities,
 } from './utils/spawnEngine';
 import { soundFx } from './utils/soundFx';
-import { setBloodMageAccountUnlocked } from './data/classCodexData';
+import { CRIMSON_MOON_DLC_ENABLED, setBloodMageAccountUnlocked } from './data/classCodexData';
 import { regionalMusic } from './utils/regionalMusic';
 import { OptionsModal, type OptionsTab } from './components/OptionsModal';
 import { EventShopView } from './components/EventShopView';
@@ -465,6 +512,7 @@ import {
   writeSaveSlotRecord,
 } from './utils/saveSystem';
 import {
+  CampaignWaypointsModal,
   CaravanAmbushModal,
   SanctuaryBoonChoice,
   ShatteredGauntletModal,
@@ -1208,6 +1256,37 @@ export function createInitialEntities(
 
   const walkablePools = collectWalkableBiomeTiles(mapGrid);
 
+  const getZonePackDensityProfile = (zoneMinTier: number, zoneMaxTier: number) => {
+    // Starter / low-level zones (Tier 1–2): noticeably fewer monster groups, smaller duos, and wider spacing
+    if (zoneMinTier <= 1 || zoneMaxTier <= 2) {
+      return {
+        countScale: 0.62,
+        packQuotaRatio: 0.42,
+        minExtraMates: 1,
+        maxExtraMates: 1,
+        packSpacingSq: 20,
+      };
+    }
+    // Early-mid zones (Tier 3–4): moderate group count and 2–3 mob skirmish packs
+    if (zoneMinTier <= 3 && zoneMaxTier <= 5) {
+      return {
+        countScale: 0.82,
+        packQuotaRatio: 0.65,
+        minExtraMates: 1,
+        maxExtraMates: 2,
+        packSpacingSq: 13,
+      };
+    }
+    // High-tier zones (Tier 5+): full tactical 3–4 mob warbands
+    return {
+      countScale: 1.0,
+      packQuotaRatio: 0.82,
+      minExtraMates: 2,
+      maxExtraMates: 3,
+      packSpacingSq: 9,
+    };
+  };
+
   for (const [biomeId, cfg] of Object.entries(REGION_GRIND_QUOTAS) as [
     BiomeId,
     { count: number; pool: (keyof typeof ENEMY_BESTIARY)[] }
@@ -1222,35 +1301,71 @@ export function createInitialEntities(
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
     }
 
-    const targetCount = Math.min(cfg.count, candidates.length);
-    const picked: { x: number; y: number }[] = [];
+    const zoneDef = BIOMES[biomeId];
+    const packDensity = getZonePackDensityProfile(zoneDef.minTier, zoneDef.maxTier);
+    const targetCount = Math.min(Math.max(12, Math.round(cfg.count * packDensity.countScale)), candidates.length);
+    const picked: Array<{ x: number; y: number; packId?: string }> = [];
 
-    // Pass 1: Dense organic scouting clusters (natural packs of 2-4 nearby mobs)
-    const clusterQuota = Math.floor(targetCount * 0.52);
+    // Score clearing / chokepoint / off-road pocket seeds higher so packs guard tactical terrain
+    const countAdjacentObstacles = (tx: number, ty: number): number => {
+      let obs = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nc = mapGrid[ty + dy]?.[tx + dx];
+          if (nc && (!nc.walkable || nc.obstacle)) obs++;
+        }
+      }
+      return obs;
+    };
+
+    // Pass 1: Tier-scaled intentional mob groups (lighter & sparser in low-level zones, denser in high-tier regions)
+    const clusterQuota = Math.floor(targetCount * packDensity.packQuotaRatio);
     let seedCursor = 0;
+    let packSerial = 0;
     while (picked.length < clusterQuota && seedCursor < candidates.length) {
       const seed = candidates[seedCursor++];
       const seedKey = `${seed.x},${seed.y}`;
-      if (occupied.has(seedKey) || hasNearbySpawn(seed.x, seed.y, picked, 3)) continue;
+      if (occupied.has(seedKey) || hasNearbySpawn(seed.x, seed.y, picked, packDensity.packSpacingSq)) continue;
 
+      const seedCell = mapGrid[seed.y]?.[seed.x];
+      const adjObs = countAdjacentObstacles(seed.x, seed.y);
+      // Prefer off-road clearings, ruins, and chokepoint pockets over bare open roads
+      if (seedCell?.tile === 'road' && rng() < 0.72) continue;
+      if (adjObs === 0 && rng() < 0.35 && seedCursor < candidates.length * 0.7) continue;
+
+      packSerial++;
+      const packId = `pack-${biomeId}-${packSerial}`;
       occupied.add(seedKey);
-      picked.push(seed);
-      const packSize = 1 + (rng() < 0.55 ? 1 : 2);
+      picked.push({ x: seed.x, y: seed.y, packId });
+
+      const extraMates =
+        packDensity.minExtraMates === packDensity.maxExtraMates
+          ? packDensity.minExtraMates
+          : rng() < 0.45
+            ? packDensity.maxExtraMates
+            : packDensity.minExtraMates;
       const nearby = candidates.filter((c) => {
         if (occupied.has(`${c.x},${c.y}`)) return false;
         const d2 = (c.x - seed.x) * (c.x - seed.x) + (c.y - seed.y) * (c.y - seed.y);
-        return d2 >= 1 && d2 <= 9;
+        return d2 >= 1 && d2 <= 7;
       });
-      for (let k = 0; k < packSize && nearby.length > 0 && picked.length < clusterQuota; k++) {
-        const idx = Math.floor(rng() * nearby.length);
-        const mate = nearby.splice(idx, 1)[0];
+      // Sort mates closest first with light jitter so packs cluster tightly
+      nearby.sort((a, b) => {
+        const da = (a.x - seed.x) * (a.x - seed.x) + (a.y - seed.y) * (a.y - seed.y);
+        const db = (b.x - seed.x) * (b.x - seed.x) + (b.y - seed.y) * (b.y - seed.y);
+        return da - db + (rng() - 0.5) * 1.5;
+      });
+      for (let k = 0; k < extraMates && nearby.length > 0 && picked.length < clusterQuota; k++) {
+        const mate = nearby.shift()!;
         occupied.add(`${mate.x},${mate.y}`);
-        picked.push(mate);
+        picked.push({ x: mate.x, y: mate.y, packId });
       }
     }
 
-    // Pass 2: Jittered multi-radius dispersal for remaining lone prowlers
-    for (const minDistSq of [4, 2, 1]) {
+    // Pass 2: Remaining scouts / chokepoint sentinels (keep wider separation in low-level zones)
+    const soloDistSteps = packDensity.packSpacingSq >= 18 ? [12, 6, 3] : [5, 2, 1];
+    for (const minDistSq of soloDistSteps) {
       for (let i = 0; i < candidates.length && picked.length < targetCount; i++) {
         const c = candidates[i];
         const key = `${c.x},${c.y}`;
@@ -1258,7 +1373,7 @@ export function createInitialEntities(
         if (minDistSq > 1 && rng() < 0.2) continue;
         if (!hasNearbySpawn(c.x, c.y, picked, minDistSq)) {
           occupied.add(key);
-          picked.push(c);
+          picked.push({ x: c.x, y: c.y });
         }
       }
     }
@@ -1289,6 +1404,7 @@ export function createInitialEntities(
         isBoss: false,
         defeated: false,
         spawnTime: rolled.spawnTime,
+        packId: pos.packId,
         ...organicMeta,
       });
     });
@@ -1393,16 +1509,45 @@ export function createInitialGreeceEntities(
       const j = Math.floor(rng() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    const picked: { x: number; y: number }[] = [];
-    const quota = Math.min(24, pool.length);
-    for (const minDistSq of [5, 2, 1]) {
+    const picked: Array<{ x: number; y: number; packId?: string }> = [];
+    // Low-tier Greek islands have fewer monster groups & smaller pack sizes than high-tier islands
+    const gIsLowTier = island.tier <= 2;
+    const gIsMidTier = island.tier >= 3 && island.tier <= 4;
+    const baseQuota = gIsLowTier ? 14 : gIsMidTier ? 19 : 24;
+    const quota = Math.min(baseQuota, pool.length);
+    const packQuota = Math.floor(quota * (gIsLowTier ? 0.4 : gIsMidTier ? 0.64 : 0.8));
+    const gSpacingSq = gIsLowTier ? 18 : gIsMidTier ? 12 : 8;
+    let gPackSerial = 0;
+    let gCursor = 0;
+    while (picked.length < packQuota && gCursor < pool.length) {
+      const seed = pool[gCursor++];
+      const seedKey = `${seed.x},${seed.y}`;
+      if (occupied.has(seedKey) || hasNearbySpawn(seed.x, seed.y, picked, gSpacingSq)) continue;
+      gPackSerial++;
+      const packId = `pack-greece-${island.id}-${gPackSerial}`;
+      occupied.add(seedKey);
+      picked.push({ x: seed.x, y: seed.y, packId });
+      const mates = pool.filter((c) => {
+        if (occupied.has(`${c.x},${c.y}`)) return false;
+        const d2 = (c.x - seed.x) * (c.x - seed.x) + (c.y - seed.y) * (c.y - seed.y);
+        return d2 >= 1 && d2 <= 7;
+      });
+      const extraMates = gIsLowTier ? 1 : gIsMidTier ? (rng() < 0.45 ? 2 : 1) : rng() < 0.4 ? 3 : 2;
+      for (let k = 0; k < extraMates && mates.length > 0 && picked.length < packQuota; k++) {
+        const mate = mates.splice(Math.floor(rng() * Math.min(3, mates.length)), 1)[0];
+        occupied.add(`${mate.x},${mate.y}`);
+        picked.push({ x: mate.x, y: mate.y, packId });
+      }
+    }
+    const gSoloDistSteps = gIsLowTier ? [11, 6, 3] : [5, 2, 1];
+    for (const minDistSq of gSoloDistSteps) {
       for (let i = 0; i < pool.length && picked.length < quota; i++) {
         const c = pool[i];
         const key = `${c.x},${c.y}`;
         if (occupied.has(key)) continue;
         if (!hasNearbySpawn(c.x, c.y, picked, minDistSq)) {
           occupied.add(key);
-          picked.push(c);
+          picked.push({ x: c.x, y: c.y });
         }
       }
     }
@@ -1431,6 +1576,7 @@ export function createInitialGreeceEntities(
         level: rolled.level,
         isBoss: false,
         defeated: false,
+        packId: pos.packId,
         spawnTime: rolled.spawnTime,
         ...organicMeta,
       });
@@ -1530,7 +1676,8 @@ const BASE_UNLOCKED_SUBCLASSES = [
   'shadowmancer_1',
   'monk_1',
   'sword_dancer_1',
-  'blood_mage_7',
+  'exorcist_1',
+  ...(CRIMSON_MOON_DLC_ENABLED ? ['blood_mage_7'] : []),
 ];
 
 function computeActiveHeroTier(level: number, archetype: ArchetypeId, unlockedSubClasses: string[]): number {
@@ -1590,7 +1737,7 @@ const DEFAULT_ECHOES_BY_ARCHETYPE: Record<ArchetypeId, string[]> = {
   warden: ['echo_worldroot_pack', 'echo_solar_zenith'],
   blood_mage: ['echo_revenant_7_sanguimancer', 'echo_solar_zenith'],
 
-  exorcist: ['echo_revenant_7_sanguimancer', 'echo_solar_zenith'],
+  exorcist: ['echo_shadowmancer_1_acolyte', 'echo_solar_zenith'],
   shadowmancer: ['echo_shadowmancer_1_acolyte', 'echo_rogue_windrunner'],
   monk: ['echo_monk_1_initiate', 'echo_solar_zenith'],
   sword_dancer: ['echo_sword_dancer_1_initiate', 'echo_solar_zenith'],
@@ -1809,19 +1956,24 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
   try {
     const rawArchStr = String(parsed.archetype ?? 'warrior');
     const hadRevenantBloodUnlock =
-      Boolean(parsed.vanHelsingQuest?.completed) ||
-      (Array.isArray(parsed.unlockedSubClasses) &&
-        parsed.unlockedSubClasses.includes('blood_mage_7')) ||
-      (Array.isArray(parsed.equippedActiveSkillIds) &&
-        parsed.equippedActiveSkillIds.some(
-          (id) => SKILL_CATALOG.find((s) => s.id === id)?.archetype === 'blood_mage'
-        ));
+      CRIMSON_MOON_DLC_ENABLED &&
+      (Boolean(parsed.vanHelsingQuest?.completed) ||
+        (Array.isArray(parsed.unlockedSubClasses) &&
+          parsed.unlockedSubClasses.includes('blood_mage_7')) ||
+        (Array.isArray(parsed.equippedActiveSkillIds) &&
+          parsed.equippedActiveSkillIds.some(
+            (id) => SKILL_CATALOG.find((s) => s.id === id)?.archetype === 'blood_mage'
+          )));
     const parsedArch: ArchetypeId = (() => {
       const lowered = rawArchStr.trim().toLowerCase();
       if (lowered === 'revenant') {
         return hadRevenantBloodUnlock ? 'blood_mage' : 'mage';
       }
-      return normalizeArchetypeId(rawArchStr, 'warrior');
+      const norm = normalizeArchetypeId(rawArchStr, 'warrior');
+      if (!CRIMSON_MOON_DLC_ENABLED && norm === 'blood_mage') {
+        return 'exorcist';
+      }
+      return norm;
     })();
     const base = createInitialHero(parsedArch, parsed.name);
     const rawSlots = parsed.equippedSlots ?? base.equippedSlots;
@@ -1958,9 +2110,10 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       new Set([...BASE_UNLOCKED_SUBCLASSES, ...normalizedParsedSubClasses])
     );
     const hasLegacyBloodMageUnlock =
-      Boolean(parsed.vanHelsingQuest?.completed) ||
-      rawMergedSubClasses.includes('blood_mage_7') ||
-      parsedArch === 'blood_mage';
+      CRIMSON_MOON_DLC_ENABLED &&
+      (Boolean(parsed.vanHelsingQuest?.completed) ||
+        rawMergedSubClasses.includes('blood_mage_7') ||
+        parsedArch === 'blood_mage');
     const mergedUnlockedSubClasses = hasLegacyBloodMageUnlock && !rawMergedSubClasses.includes('blood_mage_7')
       ? [...rawMergedSubClasses, 'blood_mage_7']
       : rawMergedSubClasses;
@@ -2762,6 +2915,37 @@ export default function App() {
   const gauntletActiveRunRef = useRef<GauntletRunState | null>(gauntletActiveRun);
   gauntletActiveRunRef.current = gauntletActiveRun;
 
+  // Physical 2.5D Shattered Gauntlet Spire Dungeon Floor runtime state
+  const [activeGauntletFloor, setActiveGauntletFloor] = useState<GeneratedGauntletFloor | null>(null);
+  const activeGauntletFloorRef = useRef<GeneratedGauntletFloor | null>(activeGauntletFloor);
+  activeGauntletFloorRef.current = activeGauntletFloor;
+  const [gauntletFloorHeroPos, setGauntletFloorHeroPos] = useState<{ x: number; y: number }>({
+    x: 12,
+    y: 17,
+  });
+  const gauntletFloorHeroPosRef = useRef<{ x: number; y: number }>(gauntletFloorHeroPos);
+  gauntletFloorHeroPosRef.current = gauntletFloorHeroPos;
+
+  // PoE2-Style Interconnected Themed Campaign Zone state (32x24 2.5D dungeon/zone instances)
+  const zoneSessionCacheRef = useRef<Map<string, GeneratedThemedZone>>(new Map());
+  const [activeZoneInstance, setActiveZoneInstance] = useState<GeneratedThemedZone | null>(() => {
+    const startDef = CAMPAIGN_ZONES_BY_ID[DEFAULT_STARTING_ZONE_ID];
+    const inst = generateThemedZone(startDef, {
+      heroLevel: 1,
+      heroTier: 1,
+      timeOfDay: getTimeOfDay(),
+    });
+    return inst;
+  });
+  const activeZoneInstanceRef = useRef<GeneratedThemedZone | null>(activeZoneInstance);
+  activeZoneInstanceRef.current = activeZoneInstance;
+  const [zoneHeroPos, setZoneHeroPos] = useState<{ x: number; y: number }>(
+    () => activeZoneInstance?.spawnPos ?? { x: 15, y: 20 }
+  );
+  const zoneHeroPosRef = useRef<{ x: number; y: number }>(zoneHeroPos);
+  zoneHeroPosRef.current = zoneHeroPos;
+  const [showZoneWaypointsModal, setShowZoneWaypointsModal] = useState(false);
+
   const [dungeonCarryover, setDungeonCarryover] = useState<CombatCarryoverSnapshot | null>(
     () => loadGauntletAndWorldExtras(`slot_${getStoredActiveSlot()}`)?.dungeonCarryover ?? null
   );
@@ -2777,6 +2961,114 @@ export default function App() {
   const [activeStygianRift, setActiveStygianRift] = useState<StygianRiftState | null>(null);
   const activeStygianRiftRef = useRef<StygianRiftState | null>(activeStygianRift);
   activeStygianRiftRef.current = activeStygianRift;
+
+  // Dynamic Overworld Exploration: Living Event Director, Active Hazards, Forced Dilemmas & Micro-Landmarks
+  const dynamicEventDirectorRef = useRef(createDynamicEventDirectorState());
+  const [activeWorldHazard, setActiveWorldHazard] = useState<ActiveOverworldHazard | null>(null);
+  const activeWorldHazardRef = useRef<ActiveOverworldHazard | null>(activeWorldHazard);
+  activeWorldHazardRef.current = activeWorldHazard;
+  const [hazardSecLeft, setHazardSecLeft] = useState(0);
+  const [eventBanner, setEventBanner] = useState<OverworldTelegraphBanner | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+  const [microToast, setMicroToast] = useState<(MicroInteractionOutcome & { id: string }) | null>(null);
+  const microToastTimerRef = useRef<number | null>(null);
+  const [activeDilemma, setActiveDilemma] = useState<ActiveOverworldDilemma | null>(null);
+  const activeDilemmaRef = useRef<ActiveOverworldDilemma | null>(activeDilemma);
+  activeDilemmaRef.current = activeDilemma;
+  const [activeHazardModal, setActiveHazardModal] = useState<ActiveOverworldHazard | null>(null);
+  const activeHazardModalRef = useRef<ActiveOverworldHazard | null>(activeHazardModal);
+  activeHazardModalRef.current = activeHazardModal;
+  const [pendingCombatTelegraph, setPendingCombatTelegraph] =
+    useState<OverworldTelegraphBanner | null>(null);
+  const pendingCombatTelegraphRef = useRef<OverworldTelegraphBanner | null>(pendingCombatTelegraph);
+  pendingCombatTelegraphRef.current = pendingCombatTelegraph;
+  const [landmarkCooldowns, setLandmarkCooldowns] = useState<Record<string, number>>({});
+  const landmarkCooldownsRef = useRef<Record<string, number>>(landmarkCooldowns);
+  landmarkCooldownsRef.current = landmarkCooldowns;
+  const [postCombatGraceUntilMs, setPostCombatGraceUntilMs] = useState(0);
+  const wasInCombatForGraceRef = useRef(false);
+  const ambushLaunchTimerRef = useRef<number | null>(null);
+  const isOverworldModalOpenRef = useRef(false);
+  const initiateCombatRef = useRef<
+    | ((
+        ent: RoamingEntity,
+        opts?: {
+          closeModals?: boolean;
+          customTemplate?: EnemyTemplate;
+          forcedAdds?: RoamingEntity[];
+        }
+      ) => void)
+    | null
+  >(null);
+  const handleMicroLandmarkInteractRef = useRef<((landmark: ClusteredLandmarkInfo) => void) | null>(null);
+
+  const showEventBanner = useCallback((banner: OverworldTelegraphBanner) => {
+    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    setEventBanner(banner);
+    bannerTimerRef.current = window.setTimeout(() => {
+      setEventBanner((cur) => (cur?.id === banner.id ? null : cur));
+    }, banner.durationMs);
+  }, []);
+
+  const [focusTransitionOverlay, setFocusTransitionOverlay] = useState<{
+    key: number;
+    title: string;
+    subtitle?: string;
+    tone: 'combat' | 'ambush' | 'zone' | 'death';
+    accentHex: string;
+  } | null>(null);
+  const focusTransitionTimerRef = useRef<number | null>(null);
+
+  const triggerFocusTransition = useCallback(
+    (opts: {
+      title: string;
+      subtitle?: string;
+      tone: 'combat' | 'ambush' | 'zone' | 'death';
+      accentHex: string;
+    }) => {
+      if (focusTransitionTimerRef.current) window.clearTimeout(focusTransitionTimerRef.current);
+      const nextKey = Date.now() + Math.random();
+      setFocusTransitionOverlay({ ...opts, key: nextKey });
+      focusTransitionTimerRef.current = window.setTimeout(() => {
+        setFocusTransitionOverlay((cur) => (cur?.key === nextKey ? null : cur));
+      }, opts.tone === 'death' ? 1280 : 920);
+    },
+    []
+  );
+
+  const showMicroToast = useCallback((outcome: MicroInteractionOutcome) => {
+    const id = `micro-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    if (microToastTimerRef.current) window.clearTimeout(microToastTimerRef.current);
+    setMicroToast({ ...outcome, id });
+    microToastTimerRef.current = window.setTimeout(() => {
+      setMicroToast((cur) => (cur?.id === id ? null : cur));
+    }, 3400);
+  }, []);
+
+  useEffect(() => {
+    if (!activeWorldHazard) {
+      setHazardSecLeft(0);
+      return;
+    }
+    const tickHazard = () => {
+      const rem = Math.max(0, Math.ceil((activeWorldHazard.expiresAtMs - Date.now()) / 1000));
+      setHazardSecLeft(rem);
+      if (rem <= 0) {
+        setActiveWorldHazard(null);
+      }
+    };
+    tickHazard();
+    const timer = window.setInterval(tickHazard, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeWorldHazard]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      if (microToastTimerRef.current) window.clearTimeout(microToastTimerRef.current);
+      if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
+    };
+  }, []);
 
   const [activeShrineModal, setActiveShrineModal] = useState<{
     nodeId: string;
@@ -2945,7 +3237,11 @@ export default function App() {
     gate: MaritimeGateStatus;
   } | null>(null);
   const [cameraZoom, setCameraZoom] = useState<number>(DEFAULT_OVERWORLD_ZOOM);
-  const [cameraPan, setCameraPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const cameraPan = { x: 0, y: 0 };
+  const setCameraPan: React.Dispatch<React.SetStateAction<{ x: number; y: number }>> = useCallback(
+    () => {},
+    []
+  );
 
   const stepMoveRef = useRef<((dx: number, dy: number) => void) | null>(null);
   const holdMoveRef = useRef<((dx: number, dy: number) => void) | null>(null);
@@ -3056,12 +3352,18 @@ export default function App() {
   );
 
   const currentBiome = useMemo(() => {
+    if (activeGauntletFloor) {
+      return BIOMES.japan;
+    }
     if (activeTownArea) {
       return BIOMES[activeTownArea.town.biomeId];
     }
+    if (activeZoneInstance) {
+      return BIOMES[activeZoneInstance.def.biomeId];
+    }
     const cell = activeMapGrid[heroPos.y]?.[heroPos.x];
     return BIOMES[cell?.biome ?? (activeMapId === 'ancient_greece' ? 'ancient_greece' : 'uk')];
-  }, [activeMapGrid, activeMapId, activeTownArea, heroPos]);
+  }, [activeGauntletFloor, activeMapGrid, activeMapId, activeTownArea, activeZoneInstance, heroPos]);
 
   const currentGreeceIsland = useMemo(
     () =>
@@ -3518,6 +3820,14 @@ export default function App() {
   const [inBattleEntityIds, setInBattleEntityIds] = useState<string[]>([]);
   const inBattleEntityIdsRef = useRef<string[]>([]);
   inBattleEntityIdsRef.current = inBattleEntityIds;
+  const [activeCombatReinforcements, setActiveCombatReinforcements] = useState<CombatAddEnemySpec[]>([]);
+  const activeCombatReinforcementsRef = useRef<CombatAddEnemySpec[]>([]);
+  activeCombatReinforcementsRef.current = activeCombatReinforcements;
+  const overworldMonsterAiMapRef = useRef<Map<string, MonsterRuntimeState>>(new Map());
+  const overworldHeroFloatRef = useRef<{ x: number; y: number }>({
+    x: heroPos.x + 0.5,
+    y: heroPos.y + 0.5,
+  });
   const [pendingCombatInvite, setPendingCombatInvite] = useState<CombatInviteInfo | null>(null);
   const pendingInviteStarterHeroRef = useRef<{
     battleId: string;
@@ -3940,6 +4250,10 @@ export default function App() {
         setActiveTownId(targetTownArea.town.id);
         townHeroPosRef.current = townSpawn;
         setTownHeroPos(townSpawn);
+        overworldHeroFloatRef.current = {
+          x: townSpawn.x + 0.5,
+          y: townSpawn.y + 0.5,
+        };
         lastLocalFloatRef.current = {
           fx: townSpawn.x + 0.5,
           fy: townSpawn.y + 0.5,
@@ -3953,6 +4267,10 @@ export default function App() {
         prevPosRef.current = spawn;
         heroPosRef.current = spawn;
         setHeroPos(spawn);
+        overworldHeroFloatRef.current = {
+          x: spawn.x + 0.5,
+          y: spawn.y + 0.5,
+        };
         const revealedFog = revealFogAtPos(targetFogBase, spawn.x, spawn.y, 10);
         fogGridRef.current = revealedFog;
         setFogGrid(revealedFog);
@@ -5454,6 +5772,11 @@ export default function App() {
           greeceMap: greeceMapToSave,
           activeTownId: activeTownIdRef.current,
           townHeroPos: activeTownIdRef.current ? townHeroPosRef.current : null,
+          activeZoneId: activeZoneInstanceRef.current?.zoneId ?? null,
+          zoneHeroPos: activeZoneInstanceRef.current ? zoneHeroPosRef.current : null,
+          biomeIdOverride:
+            getTownAreaById(activeTownIdRef.current)?.town.biomeId ??
+            activeZoneInstanceRef.current?.def.biomeId,
         });
         setSaveSlotSummaries(listSaveSlotSummaries());
         // Sync to Firestore strictly at meaningful checkpoints (never on routine 30s/frame ticks)
@@ -5518,6 +5841,11 @@ export default function App() {
           greeceMap: greeceMapPayload,
           activeTownId: activeTownIdRef.current,
           townHeroPos: activeTownIdRef.current ? townHeroPosRef.current : null,
+          activeZoneId: activeZoneInstanceRef.current?.zoneId ?? null,
+          zoneHeroPos: activeZoneInstanceRef.current ? zoneHeroPosRef.current : null,
+          biomeIdOverride:
+            getTownAreaById(activeTownIdRef.current)?.town.biomeId ??
+            activeZoneInstanceRef.current?.def.biomeId,
         }
       );
     } catch {
@@ -5789,12 +6117,24 @@ export default function App() {
                   if (dist <= 9) localActiveCount++;
                 }
               }
-              let perimeterReinforceQuota = Math.max(0, 10 - localActiveCount);
+              const heroBiomeDef = BIOMES[heroBiome];
+              const greeceLocTier =
+                heroBiome === 'ancient_greece'
+                  ? getGreeceIslandAt(nextPos.x, nextPos.y).tier
+                  : null;
+              const localZoneMinTier = greeceLocTier ?? heroBiomeDef?.minTier ?? 1;
+              const localZoneMaxTier = greeceLocTier ?? heroBiomeDef?.maxTier ?? 2;
+              const isLowLevelZone = localZoneMinTier <= 1 || localZoneMaxTier <= 2;
+              const isMidLevelZone = !isLowLevelZone && localZoneMinTier <= 3 && localZoneMaxTier <= 5;
+              const targetLocalActiveCap = isLowLevelZone ? 6 : isMidLevelZone ? 9 : 12;
+              let perimeterReinforceQuota = Math.max(0, targetLocalActiveCap - localActiveCount);
+              // Anchor perimeter reinforcements in tier-scaled packs (mostly solos/pairs in low-level zones, larger packs in high-tier zones)
+              let activePackAnchor: { x: number; y: number; packId?: string; remaining: number } | null = null;
 
               updatedList = ents.map((e) => {
                 if (e.isBoss) return e;
 
-                // Reposition distant out-of-sight biome patrols onto active grid perimeter when local density dips
+                // Reposition distant out-of-sight biome patrols onto active grid perimeter in cohesive packs
                 const distFromHero = Math.max(Math.abs(e.x - nextPos.x), Math.abs(e.y - nextPos.y));
                 const canReinforcePerimeter =
                   e.biome === heroBiome &&
@@ -5803,8 +6143,51 @@ export default function App() {
                   (e.defeated || distFromHero > 16);
 
                 if (canReinforcePerimeter) {
-                  const pickIdx = Math.floor(Math.random() * perimeterTiles.length);
-                  const cellPick = perimeterTiles.splice(pickIdx, 1)[0];
+                  let cellPickIdx = -1;
+                  if (activePackAnchor && activePackAnchor.remaining > 0) {
+                    let bestD2 = Infinity;
+                    for (let pi = 0; pi < perimeterTiles.length; pi++) {
+                      const pt = perimeterTiles[pi];
+                      const d2 =
+                        (pt.x - activePackAnchor.x) * (pt.x - activePackAnchor.x) +
+                        (pt.y - activePackAnchor.y) * (pt.y - activePackAnchor.y);
+                      if (d2 >= 1 && d2 <= 6 && d2 < bestD2) {
+                        bestD2 = d2;
+                        cellPickIdx = pi;
+                      }
+                    }
+                  }
+                  if (cellPickIdx === -1) {
+                    cellPickIdx = Math.floor(Math.random() * perimeterTiles.length);
+                    const anchorTile = perimeterTiles[cellPickIdx];
+                    if (anchorTile) {
+                      const spawnAsPack = isLowLevelZone
+                        ? Math.random() < 0.42
+                        : isMidLevelZone
+                          ? Math.random() < 0.7
+                          : true;
+                      const packExtras = !spawnAsPack
+                        ? 0
+                        : isLowLevelZone
+                          ? 1
+                          : isMidLevelZone
+                            ? Math.random() < 0.45
+                              ? 2
+                              : 1
+                            : 2 + (Math.random() < 0.4 ? 1 : 0);
+                      activePackAnchor = {
+                        x: anchorTile.x,
+                        y: anchorTile.y,
+                        packId: spawnAsPack
+                          ? `pack-dyn-${heroBiome}-${nextSteps}-${anchorTile.x}-${anchorTile.y}`
+                          : undefined,
+                        remaining: packExtras,
+                      };
+                    }
+                  } else if (activePackAnchor) {
+                    activePackAnchor.remaining--;
+                  }
+                  const cellPick = perimeterTiles.splice(cellPickIdx, 1)[0];
                   if (cellPick) {
                     perimeterReinforceQuota--;
                     occupied.add(`${cellPick.x},${cellPick.y}`);
@@ -5828,6 +6211,7 @@ export default function App() {
                       tier: rolled.tier,
                       level: rolled.level,
                       spawnTime: rolled.spawnTime,
+                      packId: activePackAnchor?.packId,
                       x: cellPick.x,
                       y: cellPick.y,
                       defeated: false,
@@ -5918,9 +6302,374 @@ export default function App() {
           ...h,
           grind: { ...h.grind, totalSteps: h.grind.totalSteps + 1 },
         }));
+
+        // Dynamic Exploration: Zero-menu landmark micro-interactions, hazard escape progress & unavoidable step events
+        const steppedCell = activeMapGrid[nextPos.y]?.[nextPos.x];
+        const inSafeZoneNow =
+          Boolean(activeTownIdRef.current) ||
+          isSafeTownTile(nextPos.x, nextPos.y, activeMapIdRef.current) ||
+          (steppedCell ? isCoordInSafeTown(nextPos.x, nextPos.y, steppedCell.biome) : false);
+
+        if (steppedCell && !inSafeZoneNow && mpModeRef.current !== 'guest') {
+          const lm = getClusteredLandmarkAt(steppedCell, activeMapGrid);
+          if (lm && lm.interactive) {
+            const cdUntil = landmarkCooldownsRef.current[lm.tileKey] ?? 0;
+            if (Date.now() >= cdUntil) {
+              handleMicroLandmarkInteractRef.current?.(lm);
+            }
+          }
+        }
+
+        // Advance escape step counter if currently traveling through an active dynamic hazard
+        const curHazard = activeWorldHazardRef.current;
+        if (curHazard && Date.now() < curHazard.expiresAtMs && !activeTownIdRef.current) {
+          const nextEsc = curHazard.escapeStepsTaken + 1;
+          if (nextEsc >= curHazard.escapeStepsRequired) {
+            setActiveWorldHazard(null);
+            showMicroToast({
+              tileKey: `hazard-clear-${Date.now()}`,
+              title: `${curHazard.name} Cleared`,
+              detail: 'You pushed clear of the hazard zone — sightlines & stride restored.',
+              accentHex: '#34D399',
+              category: 'lore_discovery',
+              cooldownSec: 0,
+            });
+          } else {
+            setActiveWorldHazard((prevHaz) =>
+              prevHaz && prevHaz.id === curHazard.id
+                ? { ...prevHaz, escapeStepsTaken: nextEsc }
+                : prevHaz
+            );
+          }
+        }
+
+        // Evaluate unavoidable dynamic random events on overworld travel (guarded by anti-spam cooldowns & safe zones)
+        const nowMs = Date.now();
+        const hasNearbyChampion = entitiesRef.current.some(
+          (e) =>
+            !e.defeated &&
+            e.isRoamingChampion &&
+            Math.hypot(e.x - nextPos.x, e.y - nextPos.y) <= 14
+        );
+        const eventRoll = evaluateStepDynamicEvent({
+          director: dynamicEventDirectorRef.current,
+          mapGrid: activeMapGrid,
+          heroPos: nextPos,
+          heroDir: heroDirRef.current,
+          heroTier: heroRef.current.tier,
+          heroLevel: heroRef.current.level,
+          heroGold: heroRef.current.gold,
+          timeOfDay: timeOfDayRef.current,
+          totalSteps: nextSteps,
+          nowMs,
+          hasActiveHazard: Boolean(curHazard && nowMs < curHazard.expiresAtMs),
+          hasNearbyChampion,
+          isSafeZone: inSafeZoneNow,
+          isTownMap: Boolean(activeTownIdRef.current),
+          isModalOrCombatOpen:
+            isOverworldModalOpenRef.current ||
+            Boolean(activeCombatEntityRef.current) ||
+            Boolean(activeDilemmaRef.current) ||
+            Boolean(activeHazardModalRef.current) ||
+            Boolean(pendingCombatTelegraphRef.current),
+          isMultiplayerGuest: mpModeRef.current === 'guest',
+        });
+
+        if (eventRoll) {
+          // Immediately halt click-to-move, held directional inputs, and rushing mob contact on the exact frame an event triggers
+          isOverworldModalOpenRef.current = true;
+          dispatchInputFlush();
+
+          if (eventRoll.kind === 'ambush') {
+            pendingCombatTelegraphRef.current = eventRoll.banner;
+            setPendingCombatTelegraph(eventRoll.banner);
+            setEventBanner(null);
+            soundFx.playEncounter();
+            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
+            ambushLaunchTimerRef.current = window.setTimeout(() => {
+              ambushLaunchTimerRef.current = null;
+              pendingCombatTelegraphRef.current = null;
+              setPendingCombatTelegraph(null);
+              if (!activeCombatEntityRef.current) {
+                initiateCombatRef.current?.(eventRoll.entity, {
+                  closeModals: true,
+                  forcedAdds: eventRoll.ambushAdds,
+                });
+              }
+            }, 850);
+          } else if (eventRoll.kind === 'hazard') {
+            activeWorldHazardRef.current = eventRoll.hazard;
+            setActiveWorldHazard(eventRoll.hazard);
+            activeHazardModalRef.current = eventRoll.hazard;
+            setActiveHazardModal(eventRoll.hazard);
+            setEventBanner(null);
+            soundFx.playObelisk();
+          } else if (eventRoll.kind === 'roaming_threat') {
+            pendingCombatTelegraphRef.current = eventRoll.banner;
+            setPendingCombatTelegraph(eventRoll.banner);
+            setEventBanner(null);
+            soundFx.playBloodlustEnrage();
+            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
+            ambushLaunchTimerRef.current = window.setTimeout(() => {
+              ambushLaunchTimerRef.current = null;
+              pendingCombatTelegraphRef.current = null;
+              setPendingCombatTelegraph(null);
+              if (!activeCombatEntityRef.current) {
+                initiateCombatRef.current?.(eventRoll.champion, {
+                  closeModals: true,
+                  forcedAdds: eventRoll.escortAdds,
+                });
+              }
+            }, 850);
+          } else if (eventRoll.kind === 'dilemma') {
+            activeDilemmaRef.current = eventRoll.dilemma;
+            setActiveDilemma(eventRoll.dilemma);
+            setEventBanner(null);
+            soundFx.playUiConfirm();
+          }
+        }
       }
     },
-    [activeMapGrid, activeNodes, activeWalkablePools]
+    [activeMapGrid, activeNodes, activeWalkablePools, showEventBanner, showMicroToast]
+  );
+
+  // PoE2-Style Themed Zone Entry & Transition Handler (clears active AI, hazards & inputs cleanly)
+  const enterThemedZone = useCallback(
+    (
+      zoneId: string,
+      opts?: {
+        entryFromId?: string | null;
+        forceFresh?: boolean;
+        customPos?: { x: number; y: number } | null;
+        silent?: boolean;
+      }
+    ) => {
+      const def = CAMPAIGN_ZONES_BY_ID[zoneId] ?? CAMPAIGN_ZONES_BY_ID[DEFAULT_STARTING_ZONE_ID];
+      dispatchInputFlush();
+      overworldMonsterAiMapRef.current.clear();
+      if (ambushLaunchTimerRef.current) {
+        window.clearTimeout(ambushLaunchTimerRef.current);
+        ambushLaunchTimerRef.current = null;
+      }
+      pendingCombatTelegraphRef.current = null;
+      setPendingCombatTelegraph(null);
+      activeDilemmaRef.current = null;
+      setActiveDilemma(null);
+      activeHazardModalRef.current = null;
+      setActiveHazardModal(null);
+      activeWorldHazardRef.current = null;
+      setActiveWorldHazard(null);
+      setEventBanner(null);
+
+      setActiveTownId(null);
+      setActiveTownInnModal(null);
+      setActiveTownProvisionerModal(null);
+      setShowTownWaystoneModal(false);
+      setShowZoneWaypointsModal(false);
+      setShowDeathsBastionModal(false);
+      setShowAquariusSpireModal(false);
+      setActiveShopBiome(null);
+      setActivePortModal(null);
+      setShowPortsDirectory(false);
+      setPlayerScreenOpen(false);
+      setCameraPan({ x: 0, y: 0 });
+
+      const cached = !opts?.forceFresh ? zoneSessionCacheRef.current.get(def.id) : undefined;
+      let nextInst: GeneratedThemedZone;
+      let targetPos: { x: number; y: number };
+
+      if (cached) {
+        const matchExit =
+          (opts?.entryFromId && def.exits.find((ex) => ex.targetId === opts.entryFromId)) ||
+          def.exits.find((ex) => ex.slot === 'S') ||
+          def.exits[0];
+        const gatePos = matchExit ? cached.slotPos[matchExit.slot] : cached.spawnPos;
+        const inward =
+          matchExit?.slot === 'S'
+            ? { dx: 0, dy: -1 }
+            : matchExit?.slot === 'N'
+              ? { dx: 0, dy: 1 }
+              : matchExit?.slot === 'E'
+                ? { dx: -2, dy: 0 }
+                : matchExit?.slot === 'W'
+                  ? { dx: 2, dy: 0 }
+                  : { dx: 0, dy: 0 };
+        const candidatePos =
+          opts?.customPos && cached.mapGrid[opts.customPos.y]?.[opts.customPos.x]?.walkable
+            ? { ...opts.customPos }
+            : {
+                x: Math.max(2, Math.min(cached.mapGrid[0].length - 3, gatePos.x + inward.dx)),
+                y: Math.max(2, Math.min(cached.mapGrid.length - 3, gatePos.y + inward.dy)),
+              };
+        targetPos = cached.mapGrid[candidatePos.y]?.[candidatePos.x]?.walkable
+          ? candidatePos
+          : { ...cached.spawnPos };
+        nextInst = {
+          ...cached,
+          fogGrid: revealThemedZoneFog(cached.fogGrid, targetPos.x, targetPos.y, 7),
+        };
+      } else {
+        const generated = generateThemedZone(def, {
+          heroLevel: heroRef.current.level,
+          heroTier: heroRef.current.tier,
+          timeOfDay: timeOfDayRef.current,
+          entryFromId: opts?.entryFromId,
+          seedOverride: opts?.forceFresh ? Math.floor(Math.random() * 1_000_000) + 1 : undefined,
+        });
+        targetPos =
+          opts?.customPos && generated.mapGrid[opts.customPos.y]?.[opts.customPos.x]?.walkable
+            ? { ...opts.customPos }
+            : { ...generated.spawnPos };
+        nextInst = {
+          ...generated,
+          fogGrid: revealThemedZoneFog(generated.fogGrid, targetPos.x, targetPos.y, 7),
+        };
+      }
+
+      zoneSessionCacheRef.current.set(def.id, nextInst);
+      activeZoneInstanceRef.current = nextInst;
+      setActiveZoneInstance(nextInst);
+      zoneHeroPosRef.current = targetPos;
+      setZoneHeroPos(targetPos);
+      overworldHeroFloatRef.current = { x: targetPos.x + 0.5, y: targetPos.y + 0.5 };
+      setHeroDir('up');
+      setPostCombatGraceUntilMs(Date.now() + 2400);
+
+      setHero((prev) => {
+        const discovered = new Set([DEFAULT_STARTING_ZONE_ID, ...(prev.discoveredZoneIds ?? [])]);
+        if (discovered.has(def.id)) return prev;
+        discovered.add(def.id);
+        return { ...prev, discoveredZoneIds: Array.from(discovered) };
+      });
+
+      if (!opts?.silent) {
+        soundFx.playObelisk();
+        triggerFocusTransition({
+          title: def.name,
+          subtitle: `${def.actTitle} · Tier ${def.minTier}${
+            def.maxTier > def.minTier ? `–${def.maxTier}` : ''
+          }`,
+          tone: 'zone',
+          accentHex: def.accentHex,
+        });
+      }
+    },
+    [triggerFocusTransition]
+  );
+
+  // Step handler inside PoE2 themed zones (fog-of-war reveal + balanced dynamic events)
+  const handleZoneHeroPosChange = useCallback(
+    (nextPos: { x: number; y: number }) => {
+      const curZone = activeZoneInstanceRef.current;
+      if (!curZone) return;
+      zoneHeroPosRef.current = nextPos;
+      setZoneHeroPos(nextPos);
+
+      const updatedFog = revealThemedZoneFog(curZone.fogGrid, nextPos.x, nextPos.y, 7);
+      const updatedZone: GeneratedThemedZone = { ...curZone, fogGrid: updatedFog };
+      activeZoneInstanceRef.current = updatedZone;
+      zoneSessionCacheRef.current.set(curZone.zoneId, updatedZone);
+      setActiveZoneInstance(updatedZone);
+
+      const nextSteps = stepCounterRef.current + 1;
+      stepCounterRef.current = nextSteps;
+      if (nextSteps % 5 === 0) {
+        setHero((prev) => ({
+          ...prev,
+          grind: { ...prev.grind, totalSteps: Math.max(prev.grind.totalSteps, nextSteps) },
+        }));
+      }
+
+      if (
+        !curZone.def.isPeaceful &&
+        mpModeRef.current !== 'guest' &&
+        !isOverworldModalOpenRef.current &&
+        !activeCombatEntityRef.current &&
+        !activeDilemmaRef.current &&
+        !activeHazardModalRef.current &&
+        !pendingCombatTelegraphRef.current
+      ) {
+        const nowMs = Date.now();
+        const curHazard = activeWorldHazardRef.current;
+        const hasNearbyChampion = curZone.entities.some(
+          (e) =>
+            !e.defeated &&
+            e.isRoamingChampion &&
+            Math.hypot(e.x - nextPos.x, e.y - nextPos.y) <= 12
+        );
+        const eventRoll = evaluateStepDynamicEvent({
+          director: dynamicEventDirectorRef.current,
+          mapGrid: curZone.mapGrid,
+          heroPos: nextPos,
+          heroDir: heroDirRef.current,
+          heroTier: heroRef.current.tier,
+          heroLevel: heroRef.current.level,
+          heroGold: heroRef.current.gold,
+          timeOfDay: timeOfDayRef.current,
+          totalSteps: nextSteps,
+          nowMs,
+          hasActiveHazard: Boolean(curHazard && nowMs < curHazard.expiresAtMs),
+          hasNearbyChampion,
+          isSafeZone: Boolean(curZone.def.isPeaceful),
+          isTownMap: false,
+          isModalOrCombatOpen: false,
+          isMultiplayerGuest: false,
+        });
+
+        if (eventRoll) {
+          isOverworldModalOpenRef.current = true;
+          dispatchInputFlush();
+          if (eventRoll.kind === 'ambush') {
+            pendingCombatTelegraphRef.current = eventRoll.banner;
+            setPendingCombatTelegraph(eventRoll.banner);
+            setEventBanner(null);
+            soundFx.playEncounter();
+            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
+            ambushLaunchTimerRef.current = window.setTimeout(() => {
+              ambushLaunchTimerRef.current = null;
+              pendingCombatTelegraphRef.current = null;
+              setPendingCombatTelegraph(null);
+              if (!activeCombatEntityRef.current) {
+                initiateCombatRef.current?.(eventRoll.entity, {
+                  closeModals: true,
+                  forcedAdds: eventRoll.ambushAdds,
+                });
+              }
+            }, 850);
+          } else if (eventRoll.kind === 'hazard') {
+            activeWorldHazardRef.current = eventRoll.hazard;
+            setActiveWorldHazard(eventRoll.hazard);
+            activeHazardModalRef.current = eventRoll.hazard;
+            setActiveHazardModal(eventRoll.hazard);
+            setEventBanner(null);
+            soundFx.playObelisk();
+          } else if (eventRoll.kind === 'roaming_threat') {
+            pendingCombatTelegraphRef.current = eventRoll.banner;
+            setPendingCombatTelegraph(eventRoll.banner);
+            setEventBanner(null);
+            soundFx.playBloodlustEnrage();
+            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
+            ambushLaunchTimerRef.current = window.setTimeout(() => {
+              ambushLaunchTimerRef.current = null;
+              pendingCombatTelegraphRef.current = null;
+              setPendingCombatTelegraph(null);
+              if (!activeCombatEntityRef.current) {
+                initiateCombatRef.current?.(eventRoll.champion, {
+                  closeModals: true,
+                  forcedAdds: eventRoll.escortAdds,
+                });
+              }
+            }, 850);
+          } else if (eventRoll.kind === 'dilemma') {
+            activeDilemmaRef.current = eventRoll.dilemma;
+            setActiveDilemma(eventRoll.dilemma);
+            setEventBanner(null);
+            soundFx.playUiConfirm();
+          }
+        }
+      }
+    },
+    []
   );
 
   const viewDistanceMultiplier = useMemo(
@@ -5934,17 +6683,18 @@ export default function App() {
     ]
   );
 
-  // Recompute Fog-of-War around hero (scaled by View Distance gear & timed buffs) & activated obelisks
+  // Recompute Fog-of-War around hero (scaled by View Distance gear, road sightlines & dynamic hazards) & activated obelisks
   const updateVisibility = useCallback(
     (
       px: number,
       py: number,
       archetype: ArchetypeId,
       obeliskCenters: { x: number; y: number; r: number }[],
-      viewMult = 1
+      viewMult = 1,
+      sightlineDelta = 0
     ) => {
       const baseVision = archetype === 'rogue' || archetype === 'warden' ? 8 : 7;
-      const visionRadius = baseVision * viewMult;
+      const visionRadius = Math.max(4.6, baseVision * viewMult + sightlineDelta);
       const visionCeil = Math.ceil(visionRadius + 0.35);
       const visionR2 = (visionRadius + 0.35) * (visionRadius + 0.35);
       setFogGrid((prev) =>
@@ -5981,13 +6731,23 @@ export default function App() {
     []
   );
 
+  const currentTerrainProfile = useMemo(
+    () =>
+      getTerrainTravelProfile(
+        activeMapGrid[heroPos.y]?.[heroPos.x],
+        activeWorldHazard
+      ),
+    [activeMapGrid, heroPos.x, heroPos.y, activeWorldHazard]
+  );
+
   useEffect(() => {
     updateVisibility(
       heroPos.x,
       heroPos.y,
       hero.archetype,
       permanentRevealCenters,
-      viewDistanceMultiplier
+      viewDistanceMultiplier,
+      currentTerrainProfile.sightlineBonusTiles
     );
   }, [
     activeMapId,
@@ -5996,6 +6756,7 @@ export default function App() {
     permanentRevealCenters,
     updateVisibility,
     viewDistanceMultiplier,
+    currentTerrainProfile.sightlineBonusTiles,
   ]);
 
   const openPlayerScreenAt = (tab: PlayerMenuTab) => {
@@ -6263,6 +7024,60 @@ export default function App() {
   }, []);
 
   const handleUseShrine = (shrineId: string, label: string) => {
+    if (shrineId.startsWith('gauntlet-shrine-')) {
+      const gRun = gauntletActiveRunRef.current;
+      const gFloor = activeGauntletFloorRef.current;
+      if (!gRun || !gFloor) return;
+      const used = gRun.usedAlcoveIds ?? [];
+      if (used.includes(shrineId)) {
+        soundFx.playLockedLatch();
+        setWorldMessage('Starlight Restoration Shrine has already been drained on this floor.');
+        return;
+      }
+      const h = heroRef.current;
+      const maxRes = getHeroMaxResource(h, forgeEndgameRef.current);
+      const curCarry = gRun.carryover ?? {
+        hp: h.hp,
+        resource: h.resource ?? maxRes,
+        ward: 0,
+        statuses: [],
+        statMods: [],
+      };
+      const nextHp = Math.min(h.maxHp, Math.max(1, curCarry.hp + Math.round(h.maxHp * 0.35)));
+      const nextRes = Math.min(maxRes, curCarry.resource + Math.round(maxRes * 0.35));
+      const estWard = Math.max(40, Math.round(h.maxHp * 0.25));
+      const nextRun: GauntletRunState = {
+        ...gRun,
+        usedAlcoveIds: [...used, shrineId],
+        carryover: {
+          ...curCarry,
+          hp: nextHp,
+          resource: nextRes,
+          ward: Math.round(curCarry.ward + estWard),
+          statuses: [],
+          statMods: curCarry.statMods.filter((m) => m.direction === 'up'),
+        },
+      };
+      gauntletActiveRunRef.current = nextRun;
+      setGauntletActiveRun(nextRun);
+      setHero((prev) => ({
+        ...prev,
+        hp: nextHp,
+        resource: nextRes,
+        overworldAfflictions: [],
+        gauntletActiveRun: nextRun,
+        fountainCooldowns: {
+          ...(prev.fountainCooldowns ?? {}),
+          [shrineId]: Date.now() + 60 * 60 * 1000,
+        },
+      }));
+      soundFx.playShrineActivate();
+      setWorldMessage(
+        'Starlight Alcove Shrine: Restored +35% HP & Resource, granted Astral Ward, and cleansed debuffs!'
+      );
+      return;
+    }
+
     if (shrineId === 'taweret-onboarding') {
       soundFx.playObelisk();
       handleOpenTaweretQuest();
@@ -6357,7 +7172,7 @@ export default function App() {
           [shrineId]: now + FOUNTAIN_COOLDOWN_MS,
         },
         grind: {
-          ...(prev.grind ?? {}),
+          ...(prev.grind ?? ({} as HeroBuildState['grind'])),
           shrinesVisited: (prev.grind?.shrinesVisited ?? 0) + 1,
         },
       };
@@ -6440,6 +7255,269 @@ export default function App() {
       biomeLabel: currentBiome.name,
     });
   };
+
+  // Zero-menu landmark micro-interaction handler (campfires, wayside shrines, ore/herbs, crates, ruins)
+  const handleMicroLandmarkInteract = useCallback(
+    (landmark: ClusteredLandmarkInfo) => {
+      const nowMs = Date.now();
+      if ((landmarkCooldownsRef.current[landmark.tileKey] ?? 0) > nowMs) return;
+      const cell = activeMapGrid[landmark.y]?.[landmark.x];
+      const biome = cell?.biome ?? currentBiome.id;
+      const outcome = resolveMicroLandmarkInteraction(
+        landmark,
+        biome,
+        heroRef.current.tier,
+        heroRef.current.level
+      );
+      setLandmarkCooldowns((prev) => ({
+        ...prev,
+        [landmark.tileKey]: nowMs + outcome.cooldownSec * 1000,
+      }));
+      if (outcome.category === 'shrine_buff') {
+        soundFx.playShrineActivate();
+      } else {
+        soundFx.playObelisk();
+      }
+      setHero((prev) => {
+        const totals = computeHeroTotalStats(prev, forgeEndgameRef.current);
+        const maxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+        const xpGain = outcome.xpGain ?? 0;
+        const xpRes = xpGain > 0 ? applyXpGain(prev.level, prev.xp, xpGain) : null;
+        const nextLevel = xpRes ? xpRes.newLevel : prev.level;
+        const nextXp = xpRes ? xpRes.newXp : prev.xp;
+        const nextTier = xpRes
+          ? Math.max(
+              prev.tier,
+              computeActiveHeroTier(
+                nextLevel,
+                prev.archetype,
+                prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+              )
+            )
+          : prev.tier;
+        const nextHp = outcome.hpRestorePct
+          ? Math.min(totals.maxHp, prev.hp + Math.max(1, Math.round((totals.maxHp * outcome.hpRestorePct) / 100)))
+          : prev.hp;
+        const curRes = prev.resource ?? maxRes;
+        const nextResource = outcome.resourceRestorePct
+          ? Math.min(maxRes, curRes + Math.max(1, Math.round((maxRes * outcome.resourceRestorePct) / 100)))
+          : curRes;
+        const nextBuffs =
+          outcome.shrineBuffId && outcome.shrineBuffDurationSec
+            ? {
+                ...(prev.activeShrineBuffs ?? {}),
+                [outcome.shrineBuffId]: Math.max(
+                  prev.activeShrineBuffs?.[outcome.shrineBuffId] ?? 0,
+                  nowMs + outcome.shrineBuffDurationSec * 1000
+                ),
+              }
+            : prev.activeShrineBuffs;
+        return {
+          ...prev,
+          level: nextLevel,
+          tier: nextTier,
+          xp: nextXp,
+          hp: nextHp,
+          resource: nextResource,
+          gold: prev.gold + (outcome.goldGain ?? 0),
+          souls: prev.souls + (outcome.soulsGain ?? 0),
+          potions: prev.potions + (outcome.potionDrop === 'health' ? 1 : 0),
+          manaPotions:
+            prev.manaPotions +
+            (outcome.potionDrop === 'mana' || outcome.potionDrop === 'energy' ? 1 : 0),
+          activeShrineBuffs: nextBuffs,
+        };
+      });
+      showMicroToast(outcome);
+      appendLiveFeed({
+        category: 'gathering',
+        title: outcome.title,
+        detail: outcome.detail,
+        biomeLabel: BIOMES[biome]?.name ?? currentBiome.name,
+      });
+    },
+    [activeMapGrid, appendLiveFeed, currentBiome.id, currentBiome.name, showMicroToast]
+  );
+  handleMicroLandmarkInteractRef.current = handleMicroLandmarkInteract;
+
+  const handleTerritorialGuardAlert = useCallback(
+    (guardCount: number) => {
+      if (guardCount <= 0) return;
+      soundFx.playUiConfirm();
+      showMicroToast({
+        tileKey: `guard-alert-${Date.now()}`,
+        title: guardCount > 1 ? `${guardCount} Territorial Guards Alerted!` : 'Territorial Guard Alerted!',
+        detail: 'Disturbing their site provoked nearby sentinels into pursuit.',
+        accentHex: '#FB7185',
+        category: 'lore_discovery',
+        cooldownSec: 0,
+      });
+    },
+    [showMicroToast]
+  );
+
+  const handleResolveDilemma = useCallback(
+    (choiceId: string) => {
+      const dilemma = activeDilemmaRef.current;
+      if (!dilemma) return;
+      const nowMs = Date.now();
+      const outcome = resolveOverworldDilemmaChoice(
+        dilemma,
+        choiceId,
+        activeMapGrid,
+        heroRef.current.tier,
+        heroRef.current.level,
+        heroRef.current.gold,
+        timeOfDayRef.current
+      );
+      setActiveDilemma(null);
+      setEventBanner(null);
+
+      setHero((prev) => {
+        const totals = computeHeroTotalStats(prev, forgeEndgameRef.current);
+        const maxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+        const xpGain = Math.max(0, outcome.xpDelta ?? 0);
+        const xpRes = xpGain > 0 ? applyXpGain(prev.level, prev.xp, xpGain) : null;
+        const nextLevel = xpRes ? xpRes.newLevel : prev.level;
+        const nextXp = xpRes ? xpRes.newXp : prev.xp;
+        const nextTier = xpRes
+          ? Math.max(
+              prev.tier,
+              computeActiveHeroTier(
+                nextLevel,
+                prev.archetype,
+                prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+              )
+            )
+          : prev.tier;
+        const hpDelta = outcome.hpDeltaPct
+          ? Math.round((totals.maxHp * outcome.hpDeltaPct) / 100)
+          : 0;
+        const nextHp = Math.max(1, Math.min(totals.maxHp, prev.hp + hpDelta));
+        const curRes = prev.resource ?? maxRes;
+        const resDelta = outcome.resourceDeltaPct
+          ? Math.round((maxRes * outcome.resourceDeltaPct) / 100)
+          : 0;
+        const nextResource = Math.max(0, Math.min(maxRes, curRes + resDelta));
+        const nextBuffs =
+          outcome.shrineBuffId && outcome.shrineBuffDurationSec
+            ? {
+                ...(prev.activeShrineBuffs ?? {}),
+                [outcome.shrineBuffId]: Math.max(
+                  prev.activeShrineBuffs?.[outcome.shrineBuffId] ?? 0,
+                  nowMs + outcome.shrineBuffDurationSec * 1000
+                ),
+              }
+            : prev.activeShrineBuffs;
+        return {
+          ...prev,
+          level: nextLevel,
+          tier: nextTier,
+          xp: nextXp,
+          hp: nextHp,
+          resource: nextResource,
+          gold: Math.max(0, prev.gold + (outcome.goldDelta ?? 0)),
+          souls: Math.max(0, prev.souls + (outcome.soulsDelta ?? 0)),
+          potions: prev.potions + (outcome.potionDrop === 'health' ? 1 : 0),
+          manaPotions:
+            prev.manaPotions +
+            (outcome.potionDrop === 'mana' || outcome.potionDrop === 'energy' ? 1 : 0),
+          activeShrineBuffs: nextBuffs,
+        };
+      });
+
+      showMicroToast({
+        tileKey: `dilemma-${dilemma.id}`,
+        title: outcome.headline,
+        detail: outcome.detail,
+        accentHex: outcome.accentHex,
+        category: 'lore_discovery',
+        cooldownSec: 0,
+      });
+
+      if (outcome.triggerCombatEntity) {
+        soundFx.playEncounter();
+        initiateCombatRef.current?.(outcome.triggerCombatEntity, { closeModals: true });
+      } else {
+        soundFx.playObelisk();
+      }
+    },
+    [activeMapGrid, showMicroToast]
+  );
+
+  const handleResolveHazardModal = useCallback(
+    (choice: 'brace' | 'shelter' | 'hunt') => {
+      const haz = activeHazardModalRef.current;
+      activeHazardModalRef.current = null;
+      setActiveHazardModal(null);
+      if (!haz) return;
+
+      if (choice === 'brace') {
+        soundFx.playUiConfirm();
+        showMicroToast({
+          tileKey: `hazard-brace-${haz.id}`,
+          title: `Bracing Through ${haz.name}`,
+          detail: `${haz.combatModifierLabel} active for ${haz.escapeStepsRequired} steps.`,
+          accentHex: haz.accentHex,
+          category: 'lore_discovery',
+          cooldownSec: 0,
+        });
+      } else if (choice === 'shelter') {
+        activeWorldHazardRef.current = null;
+        setActiveWorldHazard(null);
+        setHero((prev) => {
+          const maxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+          const curRes = prev.resource ?? maxRes;
+          const drain = Math.round(maxRes * 0.08);
+          return {
+            ...prev,
+            resource: Math.max(0, curRes - drain),
+          };
+        });
+        soundFx.playObelisk();
+        showMicroToast({
+          tileKey: `hazard-shelter-${haz.id}`,
+          title: `${haz.name} Weathered`,
+          detail: 'You took cover until the storm front broke (-8% resource, hazard cleared).',
+          accentHex: '#34D399',
+          category: 'lore_discovery',
+          cooldownSec: 0,
+        });
+      } else if (choice === 'hunt') {
+        const curPos = heroPosRef.current;
+        const cell = activeMapGrid[curPos.y]?.[curPos.x];
+        const isRoad = cell?.tile === 'road' || cell?.tile === 'forum';
+        const grp = buildAmbushEncounterGroup(
+          activeMapGrid,
+          curPos,
+          heroRef.current.tier,
+          heroRef.current.level,
+          timeOfDayRef.current,
+          isRoad
+        );
+        soundFx.playEncounter();
+        showMicroToast({
+          tileKey: `hazard-hunt-${haz.id}`,
+          title: `Stormbound Raiders Engaged!`,
+          detail: `${grp.totalCount} foes surge through ${haz.name} (+50% Spoils & ${haz.combatModifierLabel})!`,
+          accentHex: '#F97316',
+          category: 'lore_discovery',
+          cooldownSec: 0,
+        });
+        initiateCombatRef.current?.(
+          {
+            ...grp.entity,
+            bonusLootMult: 1.5,
+          },
+          {
+            closeModals: true,
+            forcedAdds: grp.ambushAdds.map((a) => ({ ...a, bonusLootMult: 1.5 })),
+          }
+        );
+      }
+    },
+    [activeMapGrid, showMicroToast]
+  );
 
   const handleUseOverworldPotion = () => {
     if (hero.potions <= 0 || hero.hp >= hero.maxHp) return;
@@ -6616,6 +7694,58 @@ export default function App() {
 
   const handleOpenChest = useCallback(
     (chestId: string, label: string, biomeId: BiomeId) => {
+      if (chestId.startsWith('gauntlet-cache-')) {
+        const gRun = gauntletActiveRunRef.current;
+        const gFloor = activeGauntletFloorRef.current;
+        if (!gRun || !gFloor) return;
+        const used = gRun.usedAlcoveIds ?? [];
+        if (used.includes(chestId)) {
+          soundFx.playLockedLatch();
+          setWorldMessage('Celestial Reliquary Cache has already been claimed on this floor.');
+          return;
+        }
+        const goldBonus = Math.round((95 + gFloor.floor * 28) * gFloor.modifier.rewardMult);
+        const boonRoll = (gFloor.seed + gFloor.floor) % 3;
+        const boonStat: 'damagePct' | 'dodgePct' | 'maxWardPct' =
+          boonRoll === 0 ? 'damagePct' : boonRoll === 1 ? 'dodgePct' : 'maxWardPct';
+        const boonAmt = boonStat === 'dodgePct' ? 2 : boonStat === 'damagePct' ? 4 : 5;
+        const boonLabel =
+          boonStat === 'damagePct'
+            ? `+${boonAmt}% Run Damage`
+            : boonStat === 'dodgePct'
+              ? `+${boonAmt}% Run Dodge`
+              : `+${boonAmt}% Run Max Ward`;
+        const nextRun: GauntletRunState = {
+          ...gRun,
+          earnedGold: gRun.earnedGold + goldBonus,
+          usedAlcoveIds: [...used, chestId],
+          blessings: {
+            ...gRun.blessings,
+            [boonStat]: gRun.blessings[boonStat] + boonAmt,
+          },
+        };
+        gauntletActiveRunRef.current = nextRun;
+        setGauntletActiveRun(nextRun);
+        setHero((prev) => ({
+          ...prev,
+          gold: prev.gold + goldBonus,
+          openedChestIds: Array.from(new Set([...(prev.openedChestIds ?? []), chestId])),
+          gauntletActiveRun: nextRun,
+        }));
+        setForgeEndgame((prev) => ({
+          ...prev,
+          salvageMaterials: {
+            ...prev.salvageMaterials,
+            void_star_fragments: (prev.salvageMaterials.void_star_fragments ?? 0) + 1,
+          },
+        }));
+        soundFx.playObelisk();
+        setWorldMessage(
+          `Celestial Reliquary Cache: +${goldBonus.toLocaleString()} G, +1 Void Fragment & ${boonLabel}!`
+        );
+        return;
+      }
+
       const isRandomChest = isRandomTreasureChestId(chestId);
       const isFrostbound = isFrostboundChestId(chestId);
       if (isRandomChest) {
@@ -6748,7 +7878,7 @@ export default function App() {
               }
             : {}),
           grind: {
-            ...(prev.grind ?? {}),
+            ...(prev.grind ?? ({} as HeroBuildState['grind'])),
             goldEarnedTotal:
               (prev.grind?.goldEarnedTotal ?? 0) + totalChestBaseGold + salvageRes.salvagedGold,
           },
@@ -7058,47 +8188,15 @@ export default function App() {
     setShowAquariusSpireModal(false);
     setActiveShopBiome(null);
     setCameraPan({ x: 0, y: 0 });
-    soundFx.playObelisk();
     if (curArea?.town.id === PALE_BASTION_REALM_ID) {
-      const returnPos = { ...PALE_BASTION_RETURN_POS };
-      prevPosRef.current = returnPos;
-      setHeroPos(returnPos);
-      setHeroDir('down');
-      setFogGrid((prev) =>
-        prev.map((row, y) =>
-          Math.abs(y - returnPos.y) > 7
-            ? row
-            : row.map((cell, x) => {
-                const d2 = (x - returnPos.x) * (x - returnPos.x) + (y - returnPos.y) * (y - returnPos.y);
-                return d2 <= 36 ? 2 : cell;
-              })
-        )
-      );
-      setWorldMessage(
-        'Returned through the Sanctum Gate back to the Iceland Teleport Gate (196, 28).'
-      );
+      enterThemedZone('zone_iceland_gate', { entryFromId: PALE_BASTION_REALM_ID });
     } else if (curArea?.town.id === ASTRAL_SPIRE_REALM_ID) {
-      const returnPos = { ...ASTRAL_SPIRE_RETURN_POS };
-      prevPosRef.current = returnPos;
-      setHeroPos(returnPos);
-      setHeroDir('down');
-      setFogGrid((prev) =>
-        prev.map((row, y) =>
-          Math.abs(y - returnPos.y) > 7
-            ? row
-            : row.map((cell, x) => {
-                const d2 = (x - returnPos.x) * (x - returnPos.x) + (y - returnPos.y) * (y - returnPos.y);
-                return d2 <= 36 ? 2 : cell;
-              })
-        )
-      );
-      setWorldMessage(
-        `Returned through the Aetherian Gate back to the Japan Teleport Gate (${ASTRAL_SPIRE_RETURN_POS.x}, ${ASTRAL_SPIRE_RETURN_POS.y - 1}).`
-      );
+      enterThemedZone('zone_japan_caldera', { entryFromId: ASTRAL_SPIRE_REALM_ID });
     } else if (curArea) {
-      setWorldMessage(
-        `Exited ${curArea.town.name} gates back onto the ${BIOMES[curArea.town.biomeId]?.name ?? 'European'} overworld.`
-      );
+      const targetZone = getPrimaryZoneForTown(curArea.town.id);
+      enterThemedZone(targetZone.id, { entryFromId: curArea.town.id });
+    } else {
+      enterThemedZone(activeZoneInstanceRef.current?.zoneId ?? DEFAULT_STARTING_ZONE_ID);
     }
   };
 
@@ -7239,9 +8337,82 @@ export default function App() {
   );
 
   const handleEnterPortal = (node: WorldNode) => {
+    if (activeGauntletFloorRef.current && node.id.startsWith('gauntlet-exit-')) {
+      handleAbandonGauntletRun();
+      return;
+    }
+    if (activeGauntletFloorRef.current && node.id.startsWith('gauntlet-stairs-')) {
+      const gRun = gauntletActiveRunRef.current;
+      const gFloor = activeGauntletFloorRef.current;
+      if (!gRun || !gFloor) return;
+      if (!gRun.stairsUnlocked) {
+        soundFx.playLockedLatch();
+        setWorldMessage(
+          `Ascendant Stairs Sealed! Defeat ${gFloor.guardianName} to unseal the path to Floor ${gFloor.floor + 1}.`
+        );
+        return;
+      }
+      const clearedFloor = gRun.floor;
+      const nextFloor = clearedFloor + 1;
+      const hitsSanctuary = clearedFloor % 5 === 0;
+      const recentIds = Array.from(
+        new Set([gFloor.blueprintId, ...(gRun.recentBlueprintIds ?? [])])
+      ).slice(0, 6);
+      const nextRun: GauntletRunState = {
+        ...gRun,
+        floor: nextFloor,
+        awaitingSanctuaryChoice: hitsSanctuary,
+        floorSeed: undefined,
+        blueprintId: undefined,
+        blueprintName: undefined,
+        orientation: undefined,
+        modifierId: undefined,
+        modifierLabel: undefined,
+        stairsUnlocked: false,
+        defeatedFloorEntityIds: [],
+        usedAlcoveIds: [],
+        recentBlueprintIds: recentIds,
+      };
+      gauntletActiveRunRef.current = nextRun;
+      setGauntletActiveRun(nextRun);
+      setHero((prev) => ({
+        ...prev,
+        gauntletHighestFloor: Math.max(prev.gauntletHighestFloor ?? 0, clearedFloor),
+        gauntletActiveRun: nextRun,
+      }));
+      soundFx.playGauntletAscent();
+      if (hitsSanctuary) {
+        dispatchInputFlush();
+        setShowGauntletModal(true);
+        setWorldMessage(
+          `Floor ${clearedFloor} Cleared! Choose 1 Astral Sanctuary Boon before entering Floor ${nextFloor}.`
+        );
+      } else {
+        enterPhysicalGauntletFloor(nextRun, { forceReroll: true });
+      }
+      return;
+    }
+
     if (activeTownIdRef.current || node.townId) {
       handleExitTown();
       return;
+    }
+    const curZoneSnap = activeZoneInstanceRef.current;
+    if (curZoneSnap && node.id.startsWith('zone-waypoint-')) {
+      soundFx.playObelisk();
+      setShowZoneWaypointsModal(true);
+      return;
+    }
+    if (curZoneSnap && node.id.startsWith('zone-exit-')) {
+      const exitLink = curZoneSnap.exitByNodeId[node.id];
+      if (exitLink) {
+        if (exitLink.targetKind === 'town') {
+          handleInteractTown(exitLink.targetId);
+        } else {
+          enterThemedZone(exitLink.targetId, { entryFromId: curZoneSnap.zoneId });
+        }
+        return;
+      }
     }
     if (node.portalTargetRealmId === PALE_BASTION_REALM_ID) {
       soundFx.playObelisk();
@@ -7357,6 +8528,12 @@ export default function App() {
     setActiveMapId(targetMapId);
     prevPosRef.current = targetSpawn;
     setHeroPos(targetSpawn);
+    if (!activeZoneInstanceRef.current && !activeTownIdRef.current && !activeGauntletFloorRef.current) {
+      overworldHeroFloatRef.current = {
+        x: targetSpawn.x + 0.5,
+        y: targetSpawn.y + 0.5,
+      };
+    }
     setFogGrid(revealedTargetFog);
     setPermanentRevealCenters(rawSavedMap.permanentRevealCenters);
     setEntities(targetEntities);
@@ -7456,6 +8633,12 @@ export default function App() {
     }
     prevPosRef.current = nextPos;
     setHeroPos(nextPos);
+    if (!activeZoneInstanceRef.current && !activeTownIdRef.current && !activeGauntletFloorRef.current) {
+      overworldHeroFloatRef.current = {
+        x: nextPos.x + 0.5,
+        y: nextPos.y + 0.5,
+      };
+    }
     setActiveTownId(null);
     setActiveTownInnModal(null);
     setActiveTownProvisionerModal(null);
@@ -7487,11 +8670,16 @@ export default function App() {
   };
 
   const handleSailToBiomePort = (biomeId: BiomeId): boolean => {
-    const destPort = getBiomePort(biomeId);
-    return handleSailToPort(destPort);
+    const destZone = getPrimaryZoneForBiome(biomeId);
+    enterThemedZone(destZone.id);
+    return true;
   };
 
   const handleChangeArchetype = (archetype: ArchetypeId) => {
+    if (!CRIMSON_MOON_DLC_ENABLED && archetype === 'blood_mage') {
+      setWorldMessage('Blood Mage is reserved for the Crimson Moon DLC expansion.');
+      return;
+    }
     if (heroRef.current.archetype === archetype) return;
     const isPlayingActiveChar = screenStateRef.current === 'playing';
     const devModeActive = Boolean(
@@ -9201,7 +10389,7 @@ export default function App() {
         gold: prev.gold + salvageYield.goldValue,
         lootInventory: prev.lootInventory.filter((i) => i.instanceId !== instanceId),
         grind: {
-          ...(prev.grind ?? {}),
+          ...(prev.grind ?? ({} as HeroBuildState['grind'])),
           goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + salvageYield.goldValue,
         },
       };
@@ -9733,6 +10921,11 @@ export default function App() {
     setActiveTownProvisionerModal(null);
     setShowTownWaystoneModal(false);
     setTownHeroPos({ ...TOWN_SPAWN_POS });
+    townHeroPosRef.current = { ...TOWN_SPAWN_POS };
+    overworldHeroFloatRef.current = {
+      x: TOWN_SPAWN_POS.x + 0.5,
+      y: TOWN_SPAWN_POS.y + 0.5,
+    };
     setHeroDir('up');
     setCameraPan({ x: 0, y: 0 });
     setActiveTownId(town.id);
@@ -9805,6 +10998,11 @@ export default function App() {
     setShowTownWaystoneModal(false);
     setPlayerScreenOpen(false);
     setTownHeroPos({ ...TOWN_SPAWN_POS });
+    townHeroPosRef.current = { ...TOWN_SPAWN_POS };
+    overworldHeroFloatRef.current = {
+      x: TOWN_SPAWN_POS.x + 0.5,
+      y: TOWN_SPAWN_POS.y + 0.5,
+    };
     setHeroDir('up');
     setCameraPan({ x: 0, y: 0 });
     setActiveTownId(town.id);
@@ -10349,6 +11547,103 @@ export default function App() {
     initiateCombat(caravanEntity, { closeModals: true, customTemplate: boostedTpl });
   };
 
+  const exitPhysicalGauntletFloorToArchive = (returnToArchiveHub = true) => {
+    dispatchInputFlush();
+    overworldMonsterAiMapRef.current.clear();
+    activeGauntletFloorRef.current = null;
+    setActiveGauntletFloor(null);
+    setCameraPan({ x: 0, y: 0 });
+    if (returnToArchiveHub) {
+      setActiveTownId(ASTRAL_SPIRE_REALM_ID);
+      const hubPos = { x: 12, y: 11 };
+      townHeroPosRef.current = hubPos;
+      setTownHeroPos(hubPos);
+      overworldHeroFloatRef.current = {
+        x: hubPos.x + 0.5,
+        y: hubPos.y + 0.5,
+      };
+    }
+  };
+
+  const enterPhysicalGauntletFloor = (
+    overrideRun?: GauntletRunState,
+    opts?: { forceReroll?: boolean }
+  ) => {
+    const run = overrideRun ?? gauntletActiveRunRef.current;
+    if (!run || !run.active) return;
+    dispatchInputFlush();
+    overworldMonsterAiMapRef.current.clear();
+    const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
+    const generated = generateGauntletFloor({
+      floor: run.floor,
+      seed: opts?.forceReroll ? undefined : run.floorSeed,
+      preferredBlueprintId: opts?.forceReroll ? undefined : run.blueprintId,
+      preferredOrientation: opts?.forceReroll ? undefined : run.orientation,
+      preferredModifierId: opts?.forceReroll
+        ? undefined
+        : (run.modifierId as CelestialModifierId | undefined),
+      recentBlueprintIds: run.recentBlueprintIds,
+      isAscended,
+    });
+
+    // Apply previously defeated entities if resuming an in-progress floor from save
+    const defeatedSet = new Set(opts?.forceReroll ? [] : run.defeatedFloorEntityIds ?? []);
+    const hydratedEntities = generated.entities.map((e) =>
+      defeatedSet.has(e.id) ? { ...e, defeated: true } : e
+    );
+    const guardianDefeated =
+      defeatedSet.has(generated.guardianEntityId) ||
+      hydratedEntities.every((e) => e.defeated);
+    const hydratedFloor: GeneratedGauntletFloor = {
+      ...generated,
+      entities: hydratedEntities,
+    };
+
+    const nextRecent = Array.from(
+      new Set([generated.blueprintId, ...(run.recentBlueprintIds ?? [])])
+    ).slice(0, 6);
+    const syncedRun: GauntletRunState = {
+      ...run,
+      awaitingSanctuaryChoice: false,
+      floorSeed: generated.seed,
+      blueprintId: generated.blueprintId,
+      blueprintName: generated.blueprintName,
+      orientation: generated.orientation,
+      modifierId: generated.modifier.id,
+      modifierLabel: generated.modifier.label,
+      stairsUnlocked: Boolean(run.stairsUnlocked || guardianDefeated),
+      defeatedFloorEntityIds: Array.from(defeatedSet),
+      usedAlcoveIds: opts?.forceReroll ? [] : run.usedAlcoveIds ?? [],
+      recentBlueprintIds: nextRecent,
+    };
+
+    gauntletActiveRunRef.current = syncedRun;
+    setGauntletActiveRun(syncedRun);
+    setHero((prev) => ({
+      ...prev,
+      gauntletActiveRun: syncedRun,
+    }));
+    activeGauntletFloorRef.current = hydratedFloor;
+    setActiveGauntletFloor(hydratedFloor);
+    gauntletFloorHeroPosRef.current = { ...generated.spawnPos };
+    setGauntletFloorHeroPos({ ...generated.spawnPos });
+    overworldHeroFloatRef.current = {
+      x: generated.spawnPos.x + 0.5,
+      y: generated.spawnPos.y + 0.5,
+    };
+    setCameraPan({ x: 0, y: 0 });
+    setShowGauntletModal(false);
+    setPostCombatGraceUntilMs(Date.now() + 2400);
+    if (generated.isApexBossFloor) {
+      soundFx.playBossFloorHorn();
+    } else {
+      soundFx.playGauntletAscent();
+    }
+    setWorldMessage(
+      `Spire Floor ${generated.floor} · ${generated.blueprintName} (${generated.modifier.label}) — Defeat ${generated.guardianName} to unseal the Ascendant Stairs!`
+    );
+  };
+
   const handleStartGauntletRun = (startFloor = 1) => {
     const h = heroRef.current;
     const initialRun: GauntletRunState = {
@@ -10367,6 +11662,10 @@ export default function App() {
       earnedXp: 0,
       runesEarned: 0,
       startedAt: Date.now(),
+      stairsUnlocked: false,
+      defeatedFloorEntityIds: [],
+      usedAlcoveIds: [],
+      recentBlueprintIds: [],
     };
     gauntletActiveRunRef.current = initialRun;
     setGauntletActiveRun(initialRun);
@@ -10381,66 +11680,61 @@ export default function App() {
         completed: Boolean(prev.astralSpireQuest?.completed),
       },
     }));
-    soundFx.playGauntletAscent();
-    handleFightGauntletFloor(initialRun, false);
+    enterPhysicalGauntletFloor(initialRun, { forceReroll: true });
   };
 
   const handleFightGauntletFloor = (overrideRun?: GauntletRunState, isEliteGamble = false) => {
     const run = overrideRun ?? gauntletActiveRunRef.current;
     if (!run || !run.active) return;
+    if (!isEliteGamble) {
+      enterPhysicalGauntletFloor(run, { forceReroll: false });
+      return;
+    }
     const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
-    const spec = buildGauntletEncounterSpec(run.floor, { isEliteGamble, isAscended });
+    const spec = buildGauntletEncounterSpec(run.floor, { isEliteGamble: true, isAscended });
+    const celestialTpl = buildScaledCelestialTemplate(spec.enemyId, run.floor, {
+      isAscended,
+      isElite: true,
+      overrideName: spec.floorTitle,
+    });
     const rawTpl =
+      celestialTpl ??
       ENEMY_BESTIARY[spec.enemyId] ??
       CUSTOM_ENDGAME_BESTIARY[spec.enemyId] ??
       getGauntletBossTemplateFallback(spec.enemyId) ??
       Object.values(ENEMY_BESTIARY)[0];
     if (!rawTpl) return;
 
-    const scaledBase = scaleEnemyForHeroTier(rawTpl, spec.scaledTier, {
-      level: spec.enemyLevel,
-      tier: spec.scaledTier,
-      biome: 'europe',
-      isDungeonEncounter: true,
-      dungeonWavePowerMult: spec.statMultiplier,
-      forceAscendedTier12: isAscended,
-    });
-    const scaledTpl: EnemyTemplate = {
-      ...rawTpl,
-      id: rawTpl.id,
-      name: spec.floorTitle,
-      tier: spec.scaledTier,
-      level: spec.enemyLevel,
-      isBoss: spec.isBossFloor || isEliteGamble,
-      hp: Math.round(scaledBase.hp * (isEliteGamble ? 1.15 : 1)),
-      atk: scaledBase.atk,
-      mag: scaledBase.mag,
-      def: scaledBase.def,
-      spd: scaledBase.spd,
-      xpReward: Math.round(scaledBase.xpReward * spec.xpMultiplier),
-      goldReward: Math.round(scaledBase.goldReward * spec.goldMultiplier),
-    };
+    const scaledTpl: EnemyTemplate = celestialTpl
+      ? {
+          ...celestialTpl,
+          isBoss: true,
+          hp: Math.round(celestialTpl.hp * 1.18),
+        }
+      : {
+          ...rawTpl,
+          name: spec.floorTitle,
+          tier: spec.scaledTier,
+          level: spec.enemyLevel,
+          isBoss: true,
+        };
     setShowGauntletModal(false);
 
     const gauntletEntity: RoamingEntity = {
-      id: `gauntlet-f${run.floor}-${isEliteGamble ? 'gamble' : 'main'}-${Date.now()}`,
+      id: `gauntlet-f${run.floor}-gamble-${Date.now()}`,
       enemyId: rawTpl.id,
       sprite: getGauntletEnemySprite(rawTpl.id),
       name: spec.floorTitle,
       x: ASTRAL_SPIRE_COORDS.x,
       y: ASTRAL_SPIRE_COORDS.y,
-      biome: 'europe',
-      tier: spec.scaledTier,
-      level: spec.enemyLevel,
-      isBoss: spec.isBossFloor || isEliteGamble,
+      biome: 'japan',
+      tier: scaledTpl.tier,
+      level: scaledTpl.level,
+      isBoss: true,
       isDungeonEncounter: false,
       defeated: false,
     };
-    if (spec.isBossFloor) {
-      soundFx.playBossFloorHorn();
-    } else {
-      soundFx.playEncounter();
-    }
+    soundFx.playBossFloorHorn();
     initiateCombat(gauntletEntity, { closeModals: true, customTemplate: scaledTpl });
   };
 
@@ -10483,7 +11777,7 @@ export default function App() {
         gauntletActiveRun: nextRun,
       }));
       setWorldMessage('Restorative Spring: Restored 60% HP, Resource & Ward and cleansed debuffs!');
-      handleFightGauntletFloor(nextRun, false);
+      enterPhysicalGauntletFloor(nextRun, { forceReroll: true });
       return;
     }
     if (choice.kind === 'blessing') {
@@ -10501,10 +11795,10 @@ export default function App() {
       setGauntletActiveRun(nextRun);
       setHero((prev) => ({ ...prev, gauntletActiveRun: nextRun }));
       setWorldMessage(`Astral Blessing Claimed! Gained +${amt}% ${choice.stat.replace('Pct', '')} for this Gauntlet run.`);
-      handleFightGauntletFloor(nextRun, false);
+      enterPhysicalGauntletFloor(nextRun, { forceReroll: true });
       return;
     }
-    // Gamble of Fate -> immediate Elite ambusher before advancing
+    // Gamble of Fate -> immediate Celestial Elite ambusher before entering the next physical floor
     const nextRun: GauntletRunState = {
       ...run,
       awaitingSanctuaryChoice: false,
@@ -10517,9 +11811,11 @@ export default function App() {
 
   const handleAbandonGauntletRun = () => {
     const run = gauntletActiveRunRef.current;
+    gauntletActiveRunRef.current = null;
     setGauntletActiveRun(null);
     setHero((prev) => ({ ...prev, gauntletActiveRun: null }));
     setShowGauntletModal(false);
+    exitPhysicalGauntletFloorToArchive(Boolean(activeGauntletFloorRef.current));
     if (run) {
       setWorldMessage(
         `Exited Shattered Gauntlet at Floor ${run.floor}. Spoils banked (${run.earnedGold.toLocaleString()} G · ${run.earnedXp.toLocaleString()} XP).`
@@ -10934,7 +12230,7 @@ export default function App() {
         unlockedDuelistCosmetics: nextCosmetics,
         temporaryDuelistBuffs: nextBuffs,
         grind: {
-          ...(prev.grind ?? {}),
+          ...(prev.grind ?? ({} as HeroBuildState['grind'])),
           goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + duelist.goldReward,
         },
       };
@@ -10983,9 +12279,18 @@ export default function App() {
     raidState?: PersistentRaidState,
     tamedPetId?: string,
     carryoverSnapshot?: CombatCarryoverSnapshot,
-    exitAfterVictory = false
+    exitAfterVictory = false,
+    defeatedAddEntityIds: string[] = []
   ) => {
     const currentCombat = activeCombatEntity;
+    const pulledAddsSnapshot = activeCombatReinforcementsRef.current;
+    const defeatedAddIdSet = new Set(defeatedAddEntityIds);
+    const defeatedAddSpecs = pulledAddsSnapshot.filter((a) => defeatedAddIdSet.has(a.entity.id));
+    if (pulledAddsSnapshot.length > 0) {
+      const pulledIds = new Set(pulledAddsSnapshot.map((a) => a.entity.id));
+      setInBattleEntityIds((prev) => prev.filter((id) => !pulledIds.has(id)));
+      setActiveCombatReinforcements([]);
+    }
     const combatId = currentCombat?.id ?? '';
     if (combatId.startsWith('bastion-training-')) {
       handleTrainingEnd('return');
@@ -11076,10 +12381,48 @@ export default function App() {
         setEntities((prev) => prev.filter((e) => e.id !== currentCombat.id));
       } else {
         setEntities((prev) =>
-          prev.map((e) => (e.id === currentCombat.id ? { ...e, defeated: true } : e))
+          prev.map((e) =>
+            e.id === currentCombat.id || defeatedAddIdSet.has(e.id)
+              ? { ...e, defeated: true }
+              : e
+          )
         );
       }
+    } else if (defeatedAddIdSet.size > 0) {
+      setEntities((prev) =>
+        prev.map((e) => (defeatedAddIdSet.has(e.id) ? { ...e, defeated: true } : e))
+      );
     }
+
+    // Mark defeated enemies inside the active PoE2 themed zone instance and apply per-mob de-aggro cooldown
+    const clearedEngagementIds = [
+      ...(currentCombat ? [currentCombat.id] : []),
+      ...Array.from(defeatedAddIdSet),
+    ];
+    const activeZoneSnap = activeZoneInstanceRef.current;
+    if (activeZoneSnap && !activeGauntletFloorRef.current && clearedEngagementIds.length > 0) {
+      const newlyClearedIds = new Set<string>(clearedEngagementIds);
+      const nextZoneEntities = activeZoneSnap.entities.map((e) =>
+        newlyClearedIds.has(e.id) ? { ...e, defeated: true } : e
+      );
+      const updatedZoneInst: GeneratedThemedZone = {
+        ...activeZoneSnap,
+        entities: nextZoneEntities,
+      };
+      activeZoneInstanceRef.current = updatedZoneInst;
+      zoneSessionCacheRef.current.set(activeZoneSnap.zoneId, updatedZoneInst);
+      setActiveZoneInstance(updatedZoneInst);
+    }
+    applyPostCombatDeaggroCooldown(
+      overworldMonsterAiMapRef.current,
+      overworldHeroFloatRef.current.x,
+      overworldHeroFloatRef.current.y,
+      Date.now(),
+      {
+        engagedIds: clearedEngagementIds,
+        wasEscape: false,
+      }
+    );
 
     // Extra guaranteed drops & event state transitions
     const extraDroppedItems: LootItemInstance[] = [];
@@ -11170,45 +12513,89 @@ export default function App() {
       }
     }
 
-    // 2. Shattered Gauntlet Floor Progression
+    // 2. Shattered Gauntlet Physical Floor & Sanctuary Progression
     const gRun = gauntletActiveRunRef.current;
+    const gFloorSnap = activeGauntletFloorRef.current;
     let nextGauntletRunState: GauntletRunState | null = null;
     let gauntletFloorCompletedNow: number | null = null;
+    let shouldEnterNextPhysicalFloorAfterGamble = false;
     if (isGauntletEncounter && gRun && gRun.active) {
       const wasGamble = combatId.includes('-gamble-');
-      gauntletFloorCompletedNow = gRun.floor;
-      extraVoidFragments += gRun.floor % 10 === 0 ? 2 : 1;
-      if (wasGamble) {
-        extraBossRunes += 1;
-        extraGold += Math.round(140 + gRun.floor * 28);
-      }
+      const isPhysicalFloorBattle = combatId.startsWith('gauntlet-floor-') && Boolean(gFloorSnap);
+
       if (exitAfterVictory) {
         nextGauntletRunState = null;
         gauntletActiveRunRef.current = null;
         setGauntletActiveRun(null);
         setShowGauntletModal(false);
-      } else {
-        if (wasGamble) {
-          nextGauntletRunState = {
-            ...gRun,
-            awaitingSanctuaryChoice: false,
-            carryover: carryoverSnapshot ?? gRun.carryover,
-            earnedGold: gRun.earnedGold + goldGained + Math.round(140 + gRun.floor * 28),
-            earnedXp: gRun.earnedXp + xpGained,
-            runesEarned: gRun.runesEarned + 1,
-          };
-        } else {
-          const nextFloor = gRun.floor + 1;
-          const hitsSanctuary = gRun.floor % 5 === 0;
-          nextGauntletRunState = {
-            ...gRun,
-            floor: nextFloor,
-            awaitingSanctuaryChoice: hitsSanctuary,
-            carryover: carryoverSnapshot ?? gRun.carryover,
-            earnedGold: gRun.earnedGold + goldGained,
-            earnedXp: gRun.earnedXp + xpGained,
-          };
+        if (gFloorSnap) {
+          exitPhysicalGauntletFloorToArchive(true);
         }
+      } else if (isPhysicalFloorBattle && gFloorSnap) {
+        const newlyDefeatedIds = new Set<string>([combatId, ...Array.from(defeatedAddIdSet)]);
+        const updatedFloorEntities = gFloorSnap.entities.map((e) =>
+          newlyDefeatedIds.has(e.id) ? { ...e, defeated: true } : e
+        );
+        const updatedFloor: GeneratedGauntletFloor = {
+          ...gFloorSnap,
+          entities: updatedFloorEntities,
+        };
+        activeGauntletFloorRef.current = updatedFloor;
+        setActiveGauntletFloor(updatedFloor);
+
+        const guardianSlainNow =
+          !gRun.stairsUnlocked &&
+          (newlyDefeatedIds.has(gFloorSnap.guardianEntityId) ||
+            updatedFloorEntities.every((e) => e.defeated));
+        const stairsNowOpen = Boolean(gRun.stairsUnlocked || guardianSlainNow);
+        if (guardianSlainNow) {
+          gauntletFloorCompletedNow = gRun.floor;
+          extraVoidFragments += gRun.floor % 5 === 0 ? 2 : 1;
+          soundFx.playGauntletAscent();
+        }
+        const mergedDefeatedIds = Array.from(
+          new Set([...(gRun.defeatedFloorEntityIds ?? []), ...Array.from(newlyDefeatedIds)])
+        );
+        nextGauntletRunState = {
+          ...gRun,
+          awaitingSanctuaryChoice: false,
+          carryover: carryoverSnapshot ?? gRun.carryover,
+          earnedGold: gRun.earnedGold + goldGained,
+          earnedXp: gRun.earnedXp + xpGained,
+          stairsUnlocked: stairsNowOpen,
+          defeatedFloorEntityIds: mergedDefeatedIds,
+        };
+        gauntletActiveRunRef.current = nextGauntletRunState;
+        setGauntletActiveRun(nextGauntletRunState);
+        setPostCombatGraceUntilMs(Date.now() + 2600);
+      } else if (wasGamble) {
+        extraBossRunes += 1;
+        extraGold += Math.round(140 + gRun.floor * 28);
+        extraVoidFragments += 1;
+        shouldEnterNextPhysicalFloorAfterGamble = true;
+        nextGauntletRunState = {
+          ...gRun,
+          awaitingSanctuaryChoice: false,
+          carryover: carryoverSnapshot ?? gRun.carryover,
+          earnedGold: gRun.earnedGold + goldGained + Math.round(140 + gRun.floor * 28),
+          earnedXp: gRun.earnedXp + xpGained,
+          runesEarned: gRun.runesEarned + 1,
+        };
+        gauntletActiveRunRef.current = nextGauntletRunState;
+        setGauntletActiveRun(nextGauntletRunState);
+      } else {
+        gauntletFloorCompletedNow = gRun.floor;
+        extraVoidFragments += gRun.floor % 10 === 0 ? 2 : 1;
+        const nextFloor = gRun.floor + 1;
+        const hitsSanctuary = gRun.floor % 5 === 0;
+        nextGauntletRunState = {
+          ...gRun,
+          floor: nextFloor,
+          awaitingSanctuaryChoice: hitsSanctuary,
+          carryover: carryoverSnapshot ?? gRun.carryover,
+          earnedGold: gRun.earnedGold + goldGained,
+          earnedXp: gRun.earnedXp + xpGained,
+        };
         gauntletActiveRunRef.current = nextGauntletRunState;
         setGauntletActiveRun(nextGauntletRunState);
         setShowGauntletModal(Boolean(nextGauntletRunState.awaitingSanctuaryChoice));
@@ -11715,26 +13102,36 @@ export default function App() {
                 )
             )
           : prev.icelandRealmRoomUnlocked,
-        enemyKillCounts: {
-          ...(prev.enemyKillCounts ?? {}),
-          [enemyId]: (prev.enemyKillCounts?.[enemyId] ?? 0) + 1,
-        },
-        vanHelsingQuest:
-          prev.vanHelsingQuest?.accepted &&
-          !prev.vanHelsingQuest.completed &&
-          isVampireEnemyId(enemyId) &&
-          nextTier >= 7
-            ? {
-                ...prev.vanHelsingQuest,
-                vampiresSlain: Math.min(
-                  VAN_HELSING_QUEST_REQUIREMENT,
-                  (prev.vanHelsingQuest.vampiresSlain ?? 0) + 1
-                ),
-              }
-            : prev.vanHelsingQuest,
+        enemyKillCounts: (() => {
+          const nextCounts: Record<string, number> = {
+            ...(prev.enemyKillCounts ?? {}),
+            [enemyId]: (prev.enemyKillCounts?.[enemyId] ?? 0) + 1,
+          };
+          for (const addSpec of defeatedAddSpecs) {
+            const addEnemyId = addSpec.template.id;
+            nextCounts[addEnemyId] = (nextCounts[addEnemyId] ?? 0) + 1;
+          }
+          return nextCounts;
+        })(),
+        vanHelsingQuest: (() => {
+          if (!prev.vanHelsingQuest?.accepted || prev.vanHelsingQuest.completed || nextTier < 7) {
+            return prev.vanHelsingQuest;
+          }
+          const vampKills =
+            (isVampireEnemyId(enemyId) ? 1 : 0) +
+            defeatedAddSpecs.filter((a) => isVampireEnemyId(a.template.id)).length;
+          if (vampKills <= 0) return prev.vanHelsingQuest;
+          return {
+            ...prev.vanHelsingQuest,
+            vampiresSlain: Math.min(
+              VAN_HELSING_QUEST_REQUIREMENT,
+              (prev.vanHelsingQuest.vampiresSlain ?? 0) + vampKills
+            ),
+          };
+        })(),
         grind: {
-          ...(prev.grind ?? {}),
-          enemiesSlain: (prev.grind?.enemiesSlain ?? 0) + 1,
+          ...(prev.grind ?? ({} as HeroBuildState['grind'])),
+          enemiesSlain: (prev.grind?.enemiesSlain ?? 0) + 1 + defeatedAddSpecs.length,
           damageDealtTotal: (prev.grind?.damageDealtTotal ?? 0) + damageDealt,
           synergiesDetonated: (prev.grind?.synergiesDetonated ?? 0) + synergiesTriggered,
           goldEarnedTotal: (prev.grind?.goldEarnedTotal ?? 0) + totalGoldGain + salvageRes.salvagedGold,
@@ -12055,11 +13452,12 @@ export default function App() {
     setActiveBattleSnapshot(null);
     if (
       isGauntletEncounter &&
+      shouldEnterNextPhysicalFloorAfterGamble &&
       nextGauntletRunState &&
-      !nextGauntletRunState.awaitingSanctuaryChoice &&
       !exitAfterVictory
     ) {
-      handleFightGauntletFloor(nextGauntletRunState, false);
+      setActiveCombatEntity(null);
+      enterPhysicalGauntletFloor(nextGauntletRunState, { forceReroll: true });
     } else {
       setActiveCombatEntity(null);
     }
@@ -12067,12 +13465,32 @@ export default function App() {
 
   // Automated Save Trigger #2: Persist state at exact moment combat or boss fight begins
   const initiateCombat = useCallback(
-    (ent: RoamingEntity, opts?: { closeModals?: boolean; customTemplate?: EnemyTemplate }) => {
+    (
+      ent: RoamingEntity,
+      opts?: {
+        closeModals?: boolean;
+        customTemplate?: EnemyTemplate;
+        forcedAdds?: RoamingEntity[];
+      }
+    ) => {
       if (!opts?.customTemplate && inBattleEntityIdsRef.current.includes(ent.id)) {
         soundFx.playLockedLatch();
         setWorldMessage(`${ent.name} is currently engaged in battle!`);
         return;
       }
+      // Clear any pending overworld dynamic event locks/telegraphs cleanly on combat entry
+      if (ambushLaunchTimerRef.current) {
+        window.clearTimeout(ambushLaunchTimerRef.current);
+        ambushLaunchTimerRef.current = null;
+      }
+      pendingCombatTelegraphRef.current = null;
+      setPendingCombatTelegraph(null);
+      activeHazardModalRef.current = null;
+      setActiveHazardModal(null);
+      activeDilemmaRef.current = null;
+      setActiveDilemma(null);
+      dispatchInputFlush();
+
       // Share the exact 30-minute Boss lockout timer when challenging Ymir-Vane directly on the overworld
       if (
         !opts?.customTemplate &&
@@ -12105,7 +13523,24 @@ export default function App() {
           };
         });
       }
-      setCustomCombatTemplate(opts?.customTemplate);
+      const activeFloorForCombat = activeGauntletFloorRef.current;
+      const isPhysicalGauntletCombat = Boolean(
+        activeFloorForCombat && ent.id.startsWith('gauntlet-floor-')
+      );
+      const isAscendedNow = Boolean(getEffectiveAscensionId(heroRef.current));
+      const resolvedGauntletPrimaryTpl =
+        isPhysicalGauntletCombat && activeFloorForCombat
+          ? opts?.customTemplate ??
+            activeFloorForCombat.templateByEntityId[ent.id] ??
+            buildScaledCelestialTemplate(ent.enemyId, activeFloorForCombat.floor, {
+              isAscended: isAscendedNow,
+              isFloorGuardian: ent.isBoss,
+              isElite: ent.isRoamingChampion,
+              modifierId: activeFloorForCombat.modifier.id,
+            }) ??
+            undefined
+          : opts?.customTemplate;
+      setCustomCombatTemplate(resolvedGauntletPrimaryTpl);
       persistGameState('combat_start');
       if (opts?.closeModals) {
         setPlayerScreenOpen(false);
@@ -12113,23 +13548,136 @@ export default function App() {
         setActivePortModal(null);
         setActiveShopBiome(null);
       }
-      const verified = auditEntityAtCoordinate(
-        ent,
-        activeMapGrid,
-        heroRef.current.tier,
-        heroPosRef.current,
-        heroRef.current.level,
-        timeOfDayRef.current,
-        { isAscended: Boolean(getEffectiveAscensionId(heroRef.current)) }
+      const activeZoneForCombat = activeZoneInstanceRef.current;
+      const isThemedZoneCombat = Boolean(
+        !isPhysicalGauntletCombat && !activeTownIdRef.current && activeZoneForCombat
       );
+      const verified =
+        isPhysicalGauntletCombat || isThemedZoneCombat
+          ? ent
+          : auditEntityAtCoordinate(
+              ent,
+              activeMapGrid,
+              heroRef.current.tier,
+              heroPosRef.current,
+              heroRef.current.level,
+              timeOfDayRef.current,
+              { isAscended: isAscendedNow }
+            );
+      const combatGridForPull =
+        isPhysicalGauntletCombat && activeFloorForCombat
+          ? activeFloorForCombat.mapGrid
+          : isThemedZoneCombat && activeZoneForCombat
+            ? activeZoneForCombat.mapGrid
+            : activeMapGrid;
+      const combatHeroPosForPull = isPhysicalGauntletCombat
+        ? gauntletFloorHeroPosRef.current
+        : isThemedZoneCombat
+          ? zoneHeroPosRef.current
+          : heroPosRef.current;
       const exactTerrain =
         verified.terrainTile ??
-        activeMapGrid[verified.y]?.[verified.x]?.tile ??
-        activeMapGrid[heroPosRef.current.y]?.[heroPosRef.current.x]?.tile;
+        combatGridForPull[verified.y]?.[verified.x]?.tile ??
+        combatGridForPull[combatHeroPosForPull.y]?.[combatHeroPosForPull.x]?.tile;
       const combatEntityWithTerrain: RoamingEntity = {
         ...verified,
         terrainTile: exactTerrain,
+        packId: ent.packId ?? verified.packId,
+        combatInitiative: ent.combatInitiative,
+        combatEngagementSource: ent.combatEngagementSource ?? 'player_attack',
+        isRoamingChampion: ent.isRoamingChampion,
+        isAmbushSpawn: ent.isAmbushSpawn,
+        bonusLootMult: ent.bonusLootMult,
       };
+      const forcedSpecs =
+        opts?.forcedAdds && opts.forcedAdds.length > 0
+          ? buildForcedCombatAddSpecs({
+              primaryEntity: combatEntityWithTerrain,
+              forcedAdds: opts.forcedAdds,
+              mapGrid: combatGridForPull,
+              heroPos: combatHeroPosForPull,
+              heroLevel: heroRef.current.level,
+              heroTier: heroRef.current.tier,
+              timeOfDay: timeOfDayRef.current,
+              isAscended: isAscendedNow,
+              pullReason: 'charging',
+            })
+          : [];
+      const claimedIds = new Set<string>([
+        combatEntityWithTerrain.id,
+        ...forcedSpecs.map((s) => s.entity.id),
+      ]);
+      const remainingAddSlots = Math.max(0, MAX_COMBAT_ADDS - forcedSpecs.length);
+      const proximitySpecs =
+        remainingAddSlots > 0
+          ? scanProximityReinforcements({
+              primaryEntity: combatEntityWithTerrain,
+              allEntities:
+                isPhysicalGauntletCombat && activeFloorForCombat
+                  ? activeFloorForCombat.entities
+                  : isThemedZoneCombat && activeZoneForCombat
+                    ? activeZoneForCombat.entities
+                    : entitiesRef.current,
+              mapGrid: combatGridForPull,
+              heroPos: combatHeroPosForPull,
+              heroFloatPos: overworldHeroFloatRef.current,
+              monsterAiMap: overworldMonsterAiMapRef.current,
+              engagementSource: combatEntityWithTerrain.combatEngagementSource,
+              heroLevel: heroRef.current.level,
+              heroTier: heroRef.current.tier,
+              timeOfDay: timeOfDayRef.current,
+              inBattleEntityIds: inBattleEntityIdsRef.current,
+              isAscended: isAscendedNow,
+              isTownMap:
+                isPhysicalGauntletCombat || isThemedZoneCombat
+                  ? false
+                  : Boolean(activeTownIdRef.current),
+              isMultiplayerGuest: mpIsConnectedRef.current && mpModeRef.current === 'guest',
+              isCustomEncounter: Boolean(resolvedGauntletPrimaryTpl),
+              isGauntletFloor: isPhysicalGauntletCombat,
+              isThemedZone: isThemedZoneCombat,
+              resolveAddTemplate:
+                isPhysicalGauntletCombat && activeFloorForCombat
+                  ? (cand) =>
+                      activeFloorForCombat.templateByEntityId[cand.id] ??
+                      buildScaledCelestialTemplate(cand.enemyId, activeFloorForCombat.floor, {
+                        isAscended: isAscendedNow,
+                        isFloorGuardian: cand.isBoss,
+                        isElite: cand.isRoamingChampion,
+                        modifierId: activeFloorForCombat.modifier.id,
+                      }) ??
+                      undefined
+                  : undefined,
+              excludeIds: claimedIds,
+              maxAddsOverride: remainingAddSlots,
+            })
+          : [];
+
+      // Strictly deduplicate by instance ID and re-index formation slots 1..N (up to 19 adds / 20 total)
+      const seenCombined = new Set<string>([combatEntityWithTerrain.id]);
+      const pulledAdds: CombatAddEnemySpec[] = [];
+      for (const spec of [...forcedSpecs, ...proximitySpecs]) {
+        if (!spec?.entity?.id || seenCombined.has(spec.entity.id)) continue;
+        seenCombined.add(spec.entity.id);
+        pulledAdds.push({
+          ...spec,
+          slotIndex: pulledAdds.length + 1,
+        });
+        if (pulledAdds.length >= MAX_COMBAT_ADDS) break;
+      }
+      setActiveCombatReinforcements(pulledAdds);
+
+      const ralliedAddsCount = pulledAdds.filter((a) => a.pullReason === 'rally').length;
+      const rushAddsCount = pulledAdds.filter((a) => a.pullReason === 'charging').length;
+      const pullActionPhrase =
+        forcedSpecs.length > 0
+          ? 'surrounded you in an ambush!'
+          : ralliedAddsCount > 0 && rushAddsCount === 0
+            ? 'rallied to defend!'
+            : rushAddsCount > 0 && ralliedAddsCount === 0
+              ? 'rushed in to attack!'
+              : 'rallied into the fray!';
+
       appendLiveFeed({
         category: 'combat',
         title: verified.isRaid
@@ -12138,13 +13686,24 @@ export default function App() {
           ? 'Rune-Summoned Boss Engaged'
           : verified.isBoss
           ? 'World Boss Engaged'
+          : forcedSpecs.length > 0
+          ? `Horde Ambush (${1 + pulledAdds.length} Foes)`
+          : pulledAdds.length > 0
+          ? ralliedAddsCount > 0 && rushAddsCount === 0
+            ? `Defensive Rally (+${pulledAdds.length} Nearby)`
+            : `Pack Rush (+${pulledAdds.length} Nearby)`
           : 'Encounter Engaged',
-        detail: `Engaged ${verified.name} (Tier ${verified.tier} · Lv.${verified.level}) at (${verified.x},${verified.y}).`,
+        detail: `Engaged ${verified.name} (Tier ${verified.tier} · Lv.${verified.level}) at (${verified.x},${verified.y})${
+          pulledAdds.length > 0
+            ? ` — +${pulledAdds.length} ${pulledAdds.length === 1 ? 'foe' : 'foes'} ${pullActionPhrase}`
+            : '.'
+        }`,
         biomeLabel: BIOMES[verified.biome]?.name,
       });
 
       const battleId = `coop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setInBattleEntityIds((prev) => (prev.includes(verified.id) ? prev : [...prev, verified.id]));
+      const pulledLockIds = [verified.id, ...pulledAdds.map((a) => a.entity.id)];
+      setInBattleEntityIds((prev) => Array.from(new Set([...prev, ...pulledLockIds])));
       if (mpIsConnectedRef.current && !opts?.customTemplate) {
         const isHostStarter = mpModeRef.current === 'host';
         setCoopSession({
@@ -12181,10 +13740,41 @@ export default function App() {
         setCoopSession(null);
       }
 
+      triggerFocusTransition({
+        title: verified.name,
+        subtitle:
+          forcedSpecs.length > 0
+            ? `Ambush Sprung (${1 + pulledAdds.length} Foes)`
+            : verified.isBoss || verified.isRaid
+              ? 'Guardian Encounter'
+              : pulledAdds.length > 0
+                ? `${1 + pulledAdds.length} Hostiles Closing`
+                : `Tier ${verified.tier} Skirmish`,
+        tone: forcedSpecs.length > 0 ? 'ambush' : 'combat',
+        accentHex: forcedSpecs.length > 0 ? '#F43F5E' : '#F59E0B',
+      });
       setActiveCombatEntity(combatEntityWithTerrain);
     },
-    [activeMapGrid, appendLiveFeed, buildCompactHeroSnapshot, persistGameState, setWorldMessage]
+    [activeMapGrid, appendLiveFeed, buildCompactHeroSnapshot, persistGameState, setWorldMessage, triggerFocusTransition]
   );
+  initiateCombatRef.current = initiateCombat;
+
+  // Grant 4.5s post-combat aggro grace whenever exiting combat so nearby hunters never re-engage immediately
+  useEffect(() => {
+    const inCombat = Boolean(activeCombatEntity);
+    if (inCombat) {
+      if (ambushLaunchTimerRef.current) {
+        window.clearTimeout(ambushLaunchTimerRef.current);
+        ambushLaunchTimerRef.current = null;
+      }
+      pendingCombatTelegraphRef.current = null;
+      setPendingCombatTelegraph(null);
+    }
+    if (wasInCombatForGraceRef.current && !inCombat) {
+      setPostCombatGraceUntilMs((prev) => Math.max(prev, Date.now() + 3200));
+    }
+    wasInCombatForGraceRef.current = inCombat;
+  }, [activeCombatEntity]);
 
   const handleSummonTrainingEncounter = useCallback((config: BastionTrainingConfig) => {
     const curHero = heroRef.current;
@@ -12708,7 +14298,7 @@ export default function App() {
     setHero((prev) => ({
       ...prev,
       grind: {
-        ...(prev.grind ?? {}),
+        ...(prev.grind ?? ({} as HeroBuildState['grind'])),
         ancestralEchoesTriggered: (prev.grind?.ancestralEchoesTriggered ?? 0) + 1,
       },
     }));
@@ -12722,6 +14312,21 @@ export default function App() {
       handleTrainingEnd('return');
       return;
     }
+    dispatchInputFlush();
+    if (ambushLaunchTimerRef.current) {
+      window.clearTimeout(ambushLaunchTimerRef.current);
+      ambushLaunchTimerRef.current = null;
+    }
+    pendingCombatTelegraphRef.current = null;
+    setPendingCombatTelegraph(null);
+    activeHazardModalRef.current = null;
+    setActiveHazardModal(null);
+    activeDilemmaRef.current = null;
+    setActiveDilemma(null);
+    activeWorldHazardRef.current = null;
+    setActiveWorldHazard(null);
+    setEventBanner(null);
+
     const saveableRaidState =
       raidState && !RAID_BOSSES[raidState.bossId]?.isInfiniteHp ? raidState : undefined;
     const snapshotHero: HeroBuildState = saveableRaidState
@@ -12937,7 +14542,7 @@ export default function App() {
           gauntletActiveRun: null,
           dungeonCarryover: null,
           grind: {
-            ...(prev.grind ?? {}),
+            ...(prev.grind ?? ({} as HeroBuildState['grind'])),
             damageDealtTotal: (prev.grind?.damageDealtTotal ?? 0) + beelzebubReckoning.damageDealt,
             goldEarnedTotal:
               (prev.grind?.goldEarnedTotal ?? 0) + beelzebubReckoning.goldGained + salvageRes.salvagedGold,
@@ -12981,7 +14586,36 @@ export default function App() {
       setWorldMessage(
         `${realmName} Reckoning Claimed (${beelzebubReckoning.damageDealt.toLocaleString()} DMG vs ${immName}${sealNote})! +${beelzebubReckoning.xpGained.toLocaleString()} XP, +${beelzebubReckoning.goldGained.toLocaleString()}g, +${beelzebubReckoning.reapedSoulsGained.toLocaleString()} Reaped Souls${dropNames ? ` · Gear: ${dropNames}` : ''} — Restored at ${respawn.label}.`
       );
-    } else {
+    }
+    const curFloorSnap = activeGauntletFloorRef.current;
+    const curGauntletRun = gauntletActiveRunRef.current;
+    const curZoneSnap = activeZoneInstanceRef.current;
+    const isPhysicalFloorDefeat = Boolean(
+      !wasInPaleBastion &&
+        !beelzebubReckoning &&
+        curFloorSnap &&
+        curGauntletRun &&
+        curGauntletRun.active
+    );
+
+    const resetGauntletFloorRun: GauntletRunState | null =
+      isPhysicalFloorDefeat && curGauntletRun
+        ? {
+            ...curGauntletRun,
+            awaitingSanctuaryChoice: false,
+            stairsUnlocked: false,
+            defeatedFloorEntityIds: [],
+            carryover: {
+              hp: heroRef.current.maxHp,
+              resource: getHeroMaxResource(heroRef.current, forgeEndgameRef.current),
+              ward: 0,
+              statuses: [],
+              statMods: [],
+            },
+          }
+        : null;
+
+    if (!beelzebubReckoning) {
       setHero((prev) => ({
         ...prev,
         activeRaids: saveableRaidState
@@ -12990,11 +14624,12 @@ export default function App() {
               [saveableRaidState.bossId]: saveableRaidState,
             }
           : prev.activeRaids,
-        gauntletActiveRun: null,
+        gauntletActiveRun: resetGauntletFloorRun,
         dungeonCarryover: null,
         hp: prev.maxHp,
         resource: getHeroMaxResource(prev, forgeEndgameRef.current),
-        potions: 3,
+        potions: Math.max(3, prev.potions),
+        overworldAfflictions: [],
       }));
       if (saveableRaidState) {
         setEntities((prev) =>
@@ -13005,19 +14640,95 @@ export default function App() {
           )
         );
       }
+    }
+
+    // Clear all lingering monster aggro/chase AI before moving player & respawning mobs
+    overworldMonsterAiMapRef.current.clear();
+
+    let deathRespawnLabel = respawn.label;
+    if (!wasInPaleBastion) {
+      if (isPhysicalFloorDefeat && curFloorSnap && resetGauntletFloorRun) {
+        const isAscendedNow = Boolean(getEffectiveAscensionId(heroRef.current));
+        const regeneratedFloor = generateGauntletFloor({
+          floor: curFloorSnap.floor,
+          seed: curFloorSnap.seed,
+          preferredBlueprintId: curFloorSnap.blueprintId,
+          preferredOrientation: curFloorSnap.orientation,
+          preferredModifierId: curFloorSnap.modifier.id as CelestialModifierId,
+          recentBlueprintIds: resetGauntletFloorRun.recentBlueprintIds,
+          isAscended: isAscendedNow,
+        });
+        const respawnedFloor: GeneratedGauntletFloor = {
+          ...regeneratedFloor,
+          entities: regeneratedFloor.entities.map((e) => ({ ...e, defeated: false })),
+        };
+        gauntletActiveRunRef.current = resetGauntletFloorRun;
+        setGauntletActiveRun(resetGauntletFloorRun);
+        activeGauntletFloorRef.current = respawnedFloor;
+        setActiveGauntletFloor(respawnedFloor);
+        const safeFloorSpawn = { ...respawnedFloor.spawnPos };
+        gauntletFloorHeroPosRef.current = safeFloorSpawn;
+        setGauntletFloorHeroPos(safeFloorSpawn);
+        overworldHeroFloatRef.current = {
+          x: safeFloorSpawn.x + 0.5,
+          y: safeFloorSpawn.y + 0.5,
+        };
+        setCameraPan({ x: 0, y: 0 });
+        setActiveTownId(null);
+        deathRespawnLabel = `Spire Floor ${curFloorSnap.floor} Entrance`;
+      } else if (curFloorSnap) {
+        gauntletActiveRunRef.current = null;
+        setGauntletActiveRun(null);
+        exitPhysicalGauntletFloorToArchive(true);
+        deathRespawnLabel = 'The Astral Spire Hub';
+      } else if (curZoneSnap && activeMapIdRef.current !== 'ancient_greece') {
+        const safeZoneSpawn = { ...curZoneSnap.spawnPos };
+        const freshZone = generateThemedZone(curZoneSnap.def, {
+          heroLevel: heroRef.current.level,
+          heroTier: heroRef.current.tier,
+          timeOfDay: timeOfDayRef.current,
+          seedOverride: curZoneSnap.seed,
+        });
+        const refreshedZone: GeneratedThemedZone = {
+          ...curZoneSnap,
+          entities: freshZone.entities.map((e) => ({ ...e, defeated: false })),
+          fogGrid: revealThemedZoneFog(curZoneSnap.fogGrid, safeZoneSpawn.x, safeZoneSpawn.y, 7),
+        };
+        activeZoneInstanceRef.current = refreshedZone;
+        zoneSessionCacheRef.current.set(curZoneSnap.zoneId, refreshedZone);
+        setActiveZoneInstance(refreshedZone);
+        zoneHeroPosRef.current = safeZoneSpawn;
+        setZoneHeroPos(safeZoneSpawn);
+        overworldHeroFloatRef.current = {
+          x: safeZoneSpawn.x + 0.5,
+          y: safeZoneSpawn.y + 0.5,
+        };
+        setCameraPan({ x: 0, y: 0 });
+        setActiveTownId(null);
+        deathRespawnLabel = `${curZoneSnap.def.name} Entrance`;
+      } else {
+        prevPosRef.current = respawnPos;
+        setHeroPos(respawnPos);
+        overworldHeroFloatRef.current = {
+          x: respawnPos.x + 0.5,
+          y: respawnPos.y + 0.5,
+        };
+        setEntities((prev) =>
+          prev.map((e) => (e.isRaid || e.isWorldEvent ? e : { ...e, defeated: false }))
+        );
+        setCameraPan({ x: 0, y: 0 });
+        setActiveTownId(null);
+      }
+    }
+
+    if (!beelzebubReckoning) {
       setWorldMessage(
         saveableRaidState
-          ? `Defeated in Raid! Siege saved at ${saveableRaidState.currentHp.toLocaleString()} Boss HP; returned to ${respawn.label} to resume free.`
-          : `Defeated! Pre-wipe state saved; returned to ${respawn.label} with restored HP.`
+          ? `Defeated in Raid! Siege saved at ${saveableRaidState.currentHp.toLocaleString()} Boss HP; returned to ${deathRespawnLabel} with restored HP.`
+          : `You have fallen! Returned to ${deathRespawnLabel} with restored HP and zone foes reset.`
       );
     }
 
-    if (!wasInPaleBastion) {
-      prevPosRef.current = respawnPos;
-      setHeroPos(respawnPos);
-      setCameraPan({ x: 0, y: 0 });
-      setActiveTownId(null);
-    }
     const defeatedCombat = activeCombatEntityRef.current;
     if (defeatedCombat) {
       setInBattleEntityIds((prev) => prev.filter((id) => id !== defeatedCombat.id));
@@ -13050,16 +14761,38 @@ export default function App() {
     }
     setCoopSession(null);
     setCustomCombatTemplate(undefined);
-    setGauntletActiveRun(null);
+    if (!isPhysicalFloorDefeat) {
+      gauntletActiveRunRef.current = null;
+      setGauntletActiveRun(null);
+    }
     setDungeonCarryover(null);
     setColosseumSession(null);
     colosseumSessionRef.current = null;
+    if (activeCombatReinforcementsRef.current.length > 0) {
+      const pulledIds = new Set(activeCombatReinforcementsRef.current.map((a) => a.entity.id));
+      setInBattleEntityIds((prev) => prev.filter((id) => !pulledIds.has(id)));
+      setActiveCombatReinforcements([]);
+    }
+    applyPostCombatDeaggroCooldown(
+      overworldMonsterAiMapRef.current,
+      overworldHeroFloatRef.current.x,
+      overworldHeroFloatRef.current.y,
+      Date.now(),
+      { wasEscape: true }
+    );
+    setPostCombatGraceUntilMs(Date.now() + 5000);
     setActiveBattleSnapshot(null);
     setActiveCombatEntity(null);
     setActiveTownInnModal(null);
     setActiveTownProvisionerModal(null);
     setActiveDungeonRun(null);
     setDungeonIntermissionMode(null);
+    triggerFocusTransition({
+      title: 'You Have Fallen',
+      subtitle: `Returning to ${deathRespawnLabel}...`,
+      tone: 'death',
+      accentHex: '#E11D48',
+    });
   };
 
   const handleCombatFlee = (
@@ -13082,7 +14815,9 @@ export default function App() {
       );
     }
     if (fledCombat) {
-      setInBattleEntityIds((prev) => prev.filter((id) => id !== fledCombat.id));
+      const pulledIds = new Set(activeCombatReinforcementsRef.current.map((a) => a.entity.id));
+      setInBattleEntityIds((prev) => prev.filter((id) => id !== fledCombat.id && !pulledIds.has(id)));
+      if (pulledIds.size > 0) setActiveCombatReinforcements([]);
       if (mpIsConnectedRef.current) {
         mpSendRef.current({
           type: 'combat_lock',
@@ -13142,12 +14877,31 @@ export default function App() {
       };
     });
     setCustomCombatTemplate(undefined);
-    if (wasGauntlet) setGauntletActiveRun(null);
+    if (wasGauntlet) {
+      gauntletActiveRunRef.current = null;
+      setGauntletActiveRun(null);
+      if (activeGauntletFloorRef.current) {
+        exitPhysicalGauntletFloorToArchive(true);
+      }
+    }
     if (wasDungeon) setDungeonCarryover(null);
     if (activeCombatEntity?.id.startsWith('colosseum-')) {
       setColosseumSession(null);
       colosseumSessionRef.current = null;
     }
+    applyPostCombatDeaggroCooldown(
+      overworldMonsterAiMapRef.current,
+      overworldHeroFloatRef.current.x,
+      overworldHeroFloatRef.current.y,
+      Date.now(),
+      {
+        engagedIds: fledCombat
+          ? [fledCombat.id, ...activeCombatReinforcementsRef.current.map((a) => a.entity.id)]
+          : [],
+        wasEscape: true,
+      }
+    );
+    setPostCombatGraceUntilMs(Date.now() + 5000);
     setActiveBattleSnapshot(null);
     setActiveCombatEntity(null);
     setActiveDungeonRun(null);
@@ -13319,22 +15073,22 @@ export default function App() {
     );
   };
 
-  const handleCompleteVanHelsingQuest = (switchToRevenant: boolean) => {
+  const handleCompleteVanHelsingQuest = (_switchToRevenant: boolean) => {
+    void _switchToRevenant;
     const snap = heroRef.current;
     const quest = snap.vanHelsingQuest ?? { accepted: false, vampiresSlain: 0, completed: false };
     if (
+      quest.completed ||
       !quest.accepted ||
       quest.vampiresSlain < VAN_HELSING_QUEST_REQUIREMENT
     ) {
       return;
     }
     soundFx.playVictory();
-    soundFx.playBloodMageUnlockChime();
     setBloodMageAccountUnlocked(false);
     setBloodMageUnlocked(false);
 
     const unlocked = snap.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
-    const nextUnlocked = unlocked.includes('blood_mage_7') ? unlocked : [...unlocked, 'blood_mage_7'];
     const xpRes = applyXpGain(snap.level, snap.xp, VAN_HELSING_REWARD_XP);
     const nextTier = Math.max(snap.tier, getTierForLevel(xpRes.newLevel));
     const draftBase: HeroBuildState = {
@@ -13345,7 +15099,9 @@ export default function App() {
       souls: (snap.souls ?? 0) + VAN_HELSING_REWARD_SOULS,
       gold: snap.gold + VAN_HELSING_REWARD_GOLD,
       bossRunes: (snap.bossRunes ?? 0) + VAN_HELSING_REWARD_BOSS_RUNES,
-      unlockedSubClasses: nextUnlocked,
+      potions: (snap.potions ?? 0) + VAN_HELSING_REWARD_POTIONS,
+      cleansingPotions: (snap.cleansingPotions ?? 0) + VAN_HELSING_REWARD_POTIONS,
+      unlockedSubClasses: unlocked,
       trackedQuestId:
         snap.trackedQuestId === VAN_HELSING_BLOOD_MAGE_QUEST.id ? null : snap.trackedQuestId,
       vanHelsingQuest: {
@@ -13375,25 +15131,25 @@ export default function App() {
       xpGained: VAN_HELSING_REWARD_XP,
       goldGained: VAN_HELSING_REWARD_GOLD,
       soulsGained: VAN_HELSING_REWARD_SOULS,
-      itemRewards: ['Crimson Covenant Tribute', `${VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune`],
+      itemRewards: [
+        'Carpathian Vampire-Bane Bounty',
+        `${VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune`,
+        `${VAN_HELSING_REWARD_POTIONS}× Health & Cleansing Elixirs`,
+      ],
       leveledUpTo: xpRes.levelsGained > 0 ? xpRes.newLevel : undefined,
-      nextStageHint: 'All 8 Lineages (including Blood Mage) are unlocked—spend your Souls to rank up Vampire skills.',
+      nextStageHint: 'Dracul’s Carpathian covens are broken—spend your Souls and Boss Runes to empower your Lineage!',
     });
 
     appendLiveFeed({
       category: 'overworld',
       title: 'Crimson Covenant Fulfilled!',
-      detail: `Van Helsing’s Crimson Covenant is fulfilled. +${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, and +${VAN_HELSING_REWARD_BOSS_RUNES} Boss Rune awarded.`,
+      detail: `Van Helsing’s Carpathian Hunt is fulfilled. +${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, +${VAN_HELSING_REWARD_BOSS_RUNES} Boss Runes, and hunter elixirs awarded.`,
       biomeLabel: BIOMES.eastern_europe.name,
     });
     setShowVanHelsingModal(false);
-    if (switchToRevenant) {
-      window.setTimeout(() => handleChangeArchetype('blood_mage'), 0);
-    } else {
-      setWorldMessage(
-        `The Crimson Covenant Complete! (+${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g).`
-      );
-    }
+    setWorldMessage(
+      `The Crimson Covenant Complete! (+${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, +${VAN_HELSING_REWARD_BOSS_RUNES}× Boss Runes).`
+    );
   };
 
   const handleAcceptZoneQuest = (questId: string) => {
@@ -13683,19 +15439,47 @@ export default function App() {
     setBuildGuideModal((prev) => ({ ...prev, open: false }));
     setActiveZoneQuestId(null);
     setIsQuestLogOpen(false);
-    const ukPort = getBiomePort('uk');
+    const freshHeroWithZone: HeroBuildState = {
+      ...freshHero,
+      discoveredZoneIds: devModeActive
+        ? Object.keys(CAMPAIGN_ZONES_BY_ID)
+        : [DEFAULT_STARTING_ZONE_ID],
+    };
+    setHero(freshHeroWithZone);
+    heroRef.current = freshHeroWithZone;
+    zoneSessionCacheRef.current.clear();
+    const startZoneDef = CAMPAIGN_ZONES_BY_ID[DEFAULT_STARTING_ZONE_ID];
+    const startZoneInst = generateThemedZone(startZoneDef, {
+      heroLevel: freshHeroWithZone.level,
+      heroTier: freshHeroWithZone.tier,
+      timeOfDay: getTimeOfDay(),
+    });
+    zoneSessionCacheRef.current.set(startZoneDef.id, startZoneInst);
+    activeZoneInstanceRef.current = startZoneInst;
+    setActiveZoneInstance(startZoneInst);
+    zoneHeroPosRef.current = { ...startZoneInst.spawnPos };
+    setZoneHeroPos({ ...startZoneInst.spawnPos });
+    overworldHeroFloatRef.current = {
+      x: startZoneInst.spawnPos.x + 0.5,
+      y: startZoneInst.spawnPos.y + 0.5,
+    };
+    overworldMonsterAiMapRef.current.clear();
+
     setWorldMessage(
       devModeActive
-        ? `Developer Playtest Started: ${freshHero.name} (Tier 10 · Lv.${freshHero.level}) with all gear, classes, skills, pets & maps unlocked.`
-        : `${freshHero.name} begins in Albion (UK). Starting Quest: Enter Londinium and talk to the Forge Master at the Forge & Anvil (Port of Dover: ${ukPort.x},${ukPort.y}).`
+        ? `Developer Playtest Started: ${freshHeroWithZone.name} (Tier 10 · Lv.${freshHeroWithZone.level}) in ${startZoneDef.name} — all Campaign Waypoints, gear, classes & pets unlocked.`
+        : `${freshHeroWithZone.name} enters ${startZoneDef.name} (${startZoneDef.actTitle}). Step south into Londinium Town Hub or explore north through the megalithic corridors!`
     );
 
-    const createdRec = writeSaveSlotRecord(targetSlot, freshHero, freshMap, mapGrid, {
+    const createdRec = writeSaveSlotRecord(targetSlot, freshHeroWithZone, freshMap, mapGrid, {
       activeMapId: 'world',
       greeceMap: freshGreeceMap,
+      activeZoneId: startZoneDef.id,
+      zoneHeroPos: { ...startZoneInst.spawnPos },
+      biomeIdOverride: startZoneDef.biomeId,
     });
     setSaveSlotSummaries(listSaveSlotSummaries());
-    pushRecordToCloud(createdRec, true, freshHero);
+    pushRecordToCloud(createdRec, true, freshHeroWithZone);
     sessionStartMsRef.current = Date.now();
     setScreenState('playing');
   };
@@ -13841,7 +15625,10 @@ export default function App() {
       targetActiveMap === 'ancient_greece' ? restoredGreeceEntities : restoredWorldEntities;
 
     setActiveMapId(targetActiveMap);
+    activeGauntletFloorRef.current = null;
+    setActiveGauntletFloor(null);
     const restoredTownArea = getTownAreaById(record.activeTownId);
+    let initialLoadedTownPos = { ...TOWN_SPAWN_POS };
     if (restoredTownArea) {
       const savedTownPos = record.townHeroPos;
       const validTownPos =
@@ -13849,10 +15636,13 @@ export default function App() {
         restoredTownArea.mapGrid[savedTownPos.y]?.[savedTownPos.x]?.walkable
           ? { ...savedTownPos }
           : { ...TOWN_SPAWN_POS };
+      initialLoadedTownPos = validTownPos;
       setActiveTownId(restoredTownArea.town.id);
+      townHeroPosRef.current = validTownPos;
       setTownHeroPos(validTownPos);
     } else {
       setActiveTownId(null);
+      townHeroPosRef.current = { ...TOWN_SPAWN_POS };
       setTownHeroPos({ ...TOWN_SPAWN_POS });
     }
     setActiveTownInnModal(null);
@@ -13889,13 +15679,53 @@ export default function App() {
     setActiveZoneQuestId(null);
     setBuildGuideModal((prev) => ({ ...prev, open: false }));
     setIsQuestLogOpen(false);
+    zoneSessionCacheRef.current.clear();
+    overworldMonsterAiMapRef.current.clear();
+    const migratedZoneDef =
+      (record.activeZoneId && CAMPAIGN_ZONES_BY_ID[record.activeZoneId]) ||
+      (restoredTownArea ? getPrimaryZoneForTown(restoredTownArea.town.id) : null) ||
+      getPrimaryZoneForBiome(record.biomeId);
+    const restoredZoneInst = generateThemedZone(migratedZoneDef, {
+      heroLevel: loadedHero.level,
+      heroTier: loadedHero.tier,
+      timeOfDay: nowPhase,
+    });
+    const validZonePos =
+      record.zoneHeroPos &&
+      restoredZoneInst.mapGrid[record.zoneHeroPos.y]?.[record.zoneHeroPos.x]?.walkable
+        ? { ...record.zoneHeroPos }
+        : { ...restoredZoneInst.spawnPos };
+    const hydratedZoneInst: GeneratedThemedZone = {
+      ...restoredZoneInst,
+      fogGrid: revealThemedZoneFog(restoredZoneInst.fogGrid, validZonePos.x, validZonePos.y, 6),
+    };
+    zoneSessionCacheRef.current.set(migratedZoneDef.id, hydratedZoneInst);
+    activeZoneInstanceRef.current = hydratedZoneInst;
+    setActiveZoneInstance(hydratedZoneInst);
+    zoneHeroPosRef.current = validZonePos;
+    setZoneHeroPos(validZonePos);
+    const activeFloatSeedPos = restoredTownArea ? initialLoadedTownPos : validZonePos;
+    overworldHeroFloatRef.current = {
+      x: activeFloatSeedPos.x + 0.5,
+      y: activeFloatSeedPos.y + 0.5,
+    };
+    lastLocalFloatRef.current = {
+      fx: activeFloatSeedPos.x + 0.5,
+      fy: activeFloatSeedPos.y + 0.5,
+      dir: 'down',
+    };
+    setHero((prev) => {
+      const discovered = new Set([
+        DEFAULT_STARTING_ZONE_ID,
+        migratedZoneDef.id,
+        ...(prev.discoveredZoneIds ?? []),
+      ]);
+      return { ...prev, discoveredZoneIds: Array.from(discovered) };
+    });
+
     setWorldMessage(
       `Loaded Slot ${slot}: ${loadedHero.name} (Lv.${loadedHero.level} · Tier ${loadedHero.tier}) in ${
-        restoredTownArea
-          ? restoredTownArea.town.name
-          : targetActiveMap === 'ancient_greece'
-            ? 'Ancient Greece Archipelago'
-            : record.countryLabel
+        restoredTownArea ? restoredTownArea.town.name : migratedZoneDef.name
       }.`
     );
 
@@ -13939,6 +15769,17 @@ export default function App() {
     setActiveDungeonRun(null);
     setDungeonIntermissionMode(null);
     setActiveTownId(null);
+    activeGauntletFloorRef.current = null;
+    setActiveGauntletFloor(null);
+    zoneSessionCacheRef.current.clear();
+    activeZoneInstanceRef.current = null;
+    setActiveZoneInstance(null);
+    overworldHeroFloatRef.current = {
+      x: DEFAULT_SPAWN.x + 0.5,
+      y: DEFAULT_SPAWN.y + 0.5,
+    };
+    setShowZoneWaypointsModal(false);
+    overworldMonsterAiMapRef.current.clear();
     setActiveTownInnModal(null);
     setActiveTownProvisionerModal(null);
     setActivePortModal(null);
@@ -14017,8 +15858,8 @@ export default function App() {
         setWorldMessage('Developer Mode session expired. Please sign in again.');
         return;
       }
-      setBloodMageAccountUnlocked(true);
-      setBloodMageUnlocked(true);
+      setBloodMageAccountUnlocked(CRIMSON_MOON_DLC_ENABLED);
+      setBloodMageUnlocked(CRIMSON_MOON_DLC_ENABLED);
       const { hero: unlockedHero, forgeEndgame: unlockedForge } = applyDeveloperFullUnlock(
         heroRef.current,
         forgeEndgameRef.current
@@ -14055,8 +15896,8 @@ export default function App() {
     (session: DevSessionState) => {
       setDevSession(session);
       devSessionRef.current = session;
-      setBloodMageAccountUnlocked(true);
-      setBloodMageUnlocked(true);
+      setBloodMageAccountUnlocked(CRIMSON_MOON_DLC_ENABLED);
+      setBloodMageUnlocked(CRIMSON_MOON_DLC_ENABLED);
       if (screenState === 'playing') {
         void handleApplyDevUnlockEverything(session);
       }
@@ -14230,6 +16071,7 @@ export default function App() {
         }
         prevPosRef.current = dest;
         setHeroPos(dest);
+        overworldHeroFloatRef.current = { x: dest.x + 0.5, y: dest.y + 0.5 };
       } else {
         const dest =
           target.kind === 'tartarus'
@@ -14270,7 +16112,18 @@ export default function App() {
         }
         prevPosRef.current = dest;
         setHeroPos(dest);
+        overworldHeroFloatRef.current = { x: dest.x + 0.5, y: dest.y + 0.5 };
+        if (target.kind === 'biome') {
+          activeGauntletFloorRef.current = null;
+          setActiveGauntletFloor(null);
+          const targetZone = getPrimaryZoneForBiome(target.biomeId);
+          enterThemedZone(targetZone.id, { silent: true });
+          soundFx.playObelisk();
+          return;
+        }
       }
+      activeGauntletFloorRef.current = null;
+      setActiveGauntletFloor(null);
       setActiveTownId(null);
       setActiveTownInnModal(null);
       setActiveTownProvisionerModal(null);
@@ -14347,7 +16200,10 @@ export default function App() {
     setPermanentRevealCenters([]);
     setEntities(createInitialEntities(mapGrid, 1));
     setActiveTownId(null);
+    townHeroPosRef.current = { ...TOWN_SPAWN_POS };
     setTownHeroPos({ ...TOWN_SPAWN_POS });
+    activeGauntletFloorRef.current = null;
+    setActiveGauntletFloor(null);
     setActiveTownInnModal(null);
     setActiveTownProvisionerModal(null);
     setActiveCombatEntity(null);
@@ -14360,14 +16216,34 @@ export default function App() {
     setActiveShopBiome(null);
     setActiveZoneQuestId(null);
     setBuildGuideModal((prev) => ({ ...prev, open: false }));
+    zoneSessionCacheRef.current.clear();
+    overworldMonsterAiMapRef.current.clear();
+    const startZoneDef = CAMPAIGN_ZONES_BY_ID[DEFAULT_STARTING_ZONE_ID];
+    const startZoneInst = generateThemedZone(startZoneDef, {
+      heroLevel: freshHero.level,
+      heroTier: freshHero.tier,
+      timeOfDay: getTimeOfDay(),
+    });
+    zoneSessionCacheRef.current.set(startZoneDef.id, startZoneInst);
+    activeZoneInstanceRef.current = startZoneInst;
+    setActiveZoneInstance(startZoneInst);
+    zoneHeroPosRef.current = { ...startZoneInst.spawnPos };
+    setZoneHeroPos({ ...startZoneInst.spawnPos });
+    overworldHeroFloatRef.current = {
+      x: startZoneInst.spawnPos.x + 0.5,
+      y: startZoneInst.spawnPos.y + 0.5,
+    };
     const resetRec = writeSaveSlotRecord(activeSaveSlot, freshHero, freshMap, mapGrid, {
       activeMapId: 'world',
       greeceMap: freshGreeceMap,
+      activeZoneId: startZoneDef.id,
+      zoneHeroPos: { ...startZoneInst.spawnPos },
+      biomeIdOverride: startZoneDef.biomeId,
     });
     setSaveSlotSummaries(listSaveSlotSummaries());
     pushRecordToCloud(resetRec, true, freshHero);
     setWorldMessage(
-      `Slot ${activeSaveSlot} reset. Begin anew in Albion (United Kingdom) near Port of Dover.`
+      `Slot ${activeSaveSlot} reset. Begin anew in ${startZoneDef.name} (${startZoneDef.actTitle}).`
     );
   };
 
@@ -14483,6 +16359,7 @@ export default function App() {
     Boolean(activeTownInnModal) ||
     Boolean(activeTownProvisionerModal) ||
     showTownWaystoneModal ||
+    showZoneWaypointsModal ||
     showPeddlerModal ||
     showCaravanModal ||
     showGauntletModal ||
@@ -14505,8 +16382,12 @@ export default function App() {
     Boolean(activeZoneQuestId) ||
     Boolean(activeDuelistId) ||
     Boolean(maritimeWarning) ||
+    Boolean(activeDilemma) ||
+    Boolean(activeHazardModal) ||
+    Boolean(pendingCombatTelegraph) ||
     showDevModeModal ||
     logOverlayOpen;
+  isOverworldModalOpenRef.current = isOverworldModalOpen;
 
   const activeMenuContextKey = `${screenState}:${playerScreenOpen ? playerMenuTab : 'closed'}:${isOverworldModalOpen}:${Boolean(activeCombatEntity)}:${showOptionsModal}:${showDevModeModal}`;
 
@@ -15106,7 +16987,15 @@ export default function App() {
   }
 
   return (
-    <div className="fixed inset-0 w-full h-dvh overflow-hidden overscroll-none bg-[#090C12] text-[#E6E8EE] select-none">
+    <div
+      style={{
+        overflow: 'hidden',
+        touchAction: 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+      }}
+      className="fixed inset-0 w-full h-dvh overflow-hidden overscroll-none touch-none bg-[#090C12] text-[#E6E8EE] select-none"
+    >
       <GamepadGlobalBridge
         isInCombat={Boolean(activeCombatEntity)}
         isOverworldFree={!isOverworldModalOpen}
@@ -15123,23 +17012,84 @@ export default function App() {
         }
       />
 
-      {/* LAYER 0: Full-Viewport Playable 2D Pixel Overworld (Zero Gridlines) */}
+      {/* LAYER 0: Full-Viewport Playable 2.5D PoE2 Themed Dungeon Crawler Canvas */}
       <OverworldCanvas
         timeOfDay={timeOfDay}
-        mapGrid={activeTownArea ? activeTownArea.mapGrid : activeMapGrid}
-        activeNodes={activeTownArea ? activeTownArea.nodes : activeNodes}
-        activePorts={activeTownArea ? EMPTY_TOWN_PORTS : activePorts}
-        isGreeceMap={!activeTownArea && activeMapId === 'ancient_greece'}
-        isTownMap={Boolean(activeTownArea)}
-        isPaleBastionRealm={activeTownArea?.town.id === PALE_BASTION_REALM_ID}
-        isAstralSpireRealm={activeTownArea?.town.id === ASTRAL_SPIRE_REALM_ID}
+        mapGrid={
+          activeGauntletFloor
+            ? activeGauntletFloor.mapGrid
+            : activeTownArea
+              ? activeTownArea.mapGrid
+              : activeZoneInstance
+                ? activeZoneInstance.mapGrid
+                : activeMapGrid
+        }
+        activeNodes={
+          activeGauntletFloor
+            ? activeGauntletFloor.nodes
+            : activeTownArea
+              ? activeTownArea.nodes
+              : activeZoneInstance
+                ? activeZoneInstance.nodes
+                : activeNodes
+        }
+        activePorts={
+          activeGauntletFloor || activeTownArea || activeZoneInstance
+            ? EMPTY_TOWN_PORTS
+            : activePorts
+        }
+        isGreeceMap={
+          !activeGauntletFloor && !activeTownArea && !activeZoneInstance && activeMapId === 'ancient_greece'
+        }
+        isTownMap={Boolean(activeTownArea) && !activeGauntletFloor}
+        isPaleBastionRealm={!activeGauntletFloor && activeTownArea?.town.id === PALE_BASTION_REALM_ID}
+        isAstralSpireRealm={!activeGauntletFloor && activeTownArea?.town.id === ASTRAL_SPIRE_REALM_ID}
+        isGauntletFloor={Boolean(activeGauntletFloor)}
+        gauntletStairsUnlocked={Boolean(gauntletActiveRun?.stairsUnlocked)}
+        gauntletModifierAccent={activeGauntletFloor?.modifier.accentHex}
+        gauntletAmbientTint={activeGauntletFloor?.modifier.ambientTintRgba}
+        isThemedZone={!activeGauntletFloor && !activeTownArea && Boolean(activeZoneInstance)}
+        themedZoneAmbientTint={activeZoneInstance?.def.ambientTintRgba}
+        themedZoneAccentHex={activeZoneInstance?.def.accentHex}
         onEnterPortal={handleEnterPortal}
         onOpenZoneQuestModal={(qId) => setActiveZoneQuestId(qId)}
         hero={hero}
-        heroPos={activeTownArea ? townHeroPos : heroPos}
-        setHeroPos={activeTownArea ? setTownHeroPos : handlePositionChange}
-        fogGrid={activeTownArea ? activeTownArea.fullFogGrid : fogGrid}
-        entities={activeTownArea ? EMPTY_TOWN_ENTITIES : entities}
+        heroPos={
+          activeGauntletFloor
+            ? gauntletFloorHeroPos
+            : activeTownArea
+              ? townHeroPos
+              : activeZoneInstance
+                ? zoneHeroPos
+                : heroPos
+        }
+        setHeroPos={
+          activeGauntletFloor
+            ? setGauntletFloorHeroPos
+            : activeTownArea
+              ? setTownHeroPos
+              : activeZoneInstance
+                ? handleZoneHeroPosChange
+                : handlePositionChange
+        }
+        fogGrid={
+          activeGauntletFloor
+            ? activeGauntletFloor.fullFogGrid
+            : activeTownArea
+              ? activeTownArea.fullFogGrid
+              : activeZoneInstance
+                ? activeZoneInstance.fogGrid
+                : fogGrid
+        }
+        entities={
+          activeGauntletFloor
+            ? activeGauntletFloor.entities
+            : activeTownArea
+              ? EMPTY_TOWN_ENTITIES
+              : activeZoneInstance
+                ? activeZoneInstance.entities
+                : entities
+        }
         showCollisionOverlay={showCollisionOverlay}
         isModalOpen={isOverworldModalOpen}
         onTriggerCombat={(ent) => initiateCombat(ent)}
@@ -15168,14 +17118,22 @@ export default function App() {
         onOpenChest={handleOpenChest}
         onEnterDungeon={handleOpenDungeonAt}
         shrineCooldowns={shrineNodeCooldowns}
-        wanderingMerchant={activeTownArea ? null : wanderingMerchant}
-        caravanAmbush={activeTownArea ? null : caravanAmbush}
+        wanderingMerchant={
+          activeGauntletFloor || activeTownArea || activeZoneInstance ? null : wanderingMerchant
+        }
+        caravanAmbush={
+          activeGauntletFloor || activeTownArea || activeZoneInstance ? null : caravanAmbush
+        }
         onInteractTown={handleInteractTown}
         onInteractTownNpc={handleInteractTownNpc}
         onInteractAstralSpire={() => handleEnterAstralSpireRealm()}
         onInteractMerchant={() => setShowPeddlerModal(true)}
         onInteractCaravanAmbush={() => setShowCaravanModal(true)}
-        stygianRift={!activeTownArea && hero.tier >= 10 ? activeStygianRift : null}
+        stygianRift={
+          !activeGauntletFloor && !activeTownArea && !activeZoneInstance && hero.tier >= 10
+            ? activeStygianRift
+            : null
+        }
         strongholdMountSpeedBonusPct={strongholdBonuses.mountSpeedBonusPct}
         onInteractPaleBastion={() => handleEnterPaleBastionRealm()}
         onInteractGatesTartarus={() => {
@@ -15185,47 +17143,131 @@ export default function App() {
         onInteractStygianRift={() => {
           if (hero.tier >= 10) setShowStygianRiftModal(true);
         }}
-        remotePlayer={mp.isConnected ? remotePresence : null}
-        remotePeerSummons={mp.isConnected ? remoteOverworldSummons : []}
-        currentMapScopeId={activeMapId}
-        currentTownScopeId={activeTownArea?.town.id ?? null}
+        remotePlayer={mp.isConnected && !activeGauntletFloor ? remotePresence : null}
+        remotePeerSummons={mp.isConnected && !activeGauntletFloor ? remoteOverworldSummons : []}
+        currentMapScopeId={
+          activeZoneInstance && !activeTownArea && !activeGauntletFloor
+            ? activeZoneInstance.zoneId
+            : activeMapId
+        }
+        currentTownScopeId={
+          activeGauntletFloor
+            ? `gauntlet-floor-${activeGauntletFloor.floor}-${activeGauntletFloor.seed}`
+            : activeTownArea?.town.id ?? null
+        }
         inBattleEntityIds={inBattleEntityIds}
         isMultiplayerGuest={mp.mode === 'guest' && mp.isConnected}
         onLocalFloatChange={handleLocalFloatChange}
         activeTrainingTargetType={lastTrainingConfig.encounterType}
-        isMidwinterActive={isMidwinterActive && !activeTownArea}
+        isMidwinterActive={isMidwinterActive && !activeTownArea && !activeGauntletFloor}
+        activeWorldHazard={!activeTownArea && !activeGauntletFloor ? activeWorldHazard : null}
+        landmarkCooldowns={landmarkCooldowns}
+        postCombatGraceUntilMs={postCombatGraceUntilMs}
+        onTriggerMicroLandmark={handleMicroLandmarkInteract}
+        onTerritorialGuardAlert={handleTerritorialGuardAlert}
+        externalMonsterAiMapRef={overworldMonsterAiMapRef}
+        externalHeroFloatRef={overworldHeroFloatRef}
       />
 
       {/* LAYER 0.5: Subtle Screen-Edge Weather VFX & Blood Moon Rim Overlay (hidden in Combat, where CombatArena renders its own) */}
-      {!activeCombatEntity && <ScreenEdgeWeatherVfx weather={activeWeather} timeOfDay={timeOfDay} />}
+      {!activeCombatEntity && !activeGauntletFloor && (
+        <ScreenEdgeWeatherVfx weather={activeWeather} timeOfDay={timeOfDay} />
+      )}
 
       {/* LAYER 1: Modular Fluid-Grid Overworld HUD */}
       {!playerScreenOpen && !activeCombatEntity && (
         <GameHud
+          isMovementDisabled={isOverworldModalOpen}
           currentBiome={currentBiome}
           subLocationLabel={
-            activeTownArea
-              ? `${activeTownArea.town.name} · Safe Sanctuary`
-              : currentGreeceIsland
-                ? `${currentGreeceIsland.name} · T${currentGreeceIsland.tier}`
-                : undefined
+            activeGauntletFloor
+              ? `Shattered Spire · Floor ${activeGauntletFloor.floor} (${activeGauntletFloor.blueprintName})`
+              : activeTownArea
+                ? `${activeTownArea.town.name} · Safe Sanctuary`
+                : activeZoneInstance
+                  ? `${activeZoneInstance.def.actTitle} · ${activeZoneInstance.def.name} (T${activeZoneInstance.def.minTier}${
+                      activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                        ? `–${activeZoneInstance.def.maxTier}`
+                        : ''
+                    })`
+                  : currentGreeceIsland
+                    ? `${currentGreeceIsland.name} · T${currentGreeceIsland.tier}`
+                    : undefined
           }
           timeOfDay={timeOfDay}
           dayNightRemainingSec={dayNightInfo.remainingSec}
-          heroPos={activeTownArea ? townHeroPos : heroPos}
-          activeTownName={activeTownArea?.town.name ?? null}
-          onExitTown={activeTownArea ? handleExitTown : undefined}
+          heroPos={
+            activeGauntletFloor
+              ? gauntletFloorHeroPos
+              : activeTownArea
+                ? townHeroPos
+                : activeZoneInstance
+                  ? zoneHeroPos
+                  : heroPos
+          }
+          activeTownName={activeGauntletFloor ? null : activeTownArea?.town.name ?? null}
+          onExitTown={!activeGauntletFloor && activeTownArea ? handleExitTown : undefined}
           onOpenTownWaystone={
+            !activeGauntletFloor &&
             activeTownArea &&
             activeTownArea.town.id !== PALE_BASTION_REALM_ID &&
             activeTownArea.town.id !== ASTRAL_SPIRE_REALM_ID
               ? () => setShowTownWaystoneModal(true)
               : undefined
           }
+          gauntletFloorHud={
+            activeGauntletFloor
+              ? {
+                  floor: activeGauntletFloor.floor,
+                  blueprintName: activeGauntletFloor.blueprintName,
+                  modifierLabel: activeGauntletFloor.modifier.shortTag,
+                  modifierAccentHex: activeGauntletFloor.modifier.accentHex,
+                  stairsUnlocked: Boolean(gauntletActiveRun?.stairsUnlocked),
+                  remainingFoes: activeGauntletFloor.entities.filter((e) => !e.defeated).length,
+                  guardianName: activeGauntletFloor.guardianName,
+                  isApexBossFloor: activeGauntletFloor.isApexBossFloor,
+                  onExitSpire: handleAbandonGauntletRun,
+                }
+              : null
+          }
+          themedZoneHud={
+            !activeGauntletFloor && !activeTownArea && activeZoneInstance
+              ? {
+                  zoneId: activeZoneInstance.zoneId,
+                  actTitle: activeZoneInstance.def.actTitle,
+                  zoneName: activeZoneInstance.def.name,
+                  subtitle: activeZoneInstance.def.subtitle,
+                  tierBadge: `T${activeZoneInstance.def.minTier}${
+                    activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                      ? `–${activeZoneInstance.def.maxTier}`
+                      : ''
+                  }`,
+                  accentHex: activeZoneInstance.def.accentHex,
+                  remainingFoes: activeZoneInstance.entities.filter((e) => !e.defeated).length,
+                  bossAlive: activeZoneInstance.entities.some((e) => !e.defeated && e.isBoss),
+                  championAlive: activeZoneInstance.entities.some(
+                    (e) => !e.defeated && e.isRoamingChampion
+                  ),
+                  isPeaceful: Boolean(activeZoneInstance.def.isPeaceful),
+                  onOpenWaypoints: () => setShowZoneWaypointsModal(true),
+                  onReturnToTownHub: () => handleInteractTown(activeZoneInstance.def.townHubId),
+                  onResetZoneInstance: () =>
+                    enterThemedZone(activeZoneInstance.zoneId, { forceFresh: true }),
+                }
+              : null
+          }
           exploredPct={exploredPct}
           activeWeather={activeWeather}
           weatherCycleSecLeft={weatherCycleSecLeft}
-          entities={activeTownArea ? EMPTY_TOWN_ENTITIES : entities}
+          entities={
+            activeGauntletFloor
+              ? activeGauntletFloor.entities
+              : activeTownArea
+                ? EMPTY_TOWN_ENTITIES
+                : activeZoneInstance
+                  ? activeZoneInstance.entities
+                  : entities
+          }
           hero={hero}
           heroDir={heroDir}
           onOpenLogOverlay={handleOpenLogOverlay}
@@ -15361,6 +17403,71 @@ export default function App() {
         />
       )}
 
+      {/* LAYER 1.5: Dynamic Overworld Event Telegraph, Active Hazard Chip, Micro-Interaction Toast & Forced Event Modals */}
+      {!activeTownArea && !activeCombatEntity && !playerScreenOpen && (
+        <OverworldEventOverlay
+          banner={eventBanner}
+          microToast={microToast}
+          activeHazard={activeWorldHazard}
+          hazardSecLeft={hazardSecLeft}
+          activeDilemma={activeDilemma}
+          onResolveDilemma={handleResolveDilemma}
+          activeHazardModal={activeHazardModal}
+          onResolveHazardModal={handleResolveHazardModal}
+          pendingCombatTelegraph={pendingCombatTelegraph}
+          terrainHint={{
+            label: currentTerrainProfile.label,
+            kind: currentTerrainProfile.kind,
+          }}
+        />
+      )}
+
+      {/* Non-blocking Seamless Combat / Zone Focus Transition Veil */}
+      {focusTransitionOverlay && (
+        <div
+          key={`focus-transition-${focusTransitionOverlay.key}`}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[85] flex items-center justify-center overflow-hidden"
+        >
+          <div
+            style={{
+              background:
+                focusTransitionOverlay.tone === 'death'
+                  ? 'radial-gradient(circle at center, rgba(136,19,55,0.28) 12%, rgba(4,5,9,0.94) 80%)'
+                  : focusTransitionOverlay.tone === 'ambush'
+                    ? 'radial-gradient(circle at center, rgba(127,29,29,0.22) 15%, rgba(5,6,11,0.9) 85%)'
+                    : 'radial-gradient(circle at center, transparent 20%, rgba(5,6,11,0.88) 84%)',
+            }}
+            className="animate-focus-transition-veil absolute inset-0"
+          />
+          <div
+            style={{ borderColor: `${focusTransitionOverlay.accentHex}80` }}
+            className="animate-focus-transition-plate relative px-5 py-2.5 rounded-lg border bg-[#07090F]/88 shadow-[0_12px_40px_rgba(0,0,0,0.85)] text-center backdrop-blur-sm max-w-[88vw]"
+          >
+            <div
+              style={{ color: focusTransitionOverlay.accentHex }}
+              className="text-[10px] font-mono font-bold uppercase tracking-[0.22em]"
+            >
+              {focusTransitionOverlay.tone === 'zone'
+                ? 'Region Entered'
+                : focusTransitionOverlay.tone === 'ambush'
+                  ? 'Ambush!'
+                  : focusTransitionOverlay.tone === 'death'
+                    ? 'Defeat & Respawn'
+                    : 'Combat Joined'}
+            </div>
+            <div className="mt-0.5 text-base sm:text-lg font-serif font-bold tracking-wide text-[#F3E9D2] drop-shadow">
+              {focusTransitionOverlay.title}
+            </div>
+            {focusTransitionOverlay.subtitle && (
+              <div className="text-[11px] font-mono text-slate-300/85">
+                {focusTransitionOverlay.subtitle}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Non-blocking Co-op Battle Invite Notification */}
       {pendingCombatInvite && !activeCombatEntity && (
         <CombatInviteBanner
@@ -15403,7 +17510,7 @@ export default function App() {
         }}
       />
 
-      {/* ABRAHAM VAN HELSING · TIER 7 BLOOD MAGE UNLOCK QUEST MODAL */}
+      {/* ABRAHAM VAN HELSING · CARPATHIAN VAMPIRE HUNT QUEST MODAL */}
       <VanHelsingQuestModal
         isOpen={showVanHelsingModal}
         hero={hero}
@@ -15412,7 +17519,6 @@ export default function App() {
         onClose={() => setShowVanHelsingModal(false)}
         onAcceptQuest={handleAcceptVanHelsingQuest}
         onCompleteQuest={handleCompleteVanHelsingQuest}
-        onSwitchToRevenant={() => handleChangeArchetype('blood_mage')}
       />
 
       {/* REGIONAL 5-STAGE ZONE QUEST NPC MODAL */}
@@ -15859,6 +17965,112 @@ export default function App() {
           setEncyclopaediaFocus(null);
           handleOpenOptionsModal('network');
         }}
+        currentBiome={currentBiome}
+        subLocationLabel={
+          activeGauntletFloor
+            ? `Shattered Spire · Floor ${activeGauntletFloor.floor} (${activeGauntletFloor.blueprintName})`
+            : activeTownArea
+              ? `${activeTownArea.town.name} · Safe Sanctuary`
+              : activeZoneInstance
+                ? `${activeZoneInstance.def.actTitle} · ${activeZoneInstance.def.name} (T${activeZoneInstance.def.minTier}${
+                    activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                      ? `–${activeZoneInstance.def.maxTier}`
+                      : ''
+                  })`
+                : currentGreeceIsland
+                  ? `${currentGreeceIsland.name} · T${currentGreeceIsland.tier}`
+                  : undefined
+        }
+        primarySeasonalEvent={seasonalEventsState.primaryActiveEvent}
+        claimableSeasonalQuestCount={countClaimableSeasonalQuests(
+          hero,
+          seasonalEventsState.activeEvents
+        )}
+        devModeActive={Boolean(devSession)}
+        multiplayerLabel={
+          mp.isConnected
+            ? remotePresence?.name
+              ? `2P · ${remotePresence.name}`
+              : '2P Connected'
+            : mp.mode === 'host' && mp.roomId
+              ? mp.roomId
+              : '2P Co-Op'
+        }
+        multiplayerConnected={mp.isConnected}
+        activeTownName={activeGauntletFloor ? null : activeTownArea?.town.name ?? null}
+        gauntletFloorHud={
+          activeGauntletFloor
+            ? {
+                floor: activeGauntletFloor.floor,
+                blueprintName: activeGauntletFloor.blueprintName,
+                modifierLabel: activeGauntletFloor.modifier.shortTag,
+                modifierAccentHex: activeGauntletFloor.modifier.accentHex,
+                stairsUnlocked: Boolean(gauntletActiveRun?.stairsUnlocked),
+                remainingFoes: activeGauntletFloor.entities.filter((e) => !e.defeated).length,
+                guardianName: activeGauntletFloor.guardianName,
+                isApexBossFloor: activeGauntletFloor.isApexBossFloor,
+                onExitSpire: handleAbandonGauntletRun,
+              }
+            : null
+        }
+        themedZoneHud={
+          !activeGauntletFloor && !activeTownArea && activeZoneInstance
+            ? {
+                zoneId: activeZoneInstance.zoneId,
+                actTitle: activeZoneInstance.def.actTitle,
+                zoneName: activeZoneInstance.def.name,
+                subtitle: activeZoneInstance.def.subtitle,
+                tierBadge: `T${activeZoneInstance.def.minTier}${
+                  activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                    ? `–${activeZoneInstance.def.maxTier}`
+                    : ''
+                }`,
+                accentHex: activeZoneInstance.def.accentHex,
+                remainingFoes: activeZoneInstance.entities.filter((e) => !e.defeated).length,
+                bossAlive: activeZoneInstance.entities.some((e) => !e.defeated && e.isBoss),
+                championAlive: activeZoneInstance.entities.some(
+                  (e) => !e.defeated && e.isRoamingChampion
+                ),
+                isPeaceful: Boolean(activeZoneInstance.def.isPeaceful),
+                onOpenWaypoints: () => setShowZoneWaypointsModal(true),
+                onReturnToTownHub: () => handleInteractTown(activeZoneInstance.def.townHubId),
+                onResetZoneInstance: () =>
+                  enterThemedZone(activeZoneInstance.zoneId, { forceFresh: true }),
+              }
+            : null
+        }
+        onOpenQuestLog={() => {
+          soundFx.playUiConfirm();
+          setFocusedQuestId(null);
+          setIsQuestLogOpen(true);
+        }}
+        onOpenLeaderboards={() => {
+          soundFx.playUiConfirm();
+          setShowLeaderboardsModal(true);
+        }}
+        onOpenSeasonalHub={() => {
+          soundFx.playUiConfirm();
+          setShowSeasonalHubModal(true);
+        }}
+        onOpenPorts={() => {
+          soundFx.playUiConfirm();
+          if (currentPort) {
+            setActivePortModal(currentPort);
+          } else {
+            setShowPortsDirectory(true);
+          }
+        }}
+        onOpenDevMode={() => setShowDevModeModal(true)}
+        onExitTown={!activeGauntletFloor && activeTownArea ? handleExitTown : undefined}
+        onOpenTownWaystone={
+          !activeGauntletFloor &&
+          activeTownArea &&
+          activeTownArea.town.id !== PALE_BASTION_REALM_ID &&
+          activeTownArea.town.id !== ASTRAL_SPIRE_REALM_ID
+            ? () => setShowTownWaystoneModal(true)
+            : undefined
+        }
+        onExitToTitle={handleExitToTitle}
       />
 
       {/* OVERWORLD LANDMARK, SHRINE, TOWN, PEDDLER, CARAVAN & SHATTERED GAUNTLET MODALS */}
@@ -15900,7 +18112,30 @@ export default function App() {
           discoveredTownIds={hero.discoveredTownIds ?? []}
           onTeleportToTown={handleTeleportToTown}
           onExitToOverworld={handleExitTown}
+          onOpenCampaignWaypoints={() => {
+            setShowTownWaystoneModal(false);
+            setShowZoneWaypointsModal(true);
+          }}
           onClose={() => setShowTownWaystoneModal(false)}
+        />
+      )}
+
+      {showZoneWaypointsModal && !activeCombatEntity && (
+        <CampaignWaypointsModal
+          activeZoneId={activeZoneInstance?.zoneId ?? null}
+          activeTownId={activeTownArea?.town.id ?? null}
+          discoveredZoneIds={hero.discoveredZoneIds ?? [DEFAULT_STARTING_ZONE_ID]}
+          discoveredTownIds={hero.discoveredTownIds ?? ['town_londinium']}
+          heroTier={hero.tier}
+          defeatedBossIds={hero.defeatedBossIds}
+          onTravelToZone={(zId, forceFresh) =>
+            enterThemedZone(zId, {
+              entryFromId: activeZoneInstance?.zoneId ?? activeTownArea?.town.id ?? null,
+              forceFresh,
+            })
+          }
+          onTravelToTown={handleTeleportToTown}
+          onClose={() => setShowZoneWaypointsModal(false)}
         />
       )}
 
@@ -16238,7 +18473,9 @@ export default function App() {
               }
               customEnemyTemplate={customCombatTemplate}
               activeWeather={activeWeather}
+              activeWorldHazard={activeWorldHazard}
               timeOfDay={timeOfDay}
+              reinforcements={activeCombatReinforcements}
               coopConfig={
                 coopSession
                   ? ({

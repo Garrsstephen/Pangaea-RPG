@@ -3,6 +3,7 @@ import type {
   AstralGlyphId,
   AstralKeystoneId,
   AstralLoomDomainId,
+  AstralMajorBlessingId,
   HeroBuildState,
   ZodiacAstralLoomState,
   ZodiacSignId,
@@ -28,8 +29,10 @@ export const LOOM_VIEWBOX_WIDTH = 1800;
 export const LOOM_VIEWBOX_HEIGHT = 900;
 export const LOOM_HORIZON_Y = 748;
 export const LOOM_MAX_HOROSCOPE_SLOTS = 12;
+export const LOOM_TREE_SCHEMA_VERSION = 2;
 
-export type AstralLoomNodeKind = 'origin' | 'star' | 'keystone';
+export type AstralLoomNodeKind = 'origin' | 'star' | 'major_star' | 'keystone';
+export type AstralLoomNodeTier = 'origin' | 'minor' | 'major';
 
 export interface AstralLoomDomainMeta {
   id: AstralLoomDomainId;
@@ -76,7 +79,7 @@ export const LOOM_SKY_DOMAINS: AstralLoomDomainMeta[] = [
     originY: 722,
     centerX: 900,
     constellationIds: ['leo', 'libra', 'virgo', 'scorpio'],
-    archetypes: ['mage', 'blood_mage'],
+    archetypes: ['mage', 'exorcist', 'blood_mage'],
   },
   {
     id: 'summon',
@@ -104,6 +107,7 @@ export const LOOM_DOMAIN_BY_ID: Record<AstralLoomDomainId, AstralLoomDomainMeta>
 export function getClassOriginDomain(archetype: ArchetypeId): AstralLoomDomainId {
   switch (archetype) {
     case 'mage':
+    case 'exorcist':
     case 'blood_mage':
       return 'magic';
     case 'warden':
@@ -125,6 +129,9 @@ export function getClassOriginNodeId(archetype: ArchetypeId): string {
 export interface AstralLoomNodeDef {
   id: string;
   kind: AstralLoomNodeKind;
+  nodeTier: AstralLoomNodeTier;
+  tierTag: string;
+  isMajorStar: boolean;
   domainId: AstralLoomDomainId;
   signId: ZodiacSignId | null;
   name: string;
@@ -133,12 +140,27 @@ export interface AstralLoomNodeDef {
   y: number;
   pointCost: number;
   accentHex: string;
-  flatStats: Partial<ZodiacFlatStats>;
+  flatStats: Partial<ZodiacFlatStats> & { ward?: number };
   pctStats?: ConstellationStatPayload;
   keystoneId?: AstralKeystoneId;
   keystoneTitle?: string;
   keystoneRule?: string;
+  majorBlessingId?: AstralMajorBlessingId;
+  majorTraitTitle?: string;
+  majorTraitRule?: string;
+  exclusiveGroupId?: string;
+  exclusiveGroupLabel?: string;
+  tradeoffNote?: string;
   lore: string;
+}
+
+export interface AstralConvergenceDef {
+  id: string;
+  name: string;
+  signs: [ZodiacSignId, ZodiacSignId];
+  accentHex: string;
+  summary: string;
+  pctStats: ConstellationStatPayload;
 }
 
 export interface AstralLoomConstellationLayout {
@@ -151,10 +173,28 @@ export interface AstralLoomConstellationLayout {
   labelX: number;
   labelY: number;
   starNodeIds: string[];
+  minorNodeIds: string[];
+  majorNodeIds: string[];
   keystoneNodeId: string;
+  majorBlessingNodeId: string;
   /** Edges internal to this constellation (using node IDs) */
   edges: Array<[string, string]>;
   signatureHoroscopeId: string;
+}
+
+interface ExtraLoomStarSpec {
+  id: string;
+  name: string;
+  designation: string;
+  x: number;
+  y: number;
+  isMajor?: boolean;
+  flatStats: Partial<ZodiacFlatStats> & { ward?: number };
+  pctStats?: ConstellationStatPayload;
+  majorBlessingId?: AstralMajorBlessingId;
+  majorTraitTitle?: string;
+  majorTraitRule?: string;
+  lore: string;
 }
 
 interface RawConstellationPlacement {
@@ -162,60 +202,210 @@ interface RawConstellationPlacement {
   domainId: AstralLoomDomainId;
   labelX: number;
   labelY: number;
-  coords: Array<[number, number]>; // 5 authentic astronomical points matching ZODIAC_BRANCH_BY_ID[signId].stars
-  customEdges?: Array<[number, number]>; // Explicit connected edges replacing sequential chain for true star-chart shapes
-  extraEdges?: Array<[number, number]>;
+  /** 5 base astronomical stars matching ZODIAC_BRANCH_BY_ID[signId].stars (0..3 minor, 4 apex keystone) */
+  coords: Array<[number, number]>;
+  /** Balanced focused flat/micro stats for the 4 base minor stars (indices 0..3) and apex keystone (index 4) */
+  baseFlatOverrides?: Array<Partial<ZodiacFlatStats> & { ward?: number }>;
+  basePctOverrides?: Array<ConstellationStatPayload | undefined>;
+  /** 5 expanded stars per constellation: 4 additional Minor Stars + 1 mid-junction Major Constellation Star */
+  extraStars: ExtraLoomStarSpec[];
+  /** Connected edges across indices 0..9 (0..4 base, 5..9 extraStars) */
+  customEdges: Array<[number, number]>;
   keystoneTitle: string;
-  keystoneId?: AstralKeystoneId;
+  keystoneId: AstralKeystoneId;
   keystoneRule: string;
   keystonePct: ConstellationStatPayload;
   signatureHoroscopeId: string;
 }
 
 const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
-  // ── PHYSICAL DOMAIN (Left Arch, x: 34..582) ─────────────────────────────
+  // ── PHYSICAL DOMAIN (Left Arch, x: 48..574) ─────────────────────────────
   {
     signId: 'aries',
     domainId: 'physical',
     labelX: 168,
-    labelY: 396,
-    // Top-left: short angular ram-horn arc rising to peak, sloping to bright Hamal & downward hook
+    labelY: 422,
     coords: [
-      [96, 354],  // Sheratan (left tail)
-      [126, 326], // Mesarthim (rising mid-left)
-      [146, 276], // 41 Arietis (sharp upper crest)
-      [264, 360], // Botein (right downward hook)
-      [228, 314], // Hamal (Keystone radiant crown)
+      [82, 370],   // 0 Sheratan
+      [112, 326],  // 1 Mesarthim
+      [134, 266],  // 2 41 Arietis
+      [258, 372],  // 3 Botein
+      [234, 294],  // 4 Hamal (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { atk: 3 },
+      { atk: 2, spd: 2 },
+      { hp: 16, atk: 3 },
+      { atk: 4 },
+      { atk: 12, spd: 4, hp: 28 },
+    ],
+    basePctOverrides: [undefined, { critAdd: 1 }, undefined, { spdPct: 1.5 }, undefined],
+    extraStars: [
+      {
+        id: 'aries_arietis_delta',
+        name: 'Ariete Spur',
+        designation: 'Alpha-II Arietis',
+        x: 64,
+        y: 312,
+        flatStats: { hp: 14, def: 3 },
+        lore: 'A sharp northern spur anchoring the charging brow of the Ram.',
+      },
+      {
+        id: 'aries_bharani_spur',
+        name: 'Vanguard Spark',
+        designation: 'Gamma-II Arietis',
+        x: 186,
+        y: 236,
+        flatStats: { atk: 3 },
+        pctStats: { critAdd: 1.5 },
+        lore: 'High horn beacon sharpening opening-turn precision.',
+      },
+      {
+        id: 'aries_alpha_spur',
+        name: 'Ember Flank',
+        designation: 'Epsilon Arietis',
+        x: 284,
+        y: 322,
+        flatStats: { spd: 2, hp: 12 },
+        pctStats: { atkPct: 2 },
+        lore: 'A bright orange companion flanking Hamal along the eastern arc.',
+      },
+      {
+        id: 'aries_ram_tip',
+        name: 'Ram Crest',
+        designation: 'Lambda Arietis',
+        x: 176,
+        y: 388,
+        flatStats: { atk: 3, def: 2 },
+        lore: 'Lower horn counterweight stabilizing rapid melee momentum.',
+      },
+      {
+        id: 'aries_crimson_crest_star',
+        name: 'Crimson Vanguard Crest',
+        designation: 'Major Astral Junction · Aries',
+        x: 168,
+        y: 314,
+        isMajor: true,
+        flatStats: { atk: 8, spd: 3 },
+        pctStats: { critAdd: 3, critMultPct: 10 },
+        majorBlessingId: 'aries_crimson_crest',
+        majorTraitTitle: 'Crimson Vanguard Crest',
+        majorTraitRule:
+          'MAJOR BLESSING: +3% Crit Chance, +10% Crit Multiplier. Critical Hits restore 6% Max Resource and surge +15% ATK for 1 turn.',
+        lore: 'Blazing junction star at the Ram’s crown that turns decisive critical blows into relentless tempo.',
+      },
     ],
     customEdges: [
+      [0, 5],
       [0, 1],
-      [1, 2],
-      [2, 4],
-      [4, 3],
+      [0, 8],
+      [1, 9],
+      [5, 2],
+      [2, 9],
+      [2, 6],
+      [6, 4],
+      [9, 4],
+      [9, 3],
+      [8, 3],
+      [3, 7],
+      [7, 4],
     ],
     keystoneTitle: 'Vanguard Ignition',
-    keystoneRule: 'KEYSTONE: +8% Attack, +5% Crit Chance, and blazing +26 ATK / +6 SPD opening tempo.',
+    keystoneId: 'vanguard_ignition',
+    keystoneRule:
+      'KEYSTONE: +8% ATK, +5% Crit Chance, and Turn 1 strikes deal +22% Damage with +15% Crit Chance.',
     keystonePct: { atkPct: 8, critAdd: 5 },
     signatureHoroscopeId: 'horoscope_aries_vanguard',
   },
   {
     signId: 'taurus',
     domainId: 'physical',
-    labelX: 416,
+    labelX: 438,
     labelY: 472,
-    // Upper-right: V-shaped Hyades horns opening upper-left + trailing line down-right
     coords: [
-      [336, 384], // Prima Hyadum (lower-left horn tip)
-      [424, 412], // Ain (lower Hyades V-base)
-      [550, 456], // Alcyone (trailing lower-right line)
-      [368, 324], // Elnath (upper-left horn tip)
-      [452, 424], // Aldebaran (Keystone crimson eye at V-vertex)
+      [338, 404],  // 0 Prima Hyadum
+      [404, 418],  // 1 Ain
+      [554, 444],  // 2 Alcyone
+      [362, 304],  // 3 Elnath
+      [474, 404],  // 4 Aldebaran (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { def: 4 },
+      { hp: 18, def: 3 },
+      { atk: 3, hp: 14 },
+      { atk: 4, def: 3 },
+      { hp: 60, def: 14 },
+    ],
+    basePctOverrides: [undefined, { parryBlockAdd: 1 }, undefined, undefined, undefined],
+    extraStars: [
+      {
+        id: 'taurus_pleione',
+        name: 'Pleione',
+        designation: '28 Tauri',
+        x: 422,
+        y: 280,
+        flatStats: { hp: 18, res: 2 },
+        pctStats: { defPct: 2 },
+        lore: 'Pleiades anchor star reinforcing the Bull’s high shoulder.',
+      },
+      {
+        id: 'taurus_tianguan',
+        name: 'Tianguan',
+        designation: 'Zeta Tauri',
+        x: 344,
+        y: 352,
+        flatStats: { def: 4, hp: 14 },
+        lore: 'Southern horn tip bracing against heavy frontline impact.',
+      },
+      {
+        id: 'taurus_maia',
+        name: 'Maia',
+        designation: '20 Tauri',
+        x: 528,
+        y: 352,
+        flatStats: { def: 3, ward: 14 },
+        lore: 'Luminous sister of the Pleiades lending stony poise.',
+      },
+      {
+        id: 'taurus_merope',
+        name: 'Merope',
+        designation: '23 Tauri',
+        x: 526,
+        y: 418,
+        flatStats: { hp: 20 },
+        pctStats: { parryBlockAdd: 1.5 },
+        lore: 'Veiled cluster star guarding the Bull’s trailing flank.',
+      },
+      {
+        id: 'taurus_earthen_aegis_star',
+        name: 'Earthshaker Bulwark',
+        designation: 'Major Astral Junction · Taurus',
+        x: 418,
+        y: 358,
+        isMajor: true,
+        flatStats: { def: 12, hp: 36 },
+        pctStats: { defPct: 8, parryBlockAdd: 4 },
+        majorBlessingId: 'taurus_earthen_aegis',
+        majorTraitTitle: 'Earthshaker Bulwark',
+        majorTraitRule:
+          'MAJOR BLESSING: +8% DEF, +4% Parry/Block. Blocking or Parrying reflects 35% of your DEF as Physical damage back at the attacker.',
+        lore: 'Heart of the Hyades V-nexus that turns ironclad defenses into punishing shockwaves.',
+      },
     ],
     customEdges: [
       [0, 1],
+      [0, 6],
+      [6, 3],
+      [3, 5],
+      [5, 9],
+      [6, 9],
+      [1, 9],
       [1, 4],
-      [3, 4],
-      [4, 2],
+      [9, 4],
+      [5, 7],
+      [7, 4],
+      [4, 8],
+      [8, 2],
     ],
     keystoneTitle: 'Ironclad Bastion',
     keystoneId: 'ironclad_bastion',
@@ -227,127 +417,485 @@ const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
   {
     signId: 'gemini',
     domainId: 'physical',
-    labelX: 204,
+    labelX: 198,
     labelY: 694,
-    // Bottom-left: twin parallel chains with cross-bridges rising to Castor & Pollux
     coords: [
-      [236, 654], // Tejat (lower-left twin foot)
-      [172, 602], // Mebsuta (mid-left twin chain)
-      [292, 588], // Alhena (lower-right twin foot)
-      [194, 534], // Castor (upper-right twin head)
-      [118, 554], // Pollux (Keystone bright upper-left head)
+      [234, 654],  // 0 Tejat
+      [172, 608],  // 1 Mebsuta
+      [284, 594],  // 2 Alhena
+      [208, 524],  // 3 Castor
+      [104, 536],  // 4 Pollux (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { spd: 2 },
+      { atk: 3, spd: 2 },
+      { hp: 14, res: 2 },
+      { mag: 3, atk: 3 },
+      { spd: 6, atk: 10 },
+    ],
+    basePctOverrides: [{ critAdd: 1 }, undefined, { manaPct: 2.5 }, { critAdd: 1.5 }, undefined],
+    extraStars: [
+      {
+        id: 'gemini_propus',
+        name: 'Propus',
+        designation: 'Eta Geminorum',
+        x: 204,
+        y: 632,
+        flatStats: { spd: 2 },
+        pctStats: { manaPct: 2 },
+        lore: 'Twin forefoot stepping stone connecting the Horizon to Mebsuta.',
+      },
+      {
+        id: 'gemini_mekbuda',
+        name: 'Mekbuda',
+        designation: 'Zeta Geminorum',
+        x: 256,
+        y: 552,
+        flatStats: { spd: 2, atk: 2 },
+        lore: 'Pulsating twin chest star keeping rapid cadence between Castor and Alhena.',
+      },
+      {
+        id: 'gemini_wasat',
+        name: 'Wasat',
+        designation: 'Delta Geminorum',
+        x: 118,
+        y: 594,
+        flatStats: { atk: 3 },
+        pctStats: { spdPct: 1.5 },
+        lore: 'Western twin belt star quickening follow-up casts.',
+      },
+      {
+        id: 'gemini_tejat_west',
+        name: 'Dirah',
+        designation: 'Mu Geminorum Spur',
+        x: 148,
+        y: 490,
+        flatStats: { hp: 14, spd: 2 },
+        pctStats: { critAdd: 1 },
+        lore: 'Crown bridge linking the twin heads of Gemini.',
+      },
+      {
+        id: 'gemini_chrono_spark_star',
+        name: 'Chrono-Twin Spark',
+        designation: 'Major Astral Junction · Gemini',
+        x: 156,
+        y: 556,
+        isMajor: true,
+        flatStats: { spd: 5, atk: 6 },
+        pctStats: { spdPct: 5, manaPct: 6 },
+        majorBlessingId: 'gemini_chrono_spark',
+        majorTraitTitle: 'Chrono-Twin Spark',
+        majorTraitRule:
+          'MAJOR BLESSING: +5% SPD, +6% Max Resource. Every 3rd Skill cast echoes through twin starlight, reducing all active Skill Cooldowns by 1 turn.',
+        lore: 'Twin resonance node where every third technique bends the cadence of battle.',
+      },
     ],
     customEdges: [
-      [4, 3],
-      [4, 1],
-      [3, 2],
-      [1, 0],
-      [1, 3],
+      [0, 5],
+      [5, 1],
       [0, 2],
+      [2, 6],
+      [6, 3],
+      [1, 7],
+      [1, 9],
+      [7, 9],
+      [7, 4],
+      [9, 3],
+      [9, 4],
+      [3, 8],
+      [8, 4],
     ],
     keystoneTitle: 'Twin Resonance',
-    keystoneRule: 'KEYSTONE: +6% Crit Chance, +10% Max Resource, and twin +18 ATK / +18 MAG / +10 SPD tempo.',
+    keystoneId: 'twin_resonance',
+    keystoneRule:
+      'KEYSTONE: +6% Crit Chance, +10% Max Resource, +6% SPD, and 25% chance on skill cast to echo-refund 20% Resource cost.',
     keystonePct: { critAdd: 6, manaPct: 10, spdPct: 6 },
     signatureHoroscopeId: 'horoscope_gemini_fortune',
   },
   {
     signId: 'cancer',
     domainId: 'physical',
-    labelX: 454,
+    labelX: 462,
     labelY: 696,
-    // Bottom-right: compact inverted-Y cluster splitting cleanly at the Beehive fork
     coords: [
-      [412, 660], // Tegmine (lower-left leg)
-      [454, 578], // Asellus Borealis (upper stem)
-      [454, 622], // Asellus Australis (central Beehive fork)
-      [498, 664], // Acubens (lower-right leg)
-      [452, 518], // Altarf (Keystone apex)
+      [392, 660],  // 0 Tegmine
+      [446, 562],  // 1 Asellus Borealis
+      [448, 614],  // 2 Asellus Australis
+      [518, 658],  // 3 Acubens
+      [452, 498],  // 4 Altarf (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { hp: 16, def: 2 },
+      { res: 3, ward: 14 },
+      { hp: 18, res: 2 },
+      { def: 3, hp: 14 },
+      { hp: 46, ward: 40, res: 8 },
+    ],
+    basePctOverrides: [undefined, { wardPct: 2.5 }, undefined, undefined, undefined],
+    extraStars: [
+      {
+        id: 'cancer_zeta',
+        name: 'Tegmine Spur',
+        designation: 'Zeta Cancri',
+        x: 418,
+        y: 632,
+        flatStats: { ward: 14, def: 2 },
+        lore: 'Triple star gateway feeding carapace resilience inward.',
+      },
+      {
+        id: 'cancer_kullat',
+        name: 'Beehive Shell',
+        designation: 'Praesepe M44',
+        x: 504,
+        y: 618,
+        flatStats: { res: 3, hp: 14 },
+        pctStats: { wardRegenPct: 1.5 },
+        lore: 'Shimmering cluster mist knitting defensive wards together.',
+      },
+      {
+        id: 'cancer_iota',
+        name: 'Northern Pincer',
+        designation: 'Iota Cancri',
+        x: 392,
+        y: 544,
+        flatStats: { def: 3, ward: 12 },
+        lore: 'Left pincer star holding back sudden burst damage.',
+      },
+      {
+        id: 'cancer_nahn',
+        name: 'Nahn',
+        designation: 'Xi Cancri',
+        x: 514,
+        y: 548,
+        flatStats: { hp: 16, res: 3 },
+        pctStats: { summonPowerPct: 4 },
+        lore: 'Eastern pincer star bolstering both companion grit and carapace wards.',
+      },
+      {
+        id: 'cancer_lunar_tide_star',
+        name: 'Lunar Tidewell',
+        designation: 'Major Astral Junction · Cancer',
+        x: 478,
+        y: 582,
+        isMajor: true,
+        flatStats: { ward: 36, res: 6 },
+        pctStats: { wardPct: 10, wardRegenPct: 6 },
+        majorBlessingId: 'cancer_lunar_tide',
+        majorTraitTitle: 'Lunar Tidewell',
+        majorTraitRule:
+          'MAJOR BLESSING: +10% Max Ward, +6% Ward Regen/Turn. Triggering healing or Ward gain while at 80%+ HP grants +12% Damage for 2 turns.',
+        lore: 'Tidal Praesepe heart that converts abundant vitality and wards into overwhelming retaliation.',
+      },
     ],
     customEdges: [
-      [4, 1],
-      [1, 2],
-      [2, 0],
+      [0, 5],
+      [5, 2],
       [2, 3],
+      [3, 6],
+      [2, 9],
+      [6, 9],
+      [2, 1],
+      [1, 7],
+      [7, 4],
+      [9, 8],
+      [8, 4],
+      [1, 4],
     ],
     keystoneTitle: 'Tidal Sanctuary',
-    keystoneRule: 'KEYSTONE: +15% Summon & Companion Power, +12% Max Ward, and +105 HP carapace sustain.',
+    keystoneId: 'tidal_sanctuary',
+    keystoneRule:
+      'KEYSTONE: +15% Summon Power, +12% Max Ward, +8% Max HP, and Defend cleanses 1 debuff while boosting Defend Ward by +25%.',
     keystonePct: { summonPowerPct: 15, wardPct: 12, hpPct: 8 },
     signatureHoroscopeId: 'horoscope_cancer_reliquary',
   },
 
-  // ── MAGIC DOMAIN (Center Arch, x: 612..1188) ────────────────────────────
+  // ── MAGIC DOMAIN (Center Arch, x: 626..1174) ────────────────────────────
   {
     signId: 'leo',
     domainId: 'magic',
     labelX: 774,
-    labelY: 438,
-    // Top-left: sickle/mane curve on upper-right + lion torso and tail stretching left
+    labelY: 448,
     coords: [
-      [848, 286], // Algenubi (sickle brow)
-      [722, 342], // Zosma (upper haunch)
-      [812, 330], // Algieba (mane curve)
-      [668, 404], // Denebola (tail tip)
-      [852, 386], // Regulus (Keystone radiant heart)
+      [848, 266],  // 0 Algenubi
+      [720, 336],  // 1 Zosma
+      [812, 320],  // 2 Algieba
+      [664, 412],  // 3 Denebola
+      [860, 386],  // 4 Regulus (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { mag: 4 },
+      { hp: 16, atk: 3 },
+      { mag: 3, atk: 3 },
+      { spd: 2, mag: 3 },
+      { atk: 12, mag: 12, hp: 32 },
+    ],
+    basePctOverrides: [{ critMultPct: 4 }, undefined, { critAdd: 1.5 }, { spdPct: 1.5 }, undefined],
+    extraStars: [
+      {
+        id: 'leo_rasalas',
+        name: 'Rasalas',
+        designation: 'Mu Leonis',
+        x: 794,
+        y: 256,
+        flatStats: { mag: 3, res: 2 },
+        lore: 'Crown of the Lion’s sickle fueling sovereign spellcraft.',
+      },
+      {
+        id: 'leo_chertan',
+        name: 'Chertan',
+        designation: 'Theta Leonis',
+        x: 754,
+        y: 386,
+        flatStats: { atk: 3, hp: 16 },
+        lore: 'Steady rib star anchoring the Lion’s broad stride.',
+      },
+      {
+        id: 'leo_adhafera',
+        name: 'Adhafera',
+        designation: 'Zeta Leonis',
+        x: 868,
+        y: 314,
+        flatStats: { mag: 4 },
+        pctStats: { elementalPct: 2.5 },
+        lore: 'Bright sickle jewel burning with solar fire.',
+      },
+      {
+        id: 'leo_subra',
+        name: 'Subra',
+        designation: 'Omicron Leonis',
+        x: 702,
+        y: 426,
+        flatStats: { spd: 2, atk: 3 },
+        lore: 'Trailing lion paw linking tail and breast.',
+      },
+      {
+        id: 'leo_solar_flare_star',
+        name: 'Solar Corona',
+        designation: 'Major Astral Junction · Leo',
+        x: 816,
+        y: 364,
+        isMajor: true,
+        flatStats: { atk: 8, mag: 8 },
+        pctStats: { atkPct: 6, magPct: 6, critMultPct: 12 },
+        majorBlessingId: 'leo_solar_flare',
+        majorTraitTitle: 'Solar Corona',
+        majorTraitRule:
+          'MAJOR BLESSING: +6% ATK, +6% MAG, +12% Crit Multiplier. Critical Hits scorch the target with Burning (2T).',
+        lore: 'Incandescent mane heart that ignites enemies under every decisive critical blow.',
+      },
     ],
     customEdges: [
       [3, 1],
-      [3, 4],
+      [3, 8],
+      [8, 6],
+      [1, 6],
       [1, 2],
-      [2, 0],
-      [2, 4],
+      [2, 5],
+      [5, 0],
+      [0, 7],
+      [2, 9],
+      [6, 9],
+      [9, 4],
+      [7, 4],
     ],
     keystoneTitle: 'Sovereign Heart',
-    keystoneRule: 'KEYSTONE: +10% Attack, +15% Crit Multiplier, and +6% Max HP for relentless vanguard bursts.',
+    keystoneId: 'sovereign_heart',
+    keystoneRule:
+      'KEYSTONE: +10% Attack, +15% Crit Multiplier, +6% Max HP, and +15% Damage against Bosses & Raids.',
     keystonePct: { atkPct: 10, critMultPct: 15, hpPct: 6 },
     signatureHoroscopeId: 'horoscope_leo_sovereign',
   },
   {
     signId: 'libra',
     domainId: 'magic',
-    labelX: 1052,
-    labelY: 498,
-    // Top-right: wide diamond/balance polygon with dangling lower pan
+    labelX: 1054,
+    labelY: 500,
     coords: [
-      [1014, 468], // Brachium (lower pan star)
-      [1082, 440], // Zubenelhakrabi (lower-right diamond vertex)
-      [1114, 384], // Zubenelgenubi (far-right diamond corner)
-      [1048, 326], // Zubeneschamali (top balance apex)
-      [988, 388],  // Derakrab (Keystone left beam star)
+      [1002, 466], // 0 Brachium
+      [1086, 444], // 1 Zubenelhakrabi
+      [1132, 376], // 2 Zubenelgenubi
+      [1050, 294], // 3 Zubeneschamali
+      [964, 376],  // 4 Derakrab (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { res: 3, ward: 14 },
+      { def: 3, res: 3 },
+      { mag: 3, ward: 14 },
+      { res: 4, hp: 16 },
+      { def: 10, res: 12, ward: 38 },
+    ],
+    basePctOverrides: [undefined, { statusResistAdd: 1.5 }, { wardRegenPct: 1.5 }, undefined, undefined],
+    extraStars: [
+      {
+        id: 'libra_zuben_pivot',
+        name: 'Fulcrum Star',
+        designation: 'Gamma-II Librae',
+        x: 1050,
+        y: 356,
+        flatStats: { ward: 16, res: 2 },
+        lore: 'Center pivot balancing the golden celestial scales.',
+      },
+      {
+        id: 'libra_methuselah',
+        name: 'Pan Counterweight',
+        designation: 'HD 140283',
+        x: 1118,
+        y: 312,
+        flatStats: { res: 4 },
+        pctStats: { manaPct: 2.5 },
+        lore: 'Ancient star older than empires, steadying spell resonance.',
+      },
+      {
+        id: 'libra_tau',
+        name: 'Iota Librae',
+        designation: 'Iota Librae',
+        x: 1124,
+        y: 444,
+        flatStats: { def: 3, hp: 14 },
+        lore: 'Lower-right scale tether anchoring defensive equilibrium.',
+      },
+      {
+        id: 'libra_west_beam',
+        name: 'Equinox Beam',
+        designation: 'Alpha-II Librae',
+        x: 988,
+        y: 316,
+        flatStats: { mag: 3, res: 2 },
+        pctStats: { wardPct: 2.5 },
+        lore: 'Left beam brace guiding protective starlight toward Derakrab.',
+      },
+      {
+        id: 'libra_scales_of_repose_star',
+        name: 'Scales of Repose',
+        designation: 'Major Astral Junction · Libra',
+        x: 1052,
+        y: 412,
+        isMajor: true,
+        flatStats: { res: 8, ward: 34 },
+        pctStats: { statusResistAdd: 8, wardRegenPct: 6 },
+        majorBlessingId: 'libra_scales_of_repose',
+        majorTraitTitle: 'Scales of Repose',
+        majorTraitRule:
+          'MAJOR BLESSING: +8% Status Resist, +6% Ward Regen. While above 50% Ward, enemy hits suffer -12% Crit Chance and -12% Damage.',
+        lore: 'Harmonic center pan that dampens incoming aggression as long as your Ward endures.',
+      },
     ],
     customEdges: [
-      [3, 4],
-      [3, 2],
-      [3, 1],
-      [2, 1],
-      [1, 0],
+      [0, 1],
+      [0, 9],
+      [1, 7],
+      [1, 9],
+      [1, 2],
+      [2, 6],
+      [6, 3],
+      [3, 5],
+      [5, 9],
+      [5, 4],
+      [3, 8],
+      [8, 4],
+      [9, 4],
     ],
     keystoneTitle: 'Aegis Equilibrium',
-    keystoneRule: 'KEYSTONE: +10% Ward Regen/Turn, +10% Status Resist, and balanced +18 DEF / +6 RES.',
+    keystoneId: 'aegis_equilibrium',
+    keystoneRule:
+      'KEYSTONE: +10% Ward Regen/Turn, +10% Status Resist, +10% Max Ward, and -10% incoming damage while Warded or Guarding.',
     keystonePct: { wardRegenPct: 10, statusResistAdd: 10, wardPct: 10 },
     signatureHoroscopeId: 'horoscope_libra_equilibrium',
   },
   {
     signId: 'virgo',
     domainId: 'magic',
-    labelX: 778,
+    labelX: 770,
     labelY: 688,
-    // Bottom-left: branched Y-shaped maiden web rising toward upper branches
     coords: [
-      [668, 606], // Zavijava (outstretched left arm)
-      [756, 576], // Porrima (central waist junction)
-      [778, 502], // Vindemiatrix (upper-left crown branch)
-      [830, 638], // Heze (lower-right base connected to Magic Origin)
-      [872, 518], // Spica (Keystone diamond jewel)
+      [646, 598],  // 0 Zavijava
+      [744, 578],  // 1 Porrima
+      [758, 492],  // 2 Vindemiatrix
+      [832, 648],  // 3 Heze
+      [868, 514],  // 4 Spica (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { mag: 3, res: 2 },
+      { mag: 4, ward: 12 },
+      { mag: 4 },
+      { ward: 16, hp: 14 },
+      { mag: 16, ward: 40, res: 8 },
+    ],
+    basePctOverrides: [undefined, { elementalPct: 2 }, { manaPct: 2.5 }, undefined, undefined],
+    extraStars: [
+      {
+        id: 'virgo_auva',
+        name: 'Auva',
+        designation: 'Delta Virginis',
+        x: 786,
+        y: 620,
+        flatStats: { mag: 3, ward: 14 },
+        lore: 'Girdle star channeling Horizon Magic upward to Porrima.',
+      },
+      {
+        id: 'virgo_syrma',
+        name: 'Syrma',
+        designation: 'Iota Virginis',
+        x: 822,
+        y: 572,
+        flatStats: { mag: 3 },
+        pctStats: { armorPiercePct: 2 },
+        lore: 'Garment hem star sharpening spell penetration.',
+      },
+      {
+        id: 'virgo_minelauva',
+        name: 'Minelauva',
+        designation: 'Mu Virginis',
+        x: 696,
+        y: 516,
+        flatStats: { res: 3, mag: 2 },
+        pctStats: { elementalPct: 2 },
+        lore: 'Upper-west wing star uniting elemental harmony.',
+      },
+      {
+        id: 'virgo_zaniah',
+        name: 'Zaniah',
+        designation: 'Eta Virginis',
+        x: 688,
+        y: 646,
+        flatStats: { ward: 16, res: 2 },
+        lore: 'West threshold star linking Physical borderlands into arcane latticework.',
+      },
+      {
+        id: 'virgo_astral_prism_star',
+        name: 'Astral Prism Matrix',
+        designation: 'Major Astral Junction · Virgo',
+        x: 784,
+        y: 544,
+        isMajor: true,
+        flatStats: { mag: 10, ward: 26 },
+        pctStats: { elementalPct: 10, armorPiercePct: 8 },
+        majorBlessingId: 'virgo_astral_prism',
+        majorTraitTitle: 'Astral Prism Matrix',
+        majorTraitRule:
+          'MAJOR BLESSING: +10% Elemental DMG, +8% Armor Pierce. Inflicting Burning, Drenched, Slowed, or Cursed restores 8% Max Ward.',
+        lore: 'Prismatic lens inside Virgo that refracts elemental afflictions directly into protective Ward.',
+      },
     ],
     customEdges: [
+      [3, 5],
+      [3, 8],
+      [8, 0],
       [0, 1],
-      [1, 2],
-      [1, 3],
-      [2, 4],
-      [3, 4],
+      [5, 1],
+      [0, 7],
+      [7, 2],
+      [1, 9],
+      [2, 9],
+      [5, 6],
+      [6, 9],
+      [9, 4],
+      [6, 4],
     ],
     keystoneTitle: 'Prism Conduit',
-    keystoneRule: 'KEYSTONE: +12% Elemental Damage, +12% Max Ward, and +10% Magic potency.',
+    keystoneId: 'prism_conduit',
+    keystoneRule:
+      'KEYSTONE: +12% Elemental Damage, +12% Max Ward, +10% MAG, and +22% Synergy Reaction multiplier.',
     keystonePct: { elementalPct: 12, wardPct: 12, magPct: 10 },
     signatureHoroscopeId: 'horoscope_virgo_aegis',
   },
@@ -355,20 +903,90 @@ const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
     signId: 'scorpio',
     domainId: 'magic',
     labelX: 1084,
-    labelY: 656,
-    // Bottom-right: long curving spine descending from claws into the curled stinger hook
+    labelY: 668,
     coords: [
-      [1134, 542], // Graffias (upper-right claw)
-      [1024, 616], // Dschubba (mid-spine bend)
-      [996, 668],  // Sargas (lower tail arc)
-      [924, 642],  // Shaula (raised stinger hook)
-      [1076, 572], // Antares (Keystone crimson heart)
+      [1138, 534], // 0 Graffias
+      [1018, 616], // 1 Dschubba
+      [988, 668],  // 2 Sargas
+      [924, 636],  // 3 Shaula
+      [1078, 566], // 4 Antares (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { atk: 3, mag: 3 },
+      { atk: 4 },
+      { hp: 16, spd: 2 },
+      { atk: 3, spd: 2 },
+      { atk: 14, mag: 10, spd: 4 },
+    ],
+    basePctOverrides: [{ armorPiercePct: 2 }, { bleedTruePct: 3 }, undefined, { critAdd: 1.5 }, undefined],
+    extraStars: [
+      {
+        id: 'scorpio_acrab',
+        name: 'Acrab Spur',
+        designation: 'Beta-II Scorpii',
+        x: 1126,
+        y: 598,
+        flatStats: { mag: 3, atk: 3 },
+        lore: 'Upper claw rib pulsing with arterial hex magic.',
+      },
+      {
+        id: 'scorpio_lesath',
+        name: 'Lesath',
+        designation: 'Upsilon Scorpii',
+        x: 938,
+        y: 586,
+        flatStats: { atk: 4 },
+        pctStats: { bleedTruePct: 3 },
+        lore: 'Paired stinger tip dripping with true-damage venom.',
+      },
+      {
+        id: 'scorpio_jabbah',
+        name: 'Jabbah',
+        designation: 'Nu Scorpii',
+        x: 1044,
+        y: 536,
+        flatStats: { res: 3, mag: 3 },
+        lore: 'Claw bridge tying Libra balance lines into Antares.',
+      },
+      {
+        id: 'scorpio_wei',
+        name: 'Wei',
+        designation: 'Epsilon Scorpii',
+        x: 1042,
+        y: 662,
+        flatStats: { hp: 18, atk: 2 },
+        pctStats: { critMultPct: 4 },
+        lore: 'Curved spine segment amplifying lethal hemorrhage.',
+      },
+      {
+        id: 'scorpio_venomed_stinger_star',
+        name: 'Venomed Stinger',
+        designation: 'Major Astral Junction · Scorpio',
+        x: 992,
+        y: 582,
+        isMajor: true,
+        flatStats: { atk: 8, mag: 6 },
+        pctStats: { bleedTruePct: 14, armorPiercePct: 6 },
+        majorBlessingId: 'scorpio_venomed_stinger',
+        majorTraitTitle: 'Venomed Stinger',
+        majorTraitRule:
+          'MAJOR BLESSING: +14% Bleed/True DMG, +6% Armor Pierce. Active Bleed & Venom ticks have a 25% chance to extend all enemy DoTs by 1 turn.',
+        lore: 'Ravenous spine nexus that feeds lingering bleeds and curses so wounds never close.',
+      },
     ],
     customEdges: [
-      [0, 4],
-      [4, 1],
-      [1, 2],
+      [2, 8],
       [2, 3],
+      [2, 1],
+      [3, 6],
+      [6, 9],
+      [1, 9],
+      [8, 5],
+      [5, 4],
+      [9, 4],
+      [4, 0],
+      [4, 7],
+      [7, 0],
     ],
     keystoneTitle: 'Hemorrhagic Pact',
     keystoneId: 'hemorrhagic_pact',
@@ -378,52 +996,201 @@ const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
     signatureHoroscopeId: 'horoscope_scorpio_antares',
   },
 
-  // ── SUMMON DOMAIN (Right Arch, x: 1218..1766) ───────────────────────────
+  // ── SUMMON DOMAIN (Right Arch, x: 1226..1758) ───────────────────────────
   {
     signId: 'sagittarius',
     domainId: 'summon',
     labelX: 1368,
     labelY: 458,
-    // Top-left: teapot / drawn celestial bow-and-arrow pattern
     coords: [
-      [1276, 344], // Alnasl (spout / arrowhead)
-      [1360, 294], // Kaus Borealis (upper bow / lid)
-      [1368, 356], // Kaus Media (bow grip / teapot heart)
-      [1462, 326], // Nunki (upper handle)
-      [1316, 422], // Kaus Australis (Keystone lower bow)
+      [1260, 344], // 0 Alnasl
+      [1352, 272], // 1 Kaus Borealis
+      [1374, 346], // 2 Kaus Media
+      [1464, 316], // 3 Nunki
+      [1318, 424], // 4 Kaus Australis (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { atk: 3, spd: 2 },
+      { spd: 3 },
+      { atk: 3, mag: 3 },
+      { res: 3, hp: 14 },
+      { spd: 6, atk: 12, mag: 8 },
+    ],
+    basePctOverrides: [{ armorPiercePct: 2 }, { critAdd: 1.5 }, undefined, { summonPowerPct: 4 }, undefined],
+    extraStars: [
+      {
+        id: 'sagittarius_ascella',
+        name: 'Ascella',
+        designation: 'Zeta Sagittarii',
+        x: 1424,
+        y: 382,
+        flatStats: { spd: 2, hp: 16 },
+        lore: 'Lower bow string anchor steadying rapid volleys.',
+      },
+      {
+        id: 'sagittarius_polis',
+        name: 'Polis',
+        designation: 'Mu Sagittarii',
+        x: 1288,
+        y: 288,
+        flatStats: { atk: 3 },
+        pctStats: { armorPiercePct: 2 },
+        lore: 'Upper arrowhead star aimed cleanly across the rift.',
+      },
+      {
+        id: 'sagittarius_tau',
+        name: 'Tau Sagittarii',
+        designation: 'Tau Sagittarii',
+        x: 1472,
+        y: 266,
+        flatStats: { mag: 3, res: 2 },
+        pctStats: { critMultPct: 4 },
+        lore: 'Handle crest lending arcane edge to astral shafts.',
+      },
+      {
+        id: 'sagittarius_albaldah',
+        name: 'Albaldah',
+        designation: 'Pi Sagittarii',
+        x: 1408,
+        y: 288,
+        flatStats: { spd: 2, res: 2 },
+        lore: 'Bowstring crown uniting Borealis and Nunki.',
+      },
+      {
+        id: 'sagittarius_starfall_quiver_star',
+        name: 'Starfall Nock',
+        designation: 'Major Astral Junction · Sagittarius',
+        x: 1326,
+        y: 356,
+        isMajor: true,
+        flatStats: { atk: 7, spd: 5 },
+        pctStats: { armorPiercePct: 8, critAdd: 4 },
+        majorBlessingId: 'sagittarius_starfall_quiver',
+        majorTraitTitle: 'Starfall Nock',
+        majorTraitRule:
+          'MAJOR BLESSING: +8% Armor Pierce, +4% Crit. Basic Attacks loose a follow-up Astral Arrow dealing +25% hybrid damage.',
+        lore: 'Drawn bow heart that fires phantom star-arrows alongside every basic attack.',
+      },
     ],
     customEdges: [
-      [0, 1],
+      [0, 6],
+      [6, 1],
+      [0, 9],
       [0, 4],
+      [1, 8],
+      [8, 3],
+      [3, 7],
       [1, 2],
+      [2, 9],
+      [9, 4],
       [2, 3],
-      [2, 4],
-      [3, 4],
+      [2, 5],
+      [5, 4],
     ],
     keystoneTitle: 'Starbow Precision',
-    keystoneRule: 'KEYSTONE: +8% Speed, +10% Armor Pierce, and twin +18 ATK / +18 MAG mastery.',
+    keystoneId: 'starbow_precision',
+    keystoneRule:
+      'KEYSTONE: +8% Speed, +10% Armor Pierce, and +15% Damage / +8% Crit while at 50%+ Resource.',
     keystonePct: { spdPct: 8, armorPiercePct: 10 },
     signatureHoroscopeId: 'horoscope_sagittarius_expedition',
   },
   {
     signId: 'capricorn',
     domainId: 'summon',
-    labelX: 1620,
+    labelX: 1622,
     labelY: 494,
-    // Top-right: wide triangular / sea-goat boat loop
     coords: [
-      [1520, 386], // Algedi (far-left horn tip)
-      [1606, 388], // Dabih (dipping top ridge)
-      [1644, 456], // Nashira (bottom keel)
-      [1572, 434], // Omega (lower-left hull)
-      [1714, 352], // Deneb Algedi (Keystone upper-right tail peak)
+      [1520, 386], // 0 Algedi
+      [1598, 382], // 1 Dabih
+      [1656, 456], // 2 Nashira
+      [1574, 434], // 3 Omega
+      [1724, 344], // 4 Deneb Algedi (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { hp: 18 },
+      { atk: 3, def: 2 },
+      { hp: 20, ward: 14 },
+      { def: 3, hp: 14 },
+      { hp: 50, def: 10 },
+    ],
+    basePctOverrides: [
+      { summonPowerPct: 5 },
+      { summonSpdPct: 4 },
+      { summonPowerPct: 5 },
+      undefined,
+      undefined,
+    ],
+    extraStars: [
+      {
+        id: 'capricorn_alshat',
+        name: 'Alshat',
+        designation: 'Nu Capricorni',
+        x: 1554,
+        y: 332,
+        flatStats: { hp: 16 },
+        pctStats: { summonCritAdd: 2 },
+        lore: 'Horn crest star honing pack instincts.',
+      },
+      {
+        id: 'capricorn_marakk',
+        name: 'Marakk',
+        designation: 'Psi Capricorni',
+        x: 1528,
+        y: 446,
+        flatStats: { def: 3, res: 2 },
+        pctStats: { summonPowerPct: 4 },
+        lore: 'Lower hull star rallying spectral companions.',
+      },
+      {
+        id: 'capricorn_yen',
+        name: 'Yen',
+        designation: 'Zeta Capricorni',
+        x: 1704,
+        y: 406,
+        flatStats: { hp: 18, spd: 2 },
+        pctStats: { summonSpdPct: 3 },
+        lore: 'Sea-goat tail fin quickening pack cadence.',
+      },
+      {
+        id: 'capricorn_dorado',
+        name: 'Baten Spur',
+        designation: 'Theta Capricorni',
+        x: 1666,
+        y: 312,
+        flatStats: { atk: 3, res: 2 },
+        pctStats: { summonPowerPct: 5 },
+        lore: 'High ridge beacon strengthening the swarm vanguard.',
+      },
+      {
+        id: 'capricorn_pack_frenzy_star',
+        name: 'Horn of the Pack',
+        designation: 'Major Astral Junction · Capricorn',
+        x: 1644,
+        y: 386,
+        isMajor: true,
+        flatStats: { hp: 40, spd: 4 },
+        pctStats: { summonPowerPct: 18, summonSpdPct: 10 },
+        majorBlessingId: 'capricorn_pack_frenzy',
+        majorTraitTitle: 'Horn of the Pack',
+        majorTraitRule:
+          'MAJOR BLESSING: +18% Summon DMG, +10% Summon SPD. Each Summon attack rallies the Hero for +3% ATK/MAG & +2% Crit (stacks up to 5×).',
+        lore: 'Commanding celestial horn that links your companions’ fury directly to your own.',
+      },
     ],
     customEdges: [
+      [0, 5],
+      [5, 1],
       [0, 1],
-      [1, 4],
-      [4, 2],
-      [2, 3],
-      [3, 0],
+      [0, 3],
+      [3, 6],
+      [3, 2],
+      [2, 7],
+      [7, 4],
+      [1, 9],
+      [9, 2],
+      [5, 8],
+      [8, 4],
+      [9, 4],
     ],
     keystoneTitle: 'Avatar of the Swarm',
     keystoneId: 'avatar_of_the_swarm',
@@ -435,21 +1202,90 @@ const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
   {
     signId: 'aquarius',
     domainId: 'summon',
-    labelX: 1370,
-    labelY: 682,
-    // Bottom-left: flowing water-bearer stream cascading outward from central jar
+    labelX: 1368,
+    labelY: 688,
     coords: [
-      [1270, 566], // Albali (left flowing bend)
-      [1326, 528], // Sadachbia (upper-left arc)
-      [1290, 640], // Skat (lower-left cascade tip)
-      [1472, 574], // Sadalsuud (right outstretched stream)
-      [1388, 526], // Sadalmelik (Keystone central water-jar star)
+      [1256, 566], // 0 Albali
+      [1318, 520], // 1 Sadachbia
+      [1276, 646], // 2 Skat
+      [1474, 578], // 3 Sadalsuud
+      [1394, 514], // 4 Sadalmelik (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { mag: 4 },
+      { mag: 3, ward: 14 },
+      { spd: 3, ward: 12 },
+      { mag: 3, res: 3 },
+      { mag: 16, ward: 42 },
+    ],
+    basePctOverrides: [{ manaPct: 3 }, undefined, { critMultPct: 5 }, { manaPct: 2.5 }, undefined],
+    extraStars: [
+      {
+        id: 'aquarius_situla',
+        name: 'Situla',
+        designation: 'Kappa Aquarii',
+        x: 1432,
+        y: 626,
+        flatStats: { ward: 16, mag: 2 },
+        lore: 'Urn spout star channeling Horizon Summon essence upward.',
+      },
+      {
+        id: 'aquarius_anchaa',
+        name: 'Ancha',
+        designation: 'Theta Aquarii',
+        x: 1384,
+        y: 598,
+        flatStats: { mag: 3 },
+        pctStats: { manaPct: 3 },
+        lore: 'Hip star swirling with deep arcane reservoirs.',
+      },
+      {
+        id: 'aquarius_hydor',
+        name: 'Hydor',
+        designation: 'Lambda Aquarii',
+        x: 1336,
+        y: 636,
+        flatStats: { spd: 2, res: 2 },
+        pctStats: { elementalPct: 2.5 },
+        lore: 'Lower cascade star cooling tempestuous Mana currents.',
+      },
+      {
+        id: 'aquarius_fomal_spur',
+        name: 'Fomal Spur',
+        designation: 'Alpha-II Aquarii',
+        x: 1446,
+        y: 530,
+        flatStats: { ward: 18, mag: 3 },
+        lore: 'Starlight lip pouring excess Mana into high-altitude shields.',
+      },
+      {
+        id: 'aquarius_tidal_conduit_star',
+        name: 'Flowing Conduit',
+        designation: 'Major Astral Junction · Aquarius',
+        x: 1344,
+        y: 564,
+        isMajor: true,
+        flatStats: { mag: 10, ward: 26 },
+        pctStats: { magPct: 10, manaPct: 12 },
+        majorBlessingId: 'aquarius_tidal_conduit',
+        majorTraitTitle: 'Flowing Conduit',
+        majorTraitRule:
+          'MAJOR BLESSING: +10% MAG, +12% Max Resource. Converts 12% of Max Resource into bonus Flat MAG & +8% Elemental Damage.',
+        lore: 'Overflowing celestial amphora that turns deep Mana & resource pools directly into spell power.',
+      },
     ],
     customEdges: [
+      [3, 5],
+      [5, 7],
+      [7, 2],
       [2, 0],
       [0, 1],
-      [1, 4],
-      [4, 3],
+      [1, 9],
+      [5, 6],
+      [6, 9],
+      [9, 4],
+      [3, 8],
+      [8, 4],
     ],
     keystoneTitle: 'Glass Astral Cannon',
     keystoneId: 'glass_astral_cannon',
@@ -463,23 +1299,94 @@ const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
     domainId: 'summon',
     labelX: 1630,
     labelY: 696,
-    // Bottom-right: two ribbons meeting at the bright V-knot Alrescha
     coords: [
-      [1578, 562], // Fumalsamakah (north fish)
-      [1544, 616], // Torcular (north ribbon)
-      [1506, 666], // Alrescha (central V-knot)
-      [1612, 642], // Kullat Nunu (east ribbon)
-      [1706, 650], // Alpherg (Keystone east fish crown)
+      [1584, 540], // 0 Fumalsamakah
+      [1546, 598], // 1 Torcular
+      [1510, 668], // 2 Alrescha
+      [1624, 650], // 3 Kullat Nunu
+      [1724, 646], // 4 Alpherg (Apex Keystone)
+    ],
+    baseFlatOverrides: [
+      { res: 3, ward: 14 },
+      { hp: 16, res: 2 },
+      { ward: 18, hp: 14 },
+      { res: 3, spd: 2 },
+      { ward: 42, res: 10, hp: 36 },
+    ],
+    basePctOverrides: [{ summonPowerPct: 4 }, undefined, { wardPct: 2.5 }, { summonCritAdd: 2 }, undefined],
+    extraStars: [
+      {
+        id: 'pisces_revati',
+        name: 'Revati',
+        designation: 'Zeta Piscium',
+        x: 1574,
+        y: 668,
+        flatStats: { ward: 16 },
+        pctStats: { summonPowerPct: 4 },
+        lore: 'Lower cord star guiding spirit wards safely back to the summoner.',
+      },
+      {
+        id: 'pisces_circlet_w',
+        name: 'Western Circlet',
+        designation: 'Theta Piscium',
+        x: 1634,
+        y: 558,
+        flatStats: { res: 3, hp: 14 },
+        lore: 'Looping ribbon star above the twin fishes.',
+      },
+      {
+        id: 'pisces_circlet_e',
+        name: 'Eastern Circlet',
+        designation: 'Iota Piscium',
+        x: 1692,
+        y: 582,
+        flatStats: { ward: 16, spd: 2 },
+        pctStats: { wardRegenPct: 2 },
+        lore: 'Starlight clasp closing the outer Pisces loop.',
+      },
+      {
+        id: 'pisces_kullat_south',
+        name: 'Cord Jewel',
+        designation: 'Omicron Piscium',
+        x: 1676,
+        y: 670,
+        flatStats: { hp: 18, res: 2 },
+        lore: 'Deep southern ribbon anchor feeding Alpherg.',
+      },
+      {
+        id: 'pisces_veil_resonance_star',
+        name: 'Veil-Tide Echo',
+        designation: 'Major Astral Junction · Pisces',
+        x: 1608,
+        y: 604,
+        isMajor: true,
+        flatStats: { ward: 32, res: 6 },
+        pctStats: { summonPowerPct: 14, summonCritAdd: 8 },
+        majorBlessingId: 'pisces_veil_resonance',
+        majorTraitTitle: 'Veil-Tide Echo',
+        majorTraitRule:
+          'MAJOR BLESSING: +14% Summon DMG, +8% Summon Crit. Whenever an active Summon or Decoy strikes or absorbs a hit, restore 4% Max Ward.',
+        lore: 'Symbiotic ribbon knot that weaves every companion skirmish into protective astral veil.',
+      },
     ],
     customEdges: [
-      [0, 1],
-      [1, 2],
-      [2, 3],
-      [3, 4],
+      [2, 1],
+      [1, 0],
+      [2, 5],
+      [5, 3],
+      [1, 9],
+      [0, 9],
+      [9, 3],
+      [9, 6],
+      [6, 7],
+      [7, 4],
+      [3, 8],
+      [8, 4],
     ],
     keystoneTitle: 'Astral Dreamtide',
+    keystoneId: 'astral_dreamtide',
     keystoneRule:
-      'KEYSTONE: +22% Summon & Companion Power, +12% Summon Speed, +12% Summon Crit, and supreme +6 RES sanctuary.',
+      'KEYSTONE: +22% Summon Power, +12% Summon SPD & Crit, +10% Max Ward, and each Summon attack restores 4% Max Ward to the Hero.',
     keystonePct: { summonPowerPct: 22, summonSpdPct: 12, summonCritAdd: 12, wardPct: 10 },
     signatureHoroscopeId: 'horoscope_pisces_dreamtide',
   },
@@ -489,6 +1396,9 @@ const CONSTELLATION_PLACEMENTS: RawConstellationPlacement[] = [
 const originNodes: AstralLoomNodeDef[] = LOOM_SKY_DOMAINS.map((dom) => ({
   id: dom.originNodeId,
   kind: 'origin',
+  nodeTier: 'origin',
+  tierTag: '[Origin Anchor] Celestial Root',
+  isMajorStar: true,
   domainId: dom.id,
   signId: null,
   name: `${dom.name} Origin Anchor`,
@@ -513,9 +1423,206 @@ const originNodes: AstralLoomNodeDef[] = LOOM_SKY_DOMAINS.map((dom) => ({
     dom.id === 'physical'
       ? 'Standing-stone horizon anchor of the Physical Sky. Automatically attuned for Warrior, Rogue, Monk, and Sword-Dancer.'
       : dom.id === 'magic'
-        ? 'Observatory horizon anchor of the Magic Sky. Automatically attuned for Omnimancer and Blood Mage.'
+        ? 'Observatory horizon anchor of the Magic Sky. Automatically attuned for Omnimancer, Exorcist, and Blood Mage.'
         : 'Monolith horizon anchor of the Summon Sky. Automatically attuned for Warden and Shadowmancer.',
 }));
+
+/**
+ * Mutually exclusive specialization fork stars branching off each Horizon Origin.
+ * Players may attune only one star per exclusiveGroupId pair, trading a minor stat
+ * for build-defining potency.
+ */
+const FORK_NODES: AstralLoomNodeDef[] = [
+  {
+    id: 'fork_phys_bloodied_edge',
+    kind: 'major_star',
+    nodeTier: 'major',
+    tierTag: '[Major Constellation Star] Doctrine Fork',
+    isMajorStar: true,
+    domainId: 'physical',
+    signId: null,
+    name: 'Bloodied Edge',
+    subtitle: 'Physical Fork · Reckless Stance',
+    x: 262,
+    y: 688,
+    pointCost: 1,
+    accentHex: '#F97316',
+    flatStats: { atk: 12 },
+    pctStats: { bleedTruePct: 14, critAdd: 6, defPct: -8 },
+    exclusiveGroupId: 'fork_phys_stance',
+    exclusiveGroupLabel: 'Physical Doctrine Fork',
+    majorTraitTitle: 'Reckless Edge Doctrine',
+    majorTraitRule: 'Grants +14% Bleed/True DMG and +6% Crit Chance at the cost of -8% DEF.',
+    tradeoffNote: 'Trades -8% DEF for +14% Bleed/True DMG & +6% Crit.',
+    lore: 'Sharpens every strike along the crimson ecliptic at the cost of exposed armor.',
+  },
+  {
+    id: 'fork_phys_towering_guard',
+    kind: 'major_star',
+    nodeTier: 'major',
+    tierTag: '[Major Constellation Star] Doctrine Fork',
+    isMajorStar: true,
+    domainId: 'physical',
+    signId: null,
+    name: 'Towering Guard',
+    subtitle: 'Physical Fork · Bulwark Stance',
+    x: 356,
+    y: 688,
+    pointCost: 1,
+    accentHex: '#F97316',
+    flatStats: { def: 14 },
+    pctStats: { defPct: 16, parryBlockAdd: 6, spdPct: -6 },
+    exclusiveGroupId: 'fork_phys_stance',
+    exclusiveGroupLabel: 'Physical Doctrine Fork',
+    majorTraitTitle: 'Bulwark Stance Doctrine',
+    majorTraitRule: 'Grants +16% DEF and +6% Parry/Block at the cost of -6% SPD.',
+    tradeoffNote: 'Trades -6% SPD for +16% DEF & +6% Parry/Block.',
+    lore: 'Anchors your stance like basalt bedrock, turning heavy blows aside.',
+  },
+  {
+    id: 'fork_magic_rift_surge',
+    kind: 'major_star',
+    nodeTier: 'major',
+    tierTag: '[Major Constellation Star] Doctrine Fork',
+    isMajorStar: true,
+    domainId: 'magic',
+    signId: null,
+    name: 'Rift Surge',
+    subtitle: 'Magic Fork · Glass Arcana',
+    x: 844,
+    y: 694,
+    pointCost: 1,
+    accentHex: '#38BDF8',
+    flatStats: { mag: 12 },
+    pctStats: { elementalPct: 14, armorPiercePct: 8, wardPct: -10 },
+    exclusiveGroupId: 'fork_magic_channel',
+    exclusiveGroupLabel: 'Arcane Channel Fork',
+    majorTraitTitle: 'Glass Arcana Doctrine',
+    majorTraitRule: 'Grants +14% Elemental DMG and +8% Armor Pierce at the cost of -10% Max Ward.',
+    tradeoffNote: 'Trades -10% Max Ward for +14% Elemental DMG & +8% Pierce.',
+    lore: 'Thins your outer Ward to supercharge elemental bolts and spell penetration.',
+  },
+  {
+    id: 'fork_magic_sanctum_conduit',
+    kind: 'major_star',
+    nodeTier: 'major',
+    tierTag: '[Major Constellation Star] Doctrine Fork',
+    isMajorStar: true,
+    domainId: 'magic',
+    signId: null,
+    name: 'Sanctum Conduit',
+    subtitle: 'Magic Fork · Aegis Rite',
+    x: 956,
+    y: 694,
+    pointCost: 1,
+    accentHex: '#38BDF8',
+    flatStats: { res: 6 },
+    pctStats: { wardPct: 18, wardRegenPct: 8, critAdd: -6 },
+    exclusiveGroupId: 'fork_magic_channel',
+    exclusiveGroupLabel: 'Arcane Channel Fork',
+    majorTraitTitle: 'Aegis Rite Doctrine',
+    majorTraitRule: 'Grants +18% Max Ward and +8% Ward Regen at the cost of -6% Crit Chance.',
+    tradeoffNote: 'Trades -6% Crit for +18% Max Ward & +8% Ward Regen.',
+    lore: 'Channels excess spellweave into self-mending starlight barriers.',
+  },
+  {
+    id: 'fork_summon_horde_tide',
+    kind: 'major_star',
+    nodeTier: 'major',
+    tierTag: '[Major Constellation Star] Doctrine Fork',
+    isMajorStar: true,
+    domainId: 'summon',
+    signId: null,
+    name: 'Horde Tide',
+    subtitle: 'Summon Fork · Pack Frenzy',
+    x: 1434,
+    y: 702,
+    pointCost: 1,
+    accentHex: '#34D399',
+    flatStats: { spd: 6 },
+    pctStats: { summonPowerPct: 24, summonSpdPct: 12, hpPct: -10 },
+    exclusiveGroupId: 'fork_summon_pact',
+    exclusiveGroupLabel: 'Summoner Pact Fork',
+    majorTraitTitle: 'Pack Frenzy Doctrine',
+    majorTraitRule: 'Grants +24% Summon DMG and +12% Summon SPD at the cost of -10% Max HP.',
+    tradeoffNote: 'Trades -10% Max HP for +24% Summon DMG & +12% Summon SPD.',
+    lore: 'Pours your own vitality into feral spirits and relentless pack volleys.',
+  },
+  {
+    id: 'fork_summon_soul_bastion',
+    kind: 'major_star',
+    nodeTier: 'major',
+    tierTag: '[Major Constellation Star] Doctrine Fork',
+    isMajorStar: true,
+    domainId: 'summon',
+    signId: null,
+    name: 'Soul Bastion',
+    subtitle: 'Summon Fork · Tethered Warden',
+    x: 1550,
+    y: 702,
+    pointCost: 1,
+    accentHex: '#34D399',
+    flatStats: { hp: 60, def: 10 },
+    pctStats: { hpPct: 12, defPct: 10, statusResistAdd: 8, summonPowerPct: -10 },
+    exclusiveGroupId: 'fork_summon_pact',
+    exclusiveGroupLabel: 'Summoner Pact Fork',
+    majorTraitTitle: 'Tethered Warden Doctrine',
+    majorTraitRule: 'Grants +12% Max HP, +10% DEF, and +8% Status Resist at the cost of -10% Summon DMG.',
+    tradeoffNote: 'Trades -10% Summon DMG for +12% Max HP, +10% DEF & +8% Resist.',
+    lore: 'Draws spectral reinforcement inward to fortify your own mortal frame.',
+  },
+];
+
+export const LOOM_CONVERGENCE_SYNERGIES: AstralConvergenceDef[] = [
+  {
+    id: 'conv_solar_vanguard',
+    name: 'Solar Vanguard',
+    signs: ['aries', 'leo'],
+    accentHex: '#FB923C',
+    summary: '+10% ATK · +10% Crit Mult · +5% SPD',
+    pctStats: { atkPct: 10, critMultPct: 10, spdPct: 5 },
+  },
+  {
+    id: 'conv_iron_sanctuary',
+    name: 'Iron Sanctuary',
+    signs: ['taurus', 'cancer'],
+    accentHex: '#FBBF24',
+    summary: '+12% DEF · +12% Max Ward · +6% Parry/Block',
+    pctStats: { defPct: 12, wardPct: 12, parryBlockAdd: 6 },
+  },
+  {
+    id: 'conv_tempest_twin',
+    name: 'Tempest Twin-Arc',
+    signs: ['gemini', 'aquarius'],
+    accentHex: '#38BDF8',
+    summary: '+10% Elemental DMG · +10% Max Resource · +8% SPD',
+    pctStats: { elementalPct: 10, manaPct: 10, spdPct: 8 },
+  },
+  {
+    id: 'conv_astral_equilibrium',
+    name: 'Astral Equilibrium',
+    signs: ['virgo', 'libra'],
+    accentHex: '#60A5FA',
+    summary: '+10% MAG · +8% Ward Regen · +8% Status Resist',
+    pctStats: { magPct: 10, wardRegenPct: 8, statusResistAdd: 8 },
+  },
+  {
+    id: 'conv_crimson_eclipse',
+    name: 'Crimson Eclipse',
+    signs: ['scorpio', 'capricorn'],
+    accentHex: '#F472B6',
+    summary: '+14% Bleed/True DMG · +16% Summon DMG · +6% Pierce',
+    pctStats: { bleedTruePct: 14, summonPowerPct: 16, armorPiercePct: 6 },
+  },
+  {
+    id: 'conv_astral_sovereign',
+    name: 'Astral Sovereign',
+    signs: ['sagittarius', 'pisces'],
+    accentHex: '#34D399',
+    summary: '+12% Summon DMG · +8% Armor Pierce · +8% Summon Crit',
+    pctStats: { summonPowerPct: 12, armorPiercePct: 8, summonCritAdd: 8 },
+  },
+];
 
 const constellationNodes: AstralLoomNodeDef[] = [];
 export const LOOM_CONSTELLATIONS: AstralLoomConstellationLayout[] = [];
@@ -528,54 +1635,90 @@ export const LOOM_EDGES: Array<[string, string]> = [
 for (const placement of CONSTELLATION_PLACEMENTS) {
   const branch = ZODIAC_BRANCH_BY_ID[placement.signId];
   const domain = LOOM_DOMAIN_BY_ID[placement.domainId];
-  const nodeIds: string[] = [];
-  const internalEdges: Array<[string, string]> = [];
+  const allSignNodes: AstralLoomNodeDef[] = [];
 
+  // 1. Add the 5 canonical astronomical stars (indices 0..3 = Minor Stars, index 4 = Apex Keystone)
   branch.stars.forEach((star, idx) => {
     const [x, y] = placement.coords[idx];
     const isKeystone = star.isCapstone;
-    nodeIds.push(star.id);
-    constellationNodes.push({
+    const flatStats = placement.baseFlatOverrides?.[idx] ?? star.stats;
+    const pctStats = isKeystone
+      ? placement.keystonePct
+      : placement.basePctOverrides?.[idx];
+    const nodeDef: AstralLoomNodeDef = {
       id: star.id,
       kind: isKeystone ? 'keystone' : 'star',
+      nodeTier: isKeystone ? 'major' : 'minor',
+      tierTag: isKeystone
+        ? '[Major Constellation Star] Apex Keystone'
+        : '[Minor Star] Flat Bonus',
+      isMajorStar: isKeystone,
       domainId: placement.domainId,
       signId: placement.signId,
       name: isKeystone ? `${star.name} · ${placement.keystoneTitle}` : star.name,
       subtitle: isKeystone
-        ? `${branch.glyph} ${branch.name} Astral Keystone · ${star.astronomicalDesignation.replace(' · Capstone', '')}`
+        ? `${branch.glyph} ${branch.name} Apex Keystone · ${star.astronomicalDesignation.replace(' · Capstone', '')}`
         : `${branch.glyph} ${branch.name} · ${star.astronomicalDesignation}`,
       x,
       y,
       pointCost: isKeystone ? 2 : 1,
       accentHex: isKeystone ? '#FCD34D' : domain.accentHex,
-      flatStats: star.stats,
-      pctStats: isKeystone ? placement.keystonePct : undefined,
+      flatStats,
+      pctStats,
       keystoneId: isKeystone ? placement.keystoneId : undefined,
       keystoneTitle: isKeystone ? placement.keystoneTitle : undefined,
       keystoneRule: isKeystone ? placement.keystoneRule : undefined,
+      majorTraitTitle: isKeystone ? placement.keystoneTitle : undefined,
+      majorTraitRule: isKeystone ? placement.keystoneRule : undefined,
       lore: star.lore,
-    });
-    if (!placement.customEdges && idx > 0) {
-      const edge: [string, string] = [branch.stars[idx - 1].id, star.id];
-      internalEdges.push(edge);
-      LOOM_EDGES.push(edge);
-    }
+    };
+    allSignNodes.push(nodeDef);
+    constellationNodes.push(nodeDef);
   });
 
-  if (placement.customEdges) {
-    for (const [a, b] of placement.customEdges) {
-      const edge: [string, string] = [branch.stars[a].id, branch.stars[b].id];
-      internalEdges.push(edge);
-      LOOM_EDGES.push(edge);
-    }
+  // 2. Add the 5 expanded stars (indices 5..8 = Minor Stars, index 9 = Mid-Branch Major Constellation Star)
+  let majorBlessingNodeId = branch.stars[branch.stars.length - 1].id;
+  for (const extra of placement.extraStars) {
+    const isMajor = Boolean(extra.isMajor);
+    if (isMajor) majorBlessingNodeId = extra.id;
+    const nodeDef: AstralLoomNodeDef = {
+      id: extra.id,
+      kind: isMajor ? 'major_star' : 'star',
+      nodeTier: isMajor ? 'major' : 'minor',
+      tierTag: isMajor
+        ? '[Major Constellation Star] Unique Blessing'
+        : '[Minor Star] Flat Bonus',
+      isMajorStar: isMajor,
+      domainId: placement.domainId,
+      signId: placement.signId,
+      name: extra.name,
+      subtitle: isMajor
+        ? `${branch.glyph} ${branch.name} Major Star · ${extra.designation}`
+        : `${branch.glyph} ${branch.name} · ${extra.designation}`,
+      x: extra.x,
+      y: extra.y,
+      pointCost: isMajor ? 2 : 1,
+      accentHex: isMajor ? '#FDE68A' : domain.accentHex,
+      flatStats: extra.flatStats,
+      pctStats: extra.pctStats,
+      majorBlessingId: extra.majorBlessingId,
+      majorTraitTitle: extra.majorTraitTitle,
+      majorTraitRule: extra.majorTraitRule,
+      lore: extra.lore,
+    };
+    allSignNodes.push(nodeDef);
+    constellationNodes.push(nodeDef);
   }
 
-  if (placement.extraEdges) {
-    for (const [a, b] of placement.extraEdges) {
-      const edge: [string, string] = [branch.stars[a].id, branch.stars[b].id];
-      internalEdges.push(edge);
-      LOOM_EDGES.push(edge);
-    }
+  // 3. Connect internal constellation graph using indices 0..9
+  const internalEdges: Array<[string, string]> = [];
+  for (const [aIdx, bIdx] of placement.customEdges) {
+    const nodeA = allSignNodes[aIdx];
+    const nodeB = allSignNodes[bIdx];
+    if (!nodeA || !nodeB) continue;
+    const edge: [string, string] = [nodeA.id, nodeB.id];
+    internalEdges.push(edge);
+    LOOM_EDGES.push(edge);
   }
 
   LOOM_CONSTELLATIONS.push({
@@ -587,54 +1730,81 @@ for (const placement of CONSTELLATION_PLACEMENTS) {
     accentHex: domain.accentHex,
     labelX: placement.labelX,
     labelY: placement.labelY,
-    starNodeIds: nodeIds,
+    starNodeIds: allSignNodes.map((n) => n.id),
+    minorNodeIds: allSignNodes.filter((n) => !n.isMajorStar).map((n) => n.id),
+    majorNodeIds: allSignNodes.filter((n) => n.isMajorStar).map((n) => n.id),
     keystoneNodeId: branch.stars[branch.stars.length - 1].id,
+    majorBlessingNodeId,
     edges: internalEdges,
     signatureHoroscopeId: placement.signatureHoroscopeId,
   });
 }
 
-// Connect Horizon Origin Anchors upward to lower 1-pt stars, lower to upper constellations, and clean long-range cross-domain bridges
+// Connect Horizon Origin Anchors upward through Minor Stars -> Constellations -> Cross-Domain Bridges
 const SKY_BRIDGE_EDGES: Array<[string, string]> = [
   // Physical Domain loom threads (Aries, Taurus, Gemini, Cancer)
   ['origin_physical', 'gemini_tejat'],
   ['origin_physical', 'cancer_tegmine'],
   ['gemini_pollux', 'aries_sheratan'],
-  ['gemini_castor', 'aries_botein'],
-  ['cancer_altarf', 'taurus_ain'],
+  ['gemini_castor', 'aries_ram_tip'],
+  ['cancer_altarf', 'taurus_prima_hyadum'],
+  ['aries_alpha_spur', 'taurus_tianguan'],
   ['aries_hamal', 'taurus_elnath'],
 
   // Magic Domain loom threads (Leo, Libra, Virgo, Scorpio)
   ['origin_magic', 'virgo_heze'],
   ['origin_magic', 'scorpio_sargas'],
   ['virgo_vindemiatrix', 'leo_denebola'],
-  ['virgo_spica', 'leo_regulus'],
+  ['virgo_spica', 'leo_chertan'],
   ['scorpio_antares', 'libra_brachium'],
+  ['leo_adhafera', 'libra_west_beam'],
   ['leo_regulus', 'libra_upsilon'],
 
   // Summon Domain loom threads (Sagittarius, Capricorn, Aquarius, Pisces)
   ['origin_summon', 'aquarius_sadalsuud'],
   ['origin_summon', 'pisces_alrescha'],
   ['aquarius_sadalmelik', 'sagittarius_kaus_australis'],
-  ['pisces_fumalsamakah', 'capricorn_omega'],
+  ['aquarius_fomal_spur', 'sagittarius_ascella'],
+  ['pisces_fumalsamakah', 'capricorn_marakk'],
   ['sagittarius_nunki', 'capricorn_algedi'],
 
-  // Long-range cross-domain bridges (2 per sector boundary for hybrid builds)
+  // Long-range cross-domain bridges (connecting adjacent sky arches for hybrid builds)
   ['taurus_alcyone', 'leo_denebola'],
-  ['cancer_acubens', 'virgo_zavijava'],
+  ['cancer_acubens', 'virgo_zaniah'],
   ['libra_zubenelgenubi', 'sagittarius_alnasl'],
-  ['scorpio_graffias', 'aquarius_albali'],
+  ['scorpio_acrab', 'aquarius_albali'],
+
+  // Mutually exclusive Origin Fork leaves
+  ['origin_physical', 'fork_phys_bloodied_edge'],
+  ['origin_physical', 'fork_phys_towering_guard'],
+  ['origin_magic', 'fork_magic_rift_surge'],
+  ['origin_magic', 'fork_magic_sanctum_conduit'],
+  ['origin_summon', 'fork_summon_horde_tide'],
+  ['origin_summon', 'fork_summon_soul_bastion'],
 ];
 
 for (const edge of SKY_BRIDGE_EDGES) {
   LOOM_EDGES.push(edge);
 }
 
-export const ALL_LOOM_NODES: AstralLoomNodeDef[] = [...originNodes, ...constellationNodes];
+export const ALL_LOOM_NODES: AstralLoomNodeDef[] = [
+  ...originNodes,
+  ...FORK_NODES,
+  ...constellationNodes,
+];
 
 export const LOOM_NODE_BY_ID: Record<string, AstralLoomNodeDef> = Object.fromEntries(
   ALL_LOOM_NODES.map((n) => [n.id, n])
 );
+
+export const LOOM_NODES_BY_EXCLUSIVE_GROUP: Record<string, AstralLoomNodeDef[]> = (() => {
+  const map: Record<string, AstralLoomNodeDef[]> = {};
+  for (const n of ALL_LOOM_NODES) {
+    if (!n.exclusiveGroupId) continue;
+    (map[n.exclusiveGroupId] ??= []).push(n);
+  }
+  return map;
+})();
 
 export const LOOM_CONSTELLATION_BY_SIGN: Record<ZodiacSignId, AstralLoomConstellationLayout> =
   Object.fromEntries(LOOM_CONSTELLATIONS.map((c) => [c.signId, c])) as Record<
@@ -642,9 +1812,15 @@ export const LOOM_CONSTELLATION_BY_SIGN: Record<ZodiacSignId, AstralLoomConstell
     AstralLoomConstellationLayout
   >;
 
-export const TOTAL_LOOM_STARS = constellationNodes.length; // 60 stars across 12 constellations
+export const TOTAL_LOOM_STARS = constellationNodes.length; // 120 stars across 12 constellations (96 Minor + 24 Major)
+export const TOTAL_LOOM_MINOR_STARS = constellationNodes.filter((n) => !n.isMajorStar).length;
+export const TOTAL_LOOM_MAJOR_STARS =
+  constellationNodes.filter((n) => n.isMajorStar).length + FORK_NODES.length;
+
 export const MAX_LOOM_POINTS_NEEDED =
-  constellationNodes.reduce((sum, n) => sum + n.pointCost, 0) + 2; // 72 stars + 2 non-home origins = 74
+  constellationNodes.reduce((sum, n) => sum + n.pointCost, 0) +
+  2 +
+  Object.keys(LOOM_NODES_BY_EXCLUSIVE_GROUP).length; // 144 constellation pts + 2 bridge origins + 3 fork picks = 149
 
 // ── HOROSCOPE GAMEPLAY EFFECT PAYLOADS ──────────────────────────────────────
 
@@ -736,15 +1912,16 @@ export function createDefaultZodiacAstralLoomState(
     socketedHoroscopeIds: [],
     migratedBonusPoints: 0,
     migratedFromLegacy: true,
+    treeSchemaVersion: LOOM_TREE_SCHEMA_VERSION,
     focusedNodeId: originId,
   };
 }
 
 /**
- * Safely migrates legacy Zodiac Constellation Tree + Astral Keystones Web saves
- * into the unified Zodiac Astral Loom, refunding/converting previously spent points
- * and legacy Astral Glyphs while guaranteeing every hero starts anchored to their class
- * Origin Anchor with at least 1 Astral Point.
+ * Safely migrates legacy Zodiac Tree / Astral Web / v1 Loom saves into the
+ * expanded v2 Zodiac Astral Loom, preserving Horoscopes and bonus points while
+ * cleanly resetting allocated nodes to the class Origin Anchor so players can
+ * reallocate all points through the expanded Minor -> Major constellation paths.
  */
 export function migrateAndSanitizeAstralLoomState(
   hero: Pick<
@@ -756,12 +1933,46 @@ export function migrateAndSanitizeAstralLoomState(
   const homeOriginId = getClassOriginNodeId(archetype);
   const raw = hero.zodiacAstralLoom;
 
-  // Already migrated? Sanitize cleanly
-  if (raw && typeof raw === 'object' && raw.migratedFromLegacy) {
+  // Current v2 schema? Sanitize connectivity cleanly
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    raw.migratedFromLegacy &&
+    raw.treeSchemaVersion === LOOM_TREE_SCHEMA_VERSION
+  ) {
     return sanitizeAstralLoomState(raw, archetype);
   }
 
-  // Detect any legacy points/nodes from old save keys
+  // Upgrade from v1 Zodiac Astral Loom -> v2 expanded tree:
+  // Preserve owned Horoscopes & migratedBonusPoints, refund allocated nodes cleanly to Origin Anchor
+  if (raw && typeof raw === 'object' && raw.migratedFromLegacy) {
+    const ownedSet = new Set<string>(STARTER_HOROSCOPE_IDS);
+    if (Array.isArray(raw.ownedHoroscopeIds)) {
+      for (const hId of raw.ownedHoroscopeIds) {
+        if (typeof hId === 'string' && hId in HOROSCOPE_BY_ID) {
+          ownedSet.add(hId);
+        }
+      }
+    }
+    const existingBonus =
+      typeof raw.migratedBonusPoints === 'number' && Number.isFinite(raw.migratedBonusPoints)
+        ? Math.max(0, Math.floor(raw.migratedBonusPoints))
+        : 0;
+    return sanitizeAstralLoomState(
+      {
+        unlockedNodeIds: [homeOriginId],
+        ownedHoroscopeIds: Array.from(ownedSet),
+        socketedHoroscopeIds: [],
+        migratedBonusPoints: existingBonus,
+        migratedFromLegacy: true,
+        treeSchemaVersion: LOOM_TREE_SCHEMA_VERSION,
+        focusedNodeId: homeOriginId,
+      },
+      archetype
+    );
+  }
+
+  // Legacy pre-Loom save migration
   const legacyZodiac = sanitizeZodiacConstellationState(hero.zodiacConstellation);
   const legacyAstral = sanitizeAstralConstellationState(hero.astralConstellation);
 
@@ -770,7 +1981,10 @@ export function migrateAndSanitizeAstralLoomState(
   const legacyAstralBonusPts = legacyAstralNonCore.reduce((sum, id) => {
     const def = ASTRAL_CONSTELLATION_NODE_MAP[id];
     if (!def) return sum;
-    return sum + (def.kind === 'keystone' ? 3 : def.kind === 'rare' || def.kind === 'glyph_socket' ? 2 : 1);
+    return (
+      sum +
+      (def.kind === 'keystone' ? 3 : def.kind === 'rare' || def.kind === 'glyph_socket' ? 2 : 1)
+    );
   }, 0);
 
   const migratedHoroscopes = new Set<string>(STARTER_HOROSCOPE_IDS);
@@ -780,17 +1994,16 @@ export function migrateAndSanitizeAstralLoomState(
       migratedHoroscopes.add(mapped);
     }
   }
-  // If the player had completed any legacy Zodiac sign, also preserve its signature Horoscope in their collection
   const legacyZodiacSet = new Set(legacyZodiac.unlockedStarIds);
   for (const layout of LOOM_CONSTELLATIONS) {
-    if (layout.starNodeIds.every((id) => legacyZodiacSet.has(id))) {
-      migratedHoroscopes.add(layout.signatureHoroscopeId);
+    if (layout.starNodeIds.some((id) => legacyZodiacSet.has(id))) {
+      const baseIds = ZODIAC_BRANCH_BY_ID[layout.signId]?.stars.map((s) => s.id) ?? [];
+      if (baseIds.length > 0 && baseIds.every((id) => legacyZodiacSet.has(id))) {
+        migratedHoroscopes.add(layout.signatureHoroscopeId);
+      }
     }
   }
 
-  // Refund legacy spent points cleanly into the unified Astral Point pool
-  // (Legacy Zodiac points already come from level/tier/realms formula, while legacy Astral Web Stygian Shard nodes
-  // convert into bonus Astral Points so veterans keep 100% of their extra progression!)
   const existingBonus =
     typeof raw?.migratedBonusPoints === 'number' && Number.isFinite(raw.migratedBonusPoints)
       ? Math.max(0, Math.floor(raw.migratedBonusPoints))
@@ -802,17 +2015,16 @@ export function migrateAndSanitizeAstralLoomState(
     : [];
   for (const id of preservedOwned) migratedHoroscopes.add(id);
 
-  // Start cleanly anchored at the hero's class Origin Anchor with all refunded points ready to weave
-  // (Note: if legacyZodiacSpent > 0, leaving unlockedNodeIds at [homeOriginId] naturally refunds 100% of those points into availablePoints!)
   void legacyZodiacSpent;
 
   return sanitizeAstralLoomState(
     {
       unlockedNodeIds: [homeOriginId],
       ownedHoroscopeIds: Array.from(migratedHoroscopes),
-      socketedHoroscopeIds: Array.isArray(raw?.socketedHoroscopeIds) ? raw.socketedHoroscopeIds : [],
+      socketedHoroscopeIds: [],
       migratedBonusPoints: bonusFromLegacy,
       migratedFromLegacy: true,
+      treeSchemaVersion: LOOM_TREE_SCHEMA_VERSION,
       focusedNodeId: homeOriginId,
     },
     archetype
@@ -826,9 +2038,15 @@ export function sanitizeAstralLoomState(
   const homeOriginId = getClassOriginNodeId(archetype);
   const validNodeSet = new Set<string>([homeOriginId]);
 
+  const seenExclusiveGroups = new Set<string>();
   if (Array.isArray(raw?.unlockedNodeIds)) {
     for (const id of raw.unlockedNodeIds) {
       if (typeof id === 'string' && id in LOOM_NODE_BY_ID) {
+        const group = LOOM_NODE_BY_ID[id]?.exclusiveGroupId;
+        if (group) {
+          if (seenExclusiveGroups.has(group)) continue;
+          seenExclusiveGroups.add(group);
+        }
         validNodeSet.add(id);
       }
     }
@@ -894,15 +2112,16 @@ export function sanitizeAstralLoomState(
     socketedHoroscopeIds,
     migratedBonusPoints,
     migratedFromLegacy: true,
+    treeSchemaVersion: LOOM_TREE_SCHEMA_VERSION,
     focusedNodeId,
   };
 }
 
 /**
- * Point Economy:
- * - Players earn 1 Astral Point every Tier (Tier 1 = 1 starting pt ... Tier 10 = 10 pts).
- * - At Tier 10, players also earn +1 Astral Point every 2 levels up to Level 250,
- *   ensuring 100% of all nodes in the Zodiac Astral Loom are attainable.
+ * Balanced Point Economy for the 10-node-per-constellation Loom (149 max points needed):
+ * - +1 Astral Point every Tier (T1 = 1 ... T10 = 10 pts)
+ * - +1 Astral Point every 2 Levels up to Level 250 (+125 pts)
+ * - +1 Astral Point per Standard Realm conquered (up to +15 pts)
  */
 export function computeTotalAstralLoomPoints(
   hero: Pick<
@@ -914,10 +2133,11 @@ export function computeTotalAstralLoomPoints(
   const level = Math.max(1, Math.floor(hero.level || 1));
   const tier = Math.max(1, Math.floor(hero.tier || 1));
   const tierPoints = Math.min(10, tier);
-  const tier10LevelPoints = tier >= 10 ? Math.floor(Math.min(250, level) / 2) : 0;
-  const baseEarned = tierPoints + tier10LevelPoints;
+  const levelPoints = Math.floor(Math.min(250, level) / 2);
+  const realmPoints = Math.min(15, Array.isArray(hero.defeatedStandardRealms) ? hero.defeatedStandardRealms.length : 0);
+  const baseEarned = Math.max(2, tierPoints + levelPoints + realmPoints);
   const total = baseEarned + (state.migratedBonusPoints ?? 0);
-  return Math.min(MAX_LOOM_POINTS_NEEDED, Math.max(1, total));
+  return Math.min(MAX_LOOM_POINTS_NEEDED, Math.max(2, total));
 }
 
 export function computeSpentAstralLoomPoints(
@@ -965,6 +2185,27 @@ export function isLoomGraphConnected(unlockedSet: Set<string>, archetype: Archet
   return visited.size === unlockedSet.size;
 }
 
+export function getLoomUnlockRequirementsText(
+  nodeId: string,
+  unlockedSet: Set<string>
+): string {
+  const def = LOOM_NODE_BY_ID[nodeId];
+  if (!def) return 'Unknown node';
+  if (unlockedSet.has(nodeId)) return 'Attuned';
+  const neighbors = getLoomNodeNeighbors(nodeId)
+    .map((id) => LOOM_NODE_BY_ID[id])
+    .filter((n): n is AstralLoomNodeDef => Boolean(n));
+  const unlockedNeighbor = neighbors.find((n) => unlockedSet.has(n.id));
+  if (unlockedNeighbor) {
+    return `Connected via ${unlockedNeighbor.name}`;
+  }
+  const names = neighbors
+    .slice(0, 2)
+    .map((n) => n.name)
+    .join(' or ');
+  return names ? `Requires adjacent star: ${names}` : 'Requires adjacent connected star';
+}
+
 export function canUnlockLoomNode(
   hero: Pick<
     HeroBuildState,
@@ -978,11 +2219,23 @@ export function canUnlockLoomNode(
   const unlocked = new Set(state.unlockedNodeIds);
   if (unlocked.has(nodeId)) return { ok: false, reason: 'Already attuned.' };
 
+  if (def.exclusiveGroupId) {
+    const siblings = LOOM_NODES_BY_EXCLUSIVE_GROUP[def.exclusiveGroupId] ?? [];
+    const activeConflict = siblings.find((s) => s.id !== nodeId && unlocked.has(s.id));
+    if (activeConflict) {
+      return {
+        ok: false,
+        reason: `Exclusive Fork: unattune ${activeConflict.name} first to switch paths.`,
+      };
+    }
+  }
+
   const hasNeighbor = getLoomNodeNeighbors(nodeId).some((n) => unlocked.has(n));
   if (!hasNeighbor) {
+    const req = getLoomUnlockRequirementsText(nodeId, unlocked);
     return {
       ok: false,
-      reason: 'Connect from an adjacent glowing star or Origin Anchor first.',
+      reason: req,
     };
   }
 
@@ -1021,6 +2274,15 @@ export function canRefundLoomNode(
   return { ok: true };
 }
 
+export interface ActiveMajorTraitSummary {
+  nodeId: string;
+  title: string;
+  signLabel: string;
+  kindLabel: 'Apex Keystone' | 'Major Blessing' | 'Doctrine Fork';
+  rule: string;
+  accentHex: string;
+}
+
 export interface ComputedAstralLoomBonuses {
   flat: ZodiacFlatStats & { ward: number };
   pct: Required<ConstellationStatPayload>;
@@ -1035,12 +2297,38 @@ export interface ComputedAstralLoomBonuses {
   hasIroncladBastion: boolean;
   hasAvatarOfTheSwarm: boolean;
   hasHemorrhagicPact: boolean;
+  hasVanguardIgnition: boolean;
+  hasTwinResonance: boolean;
+  hasTidalSanctuary: boolean;
+  hasSovereignHeart: boolean;
+  hasAegisEquilibrium: boolean;
+  hasPrismConduit: boolean;
+  hasStarbowPrecision: boolean;
+  hasAstralDreamtide: boolean;
+  // 12 Mid-Junction Major Constellation Star blessings
+  hasAriesCrimsonCrest: boolean;
+  hasTaurusEarthenAegis: boolean;
+  hasGeminiChronoSpark: boolean;
+  hasCancerLunarTide: boolean;
+  hasLeoSolarFlare: boolean;
+  hasLibraScalesOfRepose: boolean;
+  hasVirgoAstralPrism: boolean;
+  hasScorpioVenomedStinger: boolean;
+  hasSagittariusStarfallQuiver: boolean;
+  hasCapricornPackFrenzy: boolean;
+  hasAquariusTidalConduit: boolean;
+  hasPiscesVeilResonance: boolean;
   activeKeystones: AstralKeystoneId[];
+  activeMajorBlessings: AstralMajorBlessingId[];
+  activeMajorTraits: ActiveMajorTraitSummary[];
+  activeConvergences: AstralConvergenceDef[];
   completedSignIds: ZodiacSignId[];
   unlockedHoroscopeSlotCount: number;
   socketedHoroscopeIds: (string | null)[];
   unlockedNodeCount: number;
   unlockedStarCount: number;
+  unlockedMinorStarCount: number;
+  unlockedMajorStarCount: number;
   spentPoints: number;
   totalPoints: number;
   availablePoints: number;
@@ -1090,14 +2378,44 @@ export function computeAstralLoomBonuses(
   let hasIroncladBastion = false;
   let hasAvatarOfTheSwarm = false;
   let hasHemorrhagicPact = false;
-  const activeKeystones: AstralKeystoneId[] = [];
-  let unlockedStarCount = 0;
+  let hasVanguardIgnition = false;
+  let hasTwinResonance = false;
+  let hasTidalSanctuary = false;
+  let hasSovereignHeart = false;
+  let hasAegisEquilibrium = false;
+  let hasPrismConduit = false;
+  let hasStarbowPrecision = false;
+  let hasAstralDreamtide = false;
 
-  // 1. Sum unlocked Loom nodes (Origins, Stars, Astral Keystones)
+  let hasAriesCrimsonCrest = false;
+  let hasTaurusEarthenAegis = false;
+  let hasGeminiChronoSpark = false;
+  let hasCancerLunarTide = false;
+  let hasLeoSolarFlare = false;
+  let hasLibraScalesOfRepose = false;
+  let hasVirgoAstralPrism = false;
+  let hasScorpioVenomedStinger = false;
+  let hasSagittariusStarfallQuiver = false;
+  let hasCapricornPackFrenzy = false;
+  let hasAquariusTidalConduit = false;
+  let hasPiscesVeilResonance = false;
+
+  const activeKeystones: AstralKeystoneId[] = [];
+  const activeMajorBlessings: AstralMajorBlessingId[] = [];
+  const activeMajorTraits: ActiveMajorTraitSummary[] = [];
+  let unlockedStarCount = 0;
+  let unlockedMinorStarCount = 0;
+  let unlockedMajorStarCount = 0;
+
+  // 1. Sum unlocked Loom nodes (Origins, Minor Stars, Major Blessings, Keystones, Forks)
   for (const nodeId of unlockedSet) {
     const def = LOOM_NODE_BY_ID[nodeId];
     if (!def) continue;
-    if (def.kind !== 'origin') unlockedStarCount += 1;
+    if (def.kind !== 'origin') {
+      unlockedStarCount += 1;
+      if (def.isMajorStar) unlockedMajorStarCount += 1;
+      else unlockedMinorStarCount += 1;
+    }
 
     if (def.flatStats.hp) flat.hp += def.flatStats.hp;
     if (def.flatStats.atk) flat.atk += def.flatStats.atk;
@@ -1105,6 +2423,7 @@ export function computeAstralLoomBonuses(
     if (def.flatStats.def) flat.def += def.flatStats.def;
     if (def.flatStats.res) flat.res += def.flatStats.res;
     if (def.flatStats.spd) flat.spd += def.flatStats.spd;
+    if (def.flatStats.ward) flat.ward += def.flatStats.ward;
 
     if (def.pctStats) {
       for (const [k, v] of Object.entries(def.pctStats) as [
@@ -1123,7 +2442,53 @@ export function computeAstralLoomBonuses(
       if (def.keystoneId === 'ironclad_bastion') hasIroncladBastion = true;
       if (def.keystoneId === 'avatar_of_the_swarm') hasAvatarOfTheSwarm = true;
       if (def.keystoneId === 'hemorrhagic_pact') hasHemorrhagicPact = true;
+      if (def.keystoneId === 'vanguard_ignition') hasVanguardIgnition = true;
+      if (def.keystoneId === 'twin_resonance') hasTwinResonance = true;
+      if (def.keystoneId === 'tidal_sanctuary') hasTidalSanctuary = true;
+      if (def.keystoneId === 'sovereign_heart') hasSovereignHeart = true;
+      if (def.keystoneId === 'aegis_equilibrium') hasAegisEquilibrium = true;
+      if (def.keystoneId === 'prism_conduit') hasPrismConduit = true;
+      if (def.keystoneId === 'starbow_precision') hasStarbowPrecision = true;
+      if (def.keystoneId === 'astral_dreamtide') hasAstralDreamtide = true;
     }
+
+    if (def.majorBlessingId) {
+      activeMajorBlessings.push(def.majorBlessingId);
+      if (def.majorBlessingId === 'aries_crimson_crest') hasAriesCrimsonCrest = true;
+      if (def.majorBlessingId === 'taurus_earthen_aegis') hasTaurusEarthenAegis = true;
+      if (def.majorBlessingId === 'gemini_chrono_spark') hasGeminiChronoSpark = true;
+      if (def.majorBlessingId === 'cancer_lunar_tide') hasCancerLunarTide = true;
+      if (def.majorBlessingId === 'leo_solar_flare') hasLeoSolarFlare = true;
+      if (def.majorBlessingId === 'libra_scales_of_repose') hasLibraScalesOfRepose = true;
+      if (def.majorBlessingId === 'virgo_astral_prism') hasVirgoAstralPrism = true;
+      if (def.majorBlessingId === 'scorpio_venomed_stinger') hasScorpioVenomedStinger = true;
+      if (def.majorBlessingId === 'sagittarius_starfall_quiver') hasSagittariusStarfallQuiver = true;
+      if (def.majorBlessingId === 'capricorn_pack_frenzy') hasCapricornPackFrenzy = true;
+      if (def.majorBlessingId === 'aquarius_tidal_conduit') hasAquariusTidalConduit = true;
+      if (def.majorBlessingId === 'pisces_veil_resonance') hasPiscesVeilResonance = true;
+    }
+
+    if (def.isMajorStar && def.kind !== 'origin') {
+      const signMeta = def.signId ? ZODIAC_BRANCH_BY_ID[def.signId] : null;
+      activeMajorTraits.push({
+        nodeId: def.id,
+        title: def.majorTraitTitle ?? def.keystoneTitle ?? def.name,
+        signLabel: signMeta ? `${signMeta.glyph} ${signMeta.name}` : LOOM_DOMAIN_BY_ID[def.domainId].shortName,
+        kindLabel:
+          def.kind === 'keystone'
+            ? 'Apex Keystone'
+            : def.exclusiveGroupId
+              ? 'Doctrine Fork'
+              : 'Major Blessing',
+        rule: def.majorTraitRule ?? def.keystoneRule ?? def.tradeoffNote ?? def.lore,
+        accentHex: def.accentHex,
+      });
+    }
+  }
+
+  // Flowing Conduit passive bonus conversion: +8% Elemental Damage on top of Resource -> MAG scaling
+  if (hasAquariusTidalConduit) {
+    pct.elementalPct += 8;
   }
 
   // 2. Sum Socketed Horoscopes (Combat Stats, Luck/Drop Rates, EXP Gain)
@@ -1153,6 +2518,22 @@ export function computeAstralLoomBonuses(
   const completedSignIds: ZodiacSignId[] = LOOM_CONSTELLATIONS.filter((c) =>
     c.starNodeIds.every((id) => unlockedSet.has(id))
   ).map((c) => c.signId);
+  const completedSignSet = new Set(completedSignIds);
+
+  // 3. Activate Cross-Constellation Convergence Synergies
+  const activeConvergences = LOOM_CONVERGENCE_SYNERGIES.filter(
+    (conv) => completedSignSet.has(conv.signs[0]) && completedSignSet.has(conv.signs[1])
+  );
+  for (const conv of activeConvergences) {
+    for (const [k, v] of Object.entries(conv.pctStats) as [
+      keyof ConstellationStatPayload,
+      number | undefined,
+    ][]) {
+      if (typeof v === 'number' && v !== 0) {
+        pct[k] += v;
+      }
+    }
+  }
 
   const pts = computeAvailableAstralLoomPoints(hero);
 
@@ -1163,6 +2544,13 @@ export function computeAstralLoomBonuses(
   if (flat.def > 0) summaryParts.push(`+${flat.def} DEF`);
   if (flat.res > 0) summaryParts.push(`+${flat.res} RES`);
   if (flat.spd > 0) summaryParts.push(`+${flat.spd} SPD`);
+  if (flat.ward > 0) summaryParts.push(`+${flat.ward} Ward`);
+  if (activeMajorTraits.length > 0) {
+    summaryParts.push(`${activeMajorTraits.length} Major Blessing${activeMajorTraits.length === 1 ? '' : 's'}`);
+  }
+  if (activeConvergences.length > 0) {
+    summaryParts.push(`${activeConvergences.length} Convergence${activeConvergences.length === 1 ? '' : 's'}`);
+  }
   if (utility.lootLuckPct > 0) summaryParts.push(`+${utility.lootLuckPct}% Luck`);
   if (utility.xpGainPct > 0) summaryParts.push(`+${utility.xpGainPct}% EXP`);
 
@@ -1174,12 +2562,37 @@ export function computeAstralLoomBonuses(
     hasIroncladBastion,
     hasAvatarOfTheSwarm,
     hasHemorrhagicPact,
+    hasVanguardIgnition,
+    hasTwinResonance,
+    hasTidalSanctuary,
+    hasSovereignHeart,
+    hasAegisEquilibrium,
+    hasPrismConduit,
+    hasStarbowPrecision,
+    hasAstralDreamtide,
+    hasAriesCrimsonCrest,
+    hasTaurusEarthenAegis,
+    hasGeminiChronoSpark,
+    hasCancerLunarTide,
+    hasLeoSolarFlare,
+    hasLibraScalesOfRepose,
+    hasVirgoAstralPrism,
+    hasScorpioVenomedStinger,
+    hasSagittariusStarfallQuiver,
+    hasCapricornPackFrenzy,
+    hasAquariusTidalConduit,
+    hasPiscesVeilResonance,
     activeKeystones,
+    activeMajorBlessings,
+    activeMajorTraits,
+    activeConvergences,
     completedSignIds,
     unlockedHoroscopeSlotCount: completedSignIds.length,
     socketedHoroscopeIds: state.socketedHoroscopeIds,
     unlockedNodeCount: unlockedSet.size,
     unlockedStarCount,
+    unlockedMinorStarCount,
+    unlockedMajorStarCount,
     spentPoints: pts.spent,
     totalPoints: pts.total,
     availablePoints: pts.available,
@@ -1204,35 +2617,74 @@ export function rollHoroscopeDrop(
 
 export function formatLoomNodeBonuses(def: AstralLoomNodeDef): string[] {
   const out: string[] = [];
-  if (def.flatStats.hp) out.push(`+${def.flatStats.hp} Flat HP`);
-  if (def.flatStats.atk) out.push(`+${def.flatStats.atk} Flat ATK`);
-  if (def.flatStats.mag) out.push(`+${def.flatStats.mag} Flat MAG`);
-  if (def.flatStats.def) out.push(`+${def.flatStats.def} Flat DEF`);
-  if (def.flatStats.res) out.push(`+${def.flatStats.res} Flat RES`);
-  if (def.flatStats.spd) out.push(`+${def.flatStats.spd} Flat SPD`);
+  const fmt = (n: number, suffix: string) => `${n > 0 ? '+' : ''}${n}${suffix}`;
+  if (def.flatStats.hp) out.push(fmt(def.flatStats.hp, ' Flat HP'));
+  if (def.flatStats.atk) out.push(fmt(def.flatStats.atk, ' Flat ATK'));
+  if (def.flatStats.mag) out.push(fmt(def.flatStats.mag, ' Flat MAG'));
+  if (def.flatStats.def) out.push(fmt(def.flatStats.def, ' Flat DEF'));
+  if (def.flatStats.res) out.push(fmt(def.flatStats.res, ' Flat RES'));
+  if (def.flatStats.spd) out.push(fmt(def.flatStats.spd, ' Flat SPD'));
+  if (def.flatStats.ward) out.push(fmt(def.flatStats.ward, ' Flat Ward'));
   const p = def.pctStats;
   if (p) {
-    if (p.atkPct) out.push(`+${p.atkPct}% ATK`);
-    if (p.magPct) out.push(`+${p.magPct}% MAG`);
-    if (p.defPct) out.push(`+${p.defPct}% DEF`);
-    if (p.spdPct) out.push(`+${p.spdPct}% SPD`);
-    if (p.hpPct) out.push(`+${p.hpPct}% Max HP`);
-    if (p.wardPct) out.push(`+${p.wardPct}% Max Ward`);
-    if (p.manaPct) out.push(`+${p.manaPct}% Max Resource`);
-    if (p.critAdd) out.push(`+${p.critAdd}% Crit`);
-    if (p.critMultPct) out.push(`+${p.critMultPct}% Crit Mult`);
-    if (p.elementalPct) out.push(`+${p.elementalPct}% Elemental DMG`);
-    if (p.bleedTruePct) out.push(`+${p.bleedTruePct}% Bleed/True DMG`);
-    if (p.summonPowerPct) out.push(`+${p.summonPowerPct}% Summon DMG`);
-    if (p.summonSpdPct) out.push(`+${p.summonSpdPct}% Summon SPD`);
-    if (p.summonCritAdd) out.push(`+${p.summonCritAdd}% Summon Crit`);
-    if (p.parryBlockAdd) out.push(`+${p.parryBlockAdd}% Parry/Block`);
-    if (p.wardRegenPct) out.push(`+${p.wardRegenPct}% Ward Regen`);
-    if (p.statusResistAdd) out.push(`+${p.statusResistAdd}% Status Resist`);
-    if (p.armorPiercePct) out.push(`+${p.armorPiercePct}% Armor Pierce`);
+    if (p.atkPct) out.push(fmt(p.atkPct, '% ATK'));
+    if (p.magPct) out.push(fmt(p.magPct, '% MAG'));
+    if (p.defPct) out.push(fmt(p.defPct, '% DEF'));
+    if (p.spdPct) out.push(fmt(p.spdPct, '% SPD'));
+    if (p.hpPct) out.push(fmt(p.hpPct, '% Max HP'));
+    if (p.wardPct) out.push(fmt(p.wardPct, '% Max Ward'));
+    if (p.manaPct) out.push(fmt(p.manaPct, '% Max Resource'));
+    if (p.critAdd) out.push(fmt(p.critAdd, '% Crit'));
+    if (p.critMultPct) out.push(fmt(p.critMultPct, '% Crit Mult'));
+    if (p.elementalPct) out.push(fmt(p.elementalPct, '% Elemental DMG'));
+    if (p.bleedTruePct) out.push(fmt(p.bleedTruePct, '% Bleed/True DMG'));
+    if (p.summonPowerPct) out.push(fmt(p.summonPowerPct, '% Summon DMG'));
+    if (p.summonSpdPct) out.push(fmt(p.summonSpdPct, '% Summon SPD'));
+    if (p.summonCritAdd) out.push(fmt(p.summonCritAdd, '% Summon Crit'));
+    if (p.parryBlockAdd) out.push(fmt(p.parryBlockAdd, '% Parry/Block'));
+    if (p.wardRegenPct) out.push(fmt(p.wardRegenPct, '% Ward Regen'));
+    if (p.statusResistAdd) out.push(fmt(p.statusResistAdd, '% Status Resist'));
+    if (p.armorPiercePct) out.push(fmt(p.armorPiercePct, '% Armor Pierce'));
   }
   return out;
 }
 
-// Re-export star map lookup helper for compatibility
+export function formatLoomNodeSplitBonuses(def: AstralLoomNodeDef): {
+  flatLines: string[];
+  statModLines: string[];
+} {
+  const flatLines: string[] = [];
+  const statModLines: string[] = [];
+  const fmt = (n: number, suffix: string) => `${n > 0 ? '+' : ''}${n}${suffix}`;
+  if (def.flatStats.hp) flatLines.push(fmt(def.flatStats.hp, ' HP'));
+  if (def.flatStats.atk) flatLines.push(fmt(def.flatStats.atk, ' ATK'));
+  if (def.flatStats.mag) flatLines.push(fmt(def.flatStats.mag, ' MAG'));
+  if (def.flatStats.def) flatLines.push(fmt(def.flatStats.def, ' Armor (DEF)'));
+  if (def.flatStats.res) flatLines.push(fmt(def.flatStats.res, ' RES'));
+  if (def.flatStats.spd) flatLines.push(fmt(def.flatStats.spd, ' SPD'));
+  if (def.flatStats.ward) flatLines.push(fmt(def.flatStats.ward, ' Max Ward'));
+  const p = def.pctStats;
+  if (p) {
+    if (p.atkPct) statModLines.push(fmt(p.atkPct, '% ATK'));
+    if (p.magPct) statModLines.push(fmt(p.magPct, '% MAG'));
+    if (p.defPct) statModLines.push(fmt(p.defPct, '% DEF'));
+    if (p.spdPct) statModLines.push(fmt(p.spdPct, '% SPD'));
+    if (p.hpPct) statModLines.push(fmt(p.hpPct, '% Max HP'));
+    if (p.wardPct) statModLines.push(fmt(p.wardPct, '% Max Ward'));
+    if (p.manaPct) statModLines.push(fmt(p.manaPct, '% Max Resource'));
+    if (p.critAdd) statModLines.push(fmt(p.critAdd, '% Crit Chance'));
+    if (p.critMultPct) statModLines.push(fmt(p.critMultPct, '% Crit Multiplier'));
+    if (p.elementalPct) statModLines.push(fmt(p.elementalPct, '% Elemental DMG'));
+    if (p.bleedTruePct) statModLines.push(fmt(p.bleedTruePct, '% Bleed/True DMG'));
+    if (p.summonPowerPct) statModLines.push(fmt(p.summonPowerPct, '% Summon DMG'));
+    if (p.summonSpdPct) statModLines.push(fmt(p.summonSpdPct, '% Summon SPD'));
+    if (p.summonCritAdd) statModLines.push(fmt(p.summonCritAdd, '% Summon Crit'));
+    if (p.parryBlockAdd) statModLines.push(fmt(p.parryBlockAdd, '% Parry/Block'));
+    if (p.wardRegenPct) statModLines.push(fmt(p.wardRegenPct, '% Ward Regen'));
+    if (p.statusResistAdd) statModLines.push(fmt(p.statusResistAdd, '% Status Resist'));
+    if (p.armorPiercePct) statModLines.push(fmt(p.armorPiercePct, '% Armor Pierce'));
+  }
+  return { flatLines, statModLines };
+}
+
 export { ZODIAC_STAR_BY_ID };

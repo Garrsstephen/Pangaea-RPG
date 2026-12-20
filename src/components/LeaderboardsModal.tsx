@@ -13,7 +13,7 @@ import {
   UserCheck,
   WifiOff,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   ARCHETYPE_TREES,
   getArchetypeTierSpriteKey,

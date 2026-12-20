@@ -66,6 +66,17 @@ export type BaseSpriteKey =
   | 'warden_t3_spiritbinder'
   | 'warden_t4_packlord'
   | 'warden_t5_worldtree'
+  | 'exorcist'
+  | 'exorcist_t1_hedge_initiate'
+  | 'exorcist_t2_salt_circle_acolyte'
+  | 'exorcist_t3_reliquary_binder'
+  | 'exorcist_t4_hexbreaker'
+  | 'exorcist_t5_sigil_warden'
+  | 'exorcist_t6_inquisitor_of_ash'
+  | 'exorcist_t7_hellfire_exorcist'
+  | 'exorcist_t8_covenant_arbiter'
+  | 'exorcist_t9_arch_banisher'
+  | 'exorcist_t10_sovereign_of_the_veil'
   | 'gilgamesh'
   | 'jaguar_avatar'
   | 'vajra_ascendant'
@@ -5603,12 +5614,9 @@ export function drawPixelSprite(
 
   if (hdCanvas) {
     const prevSmoothing = ctx.imageSmoothingEnabled;
-    const prevQuality = ctx.imageSmoothingQuality;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(hdCanvas, bx, by, bSize, bSize);
     ctx.imageSmoothingEnabled = prevSmoothing;
-    ctx.imageSmoothingQuality = prevQuality;
     drawPixelSpriteSparkles(ctx, key, bx, by, bSize, options);
     return;
   }

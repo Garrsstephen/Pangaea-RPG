@@ -5941,8 +5941,16 @@ export function computeHeroStatBreakdown(
     critAdds.shrines_buffs += 15;
   }
 
-  // Affix percentage stats
-  pctPools.spd.gear += affixBonuses.attackCastSpdPct;
+  // Affix percentage & trade-off stats
+  pctPools.spd.gear += affixBonuses.attackCastSpdPct - affixBonuses.spdPctPenalty;
+  pctPools.atk.gear += affixBonuses.atkPctBonus;
+  pctPools.mag.gear += affixBonuses.magPctBonus;
+  pctPools.hp.gear -= affixBonuses.maxHpPctPenalty;
+  pctPools.def.gear -= affixBonuses.defPctPenalty;
+  if (affixBonuses.wardPctBonus > 0) {
+    ensureWardBaseline(0.08, 'gear');
+    pctPools.ward.gear += affixBonuses.wardPctBonus;
+  }
   critAdds.gear += affixBonuses.critChancePct;
 
   // Active Companion Pet Aura (with Shadowmancer Ghost synergy)
@@ -6148,6 +6156,7 @@ export function computeHeroStatBreakdown(
     hasIroncladBastion: loomBonuses.hasIroncladBastion,
     hasAvatarOfTheSwarm: loomBonuses.hasAvatarOfTheSwarm,
     hasHemorrhagicPact: loomBonuses.hasHemorrhagicPact,
+    hasAquariusTidalConduit: loomBonuses.hasAquariusTidalConduit,
     activeKeystones: loomBonuses.activeKeystones,
   };
   pctPools.hp.astral_web += constellationBonuses.hpPct;
@@ -6274,6 +6283,12 @@ export function computeHeroStatBreakdown(
     dualWieldInfo
   );
   const maxResource = Math.round(rawMaxResource * resourceAscMult);
+  const aquariusMagBonus = constellationBonuses.hasAquariusTidalConduit
+    ? Math.max(0, Math.round(maxResource * 0.12))
+    : 0;
+  if (aquariusMagBonus > 0) {
+    boosted.mag += aquariusMagBonus;
+  }
 
   // Stance Poise (Guard & Stagger-Resistance Rating)
   const lineageDef = LINEAGE_PROFICIENCIES[hero.archetype];
@@ -6520,7 +6535,7 @@ export function computeHeroStatBreakdown(
       gear: gearMagFlat + magPctBuckets.gear,
       zodiac: zodiacFlat.mag,
       class_lineage: specMagFlat + lineageMagGain + magPctBuckets.class_lineage,
-      astral_web: magPctBuckets.astral_web,
+      astral_web: magPctBuckets.astral_web + aquariusMagBonus,
       stronghold: magPctBuckets.stronghold,
       pet: magPctBuckets.pet,
       shrines_buffs: magPctBuckets.shrines_buffs,
@@ -6739,6 +6754,16 @@ function computeHeroMaxResourceFromComputed(
           boosted.mag * 0.28 +
           gearResourceBonus * 0.9 +
           specResBonus * 0.7
+      );
+    case 'exorcist':
+      return Math.round(
+        88 +
+          tierDelta * 16 +
+          lvlDelta * 1.25 +
+          boosted.mag * 0.45 +
+          gearResourceBonus * 1.05 +
+          specResBonus * 0.75 +
+          bowQuiverFlatBonus
       );
   }
   return 100;

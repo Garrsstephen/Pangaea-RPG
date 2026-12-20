@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export const PANGAEA_LOGO_SRC = '/assets/aistudio/1797283626584_74d962db.png';
+export const PANGAEA_LOGO_SRC = '/assets/aistudio/1797283626584_74d962db.webp';
 
 export type PangaeaLogoSize = 'hero' | 'menu' | 'load' | 'header' | 'badge';
 

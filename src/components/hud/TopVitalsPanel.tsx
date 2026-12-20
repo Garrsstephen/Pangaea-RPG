@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '@/src/components/LucideIcons';
 import { getActiveShrineRemainingSec } from '../../data/explorationGauntletData';
 import {
-  PLAYER_TITLE_CATALOG,
   SEASONAL_BOSS_COOLDOWN_MS,
   SEASONAL_RAID_COOLDOWN_MS,
   getHeroSeasonalProgress,
   getSafeCooldownRemainingMs,
 } from '../../data/seasonalEventsData';
-import { BiomeDefinition, getBiomeThreatInfo } from '../../data/worldData';
+import { BiomeDefinition } from '../../data/worldData';
 import { computeHeroViewDistanceBreakdown } from '../../data/lootData';
 import { HeroBuildState } from '../../types/game';
 import { useResolvedUiLayout } from '../../utils/uiLayoutSettings';
@@ -23,13 +22,14 @@ import {
 } from '../PixelUiIcons';
 
 interface TopVitalsPanelProps {
-  currentBiome: BiomeDefinition;
+  currentBiome?: BiomeDefinition;
   subLocationLabel?: string;
+  locationLabel?: string;
   timeOfDay?: 'day' | 'night';
   dayNightRemainingSec?: number;
-  heroPos: { x: number; y: number };
-  exploredPct: number;
-  hero: HeroBuildState;
+  heroPos?: { x: number; y: number };
+  exploredPct?: number;
+  hero?: HeroBuildState;
 }
 
 export function formatBuffCountdown(totalSec: number): string {
@@ -40,86 +40,72 @@ export function formatBuffCountdown(totalSec: number): string {
 }
 
 export function TopVitalsPanel({
-  currentBiome,
-  subLocationLabel,
+  locationLabel,
   timeOfDay = 'day',
   dayNightRemainingSec,
-  hero,
 }: TopVitalsPanelProps) {
   const uiLayout = useResolvedUiLayout();
   const compact = uiLayout.compactHud || uiLayout.isMobile;
-  const threatInfo = getBiomeThreatInfo(currentBiome, hero.tier);
   const isNight = timeOfDay === 'night';
-  const isSafeZone = Boolean(subLocationLabel?.startsWith('Safe Zone'));
 
   return (
     <section
-      aria-label="Hero Vitals and Region"
-      className={`inline-flex flex-wrap w-fit max-w-full items-center rpg-frame-stone rounded-[6px] pointer-events-auto ${
-        compact ? 'gap-1 px-2 py-1' : 'gap-1.5 px-2.5 py-1.5'
+      aria-label="Day and Night Cycle"
+      title={
+        isNight
+          ? 'Nighttime (30m Day/Night Cycle) — Nocturnal beasts & night bosses prowl across the map'
+          : 'Daytime (30m Day/Night Cycle) — Diurnal monsters roam safely in sunlight'
+      }
+      className={`relative inline-flex flex-col w-fit max-w-[calc(100vw-88px)] rpg-frame-stone rounded-[3px] pointer-events-auto cursor-help ${
+        compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'
       }`}
     >
-      <p
-        className={`font-display font-bold text-[#F6E2B3] tracking-wide leading-tight break-words min-w-0 drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)] ${
-          compact ? 'text-[11px]' : 'text-xs sm:text-sm'
+      {/* 4 corner bevelled iron rivets */}
+      <span aria-hidden="true" className="pointer-events-none absolute top-[2px] left-[2px] w-[4px] h-[4px] bg-[#CBD5E1] border border-[#090B10]" />
+      <span aria-hidden="true" className="pointer-events-none absolute top-[2px] right-[2px] w-[4px] h-[4px] bg-[#CBD5E1] border border-[#090B10]" />
+      <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] left-[2px] w-[4px] h-[4px] bg-[#94A3B8] border border-[#090B10]" />
+      <span aria-hidden="true" className="pointer-events-none absolute bottom-[2px] right-[2px] w-[4px] h-[4px] bg-[#94A3B8] border border-[#090B10]" />
+
+      {locationLabel && (
+        <div className="flex items-center gap-1.5 min-w-0 pr-1">
+          <span
+            className={`font-display font-bold tracking-tight text-[#F8FAFC] leading-tight truncate drop-shadow-[0_1px_0_#090B10] ${
+              compact ? 'text-[11px]' : 'text-[12px]'
+            }`}
+          >
+            {locationLabel}
+          </span>
+        </div>
+      )}
+
+      <div
+        className={`flex items-center font-mono tabular-nums whitespace-nowrap leading-tight ${
+          locationLabel ? 'mt-0.5' : ''
+        } ${compact ? 'gap-1.5 text-[10px]' : 'gap-1.5 text-[11px]'} ${
+          isNight ? 'text-[#C7D2FE]' : 'text-[#FDE68A]'
         }`}
-      >
-        {currentBiome.countryLabel}
-      </p>
-      {hero.equippedTitle && PLAYER_TITLE_CATALOG[hero.equippedTitle] && !compact && (
-        <span
-          title={`Equipped Title: ${PLAYER_TITLE_CATALOG[hero.equippedTitle].label}`}
-          className="rpg-chip-stone text-[9px] font-mono font-bold px-1.5 py-0.5 border-[#F5B942]/65 text-[#FDE68A] bg-[#162234] shrink-0 whitespace-nowrap"
-        >
-          ❄ {PLAYER_TITLE_CATALOG[hero.equippedTitle].label}
-        </span>
-      )}
-      {subLocationLabel && (
-        <span
-          className={`rpg-chip-stone font-mono shrink-0 whitespace-nowrap ${
-            compact ? 'text-[8.5px] px-1 py-0.5' : 'text-[9.5px] px-1.5 py-0.5'
-          } ${
-            isSafeZone
-              ? 'border-emerald-400/75 text-emerald-200 font-bold'
-              : 'border-teal-400/60 text-teal-200'
-          }`}
-        >
-          {subLocationLabel}
-        </span>
-      )}
-      {!compact && (
-        <span
-          title={`Biome Threat: ${threatInfo.label} — ${threatInfo.description}`}
-          className={`rpg-chip-stone text-[9.5px] font-mono px-1.5 py-0.5 ${threatInfo.badgeClass} shrink-0 whitespace-nowrap cursor-help`}
-        >
-          {threatInfo.label}
-        </span>
-      )}
-      <span
-        title={
-          isNight
-            ? 'Nighttime (30m Day/Night Cycle) — Nocturnal beasts & night bosses prowl across the map'
-            : 'Daytime (30m Day/Night Cycle) — Diurnal monsters roam safely in sunlight'
-        }
-        className={`rpg-chip-stone inline-flex items-center gap-1 font-mono shrink-0 whitespace-nowrap tabular-nums cursor-help ${
-          compact ? 'text-[8.5px] px-1 py-0.5' : 'text-[9.5px] px-1.5 py-0.5'
-        } ${isNight ? 'text-indigo-200' : 'text-amber-200'}`}
       >
         {isNight ? (
           <PixelMoonIcon className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
         ) : (
           <PixelSunIcon className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
         )}
-        <span>{isNight ? 'Night' : 'Day'}</span>
-        {!compact && typeof dayNightRemainingSec === 'number' && (
-          <span className="opacity-85">· {formatBuffCountdown(dayNightRemainingSec)}</span>
+        <span className="font-bold tracking-wide">{isNight ? 'Night' : 'Day'}</span>
+        {typeof dayNightRemainingSec === 'number' && (
+          <span className="text-[#CBD5E1]">· {formatBuffCountdown(dayNightRemainingSec)}</span>
         )}
-      </span>
+      </div>
     </section>
   );
 }
 
-export function CompactBuffsPill({ hero }: { hero: HeroBuildState }) {
+export function CompactBuffsPill({
+  hero,
+  popoverDirection = 'down',
+}: {
+  hero: HeroBuildState;
+  popoverDirection?: 'down' | 'up';
+}) {
   const [expanded, setExpanded] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const viewInfo = computeHeroViewDistanceBreakdown(hero);
@@ -395,7 +381,11 @@ export function CompactBuffsPill({ hero }: { hero: HeroBuildState }) {
       </div>
 
       {expanded && (
-        <div className="absolute left-0 top-full mt-1.5 z-30 min-w-[245px] max-w-[295px] rpg-frame-bronze rounded-[6px] p-2.5 space-y-1.5 shadow-2xl">
+        <div
+          className={`absolute left-0 ${
+            popoverDirection === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          } z-50 min-w-[245px] max-w-[295px] rpg-frame-bronze rounded-[6px] p-2.5 space-y-1.5 shadow-2xl`}
+        >
           <p className="text-[9px] font-mono uppercase tracking-wider text-[#D4A24C] border-b border-white/10 pb-1">
             Active HUD Modifiers
           </p>

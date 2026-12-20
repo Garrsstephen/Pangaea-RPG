@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Swords, RotateCw } from 'lucide-react';
+import { Swords, RotateCw } from '@/src/components/LucideIcons';
 import {
   ANCIENT_CIV_PALETTES,
   MAP_LAYER_ARCHITECTURE,

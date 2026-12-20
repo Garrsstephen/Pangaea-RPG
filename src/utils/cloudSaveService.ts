@@ -740,6 +740,8 @@ function buildCloudMapPayload(record: SaveSlotRecord) {
     worldRaids: sanitizeWorldRaids(record.map?.worldRaids),
     activeTownId: record.activeTownId ?? null,
     townHeroPos: record.townHeroPos ?? null,
+    activeZoneId: record.activeZoneId ?? null,
+    zoneHeroPos: record.zoneHeroPos ?? null,
   });
 }
 
@@ -839,6 +841,20 @@ function decodeSlotFromCloud(
     townHeroPos:
       mapData.townHeroPos && typeof mapData.townHeroPos === 'object'
         ? (mapData.townHeroPos as { x: number; y: number })
+        : null,
+    activeZoneId:
+      typeof mapData.activeZoneId === 'string' && mapData.activeZoneId.length > 0
+        ? mapData.activeZoneId
+        : null,
+    zoneHeroPos:
+      mapData.zoneHeroPos &&
+      typeof mapData.zoneHeroPos === 'object' &&
+      typeof (mapData.zoneHeroPos as { x?: unknown }).x === 'number' &&
+      typeof (mapData.zoneHeroPos as { y?: unknown }).y === 'number'
+        ? {
+            x: Number((mapData.zoneHeroPos as { x: number }).x),
+            y: Number((mapData.zoneHeroPos as { y: number }).y),
+          }
         : null,
   };
 

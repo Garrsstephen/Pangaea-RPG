@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Check, Lock, Play } from 'lucide-react';
+import { ArrowLeft, Check, Lock, Play } from '@/src/components/LucideIcons';
 import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
-import { CLASS_CODEX_LORE } from '../data/classCodexData';
+import { CLASS_CODEX_LORE, CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import { SaveSlotId, SaveSlotSummary } from '../utils/saveSystem';
 import { soundFx } from '../utils/soundFx';
 import { SpriteManager } from '../utils/SpriteManager';
@@ -32,7 +32,7 @@ const ARCHETYPE_ORDER: ArchetypeId[] = [
   'monk',
   'sword_dancer',
   'exorcist',
-  // 'blood_mage', // Held back for DLC
+  ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
 ];
 
 const DEFAULT_CLASS_NAMES: Record<ArchetypeId, string> = {
@@ -62,8 +62,7 @@ export function CharacterSelectScreen({
   const [targetSlot, setTargetSlot] = useState<SaveSlotId>(initialSlot);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
-  const effectiveBloodMageUnlocked = false;
-  void bloodMageUnlocked;
+  const effectiveBloodMageUnlocked = CRIMSON_MOON_DLC_ENABLED && Boolean(bloodMageUnlocked);
 
   const starterClassEntries = useMemo(() => {
     const all = SpriteManager.getPlayableClassesEncyclopaediaData();
@@ -93,9 +92,7 @@ export function CharacterSelectScreen({
   const handleChooseClass = (arch: ArchetypeId) => {
     if (arch === 'blood_mage' && !effectiveBloodMageUnlocked) {
       soundFx.playLockedLatch();
-      setLockedSelectBanner(
-        'Blood Mage is sealed. Reach Tier 7 and complete Abraham Van Helsing’s Crimson Covenant questline in Carpathia (Eastern Europe) to unlock it across all chronicles.'
-      );
+      setLockedSelectBanner('Blood Mage is reserved for the Crimson Moon DLC expansion.');
       return;
     }
     soundFx.playObelisk();
@@ -114,10 +111,7 @@ export function CharacterSelectScreen({
     e.preventDefault();
     if (selectedArchetype === 'blood_mage' && !effectiveBloodMageUnlocked) {
       soundFx.playLockedLatch();
-      setInspectedArchetype('blood_mage');
-      setLockedSelectBanner(
-        'Blood Mage is sealed. Reach Tier 7 and complete Abraham Van Helsing’s Crimson Covenant questline in Carpathia (Eastern Europe) to unlock it.'
-      );
+      setLockedSelectBanner('Blood Mage is reserved for the Crimson Moon DLC expansion.');
       return;
     }
     if (!nameValidation.valid) {
@@ -238,7 +232,7 @@ export function CharacterSelectScreen({
                   }
                 >
                   <PixelSprite
-                    sprite={arch === 'exorcist' ? 'mage' : arch}
+                    sprite={arch}
                     size={76}
                     className={isLocked ? 'grayscale contrast-125 opacity-65' : 'drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)]'}
                   />

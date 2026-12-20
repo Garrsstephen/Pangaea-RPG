@@ -12,7 +12,7 @@ import {
   Trash2,
   Wifi,
   Wrench,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { ARCHETYPE_TREES } from '../data/classData';
 import { getAscensionDef, getEffectiveAscensionId } from '../data/ascensionData';
 import { PixelSprite } from './PixelSprite';

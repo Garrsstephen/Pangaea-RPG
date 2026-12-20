@@ -3,7 +3,7 @@ import {
   Check,
   ChevronLeft,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
 import { PLAYER_TITLE_CATALOG } from '../data/seasonalEventsData';
 import type { LocalForgeEndgameSave, StygianRiftState } from '../data/forgeEndgameData';
@@ -11,7 +11,8 @@ import {
   ARCHETYPE_TREES,
   ArchetypeId,
 } from '../data/classData';
-import { BiomeId, MapTileCell, WorldPort } from '../data/worldData';
+import { BiomeDefinition, BiomeId, MapTileCell, WorldPort } from '../data/worldData';
+import type { ResolvedSeasonalEvent } from '../data/seasonalEventsData';
 import {
   ClassAscensionId,
   CrownAccessoryId,
@@ -71,7 +72,11 @@ import {
 import { HeroStatusView } from './HeroStatusView';
 import { LootVaultView } from './LootVaultView';
 import { PetsTabView } from './PetsTabView';
-import { PlayerRadialMenu } from './PlayerRadialMenu';
+import {
+  MenuGauntletFloorContext,
+  MenuThemedZoneContext,
+  PlayerRadialMenu,
+} from './PlayerRadialMenu';
 import { PremiumStoreView } from './PremiumStoreView';
 import { SkillLoadoutView } from './SkillLoadoutView';
 import { PangaeaLogo } from './PangaeaLogo';
@@ -197,6 +202,24 @@ interface PlayerScreenModalProps {
   onOpenRealmThroneRoom?: (realmId: ThroneRealmId) => void;
   onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
+  currentBiome?: BiomeDefinition;
+  subLocationLabel?: string;
+  primarySeasonalEvent?: ResolvedSeasonalEvent | null;
+  claimableSeasonalQuestCount?: number;
+  devModeActive?: boolean;
+  multiplayerLabel?: string;
+  multiplayerConnected?: boolean;
+  activeTownName?: string | null;
+  gauntletFloorHud?: MenuGauntletFloorContext | null;
+  themedZoneHud?: MenuThemedZoneContext | null;
+  onOpenQuestLog?: () => void;
+  onOpenLeaderboards?: () => void;
+  onOpenSeasonalHub?: () => void;
+  onOpenPorts?: () => void;
+  onOpenDevMode?: () => void;
+  onExitTown?: () => void;
+  onOpenTownWaystone?: () => void;
+  onExitToTitle?: () => void;
 }
 
 const TAB_TITLES: Record<Exclude<PlayerMenuTab, 'menu'>, string> = {
@@ -342,15 +365,40 @@ export function PlayerScreenModal({
   onOpenRealmThroneRoom,
   onOpenRealmShrines,
   onChallengeImmortal,
+  currentBiome,
+  subLocationLabel,
+  primarySeasonalEvent,
+  claimableSeasonalQuestCount,
+  devModeActive,
+  multiplayerLabel,
+  multiplayerConnected,
+  activeTownName,
+  gauntletFloorHud,
+  themedZoneHud,
+  onOpenQuestLog,
+  onOpenLeaderboards,
+  onOpenSeasonalHub,
+  onOpenPorts,
+  onOpenDevMode,
+  onExitTown,
+  onOpenTownWaystone,
+  onExitToTitle,
 }: PlayerScreenModalProps) {
   const [savedFlash, setSavedFlash] = useState(false);
+  const [isAstralPopOutFromStatus, setIsAstralPopOutFromStatus] = useState(false);
   const uiLayout = useResolvedUiLayout();
   const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
   const activeAscId = getEffectiveAscensionId(hero);
   const activeAscDef = activeAscId ? getAscensionDef(activeAscId) : null;
 
   useEffect(() => {
-    if (!isOpen || activeTab === 'menu') return;
+    if (!isOpen || activeTab !== 'status') {
+      setIsAstralPopOutFromStatus(false);
+    }
+  }, [isOpen, activeTab]);
+
+  useEffect(() => {
+    if (!isOpen || activeTab === 'menu' || isAstralPopOutFromStatus) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.key === 'Escape') {
@@ -359,7 +407,7 @@ export function PlayerScreenModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, activeTab, onClose]);
+  }, [isOpen, activeTab, isAstralPopOutFromStatus, onClose]);
 
   if (!isOpen) return null;
 
@@ -370,6 +418,17 @@ export function PlayerScreenModal({
         hero={hero}
         forgeEndgame={forgeEndgame}
         activeStygianRift={activeStygianRift}
+        currentBiome={currentBiome}
+        subLocationLabel={subLocationLabel}
+        currentPortName={currentPort?.name ?? null}
+        primarySeasonalEvent={primarySeasonalEvent}
+        claimableSeasonalQuestCount={claimableSeasonalQuestCount}
+        devModeActive={devModeActive}
+        multiplayerLabel={multiplayerLabel}
+        multiplayerConnected={multiplayerConnected}
+        activeTownName={activeTownName}
+        gauntletFloorHud={gauntletFloorHud}
+        themedZoneHud={themedZoneHud}
         onSelectTab={(tab) => {
           if (tab !== 'encyclopaedia') {
             onClearEncyclopaediaFocus?.();
@@ -382,6 +441,15 @@ export function PlayerScreenModal({
         onOpenMultiplayer={onOpenMultiplayer}
         onOpenDeathsLedger={onOpenDeathsLedger}
         onOpenStygianRift={onOpenStygianRift}
+        onOpenQuestLog={onOpenQuestLog}
+        onOpenLeaderboards={onOpenLeaderboards}
+        onOpenRealmShrines={onOpenRealmShrines}
+        onOpenSeasonalHub={onOpenSeasonalHub}
+        onOpenPorts={onOpenPorts}
+        onOpenDevMode={onOpenDevMode}
+        onExitTown={onExitTown}
+        onOpenTownWaystone={onOpenTownWaystone}
+        onExitToTitle={onExitToTitle}
       />
     );
   }
@@ -398,6 +466,7 @@ export function PlayerScreenModal({
       <ZodiacAstralLoomView
         hero={hero}
         isModal
+        returnLabel="Menu"
         onClose={onClose}
         onBackToMenu={() => setActiveTab('menu')}
         onToggleLoomNode={onToggleLoomNode}
@@ -420,15 +489,16 @@ export function PlayerScreenModal({
       : 'w-full max-w-[1220px] max-h-[94dvh] sm:h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden';
 
   return (
-    <div
-      className={`fixed inset-0 ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center ${modalOuterPadding}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={sectionTitle}
-    >
+    <>
+      <div
+        className={`fixed inset-0 ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center ${modalOuterPadding}`}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={sectionTitle}
+      >
       <div
         className={modalBoxClass}
         style={
@@ -616,6 +686,7 @@ export function PlayerScreenModal({
               forgeEndgame={forgeEndgame}
               onUseOverworldPotion={onUseOverworldPotion}
               onNavigateTab={(tab) => setActiveTab(tab)}
+              onOpenFullScreenAstralMap={() => setIsAstralPopOutFromStatus(true)}
               onOpenDeathsLedger={
                 onOpenDeathsLedger
                   ? () => {
@@ -701,6 +772,15 @@ export function PlayerScreenModal({
               onSetRaidIntensity={onSetRaidIntensity}
               onSaveActivityLoadout={onSaveActivityLoadout}
               onApplyActivityLoadout={onApplyActivityLoadout}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Inventory & Draughts', playerTab: 'item_bag' },
+                      })
+                  : undefined
+              }
             />
           )}
 
@@ -716,6 +796,15 @@ export function PlayerScreenModal({
               onSetEchoSlot={onSetEchoSlot}
               onUnlockSkillSupportSocket={onUnlockSkillSupportSocket}
               onSocketSkillSupportRune={onSocketSkillSupportRune}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Spells & Skills', playerTab: 'skills' },
+                      })
+                  : undefined
+              }
               onInspectSkill={
                 onInspectSkillInEncyclopaedia
                   ? (skillOrEchoId) =>
@@ -743,6 +832,15 @@ export function PlayerScreenModal({
               hero={hero}
               onEquipPet={(petId) => onEquipPet?.(petId)}
               onRenamePet={onRenamePet}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Companions', playerTab: 'pets' },
+                      })
+                  : undefined
+              }
             />
           )}
 
@@ -756,6 +854,15 @@ export function PlayerScreenModal({
                 onClose();
                 onChallengeDuelist?.(duelistId);
               }}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Deck Builder', playerTab: 'deck_builder' },
+                      })
+                  : undefined
+              }
             />
           )}
 
@@ -769,6 +876,15 @@ export function PlayerScreenModal({
               onRefreshBounties={onRefreshBounties}
               onPurchaseWorldEventReward={onPurchaseWorldEventReward}
               onOpenAppearance={() => setActiveTab('appearance')}
+              onOpenEncyclopaedia={
+                onOpenEncyclopaedia
+                  ? (focus) =>
+                      onOpenEncyclopaedia({
+                        ...focus,
+                        returnTo: { label: 'Bounties & Events', playerTab: 'bounties' },
+                      })
+                  : undefined
+              }
             />
           )}
 
@@ -908,6 +1024,31 @@ export function PlayerScreenModal({
 
         </div>
       </div>
-    </div>
+      </div>
+
+      {isAstralPopOutFromStatus && (
+        <ZodiacAstralLoomView
+          hero={hero}
+          isModal
+          returnLabel="Return"
+          onBackToMenu={() => setIsAstralPopOutFromStatus(false)}
+          onClose={() => setIsAstralPopOutFromStatus(false)}
+          onToggleLoomNode={onToggleLoomNode}
+          onSocketHoroscope={onSocketHoroscope}
+          onResetAstralLoom={onResetAstralLoom}
+          onOpenEncyclopaedia={
+            onOpenEncyclopaedia
+              ? (focus) => {
+                  setIsAstralPopOutFromStatus(false);
+                  onOpenEncyclopaedia({
+                    ...focus,
+                    returnTo: { label: 'Hero Status', playerTab: 'status' },
+                  });
+                }
+              : undefined
+          }
+        />
+      )}
+    </>
   );
 }

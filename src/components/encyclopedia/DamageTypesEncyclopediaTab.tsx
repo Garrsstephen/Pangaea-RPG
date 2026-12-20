@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Flame, Search, Shield, Sparkles, X } from 'lucide-react';
+import { Compass, Flame, Search, Shield, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   DAMAGE_TYPES_CODEX,
   type DamageTypeCodexEntry,

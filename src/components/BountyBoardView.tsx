@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { BookOpen, RefreshCw } from '@/src/components/LucideIcons';
 import {
   ACHIEVEMENTS_CATALOG,
   TIERED_ACHIEVEMENT_TRACKS,
@@ -37,6 +37,8 @@ import {
   PixelTrophyIcon,
 } from './PixelUiIcons';
 
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+
 export type AchievementsSubTab = 'passive' | 'avatars' | 'bounties' | 'events';
 
 interface BountyBoardViewProps {
@@ -48,6 +50,7 @@ interface BountyBoardViewProps {
   onRefreshBounties: () => void;
   onPurchaseWorldEventReward?: (offerId: string) => void;
   onOpenAppearance?: () => void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 interface BountyCardModalState {
@@ -64,6 +67,7 @@ export function BountyBoardView({
   onClaimBounty,
   onRefreshBounties,
   onOpenAppearance,
+  onOpenEncyclopaedia,
 }: BountyBoardViewProps) {
   const [subTab, setSubTab] = useState<AchievementsSubTab>(defaultSubTab ?? 'passive');
   const [inspectedModal, setInspectedModal] = useState<BountyCardModalState | null>(null);
@@ -359,9 +363,28 @@ export function BountyBoardView({
       {subTab === 'bounties' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141822] border border-white/10 rounded-xl px-4 py-3">
-            <p className="text-xs text-[#9AA4B2]">
-              Fulfill regional extermination contracts for bonus Souls. Tap any contract to view details.
-            </p>
+            <div className="flex items-center gap-2 min-w-0">
+              <p className="text-xs text-[#9AA4B2]">
+                Regional slayer contracts for bonus Souls.
+              </p>
+              {onOpenEncyclopaedia && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'stronghold_realms',
+                      articleId: 'bounties_exploration_guide',
+                    })
+                  }
+                  title="Open Bounties & World Events Guide in Encyclopaedia"
+                  aria-label="Open Bounties & World Events Guide in Encyclopaedia"
+                  className="w-6 h-6 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={onRefreshBounties}
@@ -479,14 +502,33 @@ export function BountyBoardView({
       {subTab === 'events' && (
         <div className="space-y-4">
           <div className="bg-[#181118] border border-rose-500/35 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5 min-w-0">
-              <h4 className="text-sm font-bold text-[#F6E2B3] flex items-center gap-2">
-                <PixelCompassMapIcon className="w-4 h-4 shrink-0" />
-                <span>Celestial World Events · {activeWorldEvents.length} Live</span>
-              </h4>
-              <p className="text-xs text-[#CBD5E1]">
-                Defeat weather-spawned World Event bosses to earn {WORLD_EVENT_CURRENCY_NAME}.
-              </p>
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="space-y-0.5 min-w-0">
+                <h4 className="text-sm font-bold text-[#F6E2B3] flex items-center gap-2">
+                  <PixelCompassMapIcon className="w-4 h-4 shrink-0" />
+                  <span>Celestial World Events · {activeWorldEvents.length} Live</span>
+                </h4>
+                <p className="text-xs text-[#CBD5E1]">
+                  Weather bosses drop {WORLD_EVENT_CURRENCY_NAME}.
+                </p>
+              </div>
+              {onOpenEncyclopaedia && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'stronghold_realms',
+                      articleId: 'bounties_exploration_guide',
+                    })
+                  }
+                  title="Open Bounties & World Events Guide in Encyclopaedia"
+                  aria-label="Open Bounties & World Events Guide in Encyclopaedia"
+                  className="w-7 h-7 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <div className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#221420] border border-rose-500/40 text-rose-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />

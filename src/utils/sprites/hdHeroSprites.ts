@@ -24,8 +24,11 @@ import {
 import { renderAntleredSpiritBearCanvas } from './spiritBearRenderer';
 import { preloadMidwinterSnowmanAssets } from './midwinterSnowmanSprites';
 import { preloadElementalVfxAtlas } from './elementalVfxAtlas';
+import { EXORCIST_SPRITE_MAP } from '../../data/exorcistSprites';
 
 export const HD_HERO_SPRITE_URLS: Record<string, string> = {
+  ...EXORCIST_SPRITE_MAP,
+  exorcist: EXORCIST_SPRITE_MAP.exorcist_t1_hedge_initiate,
   asc_sword_dancer_master_ansei: '/src/assets/images/asc_sword_dancer_master_ansei_1796408576213.webp',
   asc_sword_dancer_astral: '/src/assets/images/asc_sword_dancer_astral_1796408575965.webp',
   asc_monk_eight_limb: '/src/assets/images/asc_monk_eight_limb_1796418996895.webp',
@@ -114,7 +117,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
     if (visited[idx]) return;
     visited[idx] = 1;
     const p = idx * 4;
-    if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+    if (data[p + 3] < 48 || isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
       isBg[idx] = 1;
       queue[tail++] = idx;
     }
@@ -139,7 +142,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (data[p + 3] < 48 || isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -150,7 +153,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (data[p + 3] < 48 || isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -161,7 +164,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (data[p + 3] < 48 || isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -172,7 +175,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
       if (!visited[n]) {
         visited[n] = 1;
         const p = n * 4;
-        if (isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
+        if (data[p + 3] < 48 || isLightNeutralBg(data[p], data[p + 1], data[p + 2])) {
           isBg[n] = 1;
           queue[tail++] = n;
         }
@@ -188,7 +191,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
   for (let i = 0; i < total; i++) {
     if (isBg[i] || pocketVisited[i]) continue;
     const p = i * 4;
-    if (!isPureWhitePocket(data[p], data[p + 1], data[p + 2])) continue;
+    if (!(data[p + 3] < 48 || isPureWhitePocket(data[p], data[p + 1], data[p + 2]))) continue;
 
     let cHead = 0;
     let cTail = 0;
@@ -208,7 +211,7 @@ function keyOutWhiteBackgroundAndCrop(img: HTMLImageElement): HTMLCanvasElement 
       for (const n of neighbors) {
         if (n < 0 || isBg[n] || pocketVisited[n]) continue;
         const np = n * 4;
-        if (isPureWhitePocket(data[np], data[np + 1], data[np + 2])) {
+        if (data[np + 3] < 48 || isPureWhitePocket(data[np], data[np + 1], data[np + 2])) {
           pocketVisited[n] = 1;
           compIndices[cTail++] = n;
         }
@@ -390,7 +393,7 @@ export function preloadCoreHdSpriteSheets(): void {
     return;
   }
   preloadedCoreHd = true;
-  const baseKeys = ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage'];
+  const baseKeys = ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage', 'exorcist'];
   for (const key of baseKeys) {
     getHdHeroSpriteCanvas(key);
   }

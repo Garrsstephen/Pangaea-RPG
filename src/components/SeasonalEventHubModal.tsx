@@ -11,7 +11,7 @@ import {
   Sparkles,
   Swords,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   PLAYER_TITLE_CATALOG,
   SEASONAL_BOSS_COOLDOWN_MS,

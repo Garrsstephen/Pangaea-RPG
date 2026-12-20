@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Crown, Flame, Lock, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Crown, Flame, Lock, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   ALL_THRONE_REALM_IDS,
   REALM_SHRINE_CATALOG,

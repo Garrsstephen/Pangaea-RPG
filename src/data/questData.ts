@@ -66,6 +66,7 @@ export interface CampaignQuest {
   description: string;
   objective: string;
   isComplete: (hero: HeroBuildState) => boolean;
+  getProgress?: (hero: HeroBuildState) => { current: number; target: number };
   rewardText: string;
 }
 
@@ -78,10 +79,16 @@ export const VAN_HELSING_BLOOD_MAGE_QUEST: CampaignQuest = {
   title: 'The Crimson Covenant',
   subtitle: 'Abraham Van Helsing · Carpathian Vampire Hunt',
   description:
-    'Seek vampire hunter Abraham Van Helsing in Carpathia (Eastern Europe & Russia). Purge 10 Vampire, Strigoi, or Nosferatu coven-fiends to earn Van Helsing’s bounty of Souls and Gold.',
-  objective: `Speak with Van Helsing at Carpathia ${VAN_HELSING_POS_LABEL} and slay ${VAN_HELSING_QUEST_REQUIREMENT} Vampires across Eastern Europe & Russia.`,
+    'Join Abraham Van Helsing in Carpathia to thin Dracul’s nocturnal coven across Eastern Europe & Russia.',
+  objective: `Speak with Van Helsing ${VAN_HELSING_POS_LABEL} and slay ${VAN_HELSING_QUEST_REQUIREMENT} Vampires in Eastern Europe.`,
   isComplete: (hero) => Boolean(hero.vanHelsingQuest?.completed),
-  rewardText: '+750 Souls & 1,500 Gold',
+  getProgress: (hero) => ({
+    current: hero.vanHelsingQuest?.completed
+      ? VAN_HELSING_QUEST_REQUIREMENT
+      : Math.min(VAN_HELSING_QUEST_REQUIREMENT, hero.vanHelsingQuest?.vampiresSlain ?? 0),
+    target: VAN_HELSING_QUEST_REQUIREMENT,
+  }),
+  rewardText: '+2,500 XP · +2,000g · +900 Souls · +2 Boss Runes · +3 Elixirs',
 };
 
 export const CAMPAIGN_QUESTS: CampaignQuest[] = [
@@ -89,180 +96,251 @@ export const CAMPAIGN_QUESTS: CampaignQuest[] = [
     id: STARTING_FORGE_MASTER_QUEST_ID,
     questGiver: 'forge_master',
     tierRequirement: 1,
-    title: 'Talk to the Forge Master in Londinium',
-    subtitle: 'Starting Quest · Forge Master Tier 1–10 Build Helper',
+    title: 'Forge Master of Londinium',
+    subtitle: 'Starting Quest · Tier 1–10 Build Helper',
     description:
-      'Enter Londinium Sanctuary in Albion (United Kingdom) and speak with the Town Forgemaster at the Anvil (9, 12) to unlock your Tier 1–10 Build Helper Quests and Rune crafting briefing.',
-    objective: 'Enter Londinium and talk to the Forge Master at the Forge & Anvil (9, 12).',
+      'Visit Londinium Sanctuary’s Anvil to unlock the Tier 1–10 Build Helper and gear forging primer.',
+    objective: 'Enter Londinium and speak with the Forge Master at the Anvil (9, 12).',
     isComplete: (hero) => Boolean(hero.buildGuide?.spokeToLondiniumForgeMaster),
-    rewardText: 'Unlocks Tier 1–10 Build Helper Quests + 75 Gold',
+    rewardText: 'Unlocks Build Helper Quests · +75g',
   },
   {
     id: 'quest_t0_onboarding',
     questGiver: 'taweret',
     tierRequirement: 1,
-    title: '0. Taweret’s 3-Phase Rite of Rebirth',
-    subtitle: 'Hands-On Tutorial · Loadout, Combat Drill & Realms',
+    title: '0. Taweret’s Rite of Rebirth',
+    subtitle: 'Guided Onboarding · Loadout, Combat Drill & Realms',
     description:
-      'Follow Taweret through three hands-on phases: (1) check your STATUS medallion, starter gear & skills, (2) run a guided Combat Drill practicing basic strikes, class skills/Guard/Ward, and finishers, and (3) preview Stronghold Wings, open the Encyclopedia (+150 Gold & +25 Aether Marks), and open Realm Portals.',
-    objective: `Complete Taweret’s 3-Phase Tutorial Guide or speak with Taweret at Port of Dover ${TAWERET_POS_LABEL}.`,
+      'Complete Taweret’s three-step primer: review your Status loadout, finish a guided Combat Drill, and open the Encyclopaedia & Realm Portals.',
+    objective: `Finish Taweret’s 3-Phase Guide or speak with Taweret at Dover ${TAWERET_POS_LABEL}.`,
     isComplete: (hero) =>
       Boolean(hero.taweretTutorial?.completed) ||
       (hero.unlockedShrineIds?.includes('taweret-onboarding') ?? false),
-    rewardText: '+150 Gold, +25 Aether Marks Almanac Bonus & +150 Souls',
+    getProgress: (hero) => {
+      const done =
+        Boolean(hero.taweretTutorial?.completed) ||
+        (hero.unlockedShrineIds?.includes('taweret-onboarding') ?? false);
+      if (done) return { current: 3, target: 3 };
+      const tut = hero.taweretTutorial;
+      const p1 = tut?.openedStatusPage || tut?.inspectedGearOrSkills ? 1 : 0;
+      const p2 = tut?.drillCompleted ? 1 : 0;
+      const p3 = tut?.openedEncyclopaedia || tut?.openedRealmPortal ? 1 : 0;
+      return { current: p1 + p2 + p3, target: 3 };
+    },
+    rewardText: '+150g · +25 Aether Marks · +150 Souls',
   },
   {
     id: 'quest_t1_albion',
     questGiver: 'horseman',
     tierRequirement: 1,
     title: '1. Awakening in Albion',
-    subtitle: 'Taweret’s Blessing & Celtic Threshold',
-    description: 'Begin your journey in the mist-shrouded shores of the United Kingdom. Hunt Celtic patrols and learn potion preservation.',
-    objective: 'Reach Level 5 or defeat 5 enemies in Albion.',
+    subtitle: 'Taweret’s Blessing · United Kingdom',
+    description:
+      'Cut your teeth along Albion’s chalk roads against Celtic patrols and skirmishers.',
+    objective: 'Reach Level 5 or slay 5 enemies in Albion.',
     isComplete: (hero) => hero.level >= 5 || (hero.grind?.enemiesSlain ?? 0) >= 5,
-    rewardText: '+150 Gold & Unlocks Regional Bounties',
+    getProgress: (hero) => ({
+      current: Math.min(5, Math.max(hero.level, hero.grind?.enemiesSlain ?? 0)),
+      target: 5,
+    }),
+    rewardText: '+150g · Unlocks Regional Bounties',
   },
   {
     id: 'quest_t2_norse',
     questGiver: 'horseman',
     tierRequirement: 2,
     title: '2. Frost Over Scandinavia',
-    subtitle: 'Norse Raiding & Draugr Barrows',
-    description: 'Sail across the North Sea to Scandinavia. Brave freezing fjords and test your mettle against Norse raiders.',
-    objective: 'Reach Tier 2 (Level 25) or visit a port outside the UK.',
-    isComplete: (hero) => hero.tier >= 2 || (hero.level >= 25),
-    rewardText: 'Unlocks Tier 2 Sub-Classes & Rune Gear',
+    subtitle: 'Norse Fjords & Draugr Barrows',
+    description:
+      'Sail from Dover across the North Sea to carve a foothold in Scandinavia’s frozen fjords.',
+    objective: 'Reach Tier 2 (Level 25).',
+    isComplete: (hero) => hero.tier >= 2 || hero.level >= 25,
+    getProgress: (hero) => ({
+      current: Math.min(25, hero.level),
+      target: 25,
+    }),
+    rewardText: 'Unlocks Tier 2 Sub-Classes · Rune Gear',
   },
   {
     id: 'quest_t3_mediterranean',
     questGiver: 'horseman',
     tierRequirement: 3,
     title: '3. Sun of the Mediterranean',
-    subtitle: 'Greek Hoplites & Ancestral Echoes',
-    description: 'Sail southward to the Mediterranean sun. Face hoplites and unlock Ancestral Echoes to inherit cross-class skills.',
-    objective: 'Reach Tier 3 and equip at least 4 gear slots.',
+    subtitle: 'Hoplites & Ancestral Echoes',
+    description:
+      'March south into sunlit marble coasts, equip a fuller arsenal, and bind cross-class Ancestral Echoes.',
+    objective: 'Reach Tier 3 and equip 4 gear slots.',
     isComplete: (hero) => {
       const equippedCount = Object.keys(hero.equippedSlots ?? {}).length;
       return hero.tier >= 3 && equippedCount >= 4;
     },
-    rewardText: 'Unlocks Tier 3 Specialisations & Ancestral Echoes',
+    getProgress: (hero) => ({
+      current: Math.min(4, Object.keys(hero.equippedSlots ?? {}).length),
+      target: 4,
+    }),
+    rewardText: 'Unlocks Tier 3 Specialisations · Echo Forge',
   },
   {
     id: 'quest_t4_mesopotamia',
     questGiver: 'horseman',
     tierRequirement: 4,
     title: '4. Ziggurats of Mesopotamia',
-    subtitle: 'Echoes of Uruk & Flood Wards',
-    description: 'Journey to the ancient river valleys of Mesopotamia. Unearth primordial clay tablets and master arcane spells.',
-    objective: 'Reach Tier 4 and purchase or equip 2 active spells.',
+    subtitle: 'Arcanum Mastery & Ancient Tablets',
+    description:
+      'Track primordial lore across ancient river kingdoms and expand your spellbook at any Biome Shop.',
+    objective: 'Reach Tier 4 and learn at least 1 Arcanum Shop skill.',
     isComplete: (hero) => hero.tier >= 4 && (hero.purchasedSkillIds?.length ?? 0) >= 1,
-    rewardText: '+300 Souls & Tier 4–7 Specialisation Window',
+    getProgress: (hero) => ({
+      current: Math.min(1, hero.purchasedSkillIds?.length ?? 0),
+      target: 1,
+    }),
+    rewardText: '+300 Souls · Tier 4–7 Specialisations',
   },
   {
     id: 'quest_t5_americas',
     questGiver: 'horseman',
     tierRequirement: 5,
     title: '5. Jungles of the New World',
-    subtitle: 'Jaguar Stalkers & Obsidian Blades',
-    description: 'Cross the Atlantic ocean to South and North American rainforests. Hunt apex predators and forge obsidian gear.',
-    objective: 'Reach Tier 5 and defeat 20 total enemies.',
+    subtitle: 'Apex Beasts & Obsidian Arms',
+    description:
+      'Cross the Atlantic to hunt terrace and rainforest beasts while forging higher-tier obsidian arms.',
+    objective: 'Reach Tier 5 and slay 20 total enemies.',
     isComplete: (hero) => hero.tier >= 5 && (hero.grind?.enemiesSlain ?? 0) >= 20,
-    rewardText: 'Unlocks Tier 5 Mastery & Obsidian Forge',
+    getProgress: (hero) => ({
+      current: Math.min(20, hero.grind?.enemiesSlain ?? 0),
+      target: 20,
+    }),
+    rewardText: 'Unlocks Tier 5 Mastery · Obsidian Forge',
   },
   {
     id: 'quest_t6_africa',
     questGiver: 'horseman',
     tierRequirement: 6,
     title: '6. Sands of the Nile',
-    subtitle: 'Apep’s Lair & Underworld Tides',
-    description: 'Venture into the heart of African deserts and Nile riverbanks. Face divine manifestations and collect funerary tithes.',
-    objective: 'Reach Tier 6 and awaken any Obelisk or Shrine.',
-    isComplete: (hero) => hero.tier >= 6 && ((hero.activatedObeliskIds?.length ?? 0) > 0 || (hero.unlockedShrineIds?.length ?? 0) > 0),
-    rewardText: 'Unlocks Obelisk Fog-Lifting & Soul Tithes',
+    subtitle: 'Obelisk Anchors & Duat Sanctums',
+    description:
+      'Seek desert obelisks and sacred shrines to lift regional Fog-of-War and consecrate your expedition.',
+    objective: 'Reach Tier 6 and awaken 1 Obelisk or Shrine.',
+    isComplete: (hero) =>
+      hero.tier >= 6 &&
+      ((hero.activatedObeliskIds?.length ?? 0) > 0 || (hero.unlockedShrineIds?.length ?? 0) > 0),
+    getProgress: (hero) => ({
+      current: Math.min(
+        1,
+        (hero.activatedObeliskIds?.length ?? 0) + (hero.unlockedShrineIds?.length ?? 0)
+      ),
+      target: 1,
+    }),
+    rewardText: 'Obelisk Fog-Lifting · Soul Tithes',
   },
   {
     id: 'quest_t7_asia',
     questGiver: 'horseman',
     tierRequirement: 7,
     title: '7. Plateaus of the Orient & Carpathia',
-    subtitle: 'Monsoon Monasteries & The Crimson Covenant',
-    description: 'Ascend the Silk Road passes of Asia or march east from Europe into Carpathia & Russia, where Van Helsing hunts the Vampire Covenant.',
-    objective: 'Reach Tier 7 and reach 30% map exploration.',
+    subtitle: 'Silk Road Passes & Eastern Realms',
+    description:
+      'Chart Pangaea’s far frontiers across Silk Road passes and Carpathian valleys.',
+    objective: 'Reach Tier 7 and explore 30% of the world map.',
     isComplete: (hero) => hero.tier >= 7 && (hero.grind?.mapExploredPct ?? 0) >= 30,
-    rewardText: 'Unlocks Eastern Regalia, Carpathian Hunt & Qi Mastery',
+    getProgress: (hero) => ({
+      current: Math.min(30, Math.floor(hero.grind?.mapExploredPct ?? 0)),
+      target: 30,
+    }),
+    rewardText: 'Unlocks Eastern Regalia · Carpathian Hunt',
   },
   {
     id: 'quest_t8_japan',
     questGiver: 'horseman',
     tierRequirement: 8,
     title: '8. Isles of the Rising Sun',
-    subtitle: 'Samurai Honor & Cherry Blossom Shrines',
-    description: 'Sail to the island realm of Japan. Test your blade against legendary ronin and purify sacred cherry blossom groves.',
-    objective: 'Reach Tier 8 and have at least 6 equipped gear slots.',
+    subtitle: 'Samurai Trials & Sakura Shrines',
+    description:
+      'Sail east to Yamatai’s misted slopes and outfit at least six equipment slots before facing its ronin.',
+    objective: 'Reach Tier 8 with 6+ equipped gear slots.',
     isComplete: (hero) => {
       const equippedCount = Object.keys(hero.equippedSlots ?? {}).length;
       return hero.tier >= 8 && equippedCount >= 6;
     },
-    rewardText: 'Unlocks Mythic Katana & T8 Loadout Expansion',
+    getProgress: (hero) => ({
+      current: Math.min(6, Object.keys(hero.equippedSlots ?? {}).length),
+      target: 6,
+    }),
+    rewardText: 'Mythic Katana Forge · T8 Loadout',
   },
   {
     id: 'quest_t9_australia',
     questGiver: 'horseman',
     tierRequirement: 9,
     title: '9. Dreamtime of the Outback',
-    subtitle: 'Ancient Songlines & Outback Trials',
-    description: 'Traverse the ancient red sands and coral coasts of Australia. Tune your spirit to the primordial Songlines of creation.',
-    objective: 'Reach Tier 9 and collect over 500 Souls.',
+    subtitle: 'Red Songlines & Soul Resonance',
+    description:
+      'Traverse Australia’s red-ochre monoliths while amassing a deep Soul reserve for the final descent.',
+    objective: 'Reach Tier 9 and hold 500+ Souls.',
     isComplete: (hero) => hero.tier >= 9 && (hero.souls ?? 0) >= 500,
-    rewardText: 'Unlocks Songline Ward & Soul Resonance',
+    getProgress: (hero) => ({
+      current: Math.min(500, hero.souls ?? 0),
+      target: 500,
+    }),
+    rewardText: 'Songline Ward · Soul Resonance',
   },
   {
     id: 'quest_t10_hades',
     questGiver: 'horseman',
     tierRequirement: 10,
     title: '10. The Duat & Hades Showdown',
-    subtitle: 'Raid-Style Underworld Finale',
-    description: 'The final trial has arrived. Descend into the deep underworld of the Duat to challenge Hades, Lord of the Underworld.',
-    objective: 'Reach Tier 10 and defeat Hades (hades_raid_boss).',
+    subtitle: 'Underworld Raid Finale',
+    description:
+      'Descend into the Duat at Tier 10 and overthrow Hades, Lord of the Underworld.',
+    objective: 'Reach Tier 10 and defeat Hades.',
     isComplete: (hero) => {
       const defeatedHades = hero.defeatedBossIds?.includes('hades_raid_boss');
       return hero.tier >= 10 && Boolean(defeatedHades);
     },
-    rewardText: 'Scythe of the Underworld King (+200% Soul Rate) & Endgame Raids',
+    getProgress: (hero) => ({
+      current: hero.defeatedBossIds?.includes('hades_raid_boss') ? 1 : 0,
+      target: 1,
+    }),
+    rewardText: 'Underworld Scythe (+200% Souls) · Endgame Raids',
   },
   {
     id: 'quest_t10_pale_bastion_throne',
     questGiver: 'horseman',
     tierRequirement: 10,
     title: '11. Audience at the Pale Throne',
-    subtitle: '4th Horseman · Tier 10 Pale Bastion Opening',
+    subtitle: '4th Horseman · Pale Bastion Opening',
     description:
-      'Having proven yourself at Tier 10, journey north to the Teleport Gate in Iceland (196, 28) and step inside The Pale Bastion. Approach Death, the 4th Horseman, seated upon his Throne before the North Keep.',
-    objective:
-      'Travel through the Iceland Teleport Gate (196, 28) into The Pale Bastion and speak with Death on His Throne.',
+      'Enter The Pale Bastion via Iceland’s Teleport Gate (196, 28) and report to Death on His Throne.',
+    objective: 'Enter The Pale Bastion (Iceland 196, 28) and speak with Death.',
     isComplete: (hero) =>
       Boolean(hero.paleBastionQuest?.spokeToDeath) ||
       Boolean(hero.paleBastionQuest?.completed) ||
       Boolean(hero.ascensionId) ||
       Boolean(hero.classAscensions?.[hero.archetype]),
-    rewardText: 'Begins Death’s Pale Bastion Endgame Briefing',
+    rewardText: 'Unlocks Death’s Endgame Briefing',
   },
   {
     id: 'quest_t10_pale_bastion_buildings',
     questGiver: 'horseman',
     tierRequirement: 10,
     title: '12. Halls of Crucible & Runic Craft',
-    subtitle: '4th Horseman · Bastion Architecture Mastery',
+    subtitle: '4th Horseman · Bastion Facilities',
     description:
-      'Learn the two pillars of the Bastion: enter the Stronghold Wings Hall (West Building) to oversee Soul-Crucible brewing and Vault growth, then visit the Runic Affix Crafting Forge (East Building) to lock, reroll, and augment Tier 10 gear.',
-    objective:
-      'Inspect both the Stronghold Wings Hall and the Runic Affix Crafting Forge inside The Pale Bastion, then claim Death’s Pale Seal.',
+      'Inspect both the Stronghold Wings Hall (West) and Runic Affix Forge (East), then claim Death’s Pale Seal.',
+    objective: 'Inspect Stronghold Wings & Affix Forge, then claim Death’s Pale Seal.',
     isComplete: (hero) =>
       Boolean(hero.paleBastionQuest?.ascensionTrialCompleted) ||
       Boolean(hero.paleBastionQuest?.completed) ||
       Boolean(hero.ascensionId) ||
       Boolean(hero.classAscensions?.[hero.archetype]),
-    rewardText: 'Unlocks the Pale Altar Sanctuary & Class Ascensions (+250 Reaped Souls)',
+    getProgress: (hero) => ({
+      current:
+        (hero.paleBastionQuest?.visitedWings ? 1 : 0) +
+        (hero.paleBastionQuest?.visitedCrafting ? 1 : 0) +
+        (hero.paleBastionQuest?.ascensionTrialCompleted ? 1 : 0),
+      target: 3,
+    }),
+    rewardText: 'Unlocks Pale Altar · +250 Reaped Souls',
   },
   {
     id: 'quest_t10_pale_bastion_ascension',
@@ -271,29 +349,44 @@ export const CAMPAIGN_QUESTS: CampaignQuest[] = [
     title: '13. Rite of Class Ascension',
     subtitle: '4th Horseman · Tier 12 Endgame Awakening',
     description:
-      'With Death’s Pale Seal in hand, enter the central Pale Altar Sanctuary building inside The Pale Bastion and ascend your class. Ascended heroes awaken Tier 12 (Lv. 300+) Bosses, Raids, Gauntlet Floors, Colosseums, and Stygian Rifts.',
-    objective:
-      'Kneel at the Pale Altar Sanctuary inside The Pale Bastion to claim a Class Ascension.',
+      'Kneel at the central Pale Altar inside The Pale Bastion to awaken your Ascension and unlock Tier 12 trials.',
+    objective: 'Claim a Class Ascension at the Pale Altar Sanctuary.',
     isComplete: (hero) =>
       Boolean(hero.paleBastionQuest?.completed) ||
       Boolean(hero.ascensionId) ||
       Boolean(hero.classAscensions?.[hero.archetype]),
-    rewardText: 'Unlocks Ascended Form & Tier 12 Endgame Challenges',
+    rewardText: 'Ascended Form · Tier 12 Endgame Trials',
   },
   {
     id: 'quest_t10_astral_spire_aquarius',
     questGiver: 'horseman',
     tierRequirement: 10,
     title: '14. Starlight of the Astral Archive',
-    subtitle: 'Aquarius · Tier 10 Astral Spire & Shattered Gauntlet',
+    subtitle: 'Aquarius · Shattered Gauntlet',
     description:
-      'Step through the Astral Spire Teleport Gate in northern Japan (410, 58) into the Craglorn Astral Archive realm. Speak with Aquarius at the North Observatory, attune to the Shattered Gauntlet, and ascend at least Floor 1 to claim Aquarius’s Archive Seal.',
-    objective:
-      'Enter the Japan Teleport Gate (410, 58), speak with Aquarius, and clear at least Floor 1 of the Shattered Gauntlet.',
+      'Enter the Astral Archive via northern Japan (410, 58), meet Aquarius, and clear Floor 1+ of the Shattered Gauntlet.',
+    objective: 'Speak with Aquarius and clear Shattered Gauntlet Floor 1+.',
     isComplete: (hero) => Boolean(hero.astralSpireQuest?.completed),
-    rewardText: '+300 Reaped Souls, +6 Astral Dust & +1,000 Gold',
+    getProgress: (hero) => ({
+      current:
+        (hero.astralSpireQuest?.spokeToAquarius ? 1 : 0) +
+        ((hero.gauntletHighestFloor ?? 0) >= 1 ? 1 : 0),
+      target: 2,
+    }),
+    rewardText: '+300 Reaped Souls · +6 Astral Dust · +1,000g',
   },
 ];
+
+export function getCampaignQuestProgress(
+  quest: CampaignQuest,
+  hero: HeroBuildState
+): { current: number; target: number } {
+  if (quest.isComplete(hero)) {
+    const raw = quest.getProgress?.(hero);
+    return raw ? { current: raw.target, target: raw.target } : { current: 1, target: 1 };
+  }
+  return quest.getProgress ? quest.getProgress(hero) : { current: 0, target: 1 };
+}
 
 export interface DeathBastionStepInfo {
   step: 1 | 2 | 3 | 4;
@@ -890,11 +983,11 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
     finalUsesPortal: true,
     stageTitles: ['Read the Ash Omens', 'Awaken the Circus Pillar', 'Quell the Campanian Wilds', 'Open the Senate Vault', 'Step Into Atlantis'],
     stageStories: [
-      'Subdue creatures stirred by Vesuvian tremors.',
+      'Subdue ash-beasts stirred by Vesuvius’s smoke.',
       'Activate the Circus Maximus Triumphal Pillar.',
-      'Gather ash-shards by clearing Southern European foes.',
-      'Wait—check the Forum chest or visit Ostia before crossing.',
-      'Walk into the glowing Aegean Rift Archway to enter Atlantis!',
+      'Clear ash-born marauders across Southern Europe.',
+      'Claim the Senate Treasury Coffer inside the Roman Forum.',
+      'Step through the Aegean Rift Archway into sunken Atlantis.',
     ],
   },
   {
@@ -1653,7 +1746,7 @@ export function resolveTrackedQuestHudSnapshot(
       regionLabel: `Carpathia ${VAN_HELSING_POS_LABEL}`,
       sprite: 'npc_van_helsing',
       objectiveText: ready
-        ? 'Return to Van Helsing for +750 Souls & 1,500 Gold'
+        ? 'Return to Van Helsing (+2,500 XP · 2,000g · 900 Souls · 2 Runes)'
         : `Slay Vampires in Eastern Europe & Russia`,
       currentCount: cur,
       targetCount: VAN_HELSING_QUEST_REQUIREMENT,
@@ -1668,6 +1761,7 @@ export function resolveTrackedQuestHudSnapshot(
   const cQuest = CAMPAIGN_QUESTS.find((q) => q.id === id);
   if (cQuest) {
     const done = cQuest.isComplete(hero);
+    const prog = getCampaignQuestProgress(cQuest, hero);
     const sprite: SpriteKey =
       cQuest.questGiver === 'taweret'
         ? 'taweret_hippo_goddess'
@@ -1688,9 +1782,9 @@ export function resolveTrackedQuestHudSnapshot(
       regionLabel: TIER_HORSEMAN_LOCATIONS[cQuest.tierRequirement]?.regionName ?? 'Pangaea',
       sprite,
       objectiveText: cQuest.objective,
-      currentCount: done ? 1 : 0,
-      targetCount: 1,
-      progressPct: done ? 100 : 0,
+      currentCount: prog.current,
+      targetCount: prog.target,
+      progressPct: Math.min(100, Math.round((prog.current / Math.max(1, prog.target)) * 100)),
       isReadyToTurnIn: false,
       isCompleted: done,
       accentHex: cQuest.questGiver === 'taweret' ? '#2DD4BF' : '#D4A24C',

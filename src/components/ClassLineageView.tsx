@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Lock,
   Unlock,
   XCircle,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   ARCHETYPE_TREES,
   ArchetypeId,
@@ -33,7 +34,7 @@ import {
   SpecialisationBracket,
   SpecialisationDefinition,
 } from '../data/specialisationData';
-import { CLASS_CODEX_LORE } from '../data/classCodexData';
+import { CLASS_CODEX_LORE, CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import { getAdaptedSkillCost, getActiveResourceUnitLabel, getSkillHpCost } from '../data/lineageData';
 import {
   ClassAscensionId,
@@ -86,7 +87,8 @@ const ARCH_TAB_ORDER: ArchetypeId[] = [
   'shadowmancer',
   'monk',
   'sword_dancer',
-  // 'blood_mage', // Held back for DLC
+  'exorcist',
+  ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
 ];
 const BRACKET_ORDER: SpecialisationBracket[] = ['T1', 'T3', 'T5', 'T7', 'T9'];
 
@@ -154,6 +156,7 @@ export const ClassLineageView = memo(function ClassLineageView({
           'shadowmancer_1',
           'monk_1',
           'sword_dancer_1',
+          'exorcist_1',
         ]
       ),
     [hero.unlockedSubClasses]
@@ -192,7 +195,7 @@ export const ClassLineageView = memo(function ClassLineageView({
       monk: { unlockedCount: 0, maxTier: 1, totalCount: 10 },
       sword_dancer: { unlockedCount: 0, maxTier: 1, totalCount: 10 },
       blood_mage: { unlockedCount: 0, maxTier: 7, totalCount: 4 },
-      exorcist: { unlockedCount: 0, maxTier: 7, totalCount: 4 },
+      exorcist: { unlockedCount: 0, maxTier: 1, totalCount: 10 },
     };
     for (const arch of ARCH_TAB_ORDER) {
       const ms = getAllArchetypeMilestones(arch);
@@ -568,11 +571,27 @@ export const ClassLineageView = memo(function ClassLineageView({
             )}
           </div>
 
-          {/* Ascension classes are only available at the Altar of Ascension in the Pale Bastion (Level 250+) */}
-          <div className="bg-[#111520] border border-[#D4A24C]/35 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#CBD5E1]">
+          <div className="bg-[#111520] border border-[#D4A24C]/35 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#CBD5E1]">
             <span>
-              Ascension classes are only available at the <strong className="text-[#F6E2B3]">Altar of Ascension</strong> in the <strong className="text-[#F6E2B3]">Pale Bastion</strong> (requires Level 250).
+              Ascensions unlock at <strong className="text-[#F6E2B3]">Lv. 250 · Altar of Ascension</strong> (Pale Bastion).
             </span>
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenEncyclopaedia?.({
+                    tab: 'guide',
+                    chapterId: 'classes_ascensions',
+                    articleId: 'endgame_ascensions',
+                  })
+                }
+                title="Read Ascensions Guide in Encyclopaedia"
+                aria-label="Read Ascensions Guide in Encyclopaedia"
+                className="w-7 h-7 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {/* Lineage Wardrobe Looks & Lore Cards (All Unlocked — Spend Souls on Skills Instead) */}
@@ -694,21 +713,40 @@ export const ClassLineageView = memo(function ClassLineageView({
                 <p className="text-xs text-[#9AA4B2]">
                   {equippedSpec
                     ? `${equippedSpec.passiveName}: ${equippedSpec.passiveDescription}`
-                    : 'Universal orders equippable onto any primary class. Click any card below to inspect skills & unlock.'}
+                    : 'Universal orders equippable on any Lineage · Select below to inspect & unlock.'}
                 </p>
               </div>
             </div>
 
-            {equippedSpec && (
-              <button
-                type="button"
-                onClick={() => onEquipSpecialisation(null)}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1A202D] hover:bg-[#252E42] border border-white/15 text-xs font-semibold text-[#F3F4F6] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <XCircle className="w-3.5 h-3.5 text-rose-400" />
-                <span>Unequip</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenEncyclopaedia && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'classes_ascensions',
+                      articleId: 'showcase_presets',
+                    })
+                  }
+                  title="Read Lineages & Specialisations in Encyclopaedia"
+                  aria-label="Read Lineages & Specialisations in Encyclopaedia"
+                  className="w-8 h-8 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-4 h-4" />
+                </button>
+              )}
+              {equippedSpec && (
+                <button
+                  type="button"
+                  onClick={() => onEquipSpecialisation(null)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1A202D] hover:bg-[#252E42] border border-white/15 text-xs font-semibold text-[#F3F4F6] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Unequip</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Bracket & Playstyle Filters */}
@@ -776,7 +814,10 @@ export const ClassLineageView = memo(function ClassLineageView({
                   { id: 'shadowmancer', label: 'Shadowmancer' },
                   { id: 'monk', label: 'Monk' },
                   { id: 'sword_dancer', label: 'Sword-Dancer' },
-                  { id: 'blood_mage', label: 'Blood Mage' },
+                  { id: 'exorcist', label: 'Exorcist' },
+                  ...(CRIMSON_MOON_DLC_ENABLED
+                    ? [{ id: 'blood_mage' as const, label: 'Blood Mage' }]
+                    : []),
                   { id: 'hybrid', label: 'Hybrid' },
                 ] as { id: PlaystyleFilter; label: string }[]
               ).map((f) => (

@@ -142,6 +142,22 @@ export function resolveHeroVisualKey(
         ][clampedIdx] ?? 'sword_dancer'
       ) as CharacterVisualKey;
     }
+    if (archetype === 'exorcist') {
+      return (
+        [
+          'exorcist_t1_hedge_initiate',
+          'exorcist_t2_salt_circle_acolyte',
+          'exorcist_t3_reliquary_binder',
+          'exorcist_t4_hexbreaker',
+          'exorcist_t5_sigil_warden',
+          'exorcist_t6_inquisitor_of_ash',
+          'exorcist_t7_hellfire_exorcist',
+          'exorcist_t8_covenant_arbiter',
+          'exorcist_t9_arch_banisher',
+          'exorcist_t10_sovereign_of_the_veil',
+        ][clampedIdx] ?? 'exorcist'
+      ) as CharacterVisualKey;
+    }
     return (
       [
         'rogue_t1_pathfinder',
@@ -167,7 +183,8 @@ export function resolveHeroVisualKey(
     safeSkin.startsWith('blood_mage_') ||
     safeSkin.startsWith('shadowmancer_') ||
     safeSkin.startsWith('monk_') ||
-    safeSkin.startsWith('sword_dancer_');
+    safeSkin.startsWith('sword_dancer_') ||
+    safeSkin.startsWith('exorcist_');
   if (isSubSkin && !safeSkin.startsWith(`${archetype}_`)) {
     return resolveHeroVisualKey(archetype, 'class_default', tier, ascensionId, druidForm);
   }

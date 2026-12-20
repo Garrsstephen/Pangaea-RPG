@@ -12,7 +12,7 @@ import {
   Wifi,
   WifiOff,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import type {
   CombatInviteInfo,
   MultiplayerMode,

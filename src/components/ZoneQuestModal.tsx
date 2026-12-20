@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BookOpen, Coins, Flame, Package, Pin, PinOff, Sparkles, X } from 'lucide-react';
+import { BookOpen, Coins, Flame, Package, Pin, PinOff, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   REGION_LORE_FLAVOR,
   ZoneQuestStage,

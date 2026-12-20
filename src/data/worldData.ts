@@ -3,8 +3,12 @@ import {
   resolveRoadStyleForCell,
   type RoadStyle,
 } from '../utils/overworldRoadNetwork';
+import {
+  applyDungeonCrawlerObstacles,
+  type OverworldObstacleKind,
+} from '../utils/overworldTerrainObstacles';
 
-export type { RoadStyle };
+export type { RoadStyle, OverworldObstacleKind };
 
 export type BiomeId =
   | 'uk'
@@ -990,6 +994,7 @@ export interface MapTileCell {
   tile: TileType;
   walkable: boolean;
   roadStyle?: RoadStyle;
+  obstacle?: OverworldObstacleKind;
 }
 
 /**
@@ -1795,6 +1800,29 @@ export function generateWorldMap(): MapTileCell[][] {
     maxBridgeSpan: 3,
   });
 
+  // Sculpt intentional 2.5D physical obstacles (corridors, clearings, chokepoints, winding paths)
+  // while keeping all roads, towns, shrines, quest NPCs, ports, spawns, and biome passages 100% passable.
+  applyDungeonCrawlerObstacles(grid, {
+    protectedPoints: [
+      ...SAFE_TOWN_FOOTPRINTS.map((t) => ({ x: t.centerX, y: t.centerY, radius: t.safeRadius + 2 })),
+      ...WORLD_NODES.map((n) => ({ x: n.x, y: n.y, radius: 2 })),
+      ...WORLD_PORTS.map((p) => ({ x: p.x, y: p.y, radius: 2 })),
+      ...Object.values(BIOMES).map((b) => ({ x: b.spawnTile.x, y: b.spawnTile.y, radius: 3 })),
+      // Horsemen campaign NPCs
+      { x: scaleWorldCoord(90), y: scaleWorldCoord(24), radius: 2 },
+      { x: scaleWorldCoord(106), y: scaleWorldCoord(14), radius: 2 },
+      { x: scaleWorldCoord(110), y: scaleWorldCoord(26), radius: 2 },
+      { x: scaleWorldCoord(66), y: scaleWorldCoord(12), radius: 2 },
+      { x: scaleWorldCoord(34), y: scaleWorldCoord(30), radius: 2 },
+      { x: scaleWorldCoord(120), y: 88, radius: 2 },
+      { x: scaleWorldCoord(128), y: scaleWorldCoord(26), radius: 2 },
+      { x: scaleWorldCoord(164), y: scaleWorldCoord(32), radius: 2 },
+      { x: scaleWorldCoord(182), y: scaleWorldCoord(32), radius: 2 },
+      { x: scaleWorldCoord(164), y: scaleWorldCoord(82), radius: 2 },
+    ],
+    skipBiomes: ['iceland'],
+  });
+
   return grid;
 }
 
@@ -2329,6 +2357,15 @@ export function generateAncientGreeceMap(): MapTileCell[][] {
       }
     }
   }
+
+  applyDungeonCrawlerObstacles(grid, {
+    protectedPoints: [
+      ...GREECE_PORTS.map((p) => ({ x: p.x, y: p.y, radius: 2 })),
+      ...GREECE_NODES.map((n) => ({ x: n.x, y: n.y, radius: 2 })),
+      ...ANCIENT_GREECE_ISLANDS.map((isl) => ({ x: isl.center.x, y: isl.center.y, radius: 2 })),
+      { x: 126, y: 158, radius: 2 },
+    ],
+  });
 
   return grid;
 }

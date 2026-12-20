@@ -86,6 +86,18 @@ export type HeroSpriteSkinId =
   | 'sword_dancer_t8_astral'
   | 'sword_dancer_t9_star_forged'
   | 'sword_dancer_t10_ansei'
+  | 'exorcist_t1_hedge_initiate'
+  | 'exorcist_t2_salt_circle_acolyte'
+  | 'exorcist_t3_reliquary_binder'
+  | 'exorcist_t4_hexbreaker'
+  | 'exorcist_t5_sigil_warden'
+  | 'exorcist_t6_inquisitor_of_ash'
+  | 'exorcist_t7_hellfire_exorcist'
+  | 'exorcist_t8_covenant_arbiter'
+  | 'exorcist_t9_arch_banisher'
+  | 'exorcist_t10_sovereign_of_the_veil'
+  | 'exorcist_grace_t10_seraph_arbiter'
+  | 'exorcist_damnation_t10_hellbrand_sovereign'
   | 'regalia_t6_starforged_diadem'
   | 'regalia_t7_wyrmscale_sovereign'
   | 'regalia_t8_forge_lord'
@@ -312,7 +324,23 @@ export type ItemAffixStatKey =
   | 'cooldownRecoveryPct'
   | 'dodgeParryPct'
   | 'onHitRecovery'
-  | 'statusResistPct';
+  | 'statusResistPct'
+  // Expanded Prefix depth (trade-offs, conditional damage, penetration)
+  | 'overchargedMagTradeoff'
+  | 'berserkAtkTradeoff'
+  | 'bastionWardTradeoff'
+  | 'dmgVsBleedingPct'
+  | 'dmgVsBurningPct'
+  | 'dmgVsCursedPct'
+  | 'armorResPiercePct'
+  // Expanded Suffix depth (execution, ward synergy, combat triggers)
+  | 'executeLowHpPct'
+  | 'dmgAtHighWardPct'
+  | 'resourceOnHit'
+  | 'wardOnParryBlock'
+  | 'siphonOnKillPct';
+
+export type ItemAffixTradeoffKey = 'maxHpPct' | 'defPct' | 'spdPct';
 
 export interface ItemAffixRoll {
   id: string;
@@ -325,6 +353,10 @@ export interface ItemAffixRoll {
   maxRoll: number;
   unit: '' | '%';
   locked?: boolean;
+  tradeoffStatKey?: ItemAffixTradeoffKey;
+  tradeoffValue?: number;
+  tradeoffLabel?: string;
+  mechanicHint?: string;
 }
 
 export type SupportRuneId =
@@ -344,7 +376,29 @@ export type AstralKeystoneId =
   | 'glass_astral_cannon'
   | 'ironclad_bastion'
   | 'avatar_of_the_swarm'
-  | 'hemorrhagic_pact';
+  | 'hemorrhagic_pact'
+  | 'vanguard_ignition'
+  | 'twin_resonance'
+  | 'tidal_sanctuary'
+  | 'sovereign_heart'
+  | 'aegis_equilibrium'
+  | 'prism_conduit'
+  | 'starbow_precision'
+  | 'astral_dreamtide';
+
+export type AstralMajorBlessingId =
+  | 'aries_crimson_crest'
+  | 'taurus_earthen_aegis'
+  | 'gemini_chrono_spark'
+  | 'cancer_lunar_tide'
+  | 'leo_solar_flare'
+  | 'libra_scales_of_repose'
+  | 'virgo_astral_prism'
+  | 'scorpio_venomed_stinger'
+  | 'sagittarius_starfall_quiver'
+  | 'capricorn_pack_frenzy'
+  | 'aquarius_tidal_conduit'
+  | 'pisces_veil_resonance';
 
 export type AstralGlyphId =
   | 'glyph_of_nova'
@@ -417,7 +471,11 @@ export interface BeelzebubReckoningResult {
   bestDamage?: number;
 }
 
+export type CombatInitiativeMode = 'first_strike' | 'ambushed' | 'neutral';
+
 export type MobAiStance = 'static' | 'breathe' | 'patrol' | 'prowl';
+
+export type SkillTargetingMode = 'single' | 'cleave' | 'aoe' | 'multi_hit' | 'chain';
 
 export interface RoamingEntity {
   id: string;
@@ -462,6 +520,13 @@ export interface RoamingEntity {
   spawnTime?: 'any' | 'day' | 'night';
   isBloodMoonBossSpawn?: boolean;
   isRiftAdd?: boolean;
+  isRoamingChampion?: boolean;
+  isAmbushSpawn?: boolean;
+  isTerritorialGuard?: boolean;
+  packId?: string;
+  bonusLootMult?: number;
+  combatInitiative?: CombatInitiativeMode;
+  combatEngagementSource?: 'player_attack' | 'enemy_rush';
 }
 
 export interface GrindStats {
@@ -617,6 +682,7 @@ export interface HeroBuildState {
   activeShrineBuffs?: Partial<Record<ShrineBuffId, number>>;
   discoveredLoreObeliskIds?: string[];
   discoveredTownIds?: string[];
+  discoveredZoneIds?: string[];
   unlockedMerchantSkins?: HeroSpriteSkinId[];
   ownedSupportRunes?: SupportRuneId[];
   skillSupportSockets?: Record<string, SkillSupportSocketState>;
@@ -693,6 +759,8 @@ export interface ZodiacAstralLoomState {
   migratedBonusPoints?: number;
   /** Flag ensuring legacy save refund/migration executes once cleanly */
   migratedFromLegacy?: boolean;
+  /** Schema version so expanded tree updates cleanly refund nodes without losing Horoscopes */
+  treeSchemaVersion?: number;
   /** Last inspected node ID for quick resume */
   focusedNodeId?: string;
 }
@@ -807,6 +875,17 @@ export interface GauntletRunState {
   runesEarned: number;
   mutatorIds?: RiftMutatorId[];
   startedAt: number;
+  /** Physical 2.5D Celestial Dungeon Floor state (optional for backwards save compatibility) */
+  floorSeed?: number;
+  blueprintId?: string;
+  blueprintName?: string;
+  orientation?: 0 | 1 | 2 | 3;
+  modifierId?: string;
+  modifierLabel?: string;
+  stairsUnlocked?: boolean;
+  defeatedFloorEntityIds?: string[];
+  usedAlcoveIds?: string[];
+  recentBlueprintIds?: string[];
 }
 
 export interface WanderingMerchantState {

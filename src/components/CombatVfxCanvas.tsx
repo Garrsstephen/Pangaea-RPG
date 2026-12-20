@@ -62,6 +62,10 @@ export interface CombatVfxCanvasHandle {
     variant?: VfxSkillVariant;
     secondaryElement?: ElementType;
     hitCount?: number;
+    /** Optional specific enemy target ID ('lead' or add ID) to anchor destination in multi-enemy formations */
+    targetId?: string;
+    /** Optional source enemy target ID when bouncing or firing from an add */
+    fromTargetId?: string;
   }) => void;
   emitImpact: (opts: {
     target: 'hero' | 'enemy';
@@ -71,13 +75,25 @@ export interface CombatVfxCanvasHandle {
     variant?: VfxSkillVariant;
     secondaryElement?: ElementType;
     hitCount?: number;
+    /** Optional specific enemy target ID ('lead' or add ID) in multi-enemy formations */
+    targetId?: string;
+    /** Visual intensity multiplier (e.g. 1.0 primary/AoE, 0.72 cleave splash, 0.8 chain hop, 0.78 barrage hit) */
+    intensityScale?: number;
+  }) => void;
+  emitChainHop: (opts: {
+    fromTargetId: string;
+    toTargetId: string;
+    element: ElementType;
+    color?: string;
+    hopIndex?: number;
   }) => void;
   emitUnitAction: (opts: {
     actor: VfxActorSlot;
     kind: string;
     color?: string;
+    targetId?: string;
   }) => void;
-  emitDodge: (actor: 'hero' | 'enemy', color?: string) => void;
+  emitDodge: (actor: 'hero' | 'enemy', color?: string, targetId?: string) => void;
   emitPetBarrier: (actor: 'hero' | 'enemy', color: string) => void;
   emitTravelSkill: (opts: {
     casterFaction: CasterFaction;
@@ -100,13 +116,25 @@ export interface CombatVfxCanvasHandle {
     /** Optional wind-up telegraph duration in ms before the strike executes */
     telegraphMs?: number;
     isCrit?: boolean;
+    /** Optional specific enemy target ID ('lead' or add ID) */
+    targetId?: string;
   }) => void;
+  emitGroundDecal: (opts: {
+    target: 'hero' | 'enemy';
+    targetId?: string;
+    kind: 'scorch' | 'crack' | 'blood' | 'frost' | 'astral';
+    color?: string;
+    scale?: number;
+  }) => void;
+  clearAll: () => void;
 }
 
 interface CombatVfxCanvasProps {
   stageRef: React.RefObject<HTMLElement | null>;
   heroBoxRef: React.RefObject<HTMLElement | null>;
   enemyBoxRef: React.RefObject<HTMLElement | null>;
+  /** Optional map of rendered DOM nodes keyed by enemy targetId ('lead' and each add ID) */
+  enemyTargetRefs?: React.RefObject<Map<string, HTMLElement | null>>;
   heroPetBoxRef?: React.RefObject<HTMLElement | null>;
   enemyPetBoxRef?: React.RefObject<HTMLElement | null>;
   heroSummonsBoxRef?: React.RefObject<HTMLElement | null>;
@@ -116,6 +144,11 @@ interface CombatVfxCanvasProps {
   reduceCameraShake: boolean;
   heroStatuses: ActiveStatusEffect[];
   enemyStatuses: ActiveStatusEffect[];
+  additionalEnemyStatuses?: Array<{
+    id: string;
+    statuses: ActiveStatusEffect[];
+    alive: boolean;
+  }>;
   windEvadeActive: boolean;
   heroAlive: boolean;
   enemyAlive: boolean;
@@ -333,6 +366,20 @@ interface GroundFissureEffect {
   color: RgbColor;
   brightColor: RgbColor;
   cracks: Array<Array<{ x: number; y: number }>>;
+}
+
+interface GroundDecalEffect {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  kind: 'scorch' | 'crack' | 'blood' | 'frost' | 'astral';
+  color: RgbColor;
+  brightColor: RgbColor;
+  life: number;
+  maxLife: number;
+  seed: number;
 }
 
 interface FlamePlumeEffect {
@@ -648,6 +695,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
       stageRef,
       heroBoxRef,
       enemyBoxRef,
+      enemyTargetRefs,
       heroPetBoxRef,
       enemyPetBoxRef,
       heroSummonsBoxRef,
@@ -657,6 +705,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
       reduceCameraShake,
       heroStatuses,
       enemyStatuses,
+      additionalEnemyStatuses = [],
       windEvadeActive,
       heroAlive,
       enemyAlive,
@@ -679,6 +728,9 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     const reduceShakeRef = useRef<boolean>(reduceCameraShake);
     const heroStatusRef = useRef<ActiveStatusEffect[]>(heroStatuses);
     const enemyStatusRef = useRef<ActiveStatusEffect[]>(enemyStatuses);
+    const additionalEnemyStatusesRef = useRef<
+      Array<{ id: string; statuses: ActiveStatusEffect[]; alive: boolean }>
+    >(additionalEnemyStatuses);
     const windEvadeRef = useRef<boolean>(windEvadeActive);
     const heroAliveRef = useRef<boolean>(heroAlive);
     const enemyAliveRef = useRef<boolean>(enemyAlive);
@@ -702,6 +754,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     reduceShakeRef.current = reduceCameraShake;
     heroStatusRef.current = heroStatuses;
     enemyStatusRef.current = enemyStatuses;
+    additionalEnemyStatusesRef.current = additionalEnemyStatuses;
     windEvadeRef.current = windEvadeActive;
     heroAliveRef.current = heroAlive;
     enemyAliveRef.current = enemyAlive;
@@ -730,6 +783,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     const hexBarriersRef = useRef<HexBarrierEffect[]>([]);
     const spiresRef = useRef<RockSpireEffect[]>([]);
     const fissuresRef = useRef<GroundFissureEffect[]>([]);
+    const groundDecalsRef = useRef<GroundDecalEffect[]>([]);
     const flamesRef = useRef<FlamePlumeEffect[]>([]);
     const waterJetsRef = useRef<WaterJetEffect[]>([]);
     const meteorsRef = useRef<MeteorCometEffect[]>([]);
@@ -745,6 +799,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
     const travelSpritesRef = useRef<TravelSpriteVfxEffect[]>([]);
 
     const anchorCacheRef = useRef<Partial<Record<VfxActorSlot, { box: AnchorBox; ts: number }>>>({});
+    const targetAnchorCacheRef = useRef<Map<string, { box: AnchorBox; ts: number }>>(new Map());
 
     const getAnchor = (slot: VfxActorSlot, forceRefresh = false): AnchorBox => {
       const nowMs = performance.now();
@@ -793,6 +848,55 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
         w: 112,
         h: 112,
       };
+    };
+
+    /**
+     * Resolves the exact live rendered DOM bounding box for any enemy in a multi-enemy formation
+     * ('lead' or any individual add instance ID), falling back cleanly to the lead enemy anchor.
+     */
+    const getEnemyTargetAnchor = (targetId?: string, forceRefresh = false): AnchorBox => {
+      if (!targetId || targetId === 'lead') {
+        const leadMapEl = enemyTargetRefs?.current?.get('lead');
+        const stageRect = stageRef.current?.getBoundingClientRect();
+        if (stageRect && leadMapEl) {
+          const r = leadMapEl.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            return {
+              cx: r.left - stageRect.left + r.width * 0.5,
+              cy: r.top - stageRect.top + r.height * 0.44,
+              feetY: r.bottom - stageRect.top - 4,
+              w: r.width,
+              h: r.height,
+            };
+          }
+        }
+        return getAnchor('enemy', forceRefresh);
+      }
+
+      const nowMs = performance.now();
+      const cached = targetAnchorCacheRef.current.get(targetId);
+      if (!forceRefresh && cached && nowMs - cached.ts < 120) {
+        return cached.box;
+      }
+
+      const stageRect = stageRef.current?.getBoundingClientRect();
+      const targetEl = enemyTargetRefs?.current?.get(targetId);
+      if (stageRect && targetEl) {
+        const r = targetEl.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const box: AnchorBox = {
+            cx: r.left - stageRect.left + r.width * 0.5,
+            cy: r.top - stageRect.top + r.height * 0.44,
+            feetY: r.bottom - stageRect.top - 4,
+            w: r.width,
+            h: r.height,
+          };
+          targetAnchorCacheRef.current.set(targetId, { box, ts: nowMs });
+          return box;
+        }
+      }
+
+      return getAnchor('enemy', forceRefresh);
     };
 
     const getDensityMult = (): number => {
@@ -1459,7 +1563,17 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           void cDark;
         },
 
-        emitProjectile({ direction, element, color, fromSlot, variant, secondaryElement, hitCount = 1 }) {
+        emitProjectile({
+          direction,
+          element,
+          color,
+          fromSlot,
+          variant,
+          secondaryElement,
+          hitCount = 1,
+          targetId,
+          fromTargetId,
+        }) {
           const mult = getDensityMult();
           if (mult <= 0) return;
           const ramp = DEFAULT_ELEMENT_COLORS[element] ?? DEFAULT_ELEMENT_COLORS.astral;
@@ -1495,12 +1609,21 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           const startSlot: VfxActorSlot =
             fromSlot ?? (direction === 'to-enemy' ? 'hero' : 'enemy');
           const endSlot: VfxActorSlot = direction === 'to-enemy' ? 'enemy' : 'hero';
-          const a0 = getAnchor(startSlot);
-          const a1 = getAnchor(endSlot);
+          const a0 = fromTargetId
+            ? getEnemyTargetAnchor(fromTargetId, true)
+            : startSlot === 'enemy' && targetId
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(startSlot);
+          const a1 =
+            endSlot === 'enemy'
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(endSlot);
 
-          const x0 = a0.cx + (direction === 'to-enemy' ? a0.w * 0.22 : -a0.w * 0.22);
+          const x0 = fromTargetId
+            ? a0.cx
+            : a0.cx + (direction === 'to-enemy' ? a0.w * 0.22 : -a0.w * 0.22);
           const y0 = a0.cy - a0.h * 0.06;
-          const x1 = a1.cx + (direction === 'to-enemy' ? -a1.w * 0.1 : a1.w * 0.1);
+          const x1 = a1.cx + (direction === 'to-enemy' ? -a1.w * 0.08 : a1.w * 0.1);
           const y1 = a1.cy - a1.h * 0.04;
           const dirSign: 1 | -1 = direction === 'to-enemy' ? 1 : -1;
 
@@ -2018,10 +2141,25 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           });
         },
 
-        emitImpact({ target, kind, element = 'physical', color, variant, secondaryElement, hitCount = 1 }) {
-          const mult = getDensityMult();
-          if (mult <= 0) return;
-          const anchor = getAnchor(target);
+        emitImpact({
+          target,
+          kind,
+          element = 'physical',
+          color,
+          variant,
+          secondaryElement,
+          hitCount = 1,
+          targetId,
+          intensityScale = 1,
+        }) {
+          const rawMult = getDensityMult();
+          if (rawMult <= 0) return;
+          const scale = Math.max(0.55, Math.min(1.25, intensityScale));
+          const mult = rawMult * Math.min(1, scale);
+          const anchor =
+            target === 'enemy'
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(target);
           const oppAnchor = getAnchor(target === 'enemy' ? 'hero' : 'enemy');
           const ramp = DEFAULT_ELEMENT_COLORS[element] ?? DEFAULT_ELEMENT_COLORS.astral;
           const isAstral = element === 'astral';
@@ -2049,9 +2187,9 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
               x: anchor.cx,
               y: anchor.cy,
               radius:
-                kind === 'synergy'
-                  ? Math.max(102, anchor.w * 1.2)
-                  : Math.max(68, anchor.w * 0.8),
+                (kind === 'synergy'
+                  ? Math.max(96, anchor.w * 1.15)
+                  : Math.max(62, anchor.w * 0.78)) * scale,
               life: 0,
               maxLife: kind === 'synergy' ? 0.5 : 0.36,
               color: isAstral ? parseHexRgb('#7DD3FC') : cMain,
@@ -2065,13 +2203,13 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           ringsRef.current.push({
             x: anchor.cx,
             y: anchor.feetY,
-            r0: 14,
-            r1: kind === 'synergy' ? Math.max(108, anchor.w * 1.1) : Math.max(80, anchor.w * 0.84),
+            r0: 12 * scale,
+            r1: (kind === 'synergy' ? Math.max(102, anchor.w * 1.06) : Math.max(74, anchor.w * 0.82)) * scale,
             life: 0,
             maxLife: kind === 'synergy' ? 0.52 : 0.42,
             color: cMain,
             coreColor: isAstral ? parseHexRgb('#FDE047') : cCore,
-            lineWidth: kind === 'synergy' ? 3.2 : 2.5,
+            lineWidth: (kind === 'synergy' ? 3.2 : 2.5) * Math.max(0.75, scale),
             perspectiveY: 0.34,
           });
 
@@ -3069,10 +3207,102 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           }
         },
 
-        emitUnitAction({ actor, kind, color }) {
+        emitChainHop({ fromTargetId, toTargetId, element, color, hopIndex = 0 }) {
           const mult = getDensityMult();
           if (mult <= 0) return;
-          const anchor = getAnchor(actor);
+          const a0 = getEnemyTargetAnchor(fromTargetId, true);
+          const a1 = getEnemyTargetAnchor(toTargetId, true);
+          const ramp = DEFAULT_ELEMENT_COLORS[element] ?? DEFAULT_ELEMENT_COLORS.storm;
+          const cMain = parseHexRgb(color || ramp.glow);
+          const cBright = parseHexRgb(ramp.mid);
+          const cCore = parseHexRgb(ramp.core);
+          const dist = Math.hypot(a1.cx - a0.cx, a1.cy - a0.cy);
+          const spread = Math.max(16, Math.min(34, dist * 0.2));
+
+          // Always draw a crisp jagged arc/tether connecting exact source -> destination enemy positions
+          if (element === 'storm' || element === 'astral' || element === 'curse' || element === 'blood') {
+            lightningRef.current.push({
+              x1: a0.cx,
+              y1: a0.cy,
+              x2: a1.cx,
+              y2: a1.cy,
+              life: 0,
+              maxLife: 0.34,
+              color: cMain,
+              coreColor: cCore,
+              branches: generateLightningBranches(a0.cx, a0.cy, a1.cx, a1.cy, spread, 3),
+              rejitterAccum: 0,
+              forkCount: 3,
+              spread,
+            });
+          } else {
+            beamRaysRef.current.push({
+              x0: a0.cx,
+              y0: a0.cy,
+              x1: a1.cx,
+              y1: a1.cy,
+              width: Math.max(9, 14 - hopIndex * 1.5),
+              life: 0,
+              maxLife: 0.28,
+              color: cMain,
+              brightColor: cBright,
+              coreColor: cCore,
+              sparkAccum: 0,
+            });
+            lightningRef.current.push({
+              x1: a0.cx,
+              y1: a0.cy,
+              x2: a1.cx,
+              y2: a1.cy,
+              life: 0,
+              maxLife: 0.26,
+              color: cBright,
+              coreColor: cCore,
+              branches: generateLightningBranches(a0.cx, a0.cy, a1.cx, a1.cy, spread * 0.75, 2),
+              rejitterAccum: 0,
+              forkCount: 2,
+              spread: spread * 0.75,
+            });
+          }
+
+          // Travelling spark motes along the chain bounce line for crisp directional readability
+          spawnParticles(10, (i) => {
+            const t = (i + 0.5) / 10;
+            const px = lerp(a0.cx, a1.cx, t) + randRange(-8, 8);
+            const py = lerp(a0.cy, a1.cy, t) + randRange(-8, 8);
+            const ang = Math.atan2(a1.cy - a0.cy, a1.cx - a0.cx);
+            return {
+              x: px,
+              y: py,
+              vx: Math.cos(ang) * randRange(60, 140) + randRange(-25, 25),
+              vy: Math.sin(ang) * randRange(60, 140) + randRange(-25, 25),
+              ax: 0,
+              ay: 0,
+              drag: 0.92,
+              size: randRange(2.0, 3.8),
+              endSize: 0.2,
+              life: 0,
+              maxLife: randRange(0.22, 0.36),
+              color: i % 2 === 0 ? cBright : cMain,
+              coreColor: cCore,
+              alpha: 0.94,
+              additive: true,
+              kind: element === 'astral' ? 'star' : 'spark',
+              angle: ang,
+              vAngle: 0,
+              stretch: 2.4,
+              seed: Math.random() * 10,
+            };
+          });
+        },
+
+        emitUnitAction({ actor, kind, color, targetId }) {
+          const mult = getDensityMult();
+          if (mult <= 0) return;
+          const anchor =
+            actor === 'enemy' && targetId
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(actor);
           const isLeftActor = actor === 'hero' || actor === 'heroPet' || actor === 'heroSummon';
           const dirSign: 1 | -1 = isLeftActor ? 1 : -1;
           const cMain = parseHexRgb(color ?? (isLeftActor ? '#FDE68A' : '#F87171'));
@@ -3164,10 +3394,13 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           }
         },
 
-        emitDodge(actor, color) {
+        emitDodge(actor, color, targetId) {
           const mult = getDensityMult();
           if (mult <= 0) return;
-          const anchor = getAnchor(actor);
+          const anchor =
+            actor === 'enemy' && targetId
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(actor);
           const dirSign: 1 | -1 = actor === 'hero' ? -1 : 1;
           const cMain = parseHexRgb(color ?? '#2DD4BF');
           for (let g = 0; g < 3; g++) {
@@ -3248,13 +3481,20 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           reactionTag,
           telegraphMs,
           isCrit,
+          targetId,
         }) {
           const mult = getDensityMult();
           if (mult <= 0) return;
           const casterSlot: VfxActorSlot = casterFaction === 'player' ? 'hero' : 'enemy';
           const targetSlot: VfxActorSlot = casterFaction === 'player' ? 'enemy' : 'hero';
-          const aCaster = getAnchor(casterSlot, true);
-          const aTarget = getAnchor(targetSlot, true);
+          const aCaster =
+            casterSlot === 'enemy' && targetId
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(casterSlot, true);
+          const aTarget =
+            targetSlot === 'enemy'
+              ? getEnemyTargetAnchor(targetId, true)
+              : getAnchor(targetSlot, true);
           const vfxEl = resolveVfxElementFamily(element, skillName);
 
           const clampedPower = Math.max(0.7, Math.min(2.0, (powerScale ?? 1.0) * (isCrit ? 1.24 : 1.0)));
@@ -3355,6 +3595,79 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
             });
           }
         },
+
+        emitGroundDecal({ target, targetId, kind, color, scale = 1 }) {
+          if (reduceAnimRef.current || qualityRef.current === 'minimal') return;
+          const anchor =
+            target === 'enemy' ? getEnemyTargetAnchor(targetId, true) : getAnchor('hero', true);
+          const defaultHex =
+            kind === 'blood'
+              ? '#991B1B'
+              : kind === 'frost'
+                ? '#38BDF8'
+                : kind === 'astral'
+                  ? '#A855F7'
+                  : kind === 'crack'
+                    ? '#78716C'
+                    : '#EA580C';
+          const cMain = parseHexRgb(color ?? defaultHex);
+          const cBright = parseHexRgb(
+            kind === 'blood'
+              ? '#DC2626'
+              : kind === 'frost'
+                ? '#BAE6FD'
+                : kind === 'astral'
+                  ? '#FDE047'
+                  : kind === 'crack'
+                    ? '#D6D3D1'
+                    : '#FDBA74'
+          );
+          if (groundDecalsRef.current.length >= 26) {
+            groundDecalsRef.current.shift();
+          }
+          const clamped = Math.max(0.7, Math.min(1.8, scale));
+          groundDecalsRef.current.push({
+            x: anchor.cx + randRange(-8, 8),
+            y: anchor.feetY + randRange(-3, 5),
+            rx: randRange(18, 28) * clamped,
+            ry: randRange(7, 11) * clamped,
+            rot: randRange(-0.22, 0.22),
+            kind,
+            color: cMain,
+            brightColor: cBright,
+            life: 0,
+            maxLife: 7.5,
+            seed: Math.random() * 100,
+          });
+        },
+
+        clearAll() {
+          particlesRef.current = [];
+          lightningRef.current = [];
+          slashesRef.current = [];
+          ringsRef.current = [];
+          sealsRef.current = [];
+          flaresRef.current = [];
+          hexBarriersRef.current = [];
+          spiresRef.current = [];
+          fissuresRef.current = [];
+          groundDecalsRef.current = [];
+          flamesRef.current = [];
+          waterJetsRef.current = [];
+          meteorsRef.current = [];
+          hexSigilsRef.current = [];
+          cyclonesRef.current = [];
+          projectilesRef.current = [];
+          ghostsRef.current = [];
+          beamRaysRef.current = [];
+          arrowsRef.current = [];
+          spiritSwordsRef.current = [];
+          siphonOrbsRef.current = [];
+          skyPortalsRef.current = [];
+          travelSpritesRef.current = [];
+          anchorCacheRef.current = {};
+          targetAnchorCacheRef.current.clear();
+        },
       }),
       []
     );
@@ -3385,6 +3698,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           canvas.height = ph;
         }
         anchorCacheRef.current = {};
+        targetAnchorCacheRef.current.clear();
       };
       resize();
 
@@ -3401,7 +3715,8 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
         slot: 'hero' | 'enemy',
         statuses: ActiveStatusEffect[],
         hasWindEvade: boolean,
-        auraFlags: { hasBuffs: boolean; hasDebuffs: boolean; hasRegen: boolean; hasWard: boolean }
+        auraFlags: { hasBuffs: boolean; hasDebuffs: boolean; hasRegen: boolean; hasWard: boolean },
+        enemyTargetId?: string
       ) => {
         if (
           statuses.length === 0 &&
@@ -3413,7 +3728,10 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
         ) {
           return;
         }
-        const anchor = getAnchor(slot);
+        const anchor =
+          slot === 'enemy' && enemyTargetId
+            ? getEnemyTargetAnchor(enemyTargetId)
+            : getAnchor(slot);
         const has = (id: StatusEffectId) => statuses.some((s) => s.id === id);
 
         // Burn (#F97316): rising 64-bit embers & flame tongues
@@ -3762,6 +4080,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           hexBarriersRef.current.length > 0 ||
           spiresRef.current.length > 0 ||
           fissuresRef.current.length > 0 ||
+          groundDecalsRef.current.length > 0 ||
           flamesRef.current.length > 0 ||
           waterJetsRef.current.length > 0 ||
           meteorsRef.current.length > 0 ||
@@ -3807,7 +4126,18 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
                 'enemy',
                 enemyStatusRef.current,
                 false,
-                enemyAuraFlagsRef.current
+                enemyAuraFlagsRef.current,
+                'lead'
+              );
+            }
+            for (const addEntry of additionalEnemyStatusesRef.current) {
+              if (!addEntry.alive || addEntry.statuses.length === 0) continue;
+              emitAmbientStatuses(
+                'enemy',
+                addEntry.statuses,
+                false,
+                { hasBuffs: false, hasDebuffs: true, hasRegen: false, hasWard: false },
+                addEntry.id
               );
             }
           }
@@ -3909,6 +4239,101 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
             ctx.restore();
           }
           sealsRef.current = nextSeals;
+
+          // 1A-Decals. Lingering Scorch, Crack, Blood, Frost & Astral Battle Scars on the Arena Floor
+          const nextDecals: GroundDecalEffect[] = [];
+          for (const dec of groundDecalsRef.current) {
+            dec.life += dt;
+            if (dec.life >= dec.maxLife) continue;
+            nextDecals.push(dec);
+            const p = dec.life / dec.maxLife;
+            const env = p < 0.08 ? p / 0.08 : p > 0.72 ? (1 - p) / 0.28 : 1;
+
+            ctx.save();
+            ctx.translate(dec.x, dec.y);
+            ctx.rotate(dec.rot);
+            ctx.globalCompositeOperation = 'source-over';
+
+            if (dec.kind === 'scorch') {
+              const scorchG = ctx.createRadialGradient(0, 0, 2, 0, 0, dec.rx);
+              scorchG.addColorStop(0, `rgba(10, 8, 8, ${(0.72 * env).toFixed(3)})`);
+              scorchG.addColorStop(0.62, rgbaStr(dec.color, 0.24 * env));
+              scorchG.addColorStop(1, 'rgba(0,0,0,0)');
+              ctx.fillStyle = scorchG;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, dec.rx, dec.ry, 0, 0, Math.PI * 2);
+              ctx.fill();
+              if (p < 0.35) {
+                const emberAlpha = (1 - p / 0.35) * 0.68;
+                ctx.fillStyle = rgbaStr(dec.brightColor, emberAlpha);
+                for (let ei = 0; ei < 4; ei++) {
+                  const ang = dec.seed + ei * 1.6;
+                  ctx.fillRect(Math.cos(ang) * dec.rx * 0.45, Math.sin(ang) * dec.ry * 0.45, 2, 1.5);
+                }
+              }
+            } else if (dec.kind === 'blood') {
+              ctx.fillStyle = rgbaStr(dec.color, 0.56 * env);
+              ctx.beginPath();
+              ctx.ellipse(0, 0, dec.rx * 0.85, dec.ry * 0.82, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = rgbaStr(dec.brightColor, 0.32 * env);
+              for (let si = 0; si < 4; si++) {
+                const ang = dec.seed * 1.7 + si * 1.45;
+                ctx.beginPath();
+                ctx.ellipse(
+                  Math.cos(ang) * dec.rx * 0.72,
+                  Math.sin(ang) * dec.ry * 0.72,
+                  3.2,
+                  1.5,
+                  ang,
+                  0,
+                  Math.PI * 2
+                );
+                ctx.fill();
+              }
+            } else if (dec.kind === 'frost') {
+              ctx.fillStyle = rgbaStr(dec.color, 0.28 * env);
+              ctx.beginPath();
+              ctx.ellipse(0, 0, dec.rx * 0.92, dec.ry * 0.88, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = rgbaStr(dec.brightColor, 0.58 * env);
+              ctx.lineWidth = 1.2;
+              for (let fi = 0; fi < 5; fi++) {
+                const a = dec.seed + (fi * Math.PI * 2) / 5;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(Math.cos(a) * dec.rx * 0.76, Math.sin(a) * dec.ry * 0.76);
+                ctx.stroke();
+              }
+            } else if (dec.kind === 'astral') {
+              ctx.fillStyle = `rgba(14, 10, 28, ${(0.5 * env).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, dec.rx * 0.88, dec.ry * 0.85, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = rgbaStr(dec.brightColor, 0.45 * env);
+              ctx.lineWidth = 1.1;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, dec.rx * 0.68, dec.ry * 0.68, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            } else {
+              // Stone crack crater
+              ctx.fillStyle = `rgba(8, 10, 14, ${(0.48 * env).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, dec.rx * 0.75, dec.ry * 0.72, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = `rgba(12, 14, 18, ${(0.82 * env).toFixed(3)})`;
+              ctx.lineWidth = 2.0;
+              for (let ci = 0; ci < 5; ci++) {
+                const a = dec.seed + ci * 1.28;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(Math.cos(a) * dec.rx * 0.84, Math.sin(a) * dec.ry * 0.84);
+                ctx.stroke();
+              }
+            }
+            ctx.restore();
+          }
+          groundDecalsRef.current = nextDecals;
 
           // 1B. Ground Tectonic Fissures (Earth Cracks & Mineral Veins)
           const nextFissures: GroundFissureEffect[] = [];

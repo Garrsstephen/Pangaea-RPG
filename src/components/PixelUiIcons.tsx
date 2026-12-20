@@ -7,21 +7,47 @@ import {
   type HdUiIconKey,
   subscribeHdUiIconLoad,
 } from '../utils/sprites/hdUiIcons';
+import {
+  getHdEnvDataUrl,
+  type HdEnvPropKey,
+  subscribeHdEnvLoad,
+} from '../utils/sprites/hdEnvironmentSprites';
+import {
+  getHdItemSpriteCanvas,
+  subscribeHdItemSpriteLoad,
+} from '../utils/sprites/hdItemSprites';
 
 interface PixelIconProps {
   className?: string;
 }
 
 const INK = '#0B0E14';
+const hdItemIconDataUrlCache = new Map<string, string>();
+
+function getHdItemIconDataUrl(itemKey: string): string | null {
+  const cached = hdItemIconDataUrlCache.get(itemKey);
+  if (cached) return cached;
+  const canvas = getHdItemSpriteCanvas(itemKey);
+  if (!canvas) return null;
+  try {
+    const url = canvas.toDataURL('image/png');
+    hdItemIconDataUrlCache.set(itemKey, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
 
 function HdUiSymbolIcon({
   iconKey,
   className,
   fallback,
+  extraClass = '',
 }: {
   iconKey: HdUiIconKey;
   className: string;
   fallback: ReactNode;
+  extraClass?: string;
 }) {
   const [url, setUrl] = useState<string | null>(() => getHdUiIconUrl(iconKey));
 
@@ -42,7 +68,81 @@ function HdUiSymbolIcon({
         aria-hidden="true"
         draggable={false}
         referrerPolicy="no-referrer"
-        className={`${className} shrink-0 object-contain select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]`.trim()}
+        className={`${className} pixelated shrink-0 object-contain select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${extraClass}`.trim()}
+      />
+    );
+  }
+  return <>{fallback}</>;
+}
+
+function HdEnvSymbolIcon({
+  envKey,
+  className,
+  fallback,
+  extraClass = '',
+}: {
+  envKey: HdEnvPropKey;
+  className: string;
+  fallback: ReactNode;
+  extraClass?: string;
+}) {
+  const [url, setUrl] = useState<string | null>(() => getHdEnvDataUrl(envKey));
+
+  useEffect(() => {
+    const sync = () => {
+      const next = getHdEnvDataUrl(envKey);
+      if (next) setUrl(next);
+    };
+    sync();
+    return subscribeHdEnvLoad(sync);
+  }, [envKey]);
+
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        referrerPolicy="no-referrer"
+        className={`${className} pixelated shrink-0 object-contain select-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] ${extraClass}`.trim()}
+      />
+    );
+  }
+  return <>{fallback}</>;
+}
+
+function HdItemSymbolIcon({
+  itemKey,
+  className,
+  fallback,
+  extraClass = '',
+}: {
+  itemKey: string;
+  className: string;
+  fallback: ReactNode;
+  extraClass?: string;
+}) {
+  const [url, setUrl] = useState<string | null>(() => getHdItemIconDataUrl(itemKey));
+
+  useEffect(() => {
+    const sync = () => {
+      const next = getHdItemIconDataUrl(itemKey);
+      if (next) setUrl(next);
+    };
+    sync();
+    return subscribeHdItemSpriteLoad(sync);
+  }, [itemKey]);
+
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        referrerPolicy="no-referrer"
+        className={`${className} pixelated shrink-0 object-contain select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${extraClass}`.trim()}
       />
     );
   }
@@ -51,16 +151,22 @@ function HdUiSymbolIcon({
 
 export function PixelFloppyIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4 3h13l4 4v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="#2A4D7A" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <path d="M7 3h9v7H7V3z" fill="#CBD5E1" stroke={INK} strokeWidth="1.2" />
-      <rect x="12" y="4.5" width="2" height="4" rx="0.5" fill="#334155" />
-      <rect x="6" y="13" width="12" height="8" rx="1" fill="#F3E5C8" stroke={INK} strokeWidth="1.1" />
-      <rect x="6" y="13" width="12" height="2" fill="#D97736" />
-      <line x1="8" y1="17" x2="16" y2="17" stroke="#64748B" strokeWidth="1.3" strokeLinecap="round" />
-      <line x1="8" y1="19.3" x2="13.5" y2="19.3" stroke="#94A3B8" strokeWidth="1.3" strokeLinecap="round" />
-      <rect x="4.5" y="4.5" width="1.5" height="4" rx="0.5" fill="#FDE047" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_floppy_save"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4 3h13l4 4v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="#2A4D7A" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M7 3h9v7H7V3z" fill="#CBD5E1" stroke={INK} strokeWidth="1.2" />
+          <rect x="12" y="4.5" width="2" height="4" rx="0.5" fill="#334155" />
+          <rect x="6" y="13" width="12" height="8" rx="1" fill="#F3E5C8" stroke={INK} strokeWidth="1.1" />
+          <rect x="6" y="13" width="12" height="2" fill="#D97736" />
+          <line x1="8" y1="17" x2="16" y2="17" stroke="#64748B" strokeWidth="1.3" strokeLinecap="round" />
+          <line x1="8" y1="19.3" x2="13.5" y2="19.3" stroke="#94A3B8" strokeWidth="1.3" strokeLinecap="round" />
+          <rect x="4.5" y="4.5" width="1.5" height="4" rx="0.5" fill="#FDE047" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -270,24 +376,36 @@ export function PixelLineageCrestIcon({ className = 'w-5 h-5' }: PixelIconProps)
 
 export function PixelExitDoorIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="3" y="3" width="11" height="18" rx="1.5" fill="#9E5626" stroke={INK} strokeWidth="1.6" />
-      <rect x="5" y="5" width="7" height="14" rx="0.8" fill="#B57A3D" />
-      <circle cx="10.2" cy="12" r="1" fill="#FEF08A" />
-      <path d="M12.5 12h8.5m-3.2-3.2L21 12l-3.2 3.2" fill="none" stroke="#FDE68A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_exit_door"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <rect x="3" y="3" width="11" height="18" rx="1.5" fill="#9E5626" stroke={INK} strokeWidth="1.6" />
+          <rect x="5" y="5" width="7" height="14" rx="0.8" fill="#B57A3D" />
+          <circle cx="10.2" cy="12" r="1" fill="#FEF08A" />
+          <path d="M12.5 12h8.5m-3.2-3.2L21 12l-3.2 3.2" fill="none" stroke="#FDE68A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelScrollQuillIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4.5 3.5h11v14.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V3.5z" fill="#E6D2AC" stroke={INK} strokeWidth="1.5" />
-      <rect x="3.5" y="16" width="12.5" height="3.8" rx="1.6" fill="#C4A676" stroke={INK} strokeWidth="1.2" />
-      <path d="M7.2 7h5.6M7.2 10h4.5M7.2 13h5.2" stroke="#785A3A" strokeWidth="1.3" strokeLinecap="round" />
-      <path d="M14.5 14.2c1-4 3.5-8 7-10.2-.5 3.8-2 7-5.6 10.6z" fill="#38BDF8" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
-      <line x1="13" y1="15.5" x2="15.8" y2="12.8" stroke="#FDE68A" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_scroll_quill"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4.5 3.5h11v14.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V3.5z" fill="#E6D2AC" stroke={INK} strokeWidth="1.5" />
+          <rect x="3.5" y="16" width="12.5" height="3.8" rx="1.6" fill="#C4A676" stroke={INK} strokeWidth="1.2" />
+          <path d="M7.2 7h5.6M7.2 10h4.5M7.2 13h5.2" stroke="#785A3A" strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M14.5 14.2c1-4 3.5-8 7-10.2-.5 3.8-2 7-5.6 10.6z" fill="#38BDF8" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
+          <line x1="13" y1="15.5" x2="15.8" y2="12.8" stroke="#FDE68A" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -422,15 +540,21 @@ export function PixelChronicleLogIcon({ className = 'w-5 h-5' }: PixelIconProps)
 
 export function PixelExitSaveIcon({ className = 'w-5 h-5' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="2" y="3" width="10" height="18" rx="1" fill="#0F172A" stroke="#D4A24C" strokeWidth="1.5" />
-      <path d="M3 4l4.5 1.4v13.2L3 20V4z" fill="#B57A3D" stroke={INK} strokeWidth="1" />
-      <circle cx="6.2" cy="12" r="0.9" fill="#FEF08A" />
-      <path d="M12.5 7.5h8.2l1.8 1.8V20.5a1 1 0 0 1-1 1h-9v-14z" fill="#2563EB" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
-      <rect x="14.5" y="7.8" width="5" height="4.5" fill="#E2E8F0" stroke={INK} strokeWidth="0.9" />
-      <rect x="14.2" y="14.2" width="6.5" height="6" rx="0.6" fill="#F8FAFC" />
-      <rect x="14.2" y="14.2" width="6.5" height="1.4" fill="#D97706" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_floppy_save"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <rect x="2" y="3" width="10" height="18" rx="1" fill="#0F172A" stroke="#D4A24C" strokeWidth="1.5" />
+          <path d="M3 4l4.5 1.4v13.2L3 20V4z" fill="#B57A3D" stroke={INK} strokeWidth="1" />
+          <circle cx="6.2" cy="12" r="0.9" fill="#FEF08A" />
+          <path d="M12.5 7.5h8.2l1.8 1.8V20.5a1 1 0 0 1-1 1h-9v-14z" fill="#2563EB" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <rect x="14.5" y="7.8" width="5" height="4.5" fill="#E2E8F0" stroke={INK} strokeWidth="0.9" />
+          <rect x="14.2" y="14.2" width="6.5" height="6" rx="0.6" fill="#F8FAFC" />
+          <rect x="14.2" y="14.2" width="6.5" height="1.4" fill="#D97706" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -556,16 +680,22 @@ export function PixelRuneCrestIcon({ className = 'w-4 h-4' }: PixelIconProps) {
 
 export function PixelHeartVitalIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path
-        d="M12 20.6C7 17.2 3.2 13.7 3.2 9.2A4.8 4.8 0 0 1 12 6.4a4.8 4.8 0 0 1 8.8 2.8c0 4.5-3.8 8-8.8 11.4z"
-        fill="#EF4444"
-        stroke={INK}
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <path d="M6.5 8.5a2.3 2.3 0 0 1 2.2-1.8" fill="none" stroke="#FECACA" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_heart_vital"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path
+            d="M12 20.6C7 17.2 3.2 13.7 3.2 9.2A4.8 4.8 0 0 1 12 6.4a4.8 4.8 0 0 1 8.8 2.8c0 4.5-3.8 8-8.8 11.4z"
+            fill="#EF4444"
+            stroke={INK}
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <path d="M6.5 8.5a2.3 2.3 0 0 1 2.2-1.8" fill="none" stroke="#FECACA" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -584,17 +714,23 @@ export function PixelResourceOrbIcon({
 
 export function PixelBossSkullIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M5 11.5C5 6.8 8.1 3.5 12 3.5s7 3.3 7 8c0 2.5-1.1 4.5-2.5 5.6V20a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-2.9C6.1 16 5 14 5 11.5z" fill="#E2E8F0" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <circle cx="9.2" cy="11.8" r="2.1" fill={INK} />
-      <circle cx="14.8" cy="11.8" r="2.1" fill={INK} />
-      <circle cx="9.2" cy="11.8" r="0.8" fill="#F43F5E" />
-      <circle cx="14.8" cy="11.8" r="0.8" fill="#F43F5E" />
-      <polygon points="12,13.8 13.2,16.2 10.8,16.2" fill="#334155" />
-      <line x1="10" y1="18.2" x2="10" y2="21" stroke={INK} strokeWidth="1.2" />
-      <line x1="12" y1="18.2" x2="12" y2="21" stroke={INK} strokeWidth="1.2" />
-      <line x1="14" y1="18.2" x2="14" y2="21" stroke={INK} strokeWidth="1.2" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_boss_skull"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M5 11.5C5 6.8 8.1 3.5 12 3.5s7 3.3 7 8c0 2.5-1.1 4.5-2.5 5.6V20a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-2.9C6.1 16 5 14 5 11.5z" fill="#E2E8F0" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <circle cx="9.2" cy="11.8" r="2.1" fill={INK} />
+          <circle cx="14.8" cy="11.8" r="2.1" fill={INK} />
+          <circle cx="9.2" cy="11.8" r="0.8" fill="#F43F5E" />
+          <circle cx="14.8" cy="11.8" r="0.8" fill="#F43F5E" />
+          <polygon points="12,13.8 13.2,16.2 10.8,16.2" fill="#334155" />
+          <line x1="10" y1="18.2" x2="10" y2="21" stroke={INK} strokeWidth="1.2" />
+          <line x1="12" y1="18.2" x2="12" y2="21" stroke={INK} strokeWidth="1.2" />
+          <line x1="14" y1="18.2" x2="14" y2="21" stroke={INK} strokeWidth="1.2" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -626,46 +762,70 @@ export function PixelBuffAuraIcon({ className = 'w-4 h-4' }: PixelIconProps) {
 
 export function PixelShrineWayfarerIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <circle cx="12" cy="12" r="9.2" fill="#D4A24C" stroke={INK} strokeWidth="1.6" />
-      <circle cx="12" cy="12" r="6.8" fill="#0F172A" />
-      <polygon points="12,5.6 14.2,12 12,11 9.8,12" fill="#38BDF8" />
-      <polygon points="12,18.4 14.2,12 12,13 9.8,12" fill="#F87171" />
-      <circle cx="12" cy="12" r="1.5" fill="#FEF08A" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_compass_reset"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <circle cx="12" cy="12" r="9.2" fill="#D4A24C" stroke={INK} strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="6.8" fill="#0F172A" />
+          <polygon points="12,5.6 14.2,12 12,11 9.8,12" fill="#38BDF8" />
+          <polygon points="12,18.4 14.2,12 12,13 9.8,12" fill="#F87171" />
+          <circle cx="12" cy="12" r="1.5" fill="#FEF08A" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelShrineAncientsIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M12 2.2v3M6 4.5l1.6 2.2M18 4.5l-1.6 2.2" stroke="#FEF08A" strokeWidth="2" strokeLinecap="round" />
-      <rect x="4.5" y="9" width="15" height="11.5" rx="1.5" fill="#D4A24C" stroke={INK} strokeWidth="1.5" />
-      <rect x="6.5" y="11" width="11" height="2.4" rx="0.6" fill="#FEF08A" />
-      <rect x="6.5" y="15" width="11" height="3.2" rx="0.6" fill="#B45309" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_rune_crest"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M12 2.2v3M6 4.5l1.6 2.2M18 4.5l-1.6 2.2" stroke="#FEF08A" strokeWidth="2" strokeLinecap="round" />
+          <rect x="4.5" y="9" width="15" height="11.5" rx="1.5" fill="#D4A24C" stroke={INK} strokeWidth="1.5" />
+          <rect x="6.5" y="11" width="11" height="2.4" rx="0.6" fill="#FEF08A" />
+          <rect x="6.5" y="15" width="11" height="3.2" rx="0.6" fill="#B45309" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelShrineAegisIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4.5 4h15v7.5c0 4.8-3.4 8.2-7.5 9.8-4.1-1.6-7.5-5-7.5-9.8V4z" fill="#7E22CE" stroke="#D4A24C" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M12 6.8v10.4M7.5 11.2h9" stroke="#E9D5FF" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="12" cy="11.2" r="2" fill="#38BDF8" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_shield_guard"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4.5 4h15v7.5c0 4.8-3.4 8.2-7.5 9.8-4.1-1.6-7.5-5-7.5-9.8V4z" fill="#7E22CE" stroke="#D4A24C" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M12 6.8v10.4M7.5 11.2h9" stroke="#E9D5FF" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="12" cy="11.2" r="2" fill="#38BDF8" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelTimerHourglassIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M6 4h12l-4.8 7.2v1.6L18 20H6l4.8-7.2v-1.6L6 4z" fill="#E0F2FE" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <line x1="5" y1="3.5" x2="19" y2="3.5" stroke="#D4A24C" strokeWidth="2.4" strokeLinecap="round" />
-      <line x1="5" y1="20.5" x2="19" y2="20.5" stroke="#D4A24C" strokeWidth="2.4" strokeLinecap="round" />
-      <polygon points="8.5,6 15.5,6 12,10.5" fill="#FDE047" />
-      <polygon points="8,19 16,19 12,15" fill="#F59E0B" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_hourglass_timer"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M6 4h12l-4.8 7.2v1.6L18 20H6l4.8-7.2v-1.6L6 4z" fill="#E0F2FE" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <line x1="5" y1="3.5" x2="19" y2="3.5" stroke="#D4A24C" strokeWidth="2.4" strokeLinecap="round" />
+          <line x1="5" y1="20.5" x2="19" y2="20.5" stroke="#D4A24C" strokeWidth="2.4" strokeLinecap="round" />
+          <polygon points="8.5,6 15.5,6 12,10.5" fill="#FDE047" />
+          <polygon points="8,19 16,19 12,15" fill="#F59E0B" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -681,33 +841,51 @@ export function PixelMagnifierZoomIcon({ className = 'w-4 h-4' }: PixelIconProps
 
 export function PixelPortAnchorIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <circle cx="12" cy="5.5" r="2.2" fill="none" stroke="#FDE047" strokeWidth="2" />
-      <path d="M12 7.8V20M7.5 10.5h9M5 14c0 4 3.2 6.5 7 6.5s7-2.5 7-6.5" fill="none" stroke="#CBD5E1" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      <polygon points="3.2,14.5 6.8,13 5.5,16.5" fill="#D4A24C" />
-      <polygon points="20.8,14.5 17.2,13 18.5,16.5" fill="#D4A24C" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_port_anchor"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <circle cx="12" cy="5.5" r="2.2" fill="none" stroke="#FDE047" strokeWidth="2" />
+          <path d="M12 7.8V20M7.5 10.5h9M5 14c0 4 3.2 6.5 7 6.5s7-2.5 7-6.5" fill="none" stroke="#CBD5E1" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <polygon points="3.2,14.5 6.8,13 5.5,16.5" fill="#D4A24C" />
+          <polygon points="20.8,14.5 17.2,13 18.5,16.5" fill="#D4A24C" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelGalleonShipIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <line x1="11.5" y1="3" x2="11.5" y2="16" stroke="#78350F" strokeWidth="2" strokeLinecap="round" />
-      <polygon points="11.5,3 17,4.5 11.5,6" fill="#DC2626" />
-      <path d="M6.5 6.5c4.5-.5 8.5.5 11.5 2.8-1 3-3.2 4.5-6.5 5H6.5c1.5-2.5 1.5-5.2 0-7.8z" fill="#F6E2B3" stroke={INK} strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M3.5 15.5h17l-2.5 4H6l-2.5-4z" fill="#9E5626" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
-      <path d="M3 20.8c3 1 6 1 9 0s6-1 9 0" fill="none" stroke="#38BDF8" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="prop_ship_galleon"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="11.5" y1="3" x2="11.5" y2="16" stroke="#78350F" strokeWidth="2" strokeLinecap="round" />
+          <polygon points="11.5,3 17,4.5 11.5,6" fill="#DC2626" />
+          <path d="M6.5 6.5c4.5-.5 8.5.5 11.5 2.8-1 3-3.2 4.5-6.5 5H6.5c1.5-2.5 1.5-5.2 0-7.8z" fill="#F6E2B3" stroke={INK} strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M3.5 15.5h17l-2.5 4H6l-2.5-4z" fill="#9E5626" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M3 20.8c3 1 6 1 9 0s6-1 9 0" fill="none" stroke="#38BDF8" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelResetCompassIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4.5 11.5A7.5 7.5 0 1 1 7 17.5" fill="none" stroke="#D4A24C" strokeWidth="2.5" strokeLinecap="round" />
-      <polygon points="4.5,6.5 2,12.5 8,11.5" fill="#FEF08A" stroke={INK} strokeWidth="1" strokeLinejoin="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_compass_reset"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4.5 11.5A7.5 7.5 0 1 1 7 17.5" fill="none" stroke="#D4A24C" strokeWidth="2.5" strokeLinecap="round" />
+          <polygon points="4.5,6.5 2,12.5 8,11.5" fill="#FEF08A" stroke={INK} strokeWidth="1" strokeLinejoin="round" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -729,25 +907,37 @@ export function PixelSoundWaveIcon({ className = 'w-4 h-4', muted = false }: Pix
 
 export function PixelLockPadlockIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M7.5 10.5V7.2a4.5 4.5 0 0 1 9 0v3.3" fill="none" stroke="#CBD5E1" strokeWidth="2.6" strokeLinecap="round" />
-      <rect x="5" y="10" width="14" height="11" rx="2.2" fill="#D4A24C" stroke={INK} strokeWidth="1.6" />
-      <rect x="6.5" y="11" width="11" height="2.4" rx="1" fill="#FDE047" opacity="0.65" />
-      <circle cx="12" cy="14.8" r="1.4" fill={INK} />
-      <rect x="11.2" y="15.5" width="1.6" height="3" rx="0.6" fill={INK} />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_lock_padlock"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M7.5 10.5V7.2a4.5 4.5 0 0 1 9 0v3.3" fill="none" stroke="#CBD5E1" strokeWidth="2.6" strokeLinecap="round" />
+          <rect x="5" y="10" width="14" height="11" rx="2.2" fill="#D4A24C" stroke={INK} strokeWidth="1.6" />
+          <rect x="6.5" y="11" width="11" height="2.4" rx="1" fill="#FDE047" opacity="0.65" />
+          <circle cx="12" cy="14.8" r="1.4" fill={INK} />
+          <rect x="11.2" y="15.5" width="1.6" height="3" rx="0.6" fill={INK} />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelExitGateIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4 5h16v16H4V5z" fill="#64748B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <path d="M4 3h3v2.5H4zM10.5 3h3v2.5h-3zM17 3h3v2.5h-3z" fill="#94A3B8" stroke={INK} strokeWidth="1.1" />
-      <path d="M8.5 21V11.5a3.5 3.5 0 0 1 7 0V21H8.5z" fill="#0F172A" stroke={INK} strokeWidth="1.2" />
-      <path d="M9.8 20.5V12a2.2 2.2 0 0 1 4.4 0v8.5" fill="#2DD4BF" opacity="0.85" />
-      <circle cx="12" cy="15" r="1.2" fill="#FEF08A" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_exit_door"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4 5h16v16H4V5z" fill="#64748B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M4 3h3v2.5H4zM10.5 3h3v2.5h-3zM17 3h3v2.5h-3z" fill="#94A3B8" stroke={INK} strokeWidth="1.1" />
+          <path d="M8.5 21V11.5a3.5 3.5 0 0 1 7 0V21H8.5z" fill="#0F172A" stroke={INK} strokeWidth="1.2" />
+          <path d="M9.8 20.5V12a2.2 2.2 0 0 1 4.4 0v8.5" fill="#2DD4BF" opacity="0.85" />
+          <circle cx="12" cy="15" r="1.2" fill="#FEF08A" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1152,15 +1342,21 @@ export function PixelSalvageMaterialIcon({
 
 export function PixelRuneAnvilIcon({ className = 'w-14 h-14' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="16,3 20.5,8 16,13 11.5,8" fill="#38BDF8" stroke={INK} strokeWidth="1.4" />
-      <polygon points="16,5 18.4,8 16,11 13.6,8" fill="#E0F2FE" />
-      <circle cx="8" cy="8.5" r="1.3" fill="#FDE047" />
-      <circle cx="24" cy="9.5" r="1.3" fill="#E879F9" />
-      <path d="M5 15h21l-3.5 4.5H9L5 15z" fill="#94A3B8" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <rect x="10.5" y="19.5" width="10" height="4.5" fill="#475569" stroke={INK} strokeWidth="1.4" />
-      <rect x="6.5" y="24" width="18" height="4" rx="1" fill="#1E293B" stroke="#D4A24C" strokeWidth="1.4" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="bastion_crafting_forge_bldg"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="16,3 20.5,8 16,13 11.5,8" fill="#38BDF8" stroke={INK} strokeWidth="1.4" />
+          <polygon points="16,5 18.4,8 16,11 13.6,8" fill="#E0F2FE" />
+          <circle cx="8" cy="8.5" r="1.3" fill="#FDE047" />
+          <circle cx="24" cy="9.5" r="1.3" fill="#E879F9" />
+          <path d="M5 15h21l-3.5 4.5H9L5 15z" fill="#94A3B8" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <rect x="10.5" y="19.5" width="10" height="4.5" fill="#475569" stroke={INK} strokeWidth="1.4" />
+          <rect x="6.5" y="24" width="18" height="4" rx="1" fill="#1E293B" stroke="#D4A24C" strokeWidth="1.4" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1169,13 +1365,20 @@ export function PixelShrineStatueIcon({
   onCooldown = false,
 }: PixelIconProps & { onCooldown?: boolean }) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="16,3 20,10 16,15 12,10" fill={onCooldown ? '#64748B' : '#38BDF8'} stroke={INK} strokeWidth="1.5" />
-      <circle cx="16" cy="9.5" r="2.2" fill={onCooldown ? '#CBD5E1' : '#FEF08A'} />
-      <rect x="11.5" y="15" width="9" height="5" rx="1" fill="#64748B" stroke={INK} strokeWidth="1.4" />
-      <rect x="8" y="20" width="16" height="4.5" rx="1" fill="#475569" stroke={INK} strokeWidth="1.4" />
-      <rect x="6" y="24.5" width="20" height="3.5" rx="1" fill="#334155" stroke={onCooldown ? '#64748B' : '#38BDF8'} strokeWidth="1.3" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_shrine_fountain"
+      className={className}
+      extraClass={onCooldown ? 'grayscale opacity-70' : ''}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="16,3 20,10 16,15 12,10" fill={onCooldown ? '#64748B' : '#38BDF8'} stroke={INK} strokeWidth="1.5" />
+          <circle cx="16" cy="9.5" r="2.2" fill={onCooldown ? '#CBD5E1' : '#FEF08A'} />
+          <rect x="11.5" y="15" width="9" height="5" rx="1" fill="#64748B" stroke={INK} strokeWidth="1.4" />
+          <rect x="8" y="20" width="16" height="4.5" rx="1" fill="#475569" stroke={INK} strokeWidth="1.4" />
+          <rect x="6" y="24.5" width="20" height="3.5" rx="1" fill="#334155" stroke={onCooldown ? '#64748B' : '#38BDF8'} strokeWidth="1.3" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1184,74 +1387,112 @@ export function PixelObeliskMonolithIcon({
   activated = false,
 }: PixelIconProps & { activated?: boolean }) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="16,3 20.5,8.5 21.5,24 10.5,24 11.5,8.5" fill="#57534E" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <line x1="16" y1="9" x2="16" y2="21" stroke={activated ? '#F59E0B' : '#94A3B8'} strokeWidth="2.5" strokeLinecap="round" />
-      <circle cx="16" cy="11.5" r="2.1" fill={activated ? '#FEF08A' : '#E2E8F0'} />
-      <rect x="8.5" y="24" width="15" height="4" rx="1" fill="#292524" stroke={INK} strokeWidth="1.4" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_obelisk"
+      className={className}
+      extraClass={activated ? 'brightness-110 drop-shadow-[0_0_8px_rgba(251,191,36,0.65)]' : ''}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="16,3 20.5,8.5 21.5,24 10.5,24 11.5,8.5" fill="#57534E" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <line x1="16" y1="9" x2="16" y2="21" stroke={activated ? '#F59E0B' : '#94A3B8'} strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="16" cy="11.5" r="2.1" fill={activated ? '#FEF08A' : '#E2E8F0'} />
+          <rect x="8.5" y="24" width="15" height="4" rx="1" fill="#292524" stroke={INK} strokeWidth="1.4" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelTownHallCrestIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="7.5" y="5.5" width="3.5" height="7" fill="#64748B" stroke={INK} strokeWidth="1.3" />
-      <polygon points="7.5,4 11.5,4.8 7.5,6" fill="#DC2626" />
-      <polygon points="5,15.5 16,7.5 27,15.5" fill="#10B981" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <rect x="6.5" y="15.5" width="19" height="12.5" rx="1" fill="#78716C" stroke={INK} strokeWidth="1.5" />
-      <path d="M13 28V20.5a3 3 0 0 1 6 0V28H13z" fill="#F59E0B" stroke={INK} strokeWidth="1.3" />
-      <rect x="8.8" y="19" width="3" height="3.2" rx="0.5" fill="#FDE047" stroke={INK} strokeWidth="0.9" />
-      <rect x="20.2" y="19" width="3" height="3.2" rx="0.5" fill="#FDE047" stroke={INK} strokeWidth="0.9" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_town_citadel"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <rect x="7.5" y="5.5" width="3.5" height="7" fill="#64748B" stroke={INK} strokeWidth="1.3" />
+          <polygon points="7.5,4 11.5,4.8 7.5,6" fill="#DC2626" />
+          <polygon points="5,15.5 16,7.5 27,15.5" fill="#10B981" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <rect x="6.5" y="15.5" width="19" height="12.5" rx="1" fill="#78716C" stroke={INK} strokeWidth="1.5" />
+          <path d="M13 28V20.5a3 3 0 0 1 6 0V28H13z" fill="#F59E0B" stroke={INK} strokeWidth="1.3" />
+          <rect x="8.8" y="19" width="3" height="3.2" rx="0.5" fill="#FDE047" stroke={INK} strokeWidth="0.9" />
+          <rect x="20.2" y="19" width="3" height="3.2" rx="0.5" fill="#FDE047" stroke={INK} strokeWidth="0.9" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelPeddlerWagonIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M6.5 17V12c0-3.5 3.5-5.5 9.5-5.5S25.5 8.5 25.5 12v5H6.5z" fill="#7C3AED" stroke={INK} strokeWidth="1.5" />
-      <rect x="5.5" y="17" width="21" height="5" rx="1" fill="#92400E" stroke={INK} strokeWidth="1.5" />
-      <circle cx="9.5" cy="24.5" r="3" fill="#451A03" stroke="#FBBF24" strokeWidth="1.4" />
-      <circle cx="22.5" cy="24.5" r="3" fill="#451A03" stroke="#FBBF24" strokeWidth="1.4" />
-      <circle cx="26.5" cy="15.5" r="1.8" fill="#FDE047" stroke={INK} strokeWidth="1" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="prop_merchant_wagon"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M6.5 17V12c0-3.5 3.5-5.5 9.5-5.5S25.5 8.5 25.5 12v5H6.5z" fill="#7C3AED" stroke={INK} strokeWidth="1.5" />
+          <rect x="5.5" y="17" width="21" height="5" rx="1" fill="#92400E" stroke={INK} strokeWidth="1.5" />
+          <circle cx="9.5" cy="24.5" r="3" fill="#451A03" stroke="#FBBF24" strokeWidth="1.4" />
+          <circle cx="22.5" cy="24.5" r="3" fill="#451A03" stroke="#FBBF24" strokeWidth="1.4" />
+          <circle cx="26.5" cy="15.5" r="1.8" fill="#FDE047" stroke={INK} strokeWidth="1" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelAmbushWagonIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M5.5 5.5l11 11M26.5 5.5l-11 11" stroke="#E2E8F0" strokeWidth="2.8" strokeLinecap="round" />
-      <rect x="6" y="15.5" width="20" height="12" rx="1.5" fill="#92400E" stroke={INK} strokeWidth="1.6" />
-      <rect x="6" y="15.5" width="20" height="3.5" fill="#D97706" stroke={INK} strokeWidth="1.2" />
-      <rect x="14.2" y="17.5" width="3.6" height="4.2" rx="0.6" fill="#FDE047" stroke={INK} strokeWidth="1" />
-      <circle cx="16" cy="11.5" r="2.4" fill="#EF4444" stroke={INK} strokeWidth="1.2" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="prop_merchant_wagon"
+      className={className}
+      extraClass="drop-shadow-[0_0_8px_rgba(239,68,68,0.75)] saturate-150"
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M5.5 5.5l11 11M26.5 5.5l-11 11" stroke="#E2E8F0" strokeWidth="2.8" strokeLinecap="round" />
+          <rect x="6" y="15.5" width="20" height="12" rx="1.5" fill="#92400E" stroke={INK} strokeWidth="1.6" />
+          <rect x="6" y="15.5" width="20" height="3.5" fill="#D97706" stroke={INK} strokeWidth="1.2" />
+          <rect x="14.2" y="17.5" width="3.6" height="4.2" rx="0.6" fill="#FDE047" stroke={INK} strokeWidth="1" />
+          <circle cx="16" cy="11.5" r="2.4" fill="#EF4444" stroke={INK} strokeWidth="1.2" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelAstralSpireIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="16,2.5 20.5,14 23,27.5 9,27.5 11.5,14" fill="#7E22CE" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <polygon points="16,4.5 17.8,14 19,25 13,25 14.2,14" fill="#C084FC" />
-      <circle cx="16" cy="12" r="2.3" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="0.9" />
-      <circle cx="7" cy="8.5" r="1.4" fill="#FDE047" />
-      <circle cx="25" cy="7" r="1.4" fill="#38BDF8" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_astral_spire"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="16,2.5 20.5,14 23,27.5 9,27.5 11.5,14" fill="#7E22CE" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <polygon points="16,4.5 17.8,14 19,25 13,25 14.2,14" fill="#C084FC" />
+          <circle cx="16" cy="12" r="2.3" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="0.9" />
+          <circle cx="7" cy="8.5" r="1.4" fill="#FDE047" />
+          <circle cx="25" cy="7" r="1.4" fill="#38BDF8" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelPaleBastionIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="6" y="13.5" width="5.5" height="14" fill="#475569" stroke={INK} strokeWidth="1.4" />
-      <rect x="20.5" y="13.5" width="5.5" height="14" fill="#475569" stroke={INK} strokeWidth="1.4" />
-      <polygon points="16,3.5 21,9.5 21,27.5 11,27.5 11,9.5" fill="#64748B" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M13.5 27.5V21a2.5 2.5 0 0 1 5 0v6.5h-5z" fill="#090D16" stroke={INK} strokeWidth="1.2" />
-      <circle cx="16" cy="13.5" r="1.8" fill="#38BDF8" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_pale_bastion"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <rect x="6" y="13.5" width="5.5" height="14" fill="#475569" stroke={INK} strokeWidth="1.4" />
+          <rect x="20.5" y="13.5" width="5.5" height="14" fill="#475569" stroke={INK} strokeWidth="1.4" />
+          <polygon points="16,3.5 21,9.5 21,27.5 11,27.5 11,9.5" fill="#64748B" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M13.5 27.5V21a2.5 2.5 0 0 1 5 0v6.5h-5z" fill="#090D16" stroke={INK} strokeWidth="1.2" />
+          <circle cx="16" cy="13.5" r="1.8" fill="#38BDF8" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1260,112 +1501,173 @@ export function PixelTartarusGateIcon({
   unlocked = false,
 }: PixelIconProps & { unlocked?: boolean }) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="6" y="5" width="20" height="23" rx="1.5" fill="#0F0720" stroke={INK} strokeWidth="1.6" />
-      <rect x="6" y="5" width="4.5" height="23" fill={unlocked ? '#6B21A8' : '#292524'} stroke={INK} strokeWidth="1.3" />
-      <rect x="21.5" y="5" width="4.5" height="23" fill={unlocked ? '#6B21A8' : '#292524'} stroke={INK} strokeWidth="1.3" />
-      <rect x="5" y="4.5" width="22" height="4.5" rx="1" fill={unlocked ? '#9333EA' : '#44403C'} stroke={INK} strokeWidth="1.3" />
-      <ellipse cx="16" cy="18.5" rx="3.4" ry="5.2" fill={unlocked ? '#C026D3' : '#57534E'} />
-      <ellipse cx="16" cy="18.5" rx="1.6" ry="3" fill={unlocked ? '#FDF4FF' : '#A8A29E'} />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_gates_tartarus"
+      className={className}
+      extraClass={unlocked ? 'drop-shadow-[0_0_8px_rgba(192,38,211,0.7)]' : 'grayscale opacity-75'}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <rect x="6" y="5" width="20" height="23" rx="1.5" fill="#0F0720" stroke={INK} strokeWidth="1.6" />
+          <rect x="6" y="5" width="4.5" height="23" fill={unlocked ? '#6B21A8' : '#292524'} stroke={INK} strokeWidth="1.3" />
+          <rect x="21.5" y="5" width="4.5" height="23" fill={unlocked ? '#6B21A8' : '#292524'} stroke={INK} strokeWidth="1.3" />
+          <rect x="5" y="4.5" width="22" height="4.5" rx="1" fill={unlocked ? '#9333EA' : '#44403C'} stroke={INK} strokeWidth="1.3" />
+          <ellipse cx="16" cy="18.5" rx="3.4" ry="5.2" fill={unlocked ? '#C026D3' : '#57534E'} />
+          <ellipse cx="16" cy="18.5" rx="1.6" ry="3" fill={unlocked ? '#FDF4FF' : '#A8A29E'} />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelColosseumIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <line x1="16" y1="4.5" x2="16" y2="11" stroke="#CBD5E1" strokeWidth="1.5" />
-      <polygon points="16,4.5 22,6.2 16,8" fill="#DC2626" />
-      <path d="M4 11h24v12.5c0 2-3.5 3.5-12 3.5S4 25.5 4 23.5V11z" fill="#D97706" stroke={INK} strokeWidth="1.5" />
-      <rect x="4" y="10.5" width="24" height="3.8" rx="1" fill="#FDE68A" stroke={INK} strokeWidth="1.3" />
-      <path d="M7.5 22v-4.2a1.5 1.5 0 0 1 3 0V22M14.5 22v-4.2a1.5 1.5 0 0 1 3 0V22M21.5 22v-4.2a1.5 1.5 0 0 1 3 0V22" fill="#1C1917" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_colosseum"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="16" y1="4.5" x2="16" y2="11" stroke="#CBD5E1" strokeWidth="1.5" />
+          <polygon points="16,4.5 22,6.2 16,8" fill="#DC2626" />
+          <path d="M4 11h24v12.5c0 2-3.5 3.5-12 3.5S4 25.5 4 23.5V11z" fill="#D97706" stroke={INK} strokeWidth="1.5" />
+          <rect x="4" y="10.5" width="24" height="3.8" rx="1" fill="#FDE68A" stroke={INK} strokeWidth="1.3" />
+          <path d="M7.5 22v-4.2a1.5 1.5 0 0 1 3 0V22M14.5 22v-4.2a1.5 1.5 0 0 1 3 0V22M21.5 22v-4.2a1.5 1.5 0 0 1 3 0V22" fill="#1C1917" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelStygianRiftIcon({ className = 'w-12 h-12' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <ellipse cx="16" cy="16" rx="8.8" ry="12" fill="#581C87" stroke={INK} strokeWidth="1.6" />
-      <ellipse cx="16" cy="16" rx="6" ry="9" fill="#C026D3" />
-      <ellipse cx="16" cy="16" rx="3" ry="6" fill="#1E0936" />
-      <ellipse cx="16" cy="16" rx="1.4" ry="3.8" fill="#FDF4FF" />
-      <circle cx="5.5" cy="8.5" r="1.4" fill="#F0ABFC" />
-      <circle cx="26.5" cy="22.5" r="1.4" fill="#E879F9" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_portal_hell"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <ellipse cx="16" cy="16" rx="8.8" ry="12" fill="#581C87" stroke={INK} strokeWidth="1.6" />
+          <ellipse cx="16" cy="16" rx="6" ry="9" fill="#C026D3" />
+          <ellipse cx="16" cy="16" rx="3" ry="6" fill="#1E0936" />
+          <ellipse cx="16" cy="16" rx="1.4" ry="3.8" fill="#FDF4FF" />
+          <circle cx="5.5" cy="8.5" r="1.4" fill="#F0ABFC" />
+          <circle cx="26.5" cy="22.5" r="1.4" fill="#E879F9" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelSunIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M12 2.2v2.4M12 19.4v2.4M2.2 12h2.4M19.4 12h2.4M5 5l1.7 1.7M17.3 17.3L19 19M19 5l-1.7 1.7M6.7 17.3L5 19" stroke="#F59E0B" strokeWidth="2.1" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="5" fill="#F59E0B" stroke={INK} strokeWidth="1.3" />
-      <circle cx="12" cy="12" r="3" fill="#FEF08A" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_sun_day"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M12 2.2v2.4M12 19.4v2.4M2.2 12h2.4M19.4 12h2.4M5 5l1.7 1.7M17.3 17.3L19 19M19 5l-1.7 1.7M6.7 17.3L5 19" stroke="#F59E0B" strokeWidth="2.1" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="5" fill="#F59E0B" stroke={INK} strokeWidth="1.3" />
+          <circle cx="12" cy="12" r="3" fill="#FEF08A" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelMoonIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M15.2 4.2A7.8 7.8 0 1 0 19.8 17a6.4 6.4 0 0 1-4.6-12.8z" fill="#818CF8" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <circle cx="17.5" cy="7.5" r="1.2" fill="#FEF08A" />
-      <circle cx="19.5" cy="12" r="0.9" fill="#BAE6FD" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_moon_night"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M15.2 4.2A7.8 7.8 0 1 0 19.8 17a6.4 6.4 0 0 1-4.6-12.8z" fill="#818CF8" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <circle cx="17.5" cy="7.5" r="1.2" fill="#FEF08A" />
+          <circle cx="19.5" cy="12" r="0.9" fill="#BAE6FD" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelXpSparkleIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5" fill="#FBBF24" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
-      <circle cx="12" cy="12" r="2.6" fill="#FFFFFF" />
-      <circle cx="18.5" cy="5.5" r="1.3" fill="#FEF08A" />
-      <circle cx="5.5" cy="18.5" r="1.2" fill="#BAE6FD" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_astral_star"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5" fill="#FBBF24" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="2.6" fill="#FFFFFF" />
+          <circle cx="18.5" cy="5.5" r="1.3" fill="#FEF08A" />
+          <circle cx="5.5" cy="18.5" r="1.2" fill="#BAE6FD" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelSwordSlashIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="19.5,3.5 20.5,7 9.5,18 6,14.5 17,3.5" fill="#E2E8F0" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <line x1="5" y1="13" x2="11" y2="19" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
-      <line x1="6.5" y1="17.5" x2="3.5" y2="20.5" stroke="#92400E" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_sword_slash"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="19.5,3.5 20.5,7 9.5,18 6,14.5 17,3.5" fill="#E2E8F0" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <line x1="5" y1="13" x2="11" y2="19" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
+          <line x1="6.5" y1="17.5" x2="3.5" y2="20.5" stroke="#92400E" strokeWidth="2.6" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelLootChestIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <rect x="3" y="5.5" width="18" height="13.5" rx="2.2" fill="#92400E" stroke={INK} strokeWidth="1.6" />
-      <line x1="3" y1="11" x2="21" y2="11" stroke="#F59E0B" strokeWidth="2.2" />
-      <rect x="6" y="5.5" width="2.2" height="13.5" fill="#D97706" />
-      <rect x="15.8" y="5.5" width="2.2" height="13.5" fill="#D97706" />
-      <rect x="10" y="9" width="4" height="4.5" rx="0.8" fill="#FDE047" stroke={INK} strokeWidth="1.2" />
-    </svg>
+    <HdItemSymbolIcon
+      itemKey="item_treasure_chest"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <rect x="3" y="5.5" width="18" height="13.5" rx="2.2" fill="#92400E" stroke={INK} strokeWidth="1.6" />
+          <line x1="3" y1="11" x2="21" y2="11" stroke="#F59E0B" strokeWidth="2.2" />
+          <rect x="6" y="5.5" width="2.2" height="13.5" fill="#D97706" />
+          <rect x="15.8" y="5.5" width="2.2" height="13.5" fill="#D97706" />
+          <rect x="10" y="9" width="4" height="4.5" rx="0.8" fill="#FDE047" stroke={INK} strokeWidth="1.2" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelLevelStarIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="12,2.5 14.9,8.5 21.5,9.4 16.7,14 17.9,20.6 12,17.5 6.1,20.6 7.3,14 2.5,9.4 9.1,8.5" fill="#FBBF24" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <polygon points="12,5.5 13.7,9.6 18,10.2 14.9,13.2 15.6,17.4 12,15.4 8.4,17.4 9.1,13.2 6,10.2 10.3,9.6" fill="#FEF08A" opacity="0.6" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_astral_star"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="12,2.5 14.9,8.5 21.5,9.4 16.7,14 17.9,20.6 12,17.5 6.1,20.6 7.3,14 2.5,9.4 9.1,8.5" fill="#FBBF24" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="12,5.5 13.7,9.6 18,10.2 14.9,13.2 15.6,17.4 12,15.4 8.4,17.4 9.1,13.2 6,10.2 10.3,9.6" fill="#FEF08A" opacity="0.6" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelFlaskCauldronIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M9.5 3.5h5v4.2l4.8 7.5A3 3 0 0 1 16.8 20H7.2a3 3 0 0 1-2.5-4.8l4.8-7.5V3.5z" fill="#E2E8F0" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <line x1="8.5" y1="3.5" x2="15.5" y2="3.5" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M6.8 14.5h10.4l1 1.6a1.8 1.8 0 0 1-1.5 2.7H7.3a1.8 1.8 0 0 1-1.5-2.7l1-1.6z" fill="#10B981" />
-      <circle cx="10.2" cy="16.2" r="1.1" fill="#D1FAE5" />
-    </svg>
+    <HdItemSymbolIcon
+      itemKey="item_cleansing_potion"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M9.5 3.5h5v4.2l4.8 7.5A3 3 0 0 1 16.8 20H7.2a3 3 0 0 1-2.5-4.8l4.8-7.5V3.5z" fill="#E2E8F0" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <line x1="8.5" y1="3.5" x2="15.5" y2="3.5" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M6.8 14.5h10.4l1 1.6a1.8 1.8 0 0 1-1.5 2.7H7.3a1.8 1.8 0 0 1-1.5-2.7l1-1.6z" fill="#10B981" />
+          <circle cx="10.2" cy="16.2" r="1.1" fill="#D1FAE5" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1421,22 +1723,34 @@ export function PixelAstralWebIcon({ className = 'w-5 h-5' }: PixelIconProps) {
 
 export function PixelLightningBoltIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="13.8,2.2 5.5,13.5 11.4,13.5 9.6,21.8 18.5,10.2 12.6,10.2" fill="#FACC15" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <polygon points="13,5.5 8.5,12 12.5,12 11.5,17.2 15.5,11.6 12,11.6" fill="#FFFFFF" opacity="0.7" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_lightning_bolt"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="13.8,2.2 5.5,13.5 11.4,13.5 9.6,21.8 18.5,10.2 12.6,10.2" fill="#FACC15" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="13,5.5 8.5,12 12.5,12 11.5,17.2 15.5,11.6 12,11.6" fill="#FFFFFF" opacity="0.7" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelCompassMapIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <circle cx="12" cy="12" r="9.2" fill="#B45309" stroke={INK} strokeWidth="1.6" />
-      <circle cx="12" cy="12" r="6.8" fill="#1E293B" />
-      <polygon points="15.8,8.2 13.4,13.4 8.2,15.8 10.6,10.6" fill="#EF4444" />
-      <polygon points="12,12 13.4,13.4 8.2,15.8 10.6,10.6" fill="#CBD5E1" />
-      <circle cx="12" cy="12" r="1.5" fill="#FDE047" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_compass_reset"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <circle cx="12" cy="12" r="9.2" fill="#B45309" stroke={INK} strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="6.8" fill="#1E293B" />
+          <polygon points="15.8,8.2 13.4,13.4 8.2,15.8 10.6,10.6" fill="#EF4444" />
+          <polygon points="12,12 13.4,13.4 8.2,15.8 10.6,10.6" fill="#CBD5E1" />
+          <circle cx="12" cy="12" r="1.5" fill="#FDE047" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1451,31 +1765,50 @@ export function PixelMapPinIcon({ className = 'w-4 h-4' }: PixelIconProps) {
 
 export function PixelEyeSightIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M2.5 12C5 7.5 8.5 5.5 12 5.5s7 2 9.5 6.5c-2.5 4.5-6 6.5-9.5 6.5S5 16.5 2.5 12z" fill="#F8FAFC" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <circle cx="12" cy="12" r="3.8" fill="#0EA5E9" stroke={INK} strokeWidth="1" />
-      <circle cx="12" cy="12" r="1.6" fill={INK} />
-      <circle cx="10.8" cy="10.6" r="0.9" fill="#FFFFFF" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_eye_sight"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M2.5 12C5 7.5 8.5 5.5 12 5.5s7 2 9.5 6.5c-2.5 4.5-6 6.5-9.5 6.5S5 16.5 2.5 12z" fill="#F8FAFC" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="3.8" fill="#0EA5E9" stroke={INK} strokeWidth="1" />
+          <circle cx="12" cy="12" r="1.6" fill={INK} />
+          <circle cx="10.8" cy="10.6" r="0.9" fill="#FFFFFF" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelShieldGuardIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4.5 4h15v7c0 4.8-3.4 8.2-7.5 9.8-4.1-1.6-7.5-5-7.5-9.8V4z" fill="#64748B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      <path d="M12 6.8v11.4M7.5 11.2h9" stroke="#E2E8F0" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_shield_guard"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4.5 4h15v7c0 4.8-3.4 8.2-7.5 9.8-4.1-1.6-7.5-5-7.5-9.8V4z" fill="#64748B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M12 6.8v11.4M7.5 11.2h9" stroke="#E2E8F0" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelShieldAlertIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M4.5 4h15v7c0 4.8-3.4 8.2-7.5 9.8-4.1-1.6-7.5-5-7.5-9.8V4z" fill="#991B1B" stroke="#F59E0B" strokeWidth="1.8" strokeLinejoin="round" />
-      <line x1="12" y1="7.5" x2="12" y2="12.5" stroke="#FEF08A" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="12" cy="16" r="1.2" fill="#FEF08A" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_shield_guard"
+      className={className}
+      extraClass="drop-shadow-[0_0_5px_rgba(239,68,68,0.85)]"
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M4.5 4h15v7c0 4.8-3.4 8.2-7.5 9.8-4.1-1.6-7.5-5-7.5-9.8V4z" fill="#991B1B" stroke="#F59E0B" strokeWidth="1.8" strokeLinejoin="round" />
+          <line x1="12" y1="7.5" x2="12" y2="12.5" stroke="#FEF08A" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="12" cy="16" r="1.2" fill="#FEF08A" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1490,77 +1823,119 @@ export function PixelDropletTearIcon({ className = 'w-4 h-4' }: PixelIconProps) 
 
 export function PixelCrosshairTargetIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <circle cx="12" cy="12" r="7.5" fill="none" stroke="#F59E0B" strokeWidth="2" />
-      <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" stroke="#FDE047" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="2.2" fill="#EF4444" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_crosshair_target"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <circle cx="12" cy="12" r="7.5" fill="none" stroke="#F59E0B" strokeWidth="2" />
+          <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" stroke="#FDE047" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="2.2" fill="#EF4444" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelBookTomeIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M3 6c3-1.2 6-1 9 .8 3-1.8 6-2 9-.8v12.5c-3-1.2-6-1-9 .8-3-1.8-6-2-9-.8V6z" fill="#FEF3C7" stroke="#92400E" strokeWidth="1.7" strokeLinejoin="round" />
-      <line x1="12" y1="6.8" x2="12" y2="19.3" stroke="#92400E" strokeWidth="1.6" />
-      <path d="M5.5 9.5h4M5.5 12.5h4M14.5 9.5h4M14.5 12.5h4" stroke="#78350F" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_encyclopaedia"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M3 6c3-1.2 6-1 9 .8 3-1.8 6-2 9-.8v12.5c-3-1.2-6-1-9 .8-3-1.8-6-2-9-.8V6z" fill="#FEF3C7" stroke="#92400E" strokeWidth="1.7" strokeLinejoin="round" />
+          <line x1="12" y1="6.8" x2="12" y2="19.3" stroke="#92400E" strokeWidth="1.6" />
+          <path d="M5.5 9.5h4M5.5 12.5h4M14.5 9.5h4M14.5 12.5h4" stroke="#78350F" strokeWidth="1.3" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelPaletteBrushIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.6 0 2.5-1 2.5-2.2 0-1-.5-1.6-.5-2.2 0-.8.7-1.4 1.8-1.4h2.2c2.2 0 3.5-1.5 3.5-3.7A8.5 8.5 0 0 0 12 3.5z" fill="#D97706" stroke={INK} strokeWidth="1.5" />
-      <circle cx="8" cy="10" r="1.4" fill="#EF4444" />
-      <circle cx="12" cy="7.5" r="1.4" fill="#38BDF8" />
-      <circle cx="16" cy="9.8" r="1.4" fill="#22C55E" />
-      <circle cx="9.2" cy="14.5" r="1.4" fill="#FDE047" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_wardrobe"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.6 0 2.5-1 2.5-2.2 0-1-.5-1.6-.5-2.2 0-.8.7-1.4 1.8-1.4h2.2c2.2 0 3.5-1.5 3.5-3.7A8.5 8.5 0 0 0 12 3.5z" fill="#D97706" stroke={INK} strokeWidth="1.5" />
+          <circle cx="8" cy="10" r="1.4" fill="#EF4444" />
+          <circle cx="12" cy="7.5" r="1.4" fill="#38BDF8" />
+          <circle cx="16" cy="9.8" r="1.4" fill="#22C55E" />
+          <circle cx="9.2" cy="14.5" r="1.4" fill="#FDE047" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelLandmarkPillarIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="3,8.5 12,3.5 21,8.5" fill="#F8FAFC" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-      <rect x="4" y="8.5" width="16" height="2.4" fill="#CBD5E1" stroke={INK} strokeWidth="1.1" />
-      <rect x="5.5" y="11" width="2.8" height="8" fill="#CBD5E1" stroke={INK} strokeWidth="1" />
-      <rect x="10.6" y="11" width="2.8" height="8" fill="#CBD5E1" stroke={INK} strokeWidth="1" />
-      <rect x="15.7" y="11" width="2.8" height="8" fill="#CBD5E1" stroke={INK} strokeWidth="1" />
-      <rect x="3.5" y="19" width="17" height="2.6" rx="0.6" fill="#94A3B8" stroke={INK} strokeWidth="1.2" />
-    </svg>
+    <HdEnvSymbolIcon
+      envKey="struct_forum"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="3,8.5 12,3.5 21,8.5" fill="#F8FAFC" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <rect x="4" y="8.5" width="16" height="2.4" fill="#CBD5E1" stroke={INK} strokeWidth="1.1" />
+          <rect x="5.5" y="11" width="2.8" height="8" fill="#CBD5E1" stroke={INK} strokeWidth="1" />
+          <rect x="10.6" y="11" width="2.8" height="8" fill="#CBD5E1" stroke={INK} strokeWidth="1" />
+          <rect x="15.7" y="11" width="2.8" height="8" fill="#CBD5E1" stroke={INK} strokeWidth="1" />
+          <rect x="3.5" y="19" width="17" height="2.6" rx="0.6" fill="#94A3B8" stroke={INK} strokeWidth="1.2" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelLayersDeckIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <polygon points="12,3.5 20.5,8 12,12.5 3.5,8" fill="#FDE047" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
-      <polyline points="3.5,12 12,16.5 20.5,12" fill="none" stroke="#38BDF8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      <polyline points="3.5,16 12,20.5 20.5,16" fill="none" stroke="#A855F7" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_deck_builder"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <polygon points="12,3.5 20.5,8 12,12.5 3.5,8" fill="#FDE047" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
+          <polyline points="3.5,12 12,16.5 20.5,12" fill="none" stroke="#38BDF8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <polyline points="3.5,16 12,20.5 20.5,16" fill="none" stroke="#A855F7" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelWandStaffIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <line x1="4" y1="20" x2="15" y2="9" stroke="#92400E" strokeWidth="2.8" strokeLinecap="round" />
-      <polygon points="17.5,2.8 19.2,6 22.5,7.2 19.2,8.4 17.5,11.8 15.8,8.4 12.5,7.2 15.8,6" fill="#C084FC" stroke={INK} strokeWidth="1.2" strokeLinejoin="round" />
-      <circle cx="17.5" cy="7.2" r="1.4" fill="#F5D0FE" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_skills"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="4" y1="20" x2="15" y2="9" stroke="#92400E" strokeWidth="2.8" strokeLinecap="round" />
+          <polygon points="17.5,2.8 19.2,6 22.5,7.2 19.2,8.4 17.5,11.8 15.8,8.4 12.5,7.2 15.8,6" fill="#C084FC" stroke={INK} strokeWidth="1.2" strokeLinejoin="round" />
+          <circle cx="17.5" cy="7.2" r="1.4" fill="#F5D0FE" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelUsersGuildIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <circle cx="9.2" cy="8" r="3.4" fill="#FDE68A" stroke={INK} strokeWidth="1.4" />
-      <path d="M3.2 19.5c0-3.4 2.7-5.8 6-5.8s6 2.4 6 5.8H3.2z" fill="#3B82F6" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
-      <circle cx="16.5" cy="9" r="2.7" fill="#CBD5E1" stroke={INK} strokeWidth="1.3" />
-      <path d="M15.2 19.5h5.8c0-2.6-1.8-4.5-4.3-4.7" fill="#64748B" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_users_guild"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <circle cx="9.2" cy="8" r="3.4" fill="#FDE68A" stroke={INK} strokeWidth="1.4" />
+          <path d="M3.2 19.5c0-3.4 2.7-5.8 6-5.8s6 2.4 6 5.8H3.2z" fill="#3B82F6" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <circle cx="16.5" cy="9" r="2.7" fill="#CBD5E1" stroke={INK} strokeWidth="1.3" />
+          <path d="M15.2 19.5h5.8c0-2.6-1.8-4.5-4.3-4.7" fill="#64748B" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1584,11 +1959,17 @@ export function PixelCheckSealIcon({ className = 'w-4 h-4' }: PixelIconProps) {
 
 export function PixelTimerClockIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <line x1="12" y1="2.5" x2="12" y2="5" stroke="#FDE047" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="12" cy="13" r="8" fill="#0F172A" stroke="#D97706" strokeWidth="2.2" />
-      <polyline points="12,8.5 12,13 15.5,15" fill="none" stroke="#38BDF8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_hourglass_timer"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="12" y1="2.5" x2="12" y2="5" stroke="#FDE047" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="12" cy="13" r="8" fill="#0F172A" stroke="#D97706" strokeWidth="2.2" />
+          <polyline points="12,8.5 12,13 15.5,15" fill="none" stroke="#38BDF8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      }
+    />
   );
 }
 
@@ -1604,19 +1985,31 @@ export function PixelInfoBadgeIcon({ className = 'w-3.5 h-3.5' }: PixelIconProps
 
 export function PixelUserPortraitIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <circle cx="12" cy="8.2" r="4.2" fill="#E8C29B" stroke={INK} strokeWidth="1.5" />
-      <path d="M8 6.8c1-2.5 7-2.5 8 0" fill="none" stroke="#D4A24C" strokeWidth="2" strokeLinecap="round" />
-      <path d="M4.5 20.5c0-3.8 3.2-6.5 7.5-6.5s7.5 2.7 7.5 6.5H4.5z" fill="#475569" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_classes"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <circle cx="12" cy="8.2" r="4.2" fill="#E8C29B" stroke={INK} strokeWidth="1.5" />
+          <path d="M8 6.8c1-2.5 7-2.5 8 0" fill="none" stroke="#D4A24C" strokeWidth="2" strokeLinecap="round" />
+          <path d="M4.5 20.5c0-3.8 3.2-6.5 7.5-6.5s7.5 2.7 7.5 6.5H4.5z" fill="#475569" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      }
+    />
   );
 }
 
 export function PixelWindGustIcon({ className = 'w-4 h-4' }: PixelIconProps) {
   return (
-    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-      <path d="M3 8.5h12a2.5 2.5 0 1 0-2.3-3.5M3 13.5h16a2.3 2.3 0 1 1-1.9 3.6M5 18h8" fill="none" stroke="#7DD3FC" strokeWidth="2.2" strokeLinecap="round" />
-    </svg>
+    <HdUiSymbolIcon
+      iconKey="icon_wind_gust"
+      className={className}
+      fallback={
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M3 8.5h12a2.5 2.5 0 1 0-2.3-3.5M3 13.5h16a2.3 2.3 0 1 1-1.9 3.6M5 18h8" fill="none" stroke="#7DD3FC" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      }
+    />
   );
 }
 

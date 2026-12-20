@@ -2,13 +2,15 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
+  BookOpen,
   Check,
   Eye,
   Search,
   Trash2,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
+import { CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import {
   EQUIPMENT_LOOT_POOL,
   EQUIPMENT_SLOTS,
@@ -64,7 +66,7 @@ import {
 } from '../types/game';
 import { RAID_BOSSES } from '../data/raidData';
 import { getDungeonThemeMeta } from '../data/dungeonData';
-import { formatAffixLine, resolveItemAffixes } from '../data/affixCraftingData';
+import { formatAffixLine, getAffixCategoryBadgeLabel, resolveItemAffixes } from '../data/affixCraftingData';
 import { soundFx } from '../utils/soundFx';
 import { buildWeaponCardData } from '../utils/encyclopaediaCardBuilders';
 import { buildRuneSpecCardData } from '../utils/hubCardBuilders';
@@ -542,19 +544,38 @@ export function LootVaultView({
               )}
             </div>
 
-            {(hero.archetype === 'monk' || hero.archetype === 'sword_dancer') &&
-              (equippedMap.Weapon || equippedMap['Off-Hand']) && (
+            <div className="flex items-center gap-2 shrink-0">
+              {(hero.archetype === 'monk' || hero.archetype === 'sword_dancer') &&
+                (equippedMap.Weapon || equippedMap['Off-Hand']) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (equippedMap.Weapon) onAssignEquipmentSlot('Weapon', null);
+                      if (equippedMap['Off-Hand']) onAssignEquipmentSlot('Off-Hand', null);
+                    }}
+                    className="min-h-[36px] px-3 py-1 rounded-lg bg-[#1D2538] hover:bg-[#28334D] border border-white/15 text-xs font-semibold text-[#F6E2B3] cursor-pointer shrink-0"
+                  >
+                    Go Unarmed
+                  </button>
+                )}
+              {onOpenEncyclopaedia && (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (equippedMap.Weapon) onAssignEquipmentSlot('Weapon', null);
-                    if (equippedMap['Off-Hand']) onAssignEquipmentSlot('Off-Hand', null);
-                  }}
-                  className="min-h-[36px] px-3 py-1 rounded-lg bg-[#1D2538] hover:bg-[#28334D] border border-white/15 text-xs font-semibold text-[#F6E2B3] cursor-pointer shrink-0"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'gear_crafting',
+                      articleId: 'weapon_stat_split',
+                    })
+                  }
+                  title="Weapon Rules & Gear Balance in Encyclopaedia"
+                  aria-label="Weapon Rules & Gear Balance in Encyclopaedia"
+                  className="w-8 h-8 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
-                  Go Unarmed
+                  <BookOpen className="w-4 h-4" />
                 </button>
               )}
+            </div>
           </div>
 
           {/* 7 Equipped Slots (Left) + Instant Slot Swap Panel (Right) */}
@@ -969,10 +990,11 @@ export function LootVaultView({
                 <option value="mage">Mage</option>
                 <option value="rogue">Rogue</option>
                 <option value="warden">Warden</option>
-                <option value="blood_mage">Blood Mage</option>
                 <option value="shadowmancer">Shadowmancer</option>
                 <option value="monk">Monk</option>
                 <option value="sword_dancer">Sword-Dancer</option>
+                <option value="exorcist">Exorcist</option>
+                {CRIMSON_MOON_DLC_ENABLED && <option value="blood_mage">Blood Mage</option>}
               </select>
             </div>
 
@@ -1317,17 +1339,36 @@ export function LootVaultView({
                 </p>
                 <h3 className="text-base font-bold text-[#F6E2B3]">Rune Forge</h3>
                 <p className="text-xs text-[#C8D0DC]">
-                  Spend crafting materials to socket Runes directly into equipped gear slots.
+                  Socket Slot Runes directly into equipped gear slots.
                 </p>
               </div>
             </div>
 
-            {forgePulseMsg && (
-              <div className="px-3.5 py-2 rounded-lg bg-emerald-950/60 border border-emerald-400/60 text-xs font-mono font-bold text-emerald-200 flex items-center gap-1.5">
-                <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
-                <span>{forgePulseMsg}</span>
-              </div>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {forgePulseMsg && (
+                <div className="px-3.5 py-2 rounded-lg bg-emerald-950/60 border border-emerald-400/60 text-xs font-mono font-bold text-emerald-200 flex items-center gap-1.5">
+                  <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
+                  <span>{forgePulseMsg}</span>
+                </div>
+              )}
+              {onOpenEncyclopaedia && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'gear_crafting',
+                      articleId: 'runic_affix_forge',
+                    })
+                  }
+                  title="Runes & Affix Crafting Guide in Encyclopaedia"
+                  aria-label="Runes & Affix Crafting Guide in Encyclopaedia"
+                  className="w-8 h-8 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="bg-[#141822] border border-white/10 rounded-xl p-3.5 space-y-3">
@@ -1843,32 +1884,62 @@ export function LootVaultView({
                         <p className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-bold">
                           Rolled Prefixes &amp; Suffixes ({affixes.length})
                         </p>
-                        <span className="text-[10px] font-mono text-[#9AA4B2]">
-                          Reforge at Pale Bastion Bench
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono text-[#9AA4B2]">
+                            Reforge at Pale Bastion
+                          </span>
+                          {onOpenEncyclopaedia && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectedTarget(null);
+                                onOpenEncyclopaedia({
+                                  tab: 'guide',
+                                  chapterId: 'gear_crafting',
+                                  articleId: 'affix_depth_guide',
+                                });
+                              }}
+                              title="Prefixes, Suffixes & Pacts Guide in Encyclopaedia"
+                              aria-label="Prefixes, Suffixes & Pacts Guide in Encyclopaedia"
+                              className="w-6 h-6 rounded bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="space-y-1.5 text-xs font-mono tabular-nums">
-                        {affixes.map((afx) => (
-                          <div
-                            key={afx.id}
-                            className={`rounded-lg px-2.5 py-1.5 border flex flex-wrap items-center justify-between gap-2 ${
-                              afx.kind === 'prefix'
-                                ? 'bg-sky-950/30 border-sky-400/35 text-sky-100'
-                                : 'bg-amber-950/30 border-amber-400/35 text-amber-100'
-                            }`}
-                          >
-                            <span>
-                              <strong className={afx.kind === 'prefix' ? 'text-sky-300' : 'text-amber-300'}>
-                                [{afx.kind === 'prefix' ? 'Prefix' : 'Suffix'} T{afx.tier} · {afx.name}]
-                              </strong>{' '}
-                              {formatAffixLine(afx)}
-                            </span>
-                            <span className="text-[10px] text-[#9AA4B2] inline-flex items-center gap-1">
-                              {afx.locked && <PixelLockPadlockIcon className="w-3 h-3 shrink-0" />}
-                              <span>Range [{afx.minRoll}–{afx.maxRoll}{afx.unit}]</span>
-                            </span>
-                          </div>
-                        ))}
+                        {affixes.map((afx) => {
+                          const catTag = getAffixCategoryBadgeLabel(afx.statKey);
+                          return (
+                            <div
+                              key={afx.id}
+                              className={`rounded-lg px-2.5 py-1.5 border space-y-0.5 ${
+                                afx.kind === 'prefix'
+                                  ? 'bg-sky-950/30 border-sky-400/35 text-sky-100'
+                                  : 'bg-amber-950/30 border-amber-400/35 text-amber-100'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  <strong className={afx.kind === 'prefix' ? 'text-sky-300' : 'text-amber-300'}>
+                                    [{afx.kind === 'prefix' ? 'Prefix' : 'Suffix'} · T{afx.tier}{catTag ? ` · ${catTag}` : ''} · {afx.name}]
+                                  </strong>{' '}
+                                  {formatAffixLine(afx)}
+                                </span>
+                                <span className="text-[10px] text-[#9AA4B2] inline-flex items-center gap-1">
+                                  {afx.locked && <PixelLockPadlockIcon className="w-3 h-3 shrink-0" />}
+                                  <span>Range [{afx.minRoll}–{afx.maxRoll}{afx.unit}]</span>
+                                </span>
+                              </div>
+                              {afx.mechanicHint && (
+                                <p className="text-[10px] text-[#9AA4B2] leading-snug">
+                                  {afx.mechanicHint}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   );

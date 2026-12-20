@@ -3,12 +3,13 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  BookOpen,
   Check,
   Pencil,
   RotateCcw,
   Search,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import { RARITY_CONFIG } from '../data/lootData';
 import {
   PET_CATALOG,
@@ -28,10 +29,13 @@ import { EncyclopaediaCardModal } from './EncyclopaediaCardModal';
 import { PixelSprite } from './PixelSprite';
 import { PixelXpSparkleIcon } from './PixelUiIcons';
 
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+
 interface PetsTabViewProps {
   hero: HeroBuildState;
   onEquipPet: (petId: string | null) => void;
   onRenamePet?: (petId: string, customName: string) => void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 type PetSortKey = 'rarity' | 'type' | 'tier' | 'name';
@@ -82,6 +86,7 @@ export function PetsTabView({
   hero,
   onEquipPet,
   onRenamePet,
+  onOpenEncyclopaedia,
 }: PetsTabViewProps) {
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [typeFilter, setTypeFilter] = useState<PetType | 'all'>('all');
@@ -347,6 +352,23 @@ export function PetsTabView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs font-mono tabular-nums">
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenEncyclopaedia({
+                    tab: 'guide',
+                    chapterId: 'companions_summons',
+                    articleId: 'companion_roles_guard_share',
+                  })
+                }
+                title="Open Companion Roles & Guard Share Guide in Encyclopaedia"
+                aria-label="Open Companion Roles & Guard Share Guide in Encyclopaedia"
+                className="w-8 h-8 rounded-lg bg-[#0D1017] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-4 h-4" />
+              </button>
+            )}
             <span className="px-2.5 py-1.5 rounded-lg bg-[#0D1017] border border-white/10 text-[#F6E2B3]">
               Unlocked {ownedCount}/{PET_CATALOG.length}
             </span>
@@ -428,16 +450,15 @@ export function PetsTabView({
             );
           })()
         ) : !heroCanUsePets ? (
-          <div className="rounded-xl border border-teal-400/35 bg-[#0F1B1D] p-4 text-xs text-teal-100/90 flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-xl border border-teal-400/35 bg-[#0F1B1D] px-4 py-3 text-xs text-teal-100/90 flex items-center justify-between gap-2">
             <span>
-              <strong className="text-teal-300 font-semibold">Summoners (Warden)</strong> command summoned creatures on the battlefield and cannot equip companion pets. Any pets you adopt or tame remain safely stored here for your other classes.
+              <strong className="text-teal-300 font-semibold">Summoners</strong> use battle summons instead of companion pets (stored safely for other classes).
             </span>
           </div>
         ) : (
-          <div className="rounded-xl border border-dashed border-white/15 bg-[#110D0F] p-4 text-xs text-[#9AA4B2] flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-xl border border-dashed border-white/15 bg-[#110D0F] px-4 py-3 text-xs text-[#9AA4B2] flex items-center justify-between gap-2">
             <span>
-              Purchase Pets in any Biome Shop or defeat enemies for a{' '}
-              <strong className="text-emerald-300 font-mono">0.5%</strong> chance to tame them wild.
+              Buy Pets in Biome Shops or tame wild enemies (<strong className="text-emerald-300 font-mono">0.5%</strong> drop).
             </span>
           </div>
         )}

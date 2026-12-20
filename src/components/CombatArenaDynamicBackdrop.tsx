@@ -52,13 +52,13 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     isStarry: false,
   },
   niflheim: {
-    skyStops: ['#030E1A', '#0C2540', '#164E63', '#38BDF8'],
-    floorStops: ['#163B54', '#0D2336', '#06101B'],
-    orbCoreHex: '#F0F9FF',
-    orbMidHex: '#7DD3FC',
-    orbEdgeHex: '#0284C7',
-    haloRgba: 'rgba(56, 189, 248, 0.30)',
-    particleColor: '#BAE6FD',
+    skyStops: ['#020A12', '#091A2B', '#113342', '#265F7A'],
+    floorStops: ['#122B3B', '#0B1B26', '#050C12'],
+    orbCoreHex: '#E2E8F0',
+    orbMidHex: '#7BA9C4',
+    orbEdgeHex: '#1E4E6E',
+    haloRgba: 'rgba(56, 140, 184, 0.24)',
+    particleColor: '#94B8CE',
     accentHex: '#38BDF8',
     horizonProps: [
       { id: 'nifl-pk-l', spriteKey: 'prop_mountain_peak', leftPct: 14, sizePx: 94, animKind: 'reed', delaySec: 0, speedMult: 4, opacity: 0.9 },
@@ -68,13 +68,13 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     isStarry: true,
   },
   valhalla: {
-    skyStops: ['#1A0E03', '#422006', '#854D0E', '#FBBF24'],
-    floorStops: ['#3F2F14', '#271C0B', '#140E05'],
-    orbCoreHex: '#FEFCE8',
-    orbMidHex: '#FDE047',
-    orbEdgeHex: '#D97706',
-    haloRgba: 'rgba(251, 191, 36, 0.32)',
-    particleColor: '#FDE047',
+    skyStops: ['#120A03', '#2B1606', '#54330B', '#9E6D18'],
+    floorStops: ['#2E2312', '#1C150B', '#0E0A05'],
+    orbCoreHex: '#FEF3C7',
+    orbMidHex: '#D4A24C',
+    orbEdgeHex: '#92400E',
+    haloRgba: 'rgba(217, 152, 36, 0.24)',
+    particleColor: '#D4A24C',
     accentHex: '#FBBF24',
     landmarkKey: 'bldg_civic_keep',
     hasPrismaticArc: true,
@@ -121,13 +121,13 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     isStarry: true,
   },
   the_jade: {
-    skyStops: ['#031A16', '#064E3B', '#047857', '#34D399'],
-    floorStops: ['#144034', '#0B2921', '#061511'],
-    orbCoreHex: '#ECFDF5',
-    orbMidHex: '#6EE7B7',
-    orbEdgeHex: '#10B981',
-    haloRgba: 'rgba(16, 185, 129, 0.30)',
-    particleColor: '#A7F3D0',
+    skyStops: ['#03110F', '#063329', '#0B4D3C', '#1D785B'],
+    floorStops: ['#112E26', '#0A1E18', '#05100D'],
+    orbCoreHex: '#D1FAE5',
+    orbMidHex: '#4FA886',
+    orbEdgeHex: '#0F6B4E',
+    haloRgba: 'rgba(16, 148, 108, 0.24)',
+    particleColor: '#78B89D',
     accentHex: '#10B981',
     landmarkKey: 'struct_pagoda',
     horizonProps: [
@@ -222,13 +222,13 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     isStarry: true,
   },
   stonehenge: {
-    skyStops: ['#041712', '#064E3B', '#059669', '#D4A24C'],
-    floorStops: ['#1C382A', '#12241B', '#08120D'],
-    orbCoreHex: '#ECFDF5',
-    orbMidHex: '#6EE7B7',
-    orbEdgeHex: '#D4A24C',
-    haloRgba: 'rgba(16, 185, 129, 0.28)',
-    particleColor: '#6EE7B7',
+    skyStops: ['#04110E', '#083026', '#105C44', '#7D6A3B'],
+    floorStops: ['#182920', '#0F1B15', '#070E0B'],
+    orbCoreHex: '#D1FAE5',
+    orbMidHex: '#5EA384',
+    orbEdgeHex: '#8C7038',
+    haloRgba: 'rgba(34, 132, 98, 0.22)',
+    particleColor: '#6BA38A',
     accentHex: '#10B981',
     landmarkKey: 'struct_stone_circle',
     horizonProps: [
@@ -254,25 +254,25 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     isStarry: false,
   },
   marble_pantheon: {
-    skyStops: ['#091538', '#1E3A8A', '#2563EB', '#FDE047'],
-    floorStops: ['#333D52', '#202736', '#10141D'],
-    orbCoreHex: '#FEFCE8',
-    orbMidHex: '#FACC15',
-    orbEdgeHex: '#2563EB',
-    haloRgba: 'rgba(250, 204, 21, 0.32)',
-    particleColor: '#FACC15',
-    accentHex: '#FACC15',
+    skyStops: ['#070F24', '#142554', '#1E3C73', '#96863E'],
+    floorStops: ['#293140', '#1A202B', '#0D1017'],
+    orbCoreHex: '#FEF3C7',
+    orbMidHex: '#C9A23F',
+    orbEdgeHex: '#1E40AF',
+    haloRgba: 'rgba(202, 162, 48, 0.24)',
+    particleColor: '#C9A23F',
+    accentHex: '#D4A24C',
     landmarkKey: 'struct_colosseum',
     isStarry: true,
   },
   atlantis: {
-    skyStops: ['#021B2E', '#074061', '#0E7490', '#22D3EE'],
-    floorStops: ['#134454', '#0B2B38', '#05151C'],
-    orbCoreHex: '#ECFEFF',
-    orbMidHex: '#67E8F9',
-    orbEdgeHex: '#0284C7',
-    haloRgba: 'rgba(34, 211, 238, 0.32)',
-    particleColor: '#67E8F9',
+    skyStops: ['#02121E', '#072C42', '#0C4D61', '#187B8C'],
+    floorStops: ['#10313D', '#0A2029', '#051015'],
+    orbCoreHex: '#CFFAFE',
+    orbMidHex: '#4E9FB0',
+    orbEdgeHex: '#0E5B75',
+    haloRgba: 'rgba(34, 152, 178, 0.24)',
+    particleColor: '#5DAEC0',
     accentHex: '#0EA5E9',
     landmarkKey: 'struct_forum',
     horizonProps: [
@@ -418,7 +418,7 @@ function buildBiomeHorizonProps(
     if (!hasCenterMonument) {
       props.push(
         { id: 'jp-cherry-c', spriteKey: 'tree_cherry', leftPct: 74, sizePx: 72, animKind: 'tree', delaySec: -1.1, opacity: 0.92 },
-        { id: 'jp-flower', spriteKey: 'prop_wildflowers', leftPct: 36, sizePx: 44, animKind: 'reed', delaySec: -0.9 }
+        { id: 'jp-reeds', spriteKey: 'prop_reeds_marsh', leftPct: 36, sizePx: 44, animKind: 'reed', delaySec: -0.9 }
       );
     }
     return props;
@@ -467,7 +467,7 @@ function buildBiomeHorizonProps(
     const key: HdEnvPropKey = terrainTile === 'jungle' ? 'tree_jungle' : 'tree_pine';
     return [
       { id: 'na-tree-l', spriteKey: key, leftPct: 11, sizePx: 78, animKind: 'tree', delaySec: -0.7 },
-      { id: 'na-flower', spriteKey: 'prop_wildflowers', leftPct: 35, sizePx: 44, animKind: 'reed', delaySec: -1.6 },
+      { id: 'na-reeds', spriteKey: 'prop_reeds_marsh', leftPct: 35, sizePx: 46, animKind: 'reed', delaySec: -1.6 },
       { id: 'na-tree-r', spriteKey: key, leftPct: 89, sizePx: 78, animKind: 'tree', delaySec: -2.2, flipX: true },
     ];
   }
@@ -508,7 +508,7 @@ function buildBiomeHorizonProps(
       { id: 'se-cypress-l', spriteKey: 'tree_pine', leftPct: 20, sizePx: 70, animKind: 'tree', delaySec: -1.8, opacity: 0.9 },
       ...(hasCenterMonument
         ? []
-        : [{ id: 'se-flower', spriteKey: 'prop_wildflowers' as HdEnvPropKey, leftPct: 40, sizePx: 44, animKind: 'reed' as const, delaySec: -1.1 }]),
+        : [{ id: 'se-reeds', spriteKey: 'prop_reeds_marsh' as HdEnvPropKey, leftPct: 40, sizePx: 44, animKind: 'reed' as const, delaySec: -1.1 }]),
       { id: 'se-cypress-r', spriteKey: 'tree_pine', leftPct: 82, sizePx: 72, animKind: 'tree', delaySec: -2.4, opacity: 0.9 },
       { id: 'se-oak-r', spriteKey: 'tree_oak', leftPct: 91, sizePx: 76, animKind: 'tree', delaySec: -1.3, flipX: true },
     ];
@@ -517,10 +517,10 @@ function buildBiomeHorizonProps(
   // UK & Continental Europe default
   return [
     { id: 'eu-oak-l', spriteKey: 'tree_oak', leftPct: 12, sizePx: 80, animKind: 'tree', delaySec: -0.5 },
-    { id: 'eu-flower-l', spriteKey: 'prop_wildflowers', leftPct: 24, sizePx: 44, animKind: 'reed', delaySec: -1.4 },
+    { id: 'eu-reed-l', spriteKey: 'prop_reeds_marsh', leftPct: 24, sizePx: 44, animKind: 'reed', delaySec: -1.4 },
     ...(hasCenterMonument
       ? []
-      : [{ id: 'eu-flower-r', spriteKey: 'prop_wildflowers' as HdEnvPropKey, leftPct: 74, sizePx: 42, animKind: 'reed' as const, delaySec: -2.1, flipX: true }]),
+      : [{ id: 'eu-cairn-r', spriteKey: 'prop_bone_cairn' as HdEnvPropKey, leftPct: 74, sizePx: 44, animKind: 'reed' as const, speedMult: 4, delaySec: -2.1, flipX: true }]),
     { id: 'eu-oak-r', spriteKey: biome === 'europe' && terrainTile === 'pine' ? 'tree_pine' : 'tree_oak', leftPct: 88, sizePx: 78, animKind: 'tree', delaySec: -1.7, flipX: true },
   ];
 }
@@ -691,23 +691,23 @@ export function CombatArenaDynamicBackdrop({
 
   const fireflyColor =
     biome === 'south_america'
-      ? '#4ADE80'
+      ? '#6D8C72'
       : biome === 'asia'
-        ? '#FBBF24'
+        ? '#9E8A58'
         : biome === 'southern_europe'
-          ? '#FDE68A'
-          : '#A7F3D0';
+          ? '#A89A78'
+          : '#889E90';
 
   const treeWeatherFilter =
     weather.id === 'blizzard'
-      ? 'brightness(1.06) saturate(0.72) drop-shadow(0 -1px 4px rgba(224,242,254,0.42))'
+      ? 'brightness(0.96) saturate(0.76) contrast(1.10)'
       : weather.id === 'blood_eclipse' || weather.id === 'blood_moon'
-        ? 'brightness(0.84) sepia(0.32) hue-rotate(-26deg)'
+        ? 'brightness(0.84) saturate(0.86) hue-rotate(-14deg)'
         : weather.id === 'thunderstorm'
-          ? 'brightness(0.84) contrast(1.08)'
+          ? 'brightness(0.82) saturate(0.74) contrast(1.14)'
           : weather.id === 'solar_zenith'
-            ? 'brightness(1.08) saturate(1.12) drop-shadow(0 0 6px rgba(250,204,21,0.28))'
-            : undefined;
+            ? 'brightness(1.02) saturate(0.90) contrast(1.10)'
+            : 'saturate(0.86) brightness(0.95) contrast(1.12)';
 
   const isWhisperingBarrows = biome === 'uk' && terrainTile === 'stone_circle' && !realmKey && !isRaid;
   const barrowCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -755,14 +755,14 @@ export function CombatArenaDynamicBackdrop({
           ref={barrowCanvasRef}
           width={WHISPERING_BARROWS_DIMS.width}
           height={WHISPERING_BARROWS_DIMS.height}
+          className="absolute inset-0 w-full h-full object-cover"
           style={{ imageRendering: 'pixelated' }}
-          className="pixelated absolute inset-0 w-full h-full object-cover"
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(180deg, rgba(4,8,15,0.28) 0%, rgba(4,8,15,0.08) 52%, rgba(4,8,15,0.45) 100%)',
+              'linear-gradient(180deg, rgba(4,8,15,0.16) 0%, rgba(4,8,15,0.04) 52%, rgba(4,8,15,0.26) 100%)',
           }}
         />
       </div>
@@ -806,20 +806,21 @@ export function CombatArenaDynamicBackdrop({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="arena-bg-cloud-drift absolute rounded-full blur-md"
+              className="arena-bg-cloud-drift absolute"
               style={
                 {
                   top: `${3 + idx * 5}%`,
                   left: 0,
-                  width: `${110 + idx * 36}px`,
-                  height: `${14 + idx * 4}px`,
+                  width: `${96 + idx * 32}px`,
+                  height: `${10 + idx * 3}px`,
+                  borderRadius: '2px',
                   background: isHellThemed
                     ? 'rgba(185, 28, 28, 0.28)'
                     : isGothic
                       ? 'rgba(136, 19, 55, 0.22)'
                       : weather.id === 'blizzard' || weather.id === 'thunderstorm'
-                        ? 'rgba(148, 163, 184, 0.22)'
-                        : 'rgba(226, 232, 240, 0.11)',
+                        ? 'rgba(148, 163, 184, 0.24)'
+                        : 'rgba(148, 163, 184, 0.16)',
                   animationDelay: `${-idx * 11}s`,
                   '--cloud-duration': `${wind.cloudDurationSec + idx * 6}s`,
                 } as CSSProperties
@@ -967,6 +968,7 @@ export function CombatArenaDynamicBackdrop({
                 style={{
                   transform: prop.flipX ? 'scaleX(-1)' : undefined,
                   filter: treeWeatherFilter,
+                  imageRendering: 'pixelated',
                 }}
               />
             </div>
@@ -988,9 +990,9 @@ export function CombatArenaDynamicBackdrop({
                   height: `${Math.max(3, Math.round(petal.sizePx * 0.72))}px`,
                   background:
                     petal.id % 2 === 0
-                      ? 'linear-gradient(135deg, #FBCFE8, #F472B6)'
-                      : 'linear-gradient(135deg, #FCE7F3, #F9A8D4)',
-                  boxShadow: '0 0 6px rgba(244, 114, 182, 0.45)',
+                      ? 'linear-gradient(135deg, #B88B9D, #8E5B71)'
+                      : 'linear-gradient(135deg, #C9A6B4, #9E7385)',
+                  boxShadow: '0 0 4px rgba(158, 115, 133, 0.35)',
                   animationDelay: `${petal.delaySec}s`,
                   '--petal-duration': `${petal.durationSec}s`,
                   '--petal-drift': `${petal.driftPx}px`,
@@ -1067,16 +1069,12 @@ export function CombatArenaDynamicBackdrop({
             snowParticles.map((flake) => (
               <span
                 key={flake.id}
-                className="arena-bg-snow absolute top-0 rounded-full bg-[#F0F9FF]"
+                className="arena-bg-snow absolute top-0 bg-[#F8FAFC]"
                 style={
                   {
                     left: `${flake.leftPct}%`,
-                    width: `${flake.sizePx}px`,
-                    height: `${flake.sizePx}px`,
-                    boxShadow:
-                      flake.sizePx >= 6
-                        ? '0 0 6px rgba(186,230,253,0.75)'
-                        : undefined,
+                    width: `${Math.max(2, Math.round(flake.sizePx * 0.65))}px`,
+                    height: `${Math.max(2, Math.round(flake.sizePx * 0.65))}px`,
                     animationDelay: `${flake.delaySec}s`,
                     '--snow-duration': `${flake.durationSec}s`,
                     '--snow-drift': `${flake.driftPx}px`,
@@ -1309,12 +1307,12 @@ export function CombatArenaDynamicBackdrop({
       {showWeatherLayer && weather.id === 'solar_zenith' && (
         <div className="absolute inset-0 overflow-hidden">
           <div
-            className="arena-bg-zenith-rays absolute w-[260px] h-[260px] rounded-full opacity-45 blur-[1px]"
+            className="arena-bg-zenith-rays absolute w-[260px] h-[260px] rounded-full opacity-26 blur-[1px]"
             style={{
               left: '78%',
               top: '19%',
               background:
-                'repeating-conic-gradient(from 0deg, rgba(253,224,71,0.26) 0deg 10deg, transparent 10deg 30deg)',
+                'repeating-conic-gradient(from 0deg, rgba(212, 178, 96, 0.20) 0deg 10deg, transparent 10deg 30deg)',
               WebkitMaskImage:
                 'radial-gradient(circle, rgba(0,0,0,0.95) 12%, rgba(0,0,0,0.4) 48%, transparent 74%)',
               maskImage:
@@ -1325,14 +1323,14 @@ export function CombatArenaDynamicBackdrop({
             emberParticles.map((e) => (
               <span
                 key={e.id}
-                className="arena-bg-ember absolute rounded-full bg-[#FEF08A]"
+                className="arena-bg-ember absolute rounded-full bg-[#C9AE6A]"
                 style={
                   {
                     left: `${e.leftPct}%`,
                     top: `${e.topPct}%`,
                     width: `${e.sizePx}px`,
                     height: `${e.sizePx}px`,
-                    boxShadow: '0 0 9px #FACC15',
+                    boxShadow: '0 0 6px #A68A45',
                     animationDelay: `${e.delaySec}s`,
                     '--ember-duration': `${e.durationSec}s`,
                     '--ember-dx': `${e.dxPx}px`,

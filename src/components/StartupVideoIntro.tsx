@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FastForward } from 'lucide-react';
+import { FastForward } from '@/src/components/LucideIcons';
 import { dispatchInputFlush } from '../utils/inputFlush';
 
-const STARTUP_INTRO_GIF_SRC = '/assets/aistudio/1797283803042_e775cc48.gif';
-const INTRO_DURATION_MS = 3200;
+const STARTUP_INTRO_VIDEO_SRC = '/assets/aistudio/1797283803042_e775cc48.mp4';
+const FINAL_FRAME_HOLD_MS = 250;
+const SAFETY_TIMEOUT_MS = 10000;
 
 interface StartupVideoIntroProps {
   initialMuted?: boolean;
@@ -11,20 +12,26 @@ interface StartupVideoIntroProps {
 }
 
 export function StartupVideoIntro({ onComplete }: StartupVideoIntroProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const hasStartedRef = useRef(false);
   const completedRef = useRef(false);
   const fadeTimerRef = useRef<number | null>(null);
-  const autoAdvanceTimerRef = useRef<number | null>(null);
+  const endHoldTimerRef = useRef<number | null>(null);
 
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const [isFadingOut, setIsFadingOut] = useState(false);
 
   const finishIntro = useCallback(() => {
     if (completedRef.current) return;
     completedRef.current = true;
-    if (autoAdvanceTimerRef.current !== null) {
-      window.clearTimeout(autoAdvanceTimerRef.current);
-      autoAdvanceTimerRef.current = null;
+    if (endHoldTimerRef.current !== null) {
+      window.clearTimeout(endHoldTimerRef.current);
+      endHoldTimerRef.current = null;
+    }
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
     }
     setIsFadingOut(true);
     dispatchInputFlush();
@@ -32,39 +39,52 @@ export function StartupVideoIntro({ onComplete }: StartupVideoIntroProps) {
       window.clearTimeout(fadeTimerRef.current);
     }
     fadeTimerRef.current = window.setTimeout(() => {
-      onComplete();
+      onCompleteRef.current();
     }, 320);
-  }, [onComplete]);
+  }, []);
+
+  const handleVideoEnded = useCallback(() => {
+    if (completedRef.current) return;
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
+    if (endHoldTimerRef.current !== null) {
+      window.clearTimeout(endHoldTimerRef.current);
+    }
+    endHoldTimerRef.current = window.setTimeout(() => {
+      finishIntro();
+    }, FINAL_FRAME_HOLD_MS);
+  }, [finishIntro]);
 
   useEffect(() => {
-    // Safety cap in case image load is delayed on slow connections
+    const video = videoRef.current;
+    if (video && !hasStartedRef.current) {
+      hasStartedRef.current = true;
+      video.loop = false;
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          setVideoFailed(true);
+          finishIntro();
+        });
+      }
+    }
+
+    // Safety cap only in case playback stalls on a broken network/decoder
     const safetyTimer = window.setTimeout(() => {
       finishIntro();
-    }, 8000);
+    }, SAFETY_TIMEOUT_MS);
 
     return () => {
       window.clearTimeout(safetyTimer);
-      if (autoAdvanceTimerRef.current !== null) {
-        window.clearTimeout(autoAdvanceTimerRef.current);
+      if (endHoldTimerRef.current !== null) {
+        window.clearTimeout(endHoldTimerRef.current);
       }
       if (fadeTimerRef.current !== null) {
         window.clearTimeout(fadeTimerRef.current);
       }
     };
   }, [finishIntro]);
-
-  useEffect(() => {
-    if (!isLoaded) return;
-    autoAdvanceTimerRef.current = window.setTimeout(() => {
-      finishIntro();
-    }, INTRO_DURATION_MS);
-    return () => {
-      if (autoAdvanceTimerRef.current !== null) {
-        window.clearTimeout(autoAdvanceTimerRef.current);
-        autoAdvanceTimerRef.current = null;
-      }
-    };
-  }, [isLoaded, finishIntro]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -81,24 +101,36 @@ export function StartupVideoIntro({ onComplete }: StartupVideoIntroProps) {
   return (
     <div
       onClick={finishIntro}
-      className={`fixed inset-0 z-[100] h-dvh w-full bg-[#04060A] flex items-center justify-center overflow-hidden select-none cursor-pointer transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[100] h-dvh w-full bg-[#070B0E] flex items-center justify-center overflow-hidden select-none cursor-pointer transition-opacity duration-300 ${
         isFadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {!imgFailed ? (
-        <img
-          src={STARTUP_INTRO_GIF_SRC}
-          alt="Pangaea RPG Startup Intro"
-          referrerPolicy="no-referrer"
-          decoding="async"
-          draggable={false}
-          onLoad={() => setIsLoaded(true)}
-          onError={() => {
-            setImgFailed(true);
-            finishIntro();
-          }}
-          className="w-full h-full object-contain block"
-        />
+      {!videoFailed ? (
+        <div className="relative flex items-center justify-center aspect-video w-[min(92vw,720px,calc(82dvh*16/9))] overflow-hidden">
+          <video
+            ref={videoRef}
+            src={STARTUP_INTRO_VIDEO_SRC}
+            width={640}
+            height={360}
+            autoPlay
+            muted
+            playsInline
+            loop={false}
+            preload="auto"
+            disablePictureInPicture
+            controls={false}
+            onEnded={handleVideoEnded}
+            onError={() => {
+              setVideoFailed(true);
+              finishIntro();
+            }}
+            className="w-full h-full object-contain block pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 shadow-[inset_0_0_40px_22px_#070B0E]"
+          />
+        </div>
       ) : (
         <div className="flex flex-col items-center justify-center text-center px-6">
           <span className="font-display font-extrabold text-3xl sm:text-5xl tracking-wider text-[#F6E2B3]">

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, X } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Maximize2, X } from '@/src/components/LucideIcons';
 import type { LocalForgeEndgameSave } from '../data/forgeEndgameData';
 import {
   ARCHETYPE_TREES,
@@ -32,8 +32,17 @@ import {
 import { getAscensionDef, getEffectiveAscensionId } from '../data/ascensionData';
 import { STAT_HELP_TO_GLOSSARY_ID } from '../data/encyclopediaManualData';
 import {
+  ALL_LOOM_NODES,
+  LOOM_DOMAIN_BY_ID,
+  LOOM_EDGES,
+  LOOM_NODE_BY_ID,
+  LOOM_VIEWBOX_HEIGHT,
+  LOOM_VIEWBOX_WIDTH,
+  TOTAL_LOOM_MAJOR_STARS,
+  TOTAL_LOOM_MINOR_STARS,
   computeAstralLoomBonuses,
   computeAvailableAstralLoomPoints,
+  migrateAndSanitizeAstralLoomState,
 } from '../data/zodiacAstralLoomData';
 import {
   MAX_HERO_LEVEL,
@@ -70,6 +79,7 @@ interface HeroStatusViewProps {
   forgeEndgame?: LocalForgeEndgameSave;
   onUseOverworldPotion: () => void;
   onNavigateTab: (tab: PlayerMenuTab) => void;
+  onOpenFullScreenAstralMap?: () => void;
   onOpenDeathsLedger?: () => void;
   onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
@@ -103,11 +113,19 @@ export const HeroStatusView = memo(function HeroStatusView({
   forgeEndgame,
   onUseOverworldPotion,
   onNavigateTab,
+  onOpenFullScreenAstralMap,
   onOpenEncyclopaedia,
 }: HeroStatusViewProps) {
   const [subTab, setSubTab] = useState<HeroStatusSubTab>('attributes');
   const [inspectedModal, setInspectedModal] = useState<HeroCardModalState | null>(null);
   const [activeHelpKey, setActiveHelpKey] = useState<LedgerHelpKey | null>(null);
+  const openAstralMap = () => {
+    if (onOpenFullScreenAstralMap) {
+      onOpenFullScreenAstralMap();
+    } else {
+      onNavigateTab('astral_web');
+    }
+  };
 
   const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
   const resourceInfo = useMemo(() => getHeroResourceDisplayInfo(hero), [hero]);
@@ -486,7 +504,7 @@ export const HeroStatusView = memo(function HeroStatusView({
             </button>
             <button
               type="button"
-              onClick={() => onNavigateTab('astral_web')}
+              onClick={openAstralMap}
               className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border border-[#D4A24C]/65 bg-[#1B1726] hover:bg-[#272138] text-[#FDE68A] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5"
             >
               <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
@@ -608,9 +626,28 @@ export const HeroStatusView = memo(function HeroStatusView({
           {/* Primary Pane: Compact 2-Column Combat & Utility Attribute Grid */}
           <div className="lg:col-span-7 rounded-xl bg-[#10141D] border border-[#D4A24C]/30 shadow-[0_14px_36px_rgba(0,0,0,0.45)] overflow-hidden">
             <div className="px-3.5 py-2 bg-[#161B26] border-b border-white/10 flex flex-wrap items-center justify-between gap-1.5">
-              <span className="text-[10.5px] font-mono uppercase tracking-[0.14em] text-[#7DD3FC]">
-                Combat &amp; Utility Attributes
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10.5px] font-mono uppercase tracking-[0.14em] text-[#7DD3FC]">
+                  Combat &amp; Utility Attributes
+                </span>
+                {onOpenEncyclopaedia && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenEncyclopaedia({
+                        tab: 'guide',
+                        chapterId: 'stats_mitigation',
+                        articleId: 'damage_hierarchy',
+                      })
+                    }
+                    title="Open Combat & Stat Hierarchy in Encyclopaedia"
+                    aria-label="Open Combat & Stat Hierarchy in Encyclopaedia"
+                    className="w-6 h-6 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               <span className="text-[10px] font-mono text-[#7C8798]">
                 <span className="text-emerald-400">(+Bonus)</span> Total · Tap ? for Formula
               </span>
@@ -739,12 +776,15 @@ export const HeroStatusView = memo(function HeroStatusView({
               </div>
             </div>
 
-            {/* Unified Zodiac Astral Loom Summary Card */}
+            {/* Unified Zodiac Astral Loom Summary & Interactive Mini-Map Preview */}
             {(() => {
               const loom = computeAstralLoomBonuses(hero);
+              const loomState = migrateAndSanitizeAstralLoomState(hero);
+              const unlockedSet = new Set(loomState.unlockedNodeIds);
+              const completedSignSet = new Set(loom.completedSignIds);
               const slottedCount = loom.socketedHoroscopeIds.filter(Boolean).length;
               return (
-                <div className="bg-[#111521] border border-[#D4A24C]/40 rounded-xl p-3 space-y-2">
+                <div className="bg-[#111521] border border-[#D4A24C]/40 rounded-xl p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <h4 className="text-[11px] font-mono uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5 flex-wrap">
@@ -752,19 +792,20 @@ export const HeroStatusView = memo(function HeroStatusView({
                         <span>Zodiac Astral Loom ({loom.completedSignIds.length}/12 Signs)</span>
                       </h4>
                       <p className="text-[10px] font-mono text-[#9AA4B2] break-words tabular-nums">
-                        {loom.availablePoints} Astral Pt{loom.availablePoints === 1 ? '' : 's'} Ready ·{' '}
+                        {loom.availablePoints} Pt{loom.availablePoints === 1 ? '' : 's'} Ready · Minor{' '}
+                        {loom.unlockedMinorStarCount}/{TOTAL_LOOM_MINOR_STARS} · Major{' '}
+                        {loom.unlockedMajorStarCount}/{TOTAL_LOOM_MAJOR_STARS} ·{' '}
                         {slottedCount}/{loom.unlockedHoroscopeSlotCount} Horoscopes
-                        {loom.utility.lootLuckPct > 0 ? ` · +${loom.utility.lootLuckPct}% Luck` : ''}
-                        {loom.utility.xpGainPct > 0 ? ` · +${loom.utility.xpGainPct}% EXP` : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => onNavigateTab('astral_web')}
-                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#231B12] hover:bg-[#332718] border border-[#D4A24C]/60 text-[10.5px] font-bold text-[#FDE68A] cursor-pointer transition-colors"
+                        onClick={openAstralMap}
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#231B12] hover:bg-[#332718] border border-[#D4A24C]/60 text-[10.5px] font-bold text-[#FDE68A] inline-flex items-center gap-1 cursor-pointer transition-colors"
                       >
-                        Open →
+                        <Maximize2 className="w-3 h-3" />
+                        <span>Full Map</span>
                       </button>
                       {onOpenEncyclopaedia && (
                         <button
@@ -776,32 +817,193 @@ export const HeroStatusView = memo(function HeroStatusView({
                               returnTo: { label: 'STATUS', playerTab: 'status' },
                             })
                           }
-                          className="min-h-[30px] px-2 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-[10.5px] font-mono font-bold text-sky-200 cursor-pointer transition-colors"
+                          title="Open Zodiac Astral Loom Guide in Encyclopaedia"
+                          aria-label="Open Zodiac Astral Loom Guide in Encyclopaedia"
+                          className="min-h-[30px] px-2 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-[10.5px] font-mono font-bold text-sky-200 inline-flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          ?
+                          <BookOpen className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-1.5 text-center font-mono tabular-nums">
-                    {[
-                      { label: 'HP', val: loom.flat.hp, cls: 'text-emerald-300' },
-                      { label: 'ATK', val: loom.flat.atk, cls: 'text-rose-300' },
-                      { label: 'MAG', val: loom.flat.mag, cls: 'text-violet-300' },
-                      { label: 'DEF', val: loom.flat.def, cls: 'text-amber-300' },
-                      { label: 'RES', val: loom.flat.res, cls: 'text-cyan-300' },
-                      { label: 'SPD', val: loom.flat.spd, cls: 'text-sky-300' },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className="rounded-lg bg-[#0A0E16] border border-white/10 px-1.5 py-1"
-                      >
-                        <div className="text-[9px] text-[#7C8798]">{item.label}</div>
-                        <div className={`text-[11px] font-bold ${item.val > 0 ? item.cls : 'text-[#64748B]'}`}>
-                          +{item.val}
+
+                  {/* Clickable Live Constellation Map Pop-Out Trigger */}
+                  <button
+                    type="button"
+                    onClick={openAstralMap}
+                    className="group relative block w-full aspect-[2/1] rounded-lg overflow-hidden border border-indigo-400/35 hover:border-amber-300/75 bg-[#040714] transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-300/60"
+                    aria-label="Open Full-Screen Zodiac Constellation Map"
+                  >
+                    <svg
+                      viewBox={`0 0 ${LOOM_VIEWBOX_WIDTH} ${LOOM_VIEWBOX_HEIGHT}`}
+                      preserveAspectRatio="xMidYMid slice"
+                      className="w-full h-full block"
+                    >
+                      <defs>
+                        <linearGradient id="overviewLoomSky" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#030612" />
+                          <stop offset="65%" stopColor="#09122b" />
+                          <stop offset="100%" stopColor="#161b3d" />
+                        </linearGradient>
+                      </defs>
+                      <rect
+                        x={0}
+                        y={0}
+                        width={LOOM_VIEWBOX_WIDTH}
+                        height={LOOM_VIEWBOX_HEIGHT}
+                        fill="url(#overviewLoomSky)"
+                      />
+                      <circle cx={308} cy={430} r={240} fill="#F97316" fillOpacity={0.09} />
+                      <circle cx={900} cy={430} r={250} fill="#38BDF8" fillOpacity={0.09} />
+                      <circle cx={1492} cy={430} r={240} fill="#34D399" fillOpacity={0.09} />
+
+                      {/* Constellation Threads */}
+                      {LOOM_EDGES.map(([aId, bId]) => {
+                        const a = LOOM_NODE_BY_ID[aId];
+                        const b = LOOM_NODE_BY_ID[bId];
+                        if (!a || !b) return null;
+                        const bothUnlocked = unlockedSet.has(aId) && unlockedSet.has(bId);
+                        const signDone = Boolean(
+                          a.signId &&
+                            a.signId === b.signId &&
+                            completedSignSet.has(a.signId)
+                        );
+                        return (
+                          <line
+                            key={`${aId}-${bId}`}
+                            x1={a.x}
+                            y1={a.y}
+                            x2={b.x}
+                            y2={b.y}
+                            stroke={
+                              signDone
+                                ? '#FBBF24'
+                                : bothUnlocked
+                                  ? LOOM_DOMAIN_BY_ID[b.domainId].accentHex
+                                  : '#64748b'
+                            }
+                            strokeOpacity={signDone ? 0.95 : bothUnlocked ? 0.85 : 0.28}
+                            strokeWidth={signDone ? 4 : bothUnlocked ? 3.2 : 1.6}
+                          />
+                        );
+                      })}
+
+                      {/* Star Nodes: Subtle Minor Stars vs Bright Larger Major Stars */}
+                      {ALL_LOOM_NODES.map((node) => {
+                        const unlocked = unlockedSet.has(node.id);
+                        const accent = LOOM_DOMAIN_BY_ID[node.domainId].accentHex;
+                        const isMajor = node.isMajorStar && node.kind !== 'origin';
+                        if (node.kind === 'origin') {
+                          return (
+                            <circle
+                              key={node.id}
+                              cx={node.x}
+                              cy={node.y}
+                              r={13}
+                              fill={unlocked ? accent : '#334155'}
+                              stroke="#fde68a"
+                              strokeWidth={2}
+                            />
+                          );
+                        }
+                        if (isMajor) {
+                          return (
+                            <g key={node.id}>
+                              <circle
+                                cx={node.x}
+                                cy={node.y}
+                                r={14}
+                                fill={unlocked ? '#F59E0B' : accent}
+                                fillOpacity={unlocked ? 0.34 : 0.12}
+                              />
+                              <circle
+                                cx={node.x}
+                                cy={node.y}
+                                r={7.5}
+                                fill={unlocked ? '#FDE68A' : '#cbd5e1'}
+                                stroke={unlocked ? '#ffffff' : accent}
+                                strokeWidth={2}
+                              />
+                            </g>
+                          );
+                        }
+                        return (
+                          <circle
+                            key={node.id}
+                            cx={node.x}
+                            cy={node.y}
+                            r={4.2}
+                            fill={unlocked ? accent : '#64748b'}
+                            fillOpacity={unlocked ? 0.95 : 0.65}
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#040714]/95 via-[#040714]/60 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-slate-300">
+                        Click sky map to expand &amp; attune stars
+                      </span>
+                      <span className="text-amber-200 group-hover:text-amber-100 font-bold inline-flex items-center gap-1">
+                        <Maximize2 className="w-3 h-3" />
+                        <span>Expand</span>
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Separated Readout: Flat Stat Increases vs. Active Major Blessings */}
+                  <div className="space-y-1">
+                    <div className="text-[9.5px] font-mono uppercase tracking-wider text-sky-300">
+                      Flat Star Bonuses
+                    </div>
+                    <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-4 gap-1.5 text-center font-mono tabular-nums">
+                      {[
+                        { label: 'HP', val: loom.flat.hp, cls: 'text-emerald-300' },
+                        { label: 'ATK', val: loom.flat.atk, cls: 'text-rose-300' },
+                        { label: 'MAG', val: loom.flat.mag, cls: 'text-violet-300' },
+                        { label: 'DEF', val: loom.flat.def, cls: 'text-amber-300' },
+                        { label: 'RES', val: loom.flat.res, cls: 'text-cyan-300' },
+                        { label: 'SPD', val: loom.flat.spd, cls: 'text-sky-300' },
+                        { label: 'WARD', val: loom.flat.ward, cls: 'text-teal-300' },
+                      ].map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-lg bg-[#0A0E16] border border-white/10 px-1.5 py-1"
+                        >
+                          <div className="text-[9px] text-[#7C8798]">{item.label}</div>
+                          <div className={`text-[11px] font-bold ${item.val > 0 ? item.cls : 'text-[#64748B]'}`}>
+                            +{item.val}
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-[#0A0E16] border border-amber-500/25 px-2.5 py-2 space-y-1">
+                    <div className="flex items-center justify-between text-[9.5px] font-mono uppercase tracking-wider text-amber-300">
+                      <span>Major Star Unique Traits</span>
+                      <span className="tabular-nums">
+                        {loom.activeMajorTraits.length}/{TOTAL_LOOM_MAJOR_STARS}
+                      </span>
+                    </div>
+                    {loom.activeMajorTraits.length === 0 ? (
+                      <p className="text-[10.5px] text-slate-400 leading-snug">
+                        Open the full map to weave through Minor Stars and awaken Major Blessings.
+                      </p>
+                    ) : (
+                      <div className="space-y-1">
+                        {loom.activeMajorTraits.slice(0, 3).map((trait) => (
+                          <div key={trait.nodeId} className="text-[10.5px] leading-snug">
+                            <span className="font-bold text-amber-200">{trait.title}:</span>{' '}
+                            <span className="text-slate-300">{trait.rule}</span>
+                          </div>
+                        ))}
+                        {loom.activeMajorTraits.length > 3 && (
+                          <div className="text-[10px] font-mono text-amber-300/80">
+                            +{loom.activeMajorTraits.length - 3} more active in Full Map
+                          </div>
+                        )}
                       </div>
-                    ))}
+                    )}
                   </div>
                 </div>
               );

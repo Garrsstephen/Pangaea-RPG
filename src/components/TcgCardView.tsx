@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus } from '@/src/components/LucideIcons';
 import {
   DuelistCardDef,
   TCG_ENERGY_META,

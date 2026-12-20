@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, X } from '@/src/components/LucideIcons';
 import { PixelChronicleLogIcon } from './PixelUiIcons';
 import type { CombatLogEntry, CombatLogKind, CombatLogSourceTag } from '../types/game';
 import { formatNumber } from '../utils/formatNumber';
@@ -187,42 +187,42 @@ export function FloatingCombatLog({
           aria-expanded={isExpanded}
           aria-label={isExpanded ? 'Collapse combat log' : 'Expand combat log'}
           title={isExpanded ? 'Click to collapse log (Esc)' : 'Click to expand full combat log'}
-          className={`w-full rpg-frame-stone rounded-[6px] px-2.5 py-1 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+          className={`w-full h-6 rounded-[5px] border px-2 flex items-center justify-between gap-1.5 text-left cursor-pointer transition-colors ${
             isExpanded
-              ? 'outline-[#D4A24C]/90 bg-[#0B101A]/95'
-              : 'hover:outline-[#D4A24C]/75'
+              ? 'border-[#D4A24C]/85 bg-[#101624]'
+              : 'border-slate-700/80 bg-[#0D121D] hover:border-[#D4A24C]/65'
           }`}
         >
-          <div className="min-w-0 flex-1 flex items-center gap-2">
+          <div className="min-w-0 flex-1 flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className={`w-1 h-3.5 rounded-[1px] shrink-0 ${latestMeta.barClass}`}
+              className={`w-1 h-3 rounded-[1px] shrink-0 ${latestMeta.barClass}`}
             />
             {latestEntry && (
-              <span className="text-[10px] font-mono font-bold tabular-nums text-[#94A3B8] shrink-0">
+              <span className="text-[9.5px] font-mono font-bold tabular-nums text-[#94A3B8] shrink-0">
                 T{latestEntry.turn}
               </span>
             )}
             {latestTagMeta && latestTag !== 'system' && (
               <span
-                className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-[3px] border text-[9px] font-mono font-bold uppercase tracking-wider shrink-0 whitespace-nowrap ${latestTagMeta.pillClass}`}
+                className={`hidden sm:inline-flex items-center px-1.5 py-0 rounded-[3px] border text-[8.5px] font-mono font-bold uppercase tracking-wider shrink-0 whitespace-nowrap ${latestTagMeta.pillClass}`}
               >
                 {latestTagMeta.label}
               </span>
             )}
             <span
-              className={`text-[11px] sm:text-xs font-mono leading-tight truncate ${latestMeta.textClass}`}
+              className={`text-[10.5px] sm:text-xs font-mono leading-none truncate ${latestMeta.textClass}`}
             >
               {latestSummary}
             </span>
           </div>
 
-          <span className="shrink-0 flex items-center gap-1 text-[10px] font-mono font-semibold tabular-nums text-[#94A3B8]">
+          <span className="shrink-0 flex items-center gap-1 text-[9.5px] font-mono font-semibold tabular-nums text-[#94A3B8]">
             <span>{entries.length}</span>
             {isExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-[#F6E2B3]" />
+              <ChevronUp className="w-3 h-3 text-[#F6E2B3]" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#CBD5E1]" />
+              <ChevronDown className="w-3 h-3 text-[#CBD5E1]" />
             )}
           </span>
         </button>
@@ -231,9 +231,9 @@ export function FloatingCombatLog({
           <div
             role="region"
             aria-label="Expanded Combat Log"
-            className="absolute top-[calc(100%+4px)] inset-x-0 z-40 rpg-frame-stone rounded-[8px] bg-[#080B12]/96 backdrop-blur-md shadow-[0_18px_40px_rgba(0,0,0,0.88)] overflow-hidden animate-overlay-pop"
+            className="absolute top-[calc(100%+4px)] inset-x-0 z-50 rounded-[8px] border border-[#D4A24C]/65 bg-[#090D16] shadow-[0_18px_40px_rgba(0,0,0,0.92)] overflow-hidden animate-overlay-pop"
           >
-            <div className="px-3 py-1.5 border-b border-white/10 bg-[#0D131F]/95 space-y-1.5">
+            <div className="px-3 py-1.5 border-b border-white/10 bg-[#0E1422] space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <PixelChronicleLogIcon className="w-4 h-4 shrink-0" />

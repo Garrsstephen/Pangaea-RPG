@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calendar, Clock, Compass, Crown, Gift, Snowflake, Sparkles, Swords } from 'lucide-react';
+import { Calendar, Clock, Compass, Crown, Gift, Snowflake, Sparkles, Swords } from '@/src/components/LucideIcons';
 import {
   MIDWINTER_RIME_VARIANTS,
   SEASONAL_BOSS_COOLDOWN_MS,

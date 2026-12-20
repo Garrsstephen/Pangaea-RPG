@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, RotateCcw, Search, X } from 'lucide-react';
+import { BookOpen, Check, RotateCcw, Search, X } from '@/src/components/LucideIcons';
 import {
   ARCHETYPE_TREES,
   ArchetypeId,
@@ -14,6 +14,7 @@ import {
   getSkillLineageSynergyBadges,
   isSkillAllowedForClass,
 } from '../data/classData';
+import { CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import { BIOME_SPELL_SHOPS, SHOP_SKILLS } from '../data/shopSkillsData';
 import { RARITY_CONFIG, computeHeroTotalStats } from '../data/lootData';
 import { LINEAGE_PROFICIENCIES } from '../data/lineageData';
@@ -737,7 +738,8 @@ export function SpellShopView({
             <option value="shadowmancer">Shadowmancer</option>
             <option value="monk">Monk</option>
             <option value="sword_dancer">Sword-Dancer</option>
-            <option value="blood_mage">Blood Mage</option>
+            <option value="exorcist">Exorcist</option>
+            {CRIMSON_MOON_DLC_ENABLED && <option value="blood_mage">Blood Mage</option>}
           </select>
 
           <select
@@ -844,14 +846,31 @@ export function SpellShopView({
                   Companion Menagerie &amp; Spirit Pets
                 </h3>
                 <p className="text-xs text-[#9AA4B2]">
-                  Invulnerable companions that adopt your stats &amp; T. buffs, block up to 8%, and are saved in Player → Pets.
+                  Adopt pets to share stats &amp; 8% Guard.
                   {!canHeroUsePets(hero.archetype) && (
                     <span className="text-teal-300 font-medium">
-                      {' '}Summoners (Warden) can collect pets for other classes, but cannot equip pets in combat.
+                      {' '}Summoners store pets for other classes.
                     </span>
                   )}
                 </p>
               </div>
+              {onOpenEncyclopaedia && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenEncyclopaedia({
+                      tab: 'guide',
+                      chapterId: 'companions_summons',
+                      articleId: 'companion_roles_guard_share',
+                    })
+                  }
+                  title="Open Companion Roles & Guard Share Guide in Encyclopaedia"
+                  aria-label="Open Companion Roles & Guard Share Guide in Encyclopaedia"
+                  className="w-7 h-7 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <span className="text-[11px] font-mono text-[#CBD5E1] tabular-nums">
               {kindFilter === 'all'

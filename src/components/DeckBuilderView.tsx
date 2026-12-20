@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Filter,
   Minus,
@@ -7,7 +8,7 @@ import {
   Search,
   Trash2,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   DUELIST_CARD_CATALOG,
   DUELIST_CARDS_BY_ID,
@@ -39,12 +40,15 @@ import {
 } from './PixelUiIcons';
 import { TcgCardView, TcgEnergyPip } from './TcgCardView';
 
+import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+
 interface DeckBuilderViewProps {
   hero: HeroBuildState;
   heroPos: { x: number; y: number };
   onSavePreset: (preset: DuelistDeckPreset) => void;
   onSelectActivePreset: (presetId: string) => void;
   onChallengeDuelist?: (duelistId: string) => void;
+  onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
 }
 
 const BIOME_ORDER: BiomeId[] = [
@@ -148,6 +152,7 @@ export function DeckBuilderView({
   onSavePreset,
   onSelectActivePreset,
   onChallengeDuelist,
+  onOpenEncyclopaedia,
 }: DeckBuilderViewProps) {
   const presets = useMemo(
     () =>
@@ -473,6 +478,23 @@ export function DeckBuilderView({
           >
             Regional Champions ({NPC_DUELISTS.length})
           </button>
+          {onOpenEncyclopaedia && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenEncyclopaedia({
+                  tab: 'guide',
+                  chapterId: 'hud_controls',
+                  articleId: 'card_duels_guide',
+                })
+              }
+              title="Open Chronicles of Aether Card Duel Rules in Encyclopaedia"
+              aria-label="Open Chronicles of Aether Card Duel Rules in Encyclopaedia"
+              className="w-9 h-9 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/45 text-sky-200 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 

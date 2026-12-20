@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Lock, RotateCw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Lock, RotateCw, X } from '@/src/components/LucideIcons';
 import type { ElementType } from '../data/classData';
 import type { ClassAscensionId } from '../types/game';
 import type { SpriteKey } from '../utils/pixelSprites';

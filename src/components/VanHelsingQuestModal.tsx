@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BookOpen, Coins, Flame, Package, Pin, PinOff, Sparkles, X } from 'lucide-react';
+import { BookOpen, Coins, Flame, Package, Pin, PinOff, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   REGION_LORE_FLAVOR,
   VAN_HELSING_BLOOD_MAGE_QUEST,
@@ -16,14 +16,14 @@ import {
   PixelCrosshairTargetIcon,
   PixelDropletTearIcon,
   PixelLockPadlockIcon,
-  PixelSwordSlashIcon,
   PixelXpSparkleIcon,
 } from './PixelUiIcons';
 
 export const VAN_HELSING_REWARD_XP = 2500;
-export const VAN_HELSING_REWARD_GOLD = 1500;
-export const VAN_HELSING_REWARD_SOULS = 750;
-export const VAN_HELSING_REWARD_BOSS_RUNES = 1;
+export const VAN_HELSING_REWARD_GOLD = 2000;
+export const VAN_HELSING_REWARD_SOULS = 900;
+export const VAN_HELSING_REWARD_BOSS_RUNES = 2;
+export const VAN_HELSING_REWARD_POTIONS = 3;
 
 interface VanHelsingQuestModalProps {
   isOpen: boolean;
@@ -33,7 +33,7 @@ interface VanHelsingQuestModalProps {
   onClose: () => void;
   onAcceptQuest: () => void;
   onCompleteQuest: (switchToRevenant: boolean) => void;
-  onSwitchToRevenant: () => void;
+  onSwitchToRevenant?: () => void;
 }
 
 const VAMPIRE_TARGETS = [
@@ -56,6 +56,7 @@ export function VanHelsingQuestModal({
   onCompleteQuest,
   onSwitchToRevenant,
 }: VanHelsingQuestModalProps) {
+  void onSwitchToRevenant;
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -217,12 +218,10 @@ export function VanHelsingQuestModal({
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-red-300 font-bold text-xs sm:text-sm">
                 <PixelCrosshairTargetIcon className="w-4 h-4 shrink-0" />
-                <span>&ldquo;Blood is both curse and fortress, hunter.&rdquo;</span>
+                <span>&ldquo;Steel, silver, and resolve break every coven.&rdquo;</span>
               </div>
-              <p className="text-xs sm:text-sm italic text-[#EAE1E1] leading-relaxed">
-                &ldquo;Dracul&apos;s coven has entrenched itself across the Carpathian passes and Russian taiga. Mortal mana burns out against immortals—the forbidden{' '}
-                <strong className="text-red-300 not-italic">Blood Mage</strong> discipline channels{' '}
-                <strong className="not-italic">Max HP</strong> as spell fuel while hardening sacrificed vitality into unbreakable crimson power. Purge ten of the coven, and I will entrust their blood-codex to you.&rdquo;
+              <p className="text-xs sm:text-sm italic text-[#EAE1E1] leading-snug">
+                &ldquo;Slay 10 of Dracul&apos;s coven across Eastern Europe &amp; Russia and claim my hunter&apos;s war-chest.&rdquo;
               </p>
             </div>
           </div>
@@ -272,37 +271,29 @@ export function VanHelsingQuestModal({
               <div className="rounded-lg bg-[#15121B] border border-red-400/35 px-2.5 py-2 flex items-center gap-2 min-w-0">
                 <Package className="w-4 h-4 text-red-300 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-[9.5px] font-mono uppercase text-[#94A3B8]">Relic &amp; Item</p>
-                  <p className="text-[11px] font-semibold text-red-200 leading-tight break-words">
-                    Crimson Covenant · {VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune
+                  <p className="text-[9.5px] font-mono uppercase text-[#94A3B8]">Hunter Spoils</p>
+                  <p className="text-[11px] font-semibold text-red-200 leading-tight break-words tabular-nums">
+                    {VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune · {VAN_HELSING_REWARD_POTIONS}× Elixirs
                   </p>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Class Preview Strip */}
-          <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-3 items-center">
-            <div className="flex items-center gap-2.5">
-              <div className="w-14 h-14 rounded-xl bg-[#180E12] border border-red-500/50 flex items-center justify-center shrink-0">
-                <PixelSprite sprite="blood_mage_t7_sanguimancer" size={46} showAura={true} />
-              </div>
-              <div className="w-14 h-14 rounded-xl bg-[#180E12] border border-amber-500/50 flex items-center justify-center shrink-0">
-                <PixelSprite
-                  sprite="blood_mage_t10_nosferatu_archon"
-                  size={46}
-                  showAura={true}
-                  showSparkles={true}
-                />
-              </div>
+          {/* Non-DLC Hunter Tribute Preview Strip */}
+          <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-3 flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-[#180E12] border border-red-500/50 flex items-center justify-center shrink-0">
+              <PixelDropletTearIcon className="w-5 h-5 shrink-0" />
             </div>
-            <div className="space-y-1 min-w-0">
-              <p className="text-xs font-bold text-[#F6E2B3] flex items-center gap-1.5">
-                <PixelDropletTearIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Blood Mage · Vampire Lineage</span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#F6E2B3]">
+                Carpathian Vampire-Bane Bounty
               </p>
-              <p className="text-[11px] text-[#B5AAA4] leading-snug">
-                Available from the start across all chronicles. Channels <span className="text-red-300 font-semibold">Physical &amp; Magic Blood-Arts</span>, Bleed siphons, and <span className="text-emerald-300 font-semibold">Blood-Ward / Reave</span> bursts—complete Van Helsing&apos;s hunt for Souls, Gold, XP, and a Boss Rune.
+              <p className="text-[11px] text-[#B5AAA4] leading-snug tabular-nums">
+                Hunt {VAN_HELSING_QUEST_REQUIREMENT} coven foes in Eastern Europe for{' '}
+                <strong className="text-amber-200">+{formatNumber(VAN_HELSING_REWARD_GOLD)}g</strong> ·{' '}
+                <strong className="text-teal-200">+{formatNumber(VAN_HELSING_REWARD_SOULS)} Souls</strong> ·{' '}
+                <strong className="text-red-200">{VAN_HELSING_REWARD_BOSS_RUNES}× Runes</strong>.
               </p>
             </div>
           </div>
@@ -322,7 +313,7 @@ export function VanHelsingQuestModal({
               <div className="rounded-lg bg-emerald-950/35 border border-emerald-500/45 p-3 flex items-center gap-2.5 text-xs text-emerald-200">
                 <PixelCheckSealIcon className="w-4 h-4 shrink-0" />
                 <span>
-                  The Crimson Covenant is fulfilled! You have claimed Van Helsing&apos;s bounty and blood-codex honors.
+                  The Crimson Covenant is fulfilled! You have claimed Van Helsing&apos;s Carpathian Vampire-Bane bounty and hunter honors.
                 </span>
               </div>
             ) : !meetsTierReq ? (
@@ -386,41 +377,19 @@ export function VanHelsingQuestModal({
 
           <div className="flex flex-wrap items-center gap-2 ml-auto">
             {alreadyUnlocked ? (
-              hero.archetype !== 'blood_mage' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSwitchToRevenant();
-                    onClose();
-                  }}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 border border-red-300/70 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <PixelSwordSlashIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Switch to Blood Mage</span>
-                </button>
-              ) : (
-                <span className="px-3 py-1.5 rounded-lg bg-red-950/60 border border-red-400/50 text-xs font-mono text-red-200">
-                  Blood Mage Active
-                </span>
-              )
+              <span className="px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-400/50 text-xs font-mono text-emerald-200 inline-flex items-center gap-1.5">
+                <PixelCheckSealIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Covenant Fulfilled</span>
+              </span>
             ) : readyToClaim ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onCompleteQuest(false)}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl rpg-btn-stone text-xs font-semibold text-[#F6E2B3] cursor-pointer"
-                >
-                  Claim Rewards Only
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCompleteQuest(true)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/80 text-[#05130E] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(52,211,153,0.35)]"
-                >
-                  <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Claim &amp; Become Blood Mage</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => onCompleteQuest(false)}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/80 text-[#05130E] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(52,211,153,0.35)]"
+              >
+                <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Claim Crimson Hunt Rewards</span>
+              </button>
             ) : !questState.accepted && meetsTierReq ? (
               <button
                 type="button"

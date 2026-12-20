@@ -3,7 +3,7 @@ import {
   ArrowLeftRight,
   RotateCcw,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   DUELIST_DECK_SIZE,
   DuelistCardDef,

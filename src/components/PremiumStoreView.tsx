@@ -10,7 +10,7 @@ import {
   Sparkles,
   WifiOff,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import {
   getBillingEnvironment,
   getLastPlaySyncDiagnostics,

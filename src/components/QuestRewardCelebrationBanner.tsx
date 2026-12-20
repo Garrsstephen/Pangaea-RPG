@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, Coins, Flame, Package, Sparkles, X } from 'lucide-react';
+import { Award, Coins, Flame, Package, Sparkles, X } from '@/src/components/LucideIcons';
 import { SpriteKey } from '../utils/pixelSprites';
 import { formatNumber } from '../utils/formatNumber';
 import { PixelSprite } from './PixelSprite';

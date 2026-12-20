@@ -58,6 +58,8 @@ export interface SaveSlotRecord {
   greeceMap?: SavedMapState;
   activeTownId?: string | null;
   townHeroPos?: { x: number; y: number } | null;
+  activeZoneId?: string | null;
+  zoneHeroPos?: { x: number; y: number } | null;
 }
 
 export interface SaveSlotSummary {
@@ -267,6 +269,13 @@ export function readSaveSlotRecord(slot: SaveSlotId): SaveSlotRecord | null {
         typeof parsed.townHeroPos.y === 'number'
           ? parsed.townHeroPos
           : null,
+      activeZoneId: typeof parsed.activeZoneId === 'string' ? parsed.activeZoneId : null,
+      zoneHeroPos:
+        parsed.zoneHeroPos &&
+        typeof parsed.zoneHeroPos.x === 'number' &&
+        typeof parsed.zoneHeroPos.y === 'number'
+          ? parsed.zoneHeroPos
+          : null,
     };
   } catch {
     return null;
@@ -283,13 +292,17 @@ export function writeSaveSlotRecord(
     greeceMap?: SavedMapState;
     activeTownId?: string | null;
     townHeroPos?: { x: number; y: number } | null;
+    activeZoneId?: string | null;
+    zoneHeroPos?: { x: number; y: number } | null;
+    biomeIdOverride?: BiomeId;
   }
 ): SaveSlotRecord | null {
   try {
     const activeMapId: ActiveWorldMapId = extra?.activeMapId ?? 'world';
     const pos = activeMapId === 'ancient_greece' && extra?.greeceMap ? extra.greeceMap.heroPos : map.heroPos;
     const cell = activeGrid[pos.y]?.[pos.x];
-    const biomeId: BiomeId = cell?.biome ?? (activeMapId === 'ancient_greece' ? 'ancient_greece' : 'uk');
+    const biomeId: BiomeId =
+      extra?.biomeIdOverride ?? cell?.biome ?? (activeMapId === 'ancient_greece' ? 'ancient_greece' : 'uk');
     const biome = BIOMES[biomeId];
     const record: SaveSlotRecord = {
       slot,
@@ -304,6 +317,8 @@ export function writeSaveSlotRecord(
       greeceMap: extra?.greeceMap,
       activeTownId: extra?.activeTownId ?? null,
       townHeroPos: extra?.townHeroPos ?? null,
+      activeZoneId: extra?.activeZoneId ?? null,
+      zoneHeroPos: extra?.zoneHeroPos ?? null,
     };
     const serialized = JSON.stringify(record);
     localStorage.setItem(getSlotStorageKey(slot), serialized);

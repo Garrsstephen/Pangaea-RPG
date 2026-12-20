@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { BookOpen, Check } from '@/src/components/LucideIcons';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import { ARCHETYPE_TREES } from '../data/classData';
 import {
@@ -124,14 +124,33 @@ export function EventShopView({
     <div className="space-y-4">
       {!compactHeader && (
         <div className="bg-[#181118] border border-rose-500/35 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5 min-w-0">
-            <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] flex items-center gap-2">
-              <PixelAetherMarkIcon className="w-5 h-5 shrink-0" />
-              <span>Aether Reliquary · Event Currency Shop</span>
-            </h3>
-            <p className="text-xs text-[#CBD5E1]">
-              Trade {WORLD_EVENT_CURRENCY_NAME} for Ornate &amp; Raid gear. Tap any offer card for full stats.
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] flex items-center gap-2">
+                <PixelAetherMarkIcon className="w-5 h-5 shrink-0" />
+                <span>Aether Reliquary · Event Currency Shop</span>
+              </h3>
+              <p className="text-xs text-[#CBD5E1]">
+                Trade {WORLD_EVENT_CURRENCY_NAME} for Raid gear &amp; supplies.
+              </p>
+            </div>
+            {onOpenEncyclopaedia && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenEncyclopaedia({
+                    tab: 'guide',
+                    chapterId: 'stronghold_realms',
+                    articleId: 'bounties_exploration_guide',
+                  })
+                }
+                title="Open World Events & Aether Reliquary Guide in Encyclopaedia"
+                aria-label="Open World Events & Aether Reliquary Guide in Encyclopaedia"
+                className="w-7 h-7 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <div className="text-xs font-mono font-bold text-rose-300 tabular-nums inline-flex items-center gap-1.5 shrink-0">
             <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />

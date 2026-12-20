@@ -5,7 +5,7 @@ import {
   ChevronRight,
   Search,
   X,
-} from 'lucide-react';
+} from '@/src/components/LucideIcons';
 import type { ThroneRealmId } from '../data/realmThemes';
 import { RoadmapRealmPortalsSection } from './RoadmapRealmPortalsSection';
 import { PangaeaLogo } from './PangaeaLogo';
@@ -35,7 +35,7 @@ import {
   StatusEffectId,
   getWardenStartSummonRoll,
 } from '../data/classData';
-import { isBloodMageAccountUnlocked } from '../data/classCodexData';
+import { CRIMSON_MOON_DLC_ENABLED, isBloodMageAccountUnlocked } from '../data/classCodexData';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import {
   MAX_SKILL_SOUL_RANK,
@@ -226,10 +226,14 @@ export interface EncyclopaediaReturnContext {
     | 'status'
     | 'loadout'
     | 'equipment'
+    | 'item_bag'
     | 'skills'
     | 'pets'
+    | 'bounties'
     | 'event_shop'
     | 'deck_builder'
+    | 'appearance'
+    | 'atlas'
     | 'combat'
     | 'encyclopaedia'
     | 'astral_web';
@@ -325,7 +329,7 @@ const LINEAGE_ORDER: ArchetypeId[] = [
   'monk',
   'sword_dancer',
   'exorcist',
-  // 'blood_mage', // Held back for DLC
+  ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
 ];
 
 const LINEAGE_META: Record<
@@ -408,7 +412,7 @@ const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
     phaseTitle: 'Lineage Awakening Across Albion & Europe',
     headline: 'All 8 Lineages, 16 Ascensions, and 9 Combat Bar slots are unlocked from the start.',
     importantNow: [
-      'Choose any of the 8 Lineages (Warrior, Omnimancer, Rogue, Warden, Monk, Shadowmancer, Sword-Dancer, or Blood Mage) and awaken one of its 2 Ascensions freely.',
+      'Choose any of the 8 Lineages (Warrior, Omnimancer, Rogue, Warden, Monk, Shadowmancer, Sword-Dancer, or Exorcist) and awaken one of its 2 Ascensions freely.',
       'Equip up to 9 exclusive skills right away, and use Defend whenever a foe telegraphs a heavy blow to cut damage by 45% and restore resource.',
       'Watch enemy Weakness icons above their health bar and equip skills or weapons matching those elements for bonus damage.',
     ],
@@ -1416,8 +1420,7 @@ export function EncyclopaediaView({
         setSelectedClassId(target.kind === 'class' ? target.id : null);
         setSelectedSpecId(target.kind === 'spec' ? target.id : null);
       };
-      const bloodMageUnlocked = false;
-      void isBloodMageAccountUnlocked;
+      const bloodMageUnlocked = CRIMSON_MOON_DLC_ENABLED && isBloodMageAccountUnlocked();
 
       if (selectedClassId) {
         const entry = playableClasses.find((c) => c.id === selectedClassId);

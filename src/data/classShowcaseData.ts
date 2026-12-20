@@ -513,19 +513,19 @@ export const CLASS_BASICS_PRIMERS: Record<ArchetypeId, ClassBasicsPrimer> = {
   exorcist: {
     archetype: 'exorcist',
     classTitle: 'Exorcist',
-    roleIdentity: 'Vampire · Physical & Magic, Bleed & Blood-Ward / Reave',
+    roleIdentity: 'Occult Banisher · Binding Mana & Sigils (0 HP Cost) · Anathema +25%',
     weaponPairing:
-      'Wands, Staffs, or hybrid weapons with Max HP, Ward, MAG, and RES.',
+      'Staves, 1H Wands, Reliquary Orbs, or Crossbows stacking MAG, RES, Ward, and Crit.',
     resourceFlow:
-      'Crimson Lord has +75% HP, 55% hit->Bleed conversion (70% DR cap), 100% Bleed tick heal/overflow, 3.0× Sanguine Detonation with zero self-stun & Crimson Chalice; Reaver Mage charges Reave 2× faster (25–35%/action) for 3.6× True Blood Reave + 2T 1 HP Immunity Shield + 35% Max HP Bleed siphon.',
+      'Zero HP-cost cadence: spend Binding Mana to build Binding Sigils (Base Cap 3; Vessel of Grace Cap 4; Vessel of Damnation Cap 5), prime Turn-1 Anathema (+25% DMG) via Hexed Chalk Sigil, and cash out full Sigils for Stagger finishers.',
     synergiesSummary:
-      'Weave Bleed, Vampiric Drain, and Sanguine Carapace into either Sanguine Detonation or 100% Reave Execution.',
+      'Chain Hexed Chalk Sigil into Brimstone Flare (+25% vs Cursed), fortify with Salt-Circle Ward & Reliquary Anchor, and finish with Rite of Banishment.',
     loadoutBlueprint:
-      'Run Nosferatu Fang, Sanguine Carapace, Crimson Feast, Vampiric Drain, Nightlord’s Scythe, Reave Execution, and Hemorrhage Detonation.',
+      'Run Salt-Circle Ward, Hexed Chalk Sigil, Brimstone Flare, Purge & Absolve, Silver-Dusted Shot, Reliquary Anchor, Covenant Bargain, and Rite of Banishment.',
     flexSwapAdvice:
-      'Time Crimson Chalice (2/battle) on Crimson Lord or 2T 1 HP Immunity Shield windows on Reaver Mage.',
+      'Align with Vessel of Grace at Lv 250+ for RES-scaled Ward sustain or Vessel of Damnation for 5-Sigil high-crit executions.',
     coreScalingNote:
-      'Primary Scaling: Physical & Magic Blood-Arts + Bleed.',
+      'Primary Scaling: MAG (Occult Conviction) + RES (Sanctified Ward & Reflect).',
   },
 };
 
@@ -790,23 +790,23 @@ export const ASCENSION_SHOWCASE_PRIMERS: Record<ClassAscensionId, AscensionShowc
     ascensionId: 'exorcist_grace',
     archetype: 'exorcist',
     signatureMechanic:
-      '+75% HP, 55% hit->Bleed conversion (70% DR cap), 100% Bleed tick heal/overflow, (300% MAG + 120% Ward) × 3.0× True Blood Detonation with 30% heal, 0 self-stun, 50% Ward kept & Crimson Chalice.',
-    weaponGearPairing: 'Max HP, MAG, RES & Ward gear.',
-    siblingContrast: 'Versus Reaver Mage: Crimson Lord builds Blood-Ward & 3.0× Detonation with Crimson Chalice; Reaver Mage uses 1 HP Immunity Shield.',
-    sacrificeRule: 'Replaces Health Potions with Crimson Chalice (2 charges/battle); 0 self-stun on detonation.',
-    loadoutBlueprint: 'Sanguine Dominion, Hemorrhage Exsanguination, Crimson Lord’s Cataclysm, Blood-Throne Ascension.',
-    flexSwapAdvice: 'Use Crimson Chalice charges without spending a turn when HP or Blood-Ward runs low.',
+      '4 Grace Sigils, strictly 0 HP cost; Slot 8 mutates into Judicator’s Vow (+2 Sigils, cleanse, Pact Mark -> Sanctified Ward) and Slot 9 mutates into Decree of Absolution (ignores 100% RES on Undead/Fiends/Summons, refunds 1 Sigil on kill/Cursed, Staggers at 4 Sigils).',
+    weaponGearPairing: 'RES, MAG, Max Ward, and Mana Sustain gear.',
+    siblingContrast: 'Versus Vessel of Damnation: Vessel of Grace maximizes RES Ward sustain, cleanses, and Unholy RES penetration.',
+    sacrificeRule: 'Trades Damnation’s +12% Crit DMG/Sigil burst ceiling for near-impervious Sanctified Ward sustain.',
+    loadoutBlueprint: 'Salt-Circle Ward, Hexed Chalk Sigil, Purge & Absolve, Reliquary Anchor, Judicator’s Vow, Decree of Absolution.',
+    flexSwapAdvice: 'Trigger Judicator’s Vow immediately after Covenant setup to convert Pact Marks into RES-scaled Ward.',
   },
   exorcist_damnation: {
     ascensionId: 'exorcist_damnation',
     archetype: 'exorcist',
     signatureMechanic:
-      '+75% HP, 55% hit->Bleed conversion (70% DR cap), 100% Bleed tick heal/overflow, (300% MAG + 120% Ward) × 3.0× True Blood Detonation with 30% heal, 0 self-stun, 50% Ward kept & Crimson Chalice.',
-    weaponGearPairing: 'Max HP, MAG, RES & Ward gear.',
-    siblingContrast: 'Versus Reaver Mage: Crimson Lord builds Blood-Ward & 3.0× Detonation with Crimson Chalice; Reaver Mage uses 1 HP Immunity Shield.',
-    sacrificeRule: 'Replaces Health Potions with Crimson Chalice (2 charges/battle); 0 self-stun on detonation.',
-    loadoutBlueprint: 'Sanguine Dominion, Hemorrhage Exsanguination, Crimson Lord’s Cataclysm, Blood-Throne Ascension.',
-    flexSwapAdvice: 'Use Crimson Chalice charges without spending a turn when HP or Blood-Ward runs low.',
+      '5 Infernal Sigils, strictly 0 HP cost; Slot 8 mutates into Infernal Tithe (+3 Sigils, +40% Fire/Curse DMG, Hellbrand, +1T debuff extension) and Slot 9 mutates into Condemnation Engine (+12% Crit DMG/Sigil, detonates Cursed & Burning, 75% RES pierce + Stagger + Vulnerable at 5 Sigils).',
+    weaponGearPairing: 'MAG, Crit Chance, Crit DMG, and Fire/Curse gear.',
+    siblingContrast: 'Versus Vessel of Grace: Vessel of Damnation surrenders passive Ward sustain for 5-Sigil Hellfire execution nukes.',
+    sacrificeRule: 'Surrenders passive Ward restoration and incurs Hellbrand (+20% threat & debuff susceptibility; 0 HP drain).',
+    loadoutBlueprint: 'Hexed Chalk Sigil, Brimstone Flare, Ironbound Chain, Silver-Dusted Shot, Infernal Tithe, Condemnation Engine.',
+    flexSwapAdvice: 'Stack Cursed + Burning before Infernal Tithe to extend both DoTs and launch a 5-Sigil Condemnation Engine.',
   },
   blood_mage_reaver: {
     ascensionId: 'blood_mage_reaver',

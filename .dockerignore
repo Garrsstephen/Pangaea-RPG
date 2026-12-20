@@ -3,10 +3,15 @@
 android/
 node_modules/.vite/
 node_modules/.vite-temp/
+node_modules/.cache/
 bun.lock
 *.aab
 *.apk
 *.log
 *.map
+**/*.map
+*.tsbuildinfo
 .DS_Store
 docs/
+.idea/
+dlc/

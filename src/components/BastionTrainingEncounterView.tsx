@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Flame, Infinity as InfinityIcon, Shield, Skull, Swords, X } from 'lucide-react';
+import { Flame, Infinity as InfinityIcon, Shield, Skull, Swords, X } from '@/src/components/LucideIcons';
 import { type ElementType } from '../data/classData';
 import type { EnemyTemplate } from '../data/combatData';
 import type { LocalForgeEndgameSave } from '../data/forgeEndgameData';

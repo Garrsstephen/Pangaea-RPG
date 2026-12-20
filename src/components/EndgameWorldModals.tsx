@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { Check, Lock, Sparkles, X } from 'lucide-react';
+import { BookOpen, Check, Lock, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   ColosseumArenaDef,
   CUSTOM_ENDGAME_BESTIARY,
@@ -39,6 +39,7 @@ import {
   CraftingActionKind,
   canAffordCraftingCost,
   formatAffixLine,
+  getAffixCategoryBadgeLabel,
   getCraftingActionCost,
   resolveItemAffixes,
 } from '../data/affixCraftingData';
@@ -440,16 +441,18 @@ export function PaleBastionModal({
                 onClick={() =>
                   onOpenEncyclopaedia(
                     bastionTab === 'crafting'
-                      ? 'runic_affix_forge'
+                      ? 'affix_depth_guide'
                       : bastionTab === 'pale_altar'
                         ? 'endgame_ascensions'
                         : 'pale_bastion_wings'
                   )
                 }
                 title="Open Encyclopedia entry for this Pale Bastion facility"
-                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/50 text-[11px] font-mono font-bold text-sky-200 cursor-pointer shrink-0"
+                aria-label="Open Encyclopedia entry for this Pale Bastion facility"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/50 text-[11px] font-mono font-bold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
               >
-                ? Wiki
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Codex</span>
               </button>
             )}
             <button
@@ -507,16 +510,16 @@ export function PaleBastionModal({
                   <p className="text-xs text-amber-200/90 flex items-start gap-2">
                     <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                     <span>
-                      Locked — Reach Tier 10 in {archTree.title}, speak with <strong>Death on His Throne (12, 5)</strong>, inspect both the Stronghold Wings Hall &amp; Runic Affix Forge, and claim <strong>Death&apos;s Pale Seal</strong> to unlock Class Ascensions.
+                      Locked — Reach Tier 10, speak with <strong>Death (12, 5)</strong>, inspect Wings &amp; Forge, and claim <strong>Death&apos;s Pale Seal</strong>.
                     </span>
                   </p>
                 ) : effectiveAscId ? (
                   <p className="text-xs text-[#CBD5E1]">
-                    Your {archTree.title.replace(' Lineage', '')} path is ascended. Kneel at the Pale Altar anytime to respec between your lineage&apos;s two Class Ascension variants for {ASCENSION_RESPEC_COST.reapedSouls} Reaped Souls &amp; {ASCENSION_RESPEC_COST.astralDust} Astral Dust.
+                    Ascended · Respec between variants anytime ({ASCENSION_RESPEC_COST.reapedSouls} Souls · {ASCENSION_RESPEC_COST.astralDust} Dust).
                   </p>
                 ) : (
                   <p className="text-xs text-[#CBD5E1]">
-                    Initial awakening at the Pale Altar is free. Ascending permanently transforms your silhouette, animated aura, and elevates Bosses, Raids &amp; Endgame Trials to Tier 12 (Lv. 300+).
+                    First awakening is free · Transforms silhouette, aura, and unlocks Tier 12 Endgame Trials.
                   </p>
                 )}
               </div>
@@ -736,13 +739,26 @@ export function PaleBastionModal({
               return (
                 <div className="space-y-3">
                   <div className="rounded-xl bg-[#141D29] border border-amber-400/35 p-3 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-bold text-amber-200 text-sm">
-                        Bastion Affix Crafting Bench
-                      </h3>
-                      <p className="text-[11px] text-slate-300">
-                        Lock up to 1 Prefix or Suffix, Reroll Suffixes, Reforge unlocked mods, or Augment open affix slots. (Ultra-Mythics keep fixed signature stats.)
-                      </p>
+                    <div className="flex items-center gap-2">
+                      <div>
+                        <h3 className="font-bold text-amber-200 text-sm">
+                          Bastion Affix Crafting Bench
+                        </h3>
+                        <p className="text-[11px] text-slate-300">
+                          Lock 1 Prefix/Suffix · Reroll Suffixes · Reforge · Augment open slots.
+                        </p>
+                      </div>
+                      {onOpenEncyclopaedia && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenEncyclopaedia('affix_depth_guide')}
+                          title="Open Affix Prefixes, Suffixes & Pact Crafting Guide"
+                          aria-label="Open Affix Prefixes, Suffixes & Pact Crafting Guide"
+                          className="w-7 h-7 rounded-md bg-[#0E1826] hover:bg-[#17263B] border border-sky-400/40 text-sky-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        >
+                          <BookOpen className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2 text-[10px] font-mono text-slate-200">
                       <span>Dust: {salvageMaterials.astral_dust ?? 0}</span>
@@ -825,40 +841,44 @@ export function PaleBastionModal({
                           )}
 
                           <div className="space-y-1.5">
-                            {activeAffixes.map((afx) => (
-                              <div
-                                key={afx.id}
-                                className={`rounded-lg px-2.5 py-2 border flex items-center justify-between gap-2 ${
-                                  afx.locked
-                                    ? 'bg-amber-950/35 border-amber-400'
-                                    : afx.kind === 'prefix'
-                                      ? 'bg-sky-950/25 border-sky-400/35'
-                                      : 'bg-[#10141F] border-white/12'
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <p className="text-xs font-mono font-bold text-white">
-                                    [{afx.kind === 'prefix' ? 'P' : 'S'} · T{afx.tier}] {formatAffixLine(afx)}
-                                  </p>
-                                  <p className="text-[10px] font-mono text-slate-400">
-                                    {afx.name} · Range [{afx.minRoll}–{afx.maxRoll}{afx.unit}]
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onToggleItemAffixLock?.(activeEntry.inst.instanceId, afx.id)
-                                  }
-                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border shrink-0 cursor-pointer ${
+                            {activeAffixes.map((afx) => {
+                              const catTag = getAffixCategoryBadgeLabel(afx.statKey);
+                              return (
+                                <div
+                                  key={afx.id}
+                                  className={`rounded-lg px-2.5 py-2 border flex items-center justify-between gap-2 ${
                                     afx.locked
-                                      ? 'bg-amber-500 text-black border-amber-300'
-                                      : 'bg-[#182030] hover:bg-[#243047] text-slate-200 border-white/15'
+                                      ? 'bg-amber-950/35 border-amber-400'
+                                      : afx.kind === 'prefix'
+                                        ? 'bg-sky-950/25 border-sky-400/35'
+                                        : 'bg-[#10141F] border-white/12'
                                   }`}
                                 >
-                                  {afx.locked ? 'Locked ✓' : 'Lock (1 Max)'}
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-mono font-bold text-white">
+                                      [{afx.kind === 'prefix' ? 'P' : 'S'} · T{afx.tier}{catTag ? ` · ${catTag}` : ''}] {formatAffixLine(afx)}
+                                    </p>
+                                    <p className="text-[10px] font-mono text-slate-400">
+                                      {afx.name} · Range [{afx.minRoll}–{afx.maxRoll}{afx.unit}]
+                                      {afx.mechanicHint ? ` — ${afx.mechanicHint}` : ''}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onToggleItemAffixLock?.(activeEntry.inst.instanceId, afx.id)
+                                    }
+                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border shrink-0 cursor-pointer ${
+                                      afx.locked
+                                        ? 'bg-amber-500 text-black border-amber-300'
+                                        : 'bg-[#182030] hover:bg-[#243047] text-slate-200 border-white/15'
+                                    }`}
+                                  >
+                                    {afx.locked ? 'Locked ✓' : 'Lock (1 Max)'}
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
 
                           {/* Crafting Actions */}
