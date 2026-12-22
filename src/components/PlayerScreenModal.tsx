@@ -219,6 +219,8 @@ interface PlayerScreenModalProps {
   onOpenDevMode?: () => void;
   onExitTown?: () => void;
   onOpenTownWaystone?: () => void;
+  onOpenSoulReliquary?: () => void;
+  onTravelToThingvellir?: () => void;
   onExitToTitle?: () => void;
 }
 
@@ -382,6 +384,8 @@ export function PlayerScreenModal({
   onOpenDevMode,
   onExitTown,
   onOpenTownWaystone,
+  onOpenSoulReliquary,
+  onTravelToThingvellir,
   onExitToTitle,
 }: PlayerScreenModalProps) {
   const [savedFlash, setSavedFlash] = useState(false);
@@ -483,15 +487,15 @@ export function PlayerScreenModal({
       ? 'safe-area-modal-backdrop'
       : 'safe-area-modal-backdrop sm:p-4';
   const modalBoxClass = uiLayout.isMobile
-    ? 'w-full max-w-full max-h-[96dvh] h-[95dvh] rpg-frame-bronze rounded-xl flex flex-col overflow-hidden'
+    ? 'w-full max-w-full max-h-full h-full rpg-frame-bronze rounded-xl flex flex-col overflow-hidden'
     : uiLayout.isTablet
-      ? 'w-full max-w-[960px] max-h-[93dvh] h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden'
-      : 'w-full max-w-[1220px] max-h-[94dvh] sm:h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden';
+      ? 'w-full max-w-[960px] max-h-full h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden'
+      : 'w-full max-w-[1220px] max-h-full sm:h-[90dvh] rpg-frame-bronze rounded-2xl flex flex-col overflow-hidden';
 
   return (
     <>
       <div
-        className={`fixed inset-0 ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center ${modalOuterPadding}`}
+        className={`fixed inset-0 h-[100dvh] max-h-[100dvh] ${isOverlayInspectActive ? 'z-[65]' : 'z-30'} bg-[#090708]/70 backdrop-blur-[3px] flex items-center justify-center overflow-hidden ${modalOuterPadding}`}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
@@ -508,7 +512,7 @@ export function PlayerScreenModal({
         }
       >
         {/* Clean Minimalist Header + Balanced Currency Strip */}
-        <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#1E191B] border-b border-white/10">
+        <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#141820] border-b border-[#9E7636]/40">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
               <button
@@ -517,13 +521,13 @@ export function PlayerScreenModal({
                   onClearEncyclopaediaFocus?.();
                   setActiveTab('menu');
                 }}
-                className="min-h-[36px] px-2.5 py-1 rounded-lg rpg-btn-stone text-xs font-semibold text-[#F6E2B3] flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                className="min-h-[40px] px-2.5 py-1 rounded-lg rpg-btn-stone text-xs font-semibold text-[#F6E2B3] flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 shrink-0" />
                 <span>Menu</span>
               </button>
 
-              <div className="hidden xs:flex w-9 h-9 rounded-lg rpg-panel-recessed border-[#D4A24C]/45 items-center justify-center shrink-0">
+              <div className="hidden xs:flex w-9 h-9 rounded-lg rpg-panel-recessed border-[#C59B52]/45 items-center justify-center shrink-0">
                 {renderTabHeaderBadge(activeTab, hero)}
               </div>
 
@@ -537,7 +541,7 @@ export function PlayerScreenModal({
                     {activeAscDef ? ` · ${activeAscDef.name}` : ''}
                   </span>
                   {hero.equippedTitle && PLAYER_TITLE_CATALOG[hero.equippedTitle] && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#0A1D33] border border-[#F5B942]/55 text-[#FDE68A] text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-[#0A1D33] border border-[#C59B52]/55 text-[#FDE68A] text-[10px] font-bold">
                       ❄ {PLAYER_TITLE_CATALOG[hero.equippedTitle].label}
                     </span>
                   )}
@@ -557,7 +561,7 @@ export function PlayerScreenModal({
                   }}
                   aria-label="Save Game Now"
                   title="Manual Save (Floppy Disk)"
-                  className={`min-h-[38px] px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[40px] px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
                     savedFlash
                       ? 'bg-emerald-500/20 border-2 border-emerald-400 text-emerald-200'
                       : 'rpg-btn-stone text-[#F6E2B3]'
@@ -583,49 +587,49 @@ export function PlayerScreenModal({
           </div>
 
           {/* Balanced Real-Time Gold, Souls, Aether Marks, Runes & Reaped Souls Strip */}
-          <div className="mt-1.5 pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums">
-            <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold">
-              <PixelGoldCoinIcon className="w-4 h-4 shrink-0" />
-              <span>{hero.gold.toLocaleString()}</span>
-              <span className="text-[10px] uppercase tracking-wider text-[#D4A24C]/85 font-semibold">
+          <div className="mt-1.5 pt-1.5 border-t border-[#9E7636]/25 grid grid-cols-2 gap-x-2.5 gap-y-0.5 sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-x-2.5 sm:gap-y-1 text-[10.5px] sm:text-[11px] font-mono tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold min-w-0">
+              <PixelGoldCoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">{hero.gold.toLocaleString()}</span>
+              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-[#D4A24C]/85 font-semibold shrink-0">
                 Gold
               </span>
             </span>
-            <span className="text-white/20" aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1.5 text-[#E9D5FF] font-bold">
-              <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
-              <span>{(hero.souls ?? 150).toLocaleString()}</span>
-              <span className="text-[10px] uppercase tracking-wider text-[#C084FC]/85 font-semibold">
+            <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5 text-[#E9D5FF] font-bold min-w-0">
+              <PixelSoulFlameIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">{(hero.souls ?? 150).toLocaleString()}</span>
+              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-[#C084FC]/85 font-semibold shrink-0">
                 Souls
               </span>
             </span>
-            <span className="text-white/20" aria-hidden="true">·</span>
+            <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
             <span
               title="Aether Marks — Spend at the Aether Reliquary in Wing of Famine (The Pale Bastion)"
-              className="inline-flex items-center gap-1.5 font-bold text-rose-200 cursor-help"
+              className="inline-flex items-center gap-1.5 font-bold text-rose-200 cursor-help min-w-0"
             >
-              <PixelAetherMarkIcon className="w-4 h-4 shrink-0" />
-              <span>{(hero.eventCurrency ?? 0).toLocaleString()}</span>
-              <span className="text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold">
+              <PixelAetherMarkIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">{(hero.eventCurrency ?? 0).toLocaleString()}</span>
+              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold truncate">
                 {WORLD_EVENT_CURRENCY_NAME}
               </span>
             </span>
-            <span className="text-white/20" aria-hidden="true">·</span>
+            <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => setActiveTab('item_bag')}
               title="Open Item Bag (Boss & Raid Runes)"
-              className="inline-flex items-center gap-1.5 text-amber-200 hover:underline font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-amber-200 hover:underline font-bold cursor-pointer min-w-0 text-left"
             >
-              <PixelRuneCrestIcon className="w-4 h-4 shrink-0" />
+              <PixelRuneCrestIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>{hero.bossRunes ?? 0}/{hero.raidRunes ?? 0}</span>
-              <span className="text-[10px] uppercase tracking-wider text-amber-300/85 font-semibold">
+              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-amber-300/85 font-semibold">
                 Runes
               </span>
             </button>
             {hero.tier >= 10 && (
               <>
-                <span className="text-white/20" aria-hidden="true">·</span>
+                <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -633,22 +637,22 @@ export function PlayerScreenModal({
                     onOpenDeathsLedger?.();
                   }}
                   title="Open Death's Soul-Reaping Ledger"
-                  className="inline-flex items-center gap-1.5 text-slate-200 hover:underline font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-slate-200 hover:underline font-bold cursor-pointer min-w-0 text-left"
                 >
-                  <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
-                  <span>{(forgeEndgame?.reapedSouls ?? 0).toLocaleString()}</span>
-                  <span className="text-[10px] uppercase tracking-wider text-slate-300/90 font-semibold">
+                  <PixelSoulFlameIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{(forgeEndgame?.reapedSouls ?? 0).toLocaleString()}</span>
+                  <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-slate-300/90 font-semibold">
                     Reaped
                   </span>
                 </button>
-                <span className="text-white/20" aria-hidden="true">·</span>
+                <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
                 <span
                   title="Stygian Shards — Earned from Tier 10+ Endgame Rifts & Bosses"
-                  className="inline-flex items-center gap-1.5 font-bold text-fuchsia-200"
+                  className="inline-flex items-center gap-1.5 font-bold text-fuchsia-200 min-w-0"
                 >
-                  <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
-                  <span>{(forgeEndgame?.stygianShards ?? 0).toLocaleString()}</span>
-                  <span className="text-[10px] uppercase tracking-wider text-fuchsia-300/90 font-semibold">
+                  <PixelStygianRiftIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{(forgeEndgame?.stygianShards ?? 0).toLocaleString()}</span>
+                  <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-fuchsia-300/90 font-semibold">
                     Shards
                   </span>
                 </span>
@@ -901,6 +905,13 @@ export function PlayerScreenModal({
           {activeTab === 'atlas' && (
             <WorldAtlasView
               heroTier={hero.tier}
+              heroLevel={hero.level}
+              unlockedAct={hero.unlockedAct ?? 1}
+              soulReliquary={hero.soulReliquary}
+              paleRidersHarvestQuest={hero.paleRidersHarvestQuest}
+              newGamePlusCycle={hero.newGamePlusCycle ?? 0}
+              onOpenSoulReliquary={onOpenSoulReliquary}
+              onTravelToThingvellir={onTravelToThingvellir}
               mapGrid={mapGrid}
               fogGrid={fogGrid}
               heroPos={heroPos}

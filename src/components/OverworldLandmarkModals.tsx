@@ -4,6 +4,8 @@ import {
   CAMPAIGN_ACTS,
   CAMPAIGN_ZONES,
   CAMPAIGN_ZONES_BY_ID,
+  DEFAULT_STARTING_ZONE_ID,
+  resolveCampaignZone,
   type CampaignActId,
 } from '../data/campaignZonesData';
 import {
@@ -14,9 +16,10 @@ import {
   buildGauntletEncounterSpec,
   getActiveShrineRemainingSec,
   getGauntletBossTemplateFallback,
+  resolveSafeTownId,
 } from '../data/explorationGauntletData';
 import { ENEMY_BESTIARY, STATUS_EFFECT_CATALOG } from '../data/combatData';
-import { getEffectiveAscensionId } from '../data/ascensionData';
+import { ASCENSION_UNLOCK_LEVEL, getEffectiveAscensionId } from '../data/ascensionData';
 import { CAMPAIGN_QUESTS, VAN_HELSING_BLOOD_MAGE_QUEST, ZONE_QUEST_NPCS_BY_ID } from '../data/questData';
 import {
   ActiveShrineBuffs,
@@ -684,7 +687,10 @@ export function TownWaystoneModal({
   onOpenCampaignWaypoints?: () => void;
   onClose: () => void;
 }) {
-  const discoveredSet = new Set(['town_londinium', ...discoveredTownIds]);
+  const discoveredSet = new Set([
+    'town_londinium',
+    ...discoveredTownIds.map((id) => resolveSafeTownId(id)),
+  ]);
 
   return (
     <div
@@ -776,7 +782,7 @@ export function TownWaystoneModal({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
           <p className="text-[11px] text-[#A69C96]">
-            Discover new Towns and Zone Waypoints across Acts I–V to attune instant travel permanently.
+            Discover new Towns and Zone Waypoints across Acts I–XVI &amp; Iceland Sanctuary to attune instant travel permanently.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {onOpenCampaignWaypoints && (
@@ -815,6 +821,12 @@ export function CampaignWaypointsModal({
   discoveredZoneIds,
   discoveredTownIds,
   heroTier,
+  heroLevel = 1,
+  unlockedAct = 1,
+  completedDungeonIds = [],
+  acquiredProgressionKeys = [],
+  orinZodiacUnlocked = false,
+  icelandThingvellirUnlocked = false,
   defeatedBossIds,
   onTravelToZone,
   onTravelToTown,
@@ -825,20 +837,47 @@ export function CampaignWaypointsModal({
   discoveredZoneIds: string[];
   discoveredTownIds: string[];
   heroTier: number;
+  heroLevel?: number;
+  unlockedAct?: number;
+  completedDungeonIds?: string[];
+  acquiredProgressionKeys?: string[];
+  orinZodiacUnlocked?: boolean;
+  icelandThingvellirUnlocked?: boolean;
   defeatedBossIds: string[];
   onTravelToZone: (zoneId: string, forceFresh?: boolean) => void;
   onTravelToTown: (townId: string) => void;
   onClose: () => void;
 }) {
-  const currentZone = activeZoneId ? CAMPAIGN_ZONES_BY_ID[activeZoneId] : null;
-  const [selectedAct, setSelectedAct] = useState<CampaignActId>(currentZone?.act ?? 1);
+  const currentZone = activeZoneId ? resolveCampaignZone(activeZoneId) : null;
+  const [selectedAct, setSelectedAct] = useState<CampaignActId | 'iceland'>(
+    currentZone?.isMilestoneSanctuary ? 'iceland' : currentZone?.act ?? 1
+  );
 
-  const discoveredZoneSet = new Set(['zone_uk_downs', ...discoveredZoneIds]);
-  const discoveredTownSet = new Set(['town_londinium', ...discoveredTownIds]);
+  const discoveredZoneSet = new Set([
+    DEFAULT_STARTING_ZONE_ID,
+    ...discoveredZoneIds.map((id) => resolveCampaignZone(id).id),
+  ]);
+  const discoveredTownSet = new Set([
+    'town_londinium',
+    ...discoveredTownIds.map((id) => resolveSafeTownId(id)),
+  ]);
+  const completedDungeonSet = new Set(completedDungeonIds);
+  const acquiredKeySet = new Set(acquiredProgressionKeys);
+  const icelandUnlocked = icelandThingvellirUnlocked || heroLevel >= ASCENSION_UNLOCK_LEVEL;
+  if (icelandUnlocked) {
+    discoveredZoneSet.add('zone_iceland_thingvellir');
+    discoveredTownSet.add('town_thingvellir');
+  }
+
   const adjacentZoneIds = new Set<string>(
     (currentZone?.exits ?? []).filter((e) => e.targetKind === 'zone').map((e) => e.targetId)
   );
-  const zonesInAct = CAMPAIGN_ZONES.filter((z) => z.act === selectedAct);
+  const selectedActDef =
+    selectedAct === 'iceland' ? null : CAMPAIGN_ACTS.find((a) => a.act === selectedAct) ?? null;
+  const zonesInAct =
+    selectedAct === 'iceland'
+      ? CAMPAIGN_ZONES.filter((z) => z.isMilestoneSanctuary)
+      : CAMPAIGN_ZONES.filter((z) => z.act === selectedAct && !z.isMilestoneSanctuary);
   const townsInAct = SAFE_TOWNS.filter((t) =>
     zonesInAct.some((z) => z.townHubId === t.id)
   );
@@ -850,7 +889,7 @@ export function CampaignWaypointsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="rpg-frame-bronze w-full max-w-4xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+      <div className="rpg-frame-bronze w-full max-w-5xl rounded-2xl p-4 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-[#091D2C] border border-sky-400/60 flex items-center justify-center shrink-0">
@@ -858,13 +897,13 @@ export function CampaignWaypointsModal({
             </div>
             <div className="min-w-0">
               <p className="text-[11px] font-mono text-sky-300 uppercase tracking-wider">
-                Pangaea Campaign Waypoints · Structured Dungeon Zones
+                Pangaea Campaign Waypoints · Acts I–XVI &amp; Iceland Sanctuary
               </p>
-              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words">
-                Interconnected World Zones ({discoveredZoneSet.size}/{CAMPAIGN_ZONES.length} Discovered)
+              <h2 className="text-lg sm:text-xl font-bold text-[#F6E2B3] break-words tabular-nums">
+                World Sub-Zones ({discoveredZoneSet.size}/{CAMPAIGN_ZONES.length} Charted · Act {Math.min(16, unlockedAct)}/16)
               </h2>
               <p className="text-xs text-[#A69C96]">
-                Warp to any discovered or connected themed zone, jump into regional Town Hubs, or spin up a fresh zone instance.
+                Warp to discovered sub-zones, regional hubs, Orin&apos;s Astral Archive (Act 9), or Thingvellir Rift (Lv.{ASCENSION_UNLOCK_LEVEL}).
               </p>
             </div>
           </div>
@@ -878,26 +917,92 @@ export function CampaignWaypointsModal({
           </button>
         </div>
 
-        {/* Act I - V Selector */}
+        {/* Act I - XVI + Iceland Lv.250 Selector */}
         <div className="flex flex-wrap gap-1.5 border-b border-white/10 pb-3">
           {CAMPAIGN_ACTS.map((act) => {
             const active = selectedAct === act.act;
+            const actUnlocked = act.act <= unlockedAct || zonesInAct.some((z) => discoveredZoneSet.has(z.id));
             return (
               <button
                 key={act.act}
                 type="button"
                 onClick={() => setSelectedAct(act.act)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition-colors cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#2A2013] border-[#D4A24C] text-[#FDE68A]'
-                    : 'bg-[#141117] border-white/10 text-[#B5AAA4] hover:border-white/30'
+                    : act.act <= unlockedAct
+                      ? 'bg-[#141117] border-white/15 text-[#E5DDD5] hover:border-white/35'
+                      : actUnlocked
+                        ? 'bg-[#121016] border-white/10 text-[#B5AAA4] hover:border-white/30'
+                        : 'bg-[#0E0D11] border-white/5 text-[#7A716C] hover:border-white/20'
                 }`}
               >
-                Act {act.act} · <span className="text-[10px] opacity-80">{act.tierRange}</span>
+                Act {act.act} · <span className="text-[10px] opacity-80">{act.title}</span>
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setSelectedAct('iceland')}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
+              selectedAct === 'iceland'
+                ? 'bg-[#0F262C] border-teal-400 text-teal-100'
+                : icelandUnlocked
+                  ? 'bg-[#0D1A20] border-teal-500/45 text-teal-200 hover:border-teal-300'
+                  : 'bg-[#101218] border-white/10 text-[#8D96A5] hover:border-white/25'
+            }`}
+          >
+            {icelandUnlocked ? '★ Iceland Lv.250' : '🔒 Iceland Lv.250'}
+          </button>
         </div>
+
+        {/* Selected Act / Milestone Narrative Header */}
+        {selectedActDef ? (
+          <div className="rounded-xl border border-[#D4A24C]/30 bg-[#121118] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="space-y-0.5 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-[#F6E2B3]">
+                  Act {selectedActDef.act}: {selectedActDef.title}
+                </span>
+                <span className="text-[10px] font-mono text-amber-300/90">
+                  {selectedActDef.tierRange} · Hub: {selectedActDef.mainHubName}
+                </span>
+                {selectedActDef.isSystemUnlockAct && (
+                  <span className="px-1.5 py-0.5 rounded bg-purple-950/80 border border-purple-400/50 text-[10px] font-mono text-purple-200">
+                    Zodiac System Act
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[#C8BEB4] leading-snug">{selectedActDef.narrativeArc}</p>
+            </div>
+            <div className="text-right shrink-0 space-y-0.5">
+              <p className="text-[10px] font-mono text-rose-300">
+                Climax: {selectedActDef.climaxBossName} ({selectedActDef.climaxRealmName})
+              </p>
+              <p className="text-[10px] font-mono text-emerald-300/90">{selectedActDef.unlocksText}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-teal-400/40 bg-[#0D1A21] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="space-y-0.5 min-w-0 flex-1">
+              <p className="font-bold text-teal-200">
+                Special Milestone Sanctuary: Iceland (Automatic Level {ASCENSION_UNLOCK_LEVEL} Unlock)
+              </p>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                Standalone sanctuary island. Visit Thingvellir &amp; The Geyser Forge to split your class at the Tectonic Rift, awakening Ascension Classes before entering the Americas.
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold shrink-0 ${
+                icelandUnlocked
+                  ? 'bg-emerald-950/75 border-emerald-400/55 text-emerald-200'
+                  : 'bg-black/40 border-white/15 text-amber-300'
+              }`}
+            >
+              {icelandUnlocked ? 'Unlocked ✓' : `Hero Lv.${heroLevel}/${ASCENSION_UNLOCK_LEVEL}`}
+            </span>
+          </div>
+        )}
 
         {/* Town Hubs in Selected Act */}
         {townsInAct.length > 0 && (
@@ -908,27 +1013,32 @@ export function CampaignWaypointsModal({
             <div className="flex flex-wrap gap-2">
               {townsInAct.map((town) => {
                 const isHere = activeTownId === town.id;
-                const unlocked = discoveredTownSet.has(town.id) || zonesInAct.some((z) => z.townHubId === town.id && discoveredZoneSet.has(z.id));
+                const unlocked =
+                  discoveredTownSet.has(town.id) ||
+                  zonesInAct.some((z) => z.townHubId === town.id && discoveredZoneSet.has(z.id));
                 return (
                   <button
                     key={town.id}
                     type="button"
+                    disabled={selectedAct === 'iceland' && !icelandUnlocked}
                     onClick={() => {
                       onClose();
                       onTravelToTown(town.id);
                     }}
-                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                      isHere
-                        ? 'bg-[#0C2621] border-teal-400 text-teal-200'
-                        : unlocked
-                          ? 'bg-[#0F1E22] hover:bg-[#152B30] border-teal-500/45 text-[#E2DBD4]'
-                          : 'bg-[#12151C] hover:bg-[#19202B] border-white/15 text-[#A69C96]'
+                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                      selectedAct === 'iceland' && !icelandUnlocked
+                        ? 'bg-[#0D0F14] border-white/10 text-[#6F7887] cursor-not-allowed'
+                        : isHere
+                          ? 'bg-[#0C2621] border-teal-400 text-teal-200 cursor-pointer'
+                          : unlocked
+                            ? 'bg-[#0F1E22] hover:bg-[#152B30] border-teal-500/45 text-[#E2DBD4] cursor-pointer'
+                            : 'bg-[#12151C] hover:bg-[#19202B] border-white/15 text-[#A69C96] cursor-pointer'
                     }`}
                   >
                     <Shield className="w-3.5 h-3.5 text-teal-300 shrink-0" />
                     <span>{town.name}</span>
                     <span className="text-[10px] font-mono text-teal-300/80">
-                      {isHere ? 'Here' : BIOMES[town.biomeId]?.countryLabel}
+                      {isHere ? 'Here' : town.subtitle}
                     </span>
                   </button>
                 );
@@ -937,15 +1047,23 @@ export function CampaignWaypointsModal({
           </div>
         )}
 
-        {/* Themed Dungeon Zones in Selected Act */}
+        {/* Sub-Zones in Selected Act / Milestone */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {zonesInAct.map((zone) => {
-            const isHere = activeZoneId === zone.id && !activeTownId;
+            const isHere = currentZone?.id === zone.id && !activeTownId;
             const isDiscovered = discoveredZoneSet.has(zone.id);
             const isAdjacent = adjacentZoneIds.has(zone.id);
-            const isVanHelsingZone = zone.nodeIds.includes('van-helsing-quest');
+            const isDungeonCleared = Boolean(zone.dungeonId && completedDungeonSet.has(zone.dungeonId));
+            const hasKey = Boolean(zone.progressionKeyName && acquiredKeySet.has(zone.progressionKeyName));
+            const isOrinArchiveZone = zone.id === 'zone_act9_shiretoko';
             const bossesCleared = zone.bossEnemyIds.filter((b) => defeatedBossIds.includes(b)).length;
-            const canWarp = isDiscovered || isAdjacent || heroTier >= Math.max(1, zone.minTier - 1);
+            const milestoneLocked = Boolean(zone.isMilestoneSanctuary && !icelandUnlocked);
+            const canWarp =
+              !milestoneLocked &&
+              (isDiscovered ||
+                isAdjacent ||
+                zone.act <= unlockedAct ||
+                heroTier >= Math.max(1, zone.minTier - 1));
 
             return (
               <div
@@ -962,6 +1080,11 @@ export function CampaignWaypointsModal({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {zone.subZoneIndex && (
+                          <span className="text-[10px] font-mono text-[#9AA4B2]">
+                            SZ{zone.subZoneIndex}
+                          </span>
+                        )}
                         <h3 className="text-sm font-bold text-[#F6E2B3] truncate">{zone.name}</h3>
                         <span
                           className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border"
@@ -974,23 +1097,60 @@ export function CampaignWaypointsModal({
                           T{zone.minTier}
                           {zone.maxTier > zone.minTier ? `–${zone.maxTier}` : ''}
                         </span>
-                        {isVanHelsingZone && (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-red-950/80 border border-red-400/50 text-red-200">
-                            Van Helsing
+                        {zone.climaxRealmId && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-400/50 text-rose-200">
+                            Act Climax Portal
+                          </span>
+                        )}
+                        {isOrinArchiveZone && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-950/80 border border-purple-400/50 text-purple-200">
+                            {orinZodiacUnlocked ? 'Orin · Zodiac Unlocked ✓' : 'NPC: Orin (Star-Bell)'}
                           </span>
                         )}
                         {zone.isPeaceful && (
                           <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-400/50 text-emerald-200">
-                            Peaceful
+                            Sanctuary
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#C8BEB4]">{zone.subtitle}</p>
+                      {zone.questTitle ? (
+                        <p className="text-[11px] font-mono text-sky-200/90 mt-0.5">
+                          Quest: {zone.questTitle}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-[#C8BEB4]">{zone.subtitle}</p>
+                      )}
                     </div>
                   </div>
                   <p className="text-[11px] text-[#9E948E] leading-snug">{zone.loreBlurb}</p>
+
+                  {zone.dungeonName && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-mono">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border ${
+                          isDungeonCleared
+                            ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-200'
+                            : 'bg-black/35 border-white/10 text-amber-200'
+                        }`}
+                      >
+                        Dungeon: {zone.dungeonName} {isDungeonCleared ? '✓' : ''}
+                      </span>
+                      {zone.progressionKeyName && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border ${
+                            hasKey
+                              ? 'bg-amber-950/60 border-amber-400/50 text-amber-200'
+                              : 'bg-black/35 border-white/10 text-[#9AA4B2]'
+                          }`}
+                        >
+                          Key: {zone.progressionKeyName} {hasKey ? '✓' : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-[#A69C96]">
-                    <span>{BIOMES[zone.biomeId]?.countryLabel}</span>
+                    <span>{BIOMES[zone.biomeId]?.countryLabel ?? zone.subtitle}</span>
                     {zone.bossEnemyIds.length > 0 && (
                       <span className="inline-flex items-center gap-1 text-amber-300">
                         <Skull className="w-3 h-3" />
@@ -1045,7 +1205,10 @@ export function CampaignWaypointsModal({
                       </>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-[10px] font-mono text-[#7C8594]">
-                        <PixelLockPadlockIcon className="w-3 h-3" /> T{Math.max(1, zone.minTier - 1)}+
+                        <PixelLockPadlockIcon className="w-3 h-3" />
+                        {milestoneLocked
+                          ? `Lv.${ASCENSION_UNLOCK_LEVEL}`
+                          : `Act ${zone.act} · T${Math.max(1, zone.minTier - 1)}+`}
                       </span>
                     )}
                   </div>

@@ -23,10 +23,13 @@ import {
   type MonsterRuntimeState,
 } from './utils/overworldMonsterAI';
 import {
+  ACT_SOUL_MANIFEST,
+  CAMPAIGN_ACTS_BY_ID,
   CAMPAIGN_ZONES_BY_ID,
   DEFAULT_STARTING_ZONE_ID,
   getPrimaryZoneForBiome,
   getPrimaryZoneForTown,
+  resolveCampaignZone,
 } from './data/campaignZonesData';
 import {
   generateThemedZone,
@@ -72,12 +75,11 @@ import {
   type MicroInteractionOutcome,
 } from './utils/overworldLandmarksAndTerrain';
 import {
-  buildAmbushEncounterGroup,
+  buildLiveEventWaveEntities,
   createDynamicEventDirectorState,
   evaluateStepDynamicEvent,
-  resolveOverworldDilemmaChoice,
-  type ActiveOverworldDilemma,
   type ActiveOverworldHazard,
+  type OverworldLiveEvent,
   type OverworldTelegraphBanner,
 } from './utils/overworldDynamicEvents';
 import { GamepadGlobalBridge } from './components/GamepadGlobalBridge';
@@ -378,6 +380,7 @@ import {
   EquipmentSlot,
   FOUNTAIN_COOLDOWN_MS,
   GauntletRunState,
+  HarvestedSoulRecord,
   HeroBuildState,
   HeroSpriteSkinId,
   LastBattleArchive,
@@ -528,10 +531,19 @@ import {
   ColosseumTournamentModal,
   DeathsBastionQuestModal,
   DeathsLedgerHadesModal,
+  OrinStarBellModal,
   PaleBastionModal,
   PaleBastionTrainingDummyModal,
+  PaleRidersHarvestModal,
+  SoulReliquaryModal,
   StygianRiftModal,
+  ThingvellirRiftModal,
 } from './components/EndgameWorldModals';
+import { PaleHarvestSceneModal } from './components/PaleHarvestSceneModal';
+import {
+  getSoulHarvestSceneIdForAct,
+  type StorySceneId,
+} from './data/storyBibleData';
 import {
   RealmThroneRoomModal,
   type RealmBattleMode,
@@ -575,6 +587,7 @@ import {
   loadGauntletAndWorldExtras,
   pickCaravanWaveEnemyId,
   pickEuropeanMerchantCandidateTiles,
+  resolveSafeTownId,
   saveGauntletAndWorldExtras,
 } from './data/explorationGauntletData';
 import {
@@ -1929,6 +1942,28 @@ function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: stri
     gauntletHighestFloor: 0,
     gauntletActiveRun: null,
     dungeonCarryover: null,
+    discoveredZoneIds: [DEFAULT_STARTING_ZONE_ID],
+    discoveredTownIds: ['town_londinium'],
+    unlockedAct: 1,
+    unlockedSubZoneIds: [DEFAULT_STARTING_ZONE_ID],
+    completedDungeonIds: [],
+    acquiredProgressionKeys: [],
+    hiberniaTravelUnlocked: false,
+    orinZodiacUnlocked: false,
+    icelandThingvellirUnlocked: false,
+    soulReliquary: {
+      harvestedSouls: [],
+      beelzebubSoulReaped: false,
+    },
+    paleRidersHarvestQuest: {
+      active: false,
+      deathManifestedAtUluru: false,
+      hellUnsealed: false,
+      empoweredForBeelzebub: false,
+      beelzebubSlain: false,
+    },
+    seenStorySceneIds: [],
+    newGamePlusCycle: 0,
     grind: {
       totalSteps: 0,
       enemiesSlain: 0,
@@ -2692,6 +2727,140 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
           : 0,
       gauntletActiveRun: parsed.gauntletActiveRun ?? null,
       dungeonCarryover: parsed.dungeonCarryover ?? null,
+      ...(() => {
+        const effLvl = Math.max(1, Number(parsed.level) || 1);
+        const effTier = Math.max(1, Number(parsed.tier) || 1);
+        const rawDiscoveredZones = Array.isArray(parsed.discoveredZoneIds)
+          ? parsed.discoveredZoneIds
+              .filter((z): z is string => typeof z === 'string')
+              .map((z) => resolveCampaignZone(z).id)
+          : [];
+        const rawDiscoveredTowns = Array.isArray(parsed.discoveredTownIds)
+          ? parsed.discoveredTownIds
+              .filter((t): t is string => typeof t === 'string')
+              .map((t) => resolveSafeTownId(t) ?? t)
+          : [];
+        const rawUnlockedSubZones = Array.isArray(parsed.unlockedSubZoneIds)
+          ? parsed.unlockedSubZoneIds
+              .filter((z): z is string => typeof z === 'string')
+              .map((z) => resolveCampaignZone(z).id)
+          : [];
+        const existingSouls: HarvestedSoulRecord[] = Array.isArray(
+          parsed.soulReliquary?.harvestedSouls
+        )
+          ? parsed.soulReliquary.harvestedSouls.filter(
+              (s): s is HarvestedSoulRecord =>
+                Boolean(s) && typeof s.act === 'number' && typeof s.soulName === 'string'
+            )
+          : [];
+        const soulByAct = new Map<number, HarvestedSoulRecord>(
+          existingSouls.map((s) => [s.act, s])
+        );
+        const defeatedRealmsList = Array.isArray(parsed.defeatedStandardRealms)
+          ? parsed.defeatedStandardRealms
+          : [];
+        for (const rId of defeatedRealmsList) {
+          const m = ACT_SOUL_MANIFEST.find((entry) => entry.realmId === rId);
+          if (m && !soulByAct.has(m.act)) {
+            soulByAct.set(m.act, {
+              act: m.act,
+              realmId: m.realmId,
+              bossId: m.bossId,
+              bossName: m.bossName,
+              soulName: m.soulName,
+              harvestedAt: Date.now(),
+            });
+          }
+        }
+        const highestSoulAct = Array.from(soulByAct.keys()).reduce((a, b) => Math.max(a, b), 0);
+        const icelandSanctuaryReady = Boolean(
+          parsed.icelandThingvellirUnlocked || effLvl >= ASCENSION_UNLOCK_LEVEL
+        );
+        const orinReady = Boolean(
+          parsed.orinZodiacUnlocked ||
+            parsed.astralSpireQuest?.spokeToAquarius ||
+            (parsed.zodiacAstralLoom?.unlockedNodeIds?.length ?? 0) > 3 ||
+            highestSoulAct >= 10
+        );
+        const inferredAct = Math.max(
+          1,
+          Math.min(
+            16,
+            typeof parsed.unlockedAct === 'number' ? Math.floor(parsed.unlockedAct) : 1,
+            highestSoulAct > 0 ? Math.min(16, highestSoulAct + 1) : 1,
+            orinReady ? 10 : 1,
+            Math.min(16, effTier)
+          )
+        );
+        const zoneSet = new Set<string>([
+          DEFAULT_STARTING_ZONE_ID,
+          ...rawDiscoveredZones,
+          ...rawUnlockedSubZones,
+        ]);
+        const townSet = new Set<string>(['town_londinium', ...rawDiscoveredTowns]);
+        if (icelandSanctuaryReady) {
+          zoneSet.add('zone_iceland_thingvellir');
+          townSet.add('town_thingvellir');
+        }
+        if (orinReady) {
+          zoneSet.add('zone_act10_ussuri_taiga');
+          townSet.add('town_vladivostok');
+        }
+        const uluruHarvested = soulByAct.has(16);
+        const rawHarvest = parsed.paleRidersHarvestQuest;
+        const beelzSlain = Boolean(
+          rawHarvest?.beelzebubSlain || parsed.soulReliquary?.beelzebubSoulReaped
+        );
+        return {
+          discoveredZoneIds: Array.from(zoneSet),
+          discoveredTownIds: Array.from(townSet),
+          unlockedAct: inferredAct,
+          unlockedSubZoneIds: Array.from(
+            new Set([
+              DEFAULT_STARTING_ZONE_ID,
+              ...rawUnlockedSubZones,
+              ...(icelandSanctuaryReady ? ['zone_iceland_thingvellir'] : []),
+              ...(orinReady ? ['zone_act10_ussuri_taiga'] : []),
+            ])
+          ),
+          completedDungeonIds: Array.isArray(parsed.completedDungeonIds)
+            ? Array.from(new Set(parsed.completedDungeonIds.filter((id): id is string => typeof id === 'string')))
+            : [],
+          acquiredProgressionKeys: Array.isArray(parsed.acquiredProgressionKeys)
+            ? Array.from(new Set(parsed.acquiredProgressionKeys.filter((k): k is string => typeof k === 'string')))
+            : [],
+          hiberniaTravelUnlocked: Boolean(parsed.hiberniaTravelUnlocked),
+          orinZodiacUnlocked: orinReady,
+          icelandThingvellirUnlocked: icelandSanctuaryReady,
+          soulReliquary: {
+            harvestedSouls: Array.from(soulByAct.values()).sort((a, b) => a.act - b.act),
+            beelzebubSoulReaped: beelzSlain,
+          },
+          paleRidersHarvestQuest: {
+            active: Boolean(rawHarvest?.active || uluruHarvested || beelzSlain),
+            deathManifestedAtUluru: Boolean(rawHarvest?.deathManifestedAtUluru || uluruHarvested || beelzSlain),
+            hellUnsealed: Boolean(rawHarvest?.hellUnsealed || uluruHarvested || beelzSlain),
+            empoweredForBeelzebub: Boolean(
+              !beelzSlain && (rawHarvest?.empoweredForBeelzebub || uluruHarvested)
+            ),
+            beelzebubSlain: beelzSlain,
+            completedAt: rawHarvest?.completedAt,
+          },
+          seenStorySceneIds: Array.isArray(parsed.seenStorySceneIds)
+            ? Array.from(
+                new Set(
+                  parsed.seenStorySceneIds.filter(
+                    (id): id is string => typeof id === 'string'
+                  )
+                )
+              )
+            : [],
+          newGamePlusCycle:
+            typeof parsed.newGamePlusCycle === 'number' && Number.isFinite(parsed.newGamePlusCycle)
+              ? Math.max(0, Math.floor(parsed.newGamePlusCycle))
+              : 0,
+        };
+      })(),
       grind: {
         ...base.grind,
         ...(parsed.grind ?? {}),
@@ -2945,6 +3114,27 @@ export default function App() {
   const zoneHeroPosRef = useRef<{ x: number; y: number }>(zoneHeroPos);
   zoneHeroPosRef.current = zoneHeroPos;
   const [showZoneWaypointsModal, setShowZoneWaypointsModal] = useState(false);
+  const [showSoulReliquaryModal, setShowSoulReliquaryModal] = useState(false);
+  const [showOrinModal, setShowOrinModal] = useState(false);
+  const [showThingvellirRiftModal, setShowThingvellirRiftModal] = useState(false);
+  const [paleHarvestModalMode, setPaleHarvestModalMode] = useState<
+    'hell_unsealed' | 'beelzebub_reaped' | null
+  >(null);
+  const [activeStorySceneId, setActiveStorySceneId] = useState<StorySceneId | null>(null);
+  const triggerStoryScene = useCallback(
+    (sceneId: StorySceneId, options?: { force?: boolean }) => {
+      const seen = heroRef.current.seenStorySceneIds ?? [];
+      if (!options?.force && seen.includes(sceneId)) return;
+      if (!seen.includes(sceneId)) {
+        setHero((prev) => ({
+          ...prev,
+          seenStorySceneIds: Array.from(new Set([...(prev.seenStorySceneIds ?? []), sceneId])),
+        }));
+      }
+      setActiveStorySceneId(sceneId);
+    },
+    []
+  );
 
   const [dungeonCarryover, setDungeonCarryover] = useState<CombatCarryoverSnapshot | null>(
     () => loadGauntletAndWorldExtras(`slot_${getStoredActiveSlot()}`)?.dungeonCarryover ?? null
@@ -2972,22 +3162,24 @@ export default function App() {
   const bannerTimerRef = useRef<number | null>(null);
   const [microToast, setMicroToast] = useState<(MicroInteractionOutcome & { id: string }) | null>(null);
   const microToastTimerRef = useRef<number | null>(null);
-  const [activeDilemma, setActiveDilemma] = useState<ActiveOverworldDilemma | null>(null);
-  const activeDilemmaRef = useRef<ActiveOverworldDilemma | null>(activeDilemma);
-  activeDilemmaRef.current = activeDilemma;
-  const [activeHazardModal, setActiveHazardModal] = useState<ActiveOverworldHazard | null>(null);
-  const activeHazardModalRef = useRef<ActiveOverworldHazard | null>(activeHazardModal);
-  activeHazardModalRef.current = activeHazardModal;
-  const [pendingCombatTelegraph, setPendingCombatTelegraph] =
-    useState<OverworldTelegraphBanner | null>(null);
-  const pendingCombatTelegraphRef = useRef<OverworldTelegraphBanner | null>(pendingCombatTelegraph);
-  pendingCombatTelegraphRef.current = pendingCombatTelegraph;
+  const [activeLiveEvent, setActiveLiveEvent] = useState<OverworldLiveEvent | null>(null);
+  const activeLiveEventRef = useRef<OverworldLiveEvent | null>(activeLiveEvent);
+  activeLiveEventRef.current = activeLiveEvent;
+  const liveEventDefeatedCount = useMemo(() => {
+    if (!activeLiveEvent) return 0;
+    const pool = activeZoneInstance ? activeZoneInstance.entities : entities;
+    const livingIds = new Set(pool.filter((e) => !e.defeated).map((e) => e.id));
+    let defeated = 0;
+    for (const id of activeLiveEvent.entityIds) {
+      if (!livingIds.has(id)) defeated += 1;
+    }
+    return defeated;
+  }, [activeLiveEvent, activeZoneInstance, entities]);
   const [landmarkCooldowns, setLandmarkCooldowns] = useState<Record<string, number>>({});
   const landmarkCooldownsRef = useRef<Record<string, number>>(landmarkCooldowns);
   landmarkCooldownsRef.current = landmarkCooldowns;
   const [postCombatGraceUntilMs, setPostCombatGraceUntilMs] = useState(0);
   const wasInCombatForGraceRef = useRef(false);
-  const ambushLaunchTimerRef = useRef<number | null>(null);
   const isOverworldModalOpenRef = useRef(false);
   const initiateCombatRef = useRef<
     | ((
@@ -3066,7 +3258,6 @@ export default function App() {
     return () => {
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
       if (microToastTimerRef.current) window.clearTimeout(microToastTimerRef.current);
-      if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
     };
   }, []);
 
@@ -6247,6 +6438,7 @@ export default function App() {
                   spawnTime: rolled.spawnTime,
                   x: spot.x,
                   y: spot.y,
+                  packId: undefined,
                   defeated: false,
                   ...createOrganicMobMeta(activeMapGrid, spot.x, spot.y),
                 };
@@ -6363,69 +6555,34 @@ export default function App() {
           totalSteps: nextSteps,
           nowMs,
           hasActiveHazard: Boolean(curHazard && nowMs < curHazard.expiresAtMs),
+          hasActiveLiveEvent: Boolean(activeLiveEventRef.current),
           hasNearbyChampion,
           isSafeZone: inSafeZoneNow,
           isTownMap: Boolean(activeTownIdRef.current),
           isModalOrCombatOpen:
-            isOverworldModalOpenRef.current ||
-            Boolean(activeCombatEntityRef.current) ||
-            Boolean(activeDilemmaRef.current) ||
-            Boolean(activeHazardModalRef.current) ||
-            Boolean(pendingCombatTelegraphRef.current),
+            isOverworldModalOpenRef.current || Boolean(activeCombatEntityRef.current),
           isMultiplayerGuest: mpModeRef.current === 'guest',
         });
 
         if (eventRoll) {
-          // Immediately halt click-to-move, held directional inputs, and rushing mob contact on the exact frame an event triggers
-          isOverworldModalOpenRef.current = true;
-          dispatchInputFlush();
-
-          if (eventRoll.kind === 'ambush') {
-            pendingCombatTelegraphRef.current = eventRoll.banner;
-            setPendingCombatTelegraph(eventRoll.banner);
-            setEventBanner(null);
-            soundFx.playEncounter();
-            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
-            ambushLaunchTimerRef.current = window.setTimeout(() => {
-              ambushLaunchTimerRef.current = null;
-              pendingCombatTelegraphRef.current = null;
-              setPendingCombatTelegraph(null);
-              if (!activeCombatEntityRef.current) {
-                initiateCombatRef.current?.(eventRoll.entity, {
-                  closeModals: true,
-                  forcedAdds: eventRoll.ambushAdds,
-                });
-              }
-            }, 850);
+          if (eventRoll.kind === 'live_spawn_event') {
+            activeLiveEventRef.current = eventRoll.liveEvent;
+            setActiveLiveEvent(eventRoll.liveEvent);
+            setEntities((prev) => [
+              ...prev.filter((e) => !e.id.startsWith('live-ev-') || !e.defeated),
+              ...eventRoll.spawnedEntities,
+            ]);
+            showEventBanner(eventRoll.banner);
+            if (eventRoll.liveEvent.kind === 'cursed_shrine') {
+              soundFx.playObelisk();
+            } else {
+              soundFx.playEncounter();
+            }
           } else if (eventRoll.kind === 'hazard') {
             activeWorldHazardRef.current = eventRoll.hazard;
             setActiveWorldHazard(eventRoll.hazard);
-            activeHazardModalRef.current = eventRoll.hazard;
-            setActiveHazardModal(eventRoll.hazard);
-            setEventBanner(null);
+            showEventBanner(eventRoll.banner);
             soundFx.playObelisk();
-          } else if (eventRoll.kind === 'roaming_threat') {
-            pendingCombatTelegraphRef.current = eventRoll.banner;
-            setPendingCombatTelegraph(eventRoll.banner);
-            setEventBanner(null);
-            soundFx.playBloodlustEnrage();
-            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
-            ambushLaunchTimerRef.current = window.setTimeout(() => {
-              ambushLaunchTimerRef.current = null;
-              pendingCombatTelegraphRef.current = null;
-              setPendingCombatTelegraph(null);
-              if (!activeCombatEntityRef.current) {
-                initiateCombatRef.current?.(eventRoll.champion, {
-                  closeModals: true,
-                  forcedAdds: eventRoll.escortAdds,
-                });
-              }
-            }, 850);
-          } else if (eventRoll.kind === 'dilemma') {
-            activeDilemmaRef.current = eventRoll.dilemma;
-            setActiveDilemma(eventRoll.dilemma);
-            setEventBanner(null);
-            soundFx.playUiConfirm();
           }
         }
       }
@@ -6447,19 +6604,12 @@ export default function App() {
       const def = CAMPAIGN_ZONES_BY_ID[zoneId] ?? CAMPAIGN_ZONES_BY_ID[DEFAULT_STARTING_ZONE_ID];
       dispatchInputFlush();
       overworldMonsterAiMapRef.current.clear();
-      if (ambushLaunchTimerRef.current) {
-        window.clearTimeout(ambushLaunchTimerRef.current);
-        ambushLaunchTimerRef.current = null;
-      }
-      pendingCombatTelegraphRef.current = null;
-      setPendingCombatTelegraph(null);
-      activeDilemmaRef.current = null;
-      setActiveDilemma(null);
-      activeHazardModalRef.current = null;
-      setActiveHazardModal(null);
+      activeLiveEventRef.current = null;
+      setActiveLiveEvent(null);
       activeWorldHazardRef.current = null;
       setActiveWorldHazard(null);
       setEventBanner(null);
+      setEntities((prev) => prev.filter((e) => !e.id.startsWith('live-ev-')));
 
       setActiveTownId(null);
       setActiveTownInnModal(null);
@@ -6506,6 +6656,7 @@ export default function App() {
           : { ...cached.spawnPos };
         nextInst = {
           ...cached,
+          entities: cached.entities.filter((e) => !e.id.startsWith('live-ev-')),
           fogGrid: revealThemedZoneFog(cached.fogGrid, targetPos.x, targetPos.y, 7),
         };
       } else {
@@ -6566,10 +6717,7 @@ export default function App() {
       setZoneHeroPos(nextPos);
 
       const updatedFog = revealThemedZoneFog(curZone.fogGrid, nextPos.x, nextPos.y, 7);
-      const updatedZone: GeneratedThemedZone = { ...curZone, fogGrid: updatedFog };
-      activeZoneInstanceRef.current = updatedZone;
-      zoneSessionCacheRef.current.set(curZone.zoneId, updatedZone);
-      setActiveZoneInstance(updatedZone);
+      let updatedZone: GeneratedThemedZone = { ...curZone, fogGrid: updatedFog };
 
       const nextSteps = stepCounterRef.current + 1;
       stepCounterRef.current = nextSteps;
@@ -6584,14 +6732,11 @@ export default function App() {
         !curZone.def.isPeaceful &&
         mpModeRef.current !== 'guest' &&
         !isOverworldModalOpenRef.current &&
-        !activeCombatEntityRef.current &&
-        !activeDilemmaRef.current &&
-        !activeHazardModalRef.current &&
-        !pendingCombatTelegraphRef.current
+        !activeCombatEntityRef.current
       ) {
         const nowMs = Date.now();
         const curHazard = activeWorldHazardRef.current;
-        const hasNearbyChampion = curZone.entities.some(
+        const hasNearbyChampion = updatedZone.entities.some(
           (e) =>
             !e.defeated &&
             e.isRoamingChampion &&
@@ -6599,7 +6744,7 @@ export default function App() {
         );
         const eventRoll = evaluateStepDynamicEvent({
           director: dynamicEventDirectorRef.current,
-          mapGrid: curZone.mapGrid,
+          mapGrid: updatedZone.mapGrid,
           heroPos: nextPos,
           heroDir: heroDirRef.current,
           heroTier: heroRef.current.tier,
@@ -6609,6 +6754,7 @@ export default function App() {
           totalSteps: nextSteps,
           nowMs,
           hasActiveHazard: Boolean(curHazard && nowMs < curHazard.expiresAtMs),
+          hasActiveLiveEvent: Boolean(activeLiveEventRef.current),
           hasNearbyChampion,
           isSafeZone: Boolean(curZone.def.isPeaceful),
           isTownMap: false,
@@ -6617,59 +6763,36 @@ export default function App() {
         });
 
         if (eventRoll) {
-          isOverworldModalOpenRef.current = true;
-          dispatchInputFlush();
-          if (eventRoll.kind === 'ambush') {
-            pendingCombatTelegraphRef.current = eventRoll.banner;
-            setPendingCombatTelegraph(eventRoll.banner);
-            setEventBanner(null);
-            soundFx.playEncounter();
-            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
-            ambushLaunchTimerRef.current = window.setTimeout(() => {
-              ambushLaunchTimerRef.current = null;
-              pendingCombatTelegraphRef.current = null;
-              setPendingCombatTelegraph(null);
-              if (!activeCombatEntityRef.current) {
-                initiateCombatRef.current?.(eventRoll.entity, {
-                  closeModals: true,
-                  forcedAdds: eventRoll.ambushAdds,
-                });
-              }
-            }, 850);
+          if (eventRoll.kind === 'live_spawn_event') {
+            activeLiveEventRef.current = eventRoll.liveEvent;
+            setActiveLiveEvent(eventRoll.liveEvent);
+            updatedZone = {
+              ...updatedZone,
+              entities: [
+                ...updatedZone.entities.filter((e) => !e.id.startsWith('live-ev-') || !e.defeated),
+                ...eventRoll.spawnedEntities,
+              ],
+            };
+            showEventBanner(eventRoll.banner);
+            if (eventRoll.liveEvent.kind === 'cursed_shrine') {
+              soundFx.playObelisk();
+            } else {
+              soundFx.playEncounter();
+            }
           } else if (eventRoll.kind === 'hazard') {
             activeWorldHazardRef.current = eventRoll.hazard;
             setActiveWorldHazard(eventRoll.hazard);
-            activeHazardModalRef.current = eventRoll.hazard;
-            setActiveHazardModal(eventRoll.hazard);
-            setEventBanner(null);
+            showEventBanner(eventRoll.banner);
             soundFx.playObelisk();
-          } else if (eventRoll.kind === 'roaming_threat') {
-            pendingCombatTelegraphRef.current = eventRoll.banner;
-            setPendingCombatTelegraph(eventRoll.banner);
-            setEventBanner(null);
-            soundFx.playBloodlustEnrage();
-            if (ambushLaunchTimerRef.current) window.clearTimeout(ambushLaunchTimerRef.current);
-            ambushLaunchTimerRef.current = window.setTimeout(() => {
-              ambushLaunchTimerRef.current = null;
-              pendingCombatTelegraphRef.current = null;
-              setPendingCombatTelegraph(null);
-              if (!activeCombatEntityRef.current) {
-                initiateCombatRef.current?.(eventRoll.champion, {
-                  closeModals: true,
-                  forcedAdds: eventRoll.escortAdds,
-                });
-              }
-            }, 850);
-          } else if (eventRoll.kind === 'dilemma') {
-            activeDilemmaRef.current = eventRoll.dilemma;
-            setActiveDilemma(eventRoll.dilemma);
-            setEventBanner(null);
-            soundFx.playUiConfirm();
           }
         }
       }
+
+      activeZoneInstanceRef.current = updatedZone;
+      zoneSessionCacheRef.current.set(curZone.zoneId, updatedZone);
+      setActiveZoneInstance(updatedZone);
     },
-    []
+    [showEventBanner]
   );
 
   const viewDistanceMultiplier = useMemo(
@@ -7354,169 +7477,6 @@ export default function App() {
       });
     },
     [showMicroToast]
-  );
-
-  const handleResolveDilemma = useCallback(
-    (choiceId: string) => {
-      const dilemma = activeDilemmaRef.current;
-      if (!dilemma) return;
-      const nowMs = Date.now();
-      const outcome = resolveOverworldDilemmaChoice(
-        dilemma,
-        choiceId,
-        activeMapGrid,
-        heroRef.current.tier,
-        heroRef.current.level,
-        heroRef.current.gold,
-        timeOfDayRef.current
-      );
-      setActiveDilemma(null);
-      setEventBanner(null);
-
-      setHero((prev) => {
-        const totals = computeHeroTotalStats(prev, forgeEndgameRef.current);
-        const maxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
-        const xpGain = Math.max(0, outcome.xpDelta ?? 0);
-        const xpRes = xpGain > 0 ? applyXpGain(prev.level, prev.xp, xpGain) : null;
-        const nextLevel = xpRes ? xpRes.newLevel : prev.level;
-        const nextXp = xpRes ? xpRes.newXp : prev.xp;
-        const nextTier = xpRes
-          ? Math.max(
-              prev.tier,
-              computeActiveHeroTier(
-                nextLevel,
-                prev.archetype,
-                prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
-              )
-            )
-          : prev.tier;
-        const hpDelta = outcome.hpDeltaPct
-          ? Math.round((totals.maxHp * outcome.hpDeltaPct) / 100)
-          : 0;
-        const nextHp = Math.max(1, Math.min(totals.maxHp, prev.hp + hpDelta));
-        const curRes = prev.resource ?? maxRes;
-        const resDelta = outcome.resourceDeltaPct
-          ? Math.round((maxRes * outcome.resourceDeltaPct) / 100)
-          : 0;
-        const nextResource = Math.max(0, Math.min(maxRes, curRes + resDelta));
-        const nextBuffs =
-          outcome.shrineBuffId && outcome.shrineBuffDurationSec
-            ? {
-                ...(prev.activeShrineBuffs ?? {}),
-                [outcome.shrineBuffId]: Math.max(
-                  prev.activeShrineBuffs?.[outcome.shrineBuffId] ?? 0,
-                  nowMs + outcome.shrineBuffDurationSec * 1000
-                ),
-              }
-            : prev.activeShrineBuffs;
-        return {
-          ...prev,
-          level: nextLevel,
-          tier: nextTier,
-          xp: nextXp,
-          hp: nextHp,
-          resource: nextResource,
-          gold: Math.max(0, prev.gold + (outcome.goldDelta ?? 0)),
-          souls: Math.max(0, prev.souls + (outcome.soulsDelta ?? 0)),
-          potions: prev.potions + (outcome.potionDrop === 'health' ? 1 : 0),
-          manaPotions:
-            prev.manaPotions +
-            (outcome.potionDrop === 'mana' || outcome.potionDrop === 'energy' ? 1 : 0),
-          activeShrineBuffs: nextBuffs,
-        };
-      });
-
-      showMicroToast({
-        tileKey: `dilemma-${dilemma.id}`,
-        title: outcome.headline,
-        detail: outcome.detail,
-        accentHex: outcome.accentHex,
-        category: 'lore_discovery',
-        cooldownSec: 0,
-      });
-
-      if (outcome.triggerCombatEntity) {
-        soundFx.playEncounter();
-        initiateCombatRef.current?.(outcome.triggerCombatEntity, { closeModals: true });
-      } else {
-        soundFx.playObelisk();
-      }
-    },
-    [activeMapGrid, showMicroToast]
-  );
-
-  const handleResolveHazardModal = useCallback(
-    (choice: 'brace' | 'shelter' | 'hunt') => {
-      const haz = activeHazardModalRef.current;
-      activeHazardModalRef.current = null;
-      setActiveHazardModal(null);
-      if (!haz) return;
-
-      if (choice === 'brace') {
-        soundFx.playUiConfirm();
-        showMicroToast({
-          tileKey: `hazard-brace-${haz.id}`,
-          title: `Bracing Through ${haz.name}`,
-          detail: `${haz.combatModifierLabel} active for ${haz.escapeStepsRequired} steps.`,
-          accentHex: haz.accentHex,
-          category: 'lore_discovery',
-          cooldownSec: 0,
-        });
-      } else if (choice === 'shelter') {
-        activeWorldHazardRef.current = null;
-        setActiveWorldHazard(null);
-        setHero((prev) => {
-          const maxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
-          const curRes = prev.resource ?? maxRes;
-          const drain = Math.round(maxRes * 0.08);
-          return {
-            ...prev,
-            resource: Math.max(0, curRes - drain),
-          };
-        });
-        soundFx.playObelisk();
-        showMicroToast({
-          tileKey: `hazard-shelter-${haz.id}`,
-          title: `${haz.name} Weathered`,
-          detail: 'You took cover until the storm front broke (-8% resource, hazard cleared).',
-          accentHex: '#34D399',
-          category: 'lore_discovery',
-          cooldownSec: 0,
-        });
-      } else if (choice === 'hunt') {
-        const curPos = heroPosRef.current;
-        const cell = activeMapGrid[curPos.y]?.[curPos.x];
-        const isRoad = cell?.tile === 'road' || cell?.tile === 'forum';
-        const grp = buildAmbushEncounterGroup(
-          activeMapGrid,
-          curPos,
-          heroRef.current.tier,
-          heroRef.current.level,
-          timeOfDayRef.current,
-          isRoad
-        );
-        soundFx.playEncounter();
-        showMicroToast({
-          tileKey: `hazard-hunt-${haz.id}`,
-          title: `Stormbound Raiders Engaged!`,
-          detail: `${grp.totalCount} foes surge through ${haz.name} (+50% Spoils & ${haz.combatModifierLabel})!`,
-          accentHex: '#F97316',
-          category: 'lore_discovery',
-          cooldownSec: 0,
-        });
-        initiateCombatRef.current?.(
-          {
-            ...grp.entity,
-            bonusLootMult: 1.5,
-          },
-          {
-            closeModals: true,
-            forcedAdds: grp.ambushAdds.map((a) => ({ ...a, bonusLootMult: 1.5 })),
-          }
-        );
-      }
-    },
-    [activeMapGrid, showMicroToast]
   );
 
   const handleUseOverworldPotion = () => {
@@ -8398,6 +8358,11 @@ export default function App() {
       return;
     }
     const curZoneSnap = activeZoneInstanceRef.current;
+    if (curZoneSnap && (node.dungeonId || node.id.startsWith('zone-dungeon-'))) {
+      const targetDungeonId = node.dungeonId ?? node.id.replace('zone-dungeon-', '');
+      handleOpenDungeonAt(node.x, node.y, node.biome, 'stone_circle', targetDungeonId);
+      return;
+    }
     if (curZoneSnap && node.id.startsWith('zone-waypoint-')) {
       soundFx.playObelisk();
       setShowZoneWaypointsModal(true);
@@ -10913,6 +10878,9 @@ export default function App() {
       return { ...prev, discoveredTownIds: Array.from(existing) };
     });
     soundFx.playMerchantBell();
+    activeLiveEventRef.current = null;
+    setActiveLiveEvent(null);
+    setEntities((prev) => prev.filter((e) => !e.id.startsWith('live-ev-')));
     setActiveCombatEntity(null);
     setActivePortModal(null);
     setActiveShopBiome(null);
@@ -11012,6 +10980,55 @@ export default function App() {
   };
 
   const handleInteractTownNpc = (node: WorldNode) => {
+    if (node.townNpcRole === 'astral_orin') {
+      soundFx.playObelisk();
+      const firstAttunement = !heroRef.current.orinZodiacUnlocked;
+      setHero((prev) => ({
+        ...prev,
+        orinZodiacUnlocked: true,
+        unlockedAct: Math.max(prev.unlockedAct ?? 1, 10),
+        unlockedSubZoneIds: Array.from(
+          new Set([...(prev.unlockedSubZoneIds ?? [DEFAULT_STARTING_ZONE_ID]), 'zone_act10_ussuri_taiga'])
+        ),
+        discoveredZoneIds: Array.from(
+          new Set([...(prev.discoveredZoneIds ?? [DEFAULT_STARTING_ZONE_ID]), 'zone_act10_ussuri_taiga'])
+        ),
+        discoveredTownIds: Array.from(
+          new Set([...(prev.discoveredTownIds ?? ['town_londinium']), 'town_vladivostok'])
+        ),
+        astralSpireQuest: {
+          accepted: true,
+          spokeToAquarius: true,
+          visitedGauntlet: Boolean(prev.astralSpireQuest?.visitedGauntlet),
+          visitedConstellation: true,
+          completed: true,
+        },
+      }));
+      if (firstAttunement) {
+        appendLiveFeed({
+          category: 'loot',
+          title: 'Orin, Keeper of the Star-Bell',
+          detail: 'Unlocked the Zodiac Constellation Tree and sea passage to Act 10 (Eurasia · Vladivostok).',
+        });
+        setWorldMessage(
+          'Orin struck the Star-Bell! Zodiac Constellation Tree & Act 10 (Vladivostok) unlocked!'
+        );
+        triggerStoryScene('act_9_orin_star_bell');
+        return;
+      }
+      setShowOrinModal(true);
+      return;
+    }
+    if (node.townNpcRole === 'thingvellir_rift') {
+      soundFx.playObelisk();
+      setHero((prev) => ({
+        ...prev,
+        icelandThingvellirUnlocked:
+          Boolean(prev.icelandThingvellirUnlocked) || prev.level >= ASCENSION_UNLOCK_LEVEL,
+      }));
+      setShowThingvellirRiftModal(true);
+      return;
+    }
     const area = getTownAreaById(node.townId ?? activeTownIdRef.current);
     if (!area) return;
     if (node.townNpcRole === 'waystone') {
@@ -12285,6 +12302,10 @@ export default function App() {
     const currentCombat = activeCombatEntity;
     const pulledAddsSnapshot = activeCombatReinforcementsRef.current;
     const defeatedAddIdSet = new Set(defeatedAddEntityIds);
+    const clearedAddIdSet = new Set<string>([
+      ...defeatedAddEntityIds,
+      ...pulledAddsSnapshot.map((a) => a.entity.id),
+    ]);
     const defeatedAddSpecs = pulledAddsSnapshot.filter((a) => defeatedAddIdSet.has(a.entity.id));
     if (pulledAddsSnapshot.length > 0) {
       const pulledIds = new Set(pulledAddsSnapshot.map((a) => a.entity.id));
@@ -12337,6 +12358,24 @@ export default function App() {
 
     const dungeonRunSnap = activeDungeonRunRef.current;
     const dungeonWave = currentCombat?.dungeonWave ?? dungeonRunSnap?.currentWave ?? 1;
+    const completedDungeonDef =
+      isDungeonEncounter && dungeonRunSnap && dungeonWave >= DUNGEON_TOTAL_WAVES
+        ? STONEHENGE_DUNGEONS[dungeonRunSnap.dungeonId]
+        : undefined;
+    const soulHarvestEntry = bestedStandardRealmId
+      ? ACT_SOUL_MANIFEST.find((m) => m.realmId === bestedStandardRealmId || m.bossId === enemyId)
+      : ACT_SOUL_MANIFEST.find((m) => m.bossId === enemyId);
+    const isUluruSerpentKill = Boolean(
+      bestedStandardRealmId === 'uluru' || enemyId === 'immortal_rainbow_snake'
+    );
+    const isBeelzebubVictory = enemyId === 'raid_beelzebub';
+    const wasIcelandSanctuaryUnlocked = Boolean(heroRef.current.icelandThingvellirUnlocked);
+    const wasHarvestQuestUnsealed = Boolean(heroRef.current.paleRidersHarvestQuest?.hellUnsealed);
+    const wasBeelzebubSlainBefore = Boolean(
+      heroRef.current.paleRidersHarvestQuest?.beelzebubSlain ||
+        heroRef.current.soulReliquary?.beelzebubSoulReaped
+    );
+
     const wasBossRuneSpawn = Boolean(currentCombat?.isBossRuneSpawn);
     const wasWorldEvent = Boolean(currentCombat?.isWorldEvent);
     const combatBiomeId = currentCombat?.biome ?? currentBiome.id;
@@ -12357,12 +12396,22 @@ export default function App() {
               raidIntensityForReward
             )
           : 0;
-    const isLiveEventMob = Boolean(
-      wasWorldEvent ||
-        isSeasonalEncounter ||
-        currentCombat?.seasonalEventId ||
-        currentCombat?.isRimeTouched
+    const isDynamicOverworldEventMob = Boolean(
+      currentCombat?.worldEventId || currentCombat?.packId?.startsWith('live-event-')
     );
+    const isLiveEventMob =
+      !isDynamicOverworldEventMob &&
+      Boolean(
+        wasWorldEvent ||
+          isSeasonalEncounter ||
+          currentCombat?.seasonalEventId ||
+          currentCombat?.isRimeTouched
+      );
+    const newlyClearedIds = new Set<string>([
+      ...(currentCombat ? [currentCombat.id] : []),
+      ...Array.from(clearedAddIdSet),
+    ]);
+
     if (
       currentCombat &&
       !isDungeonEncounter &&
@@ -12375,36 +12424,42 @@ export default function App() {
       if (isLiveEventMob) {
         // Live event mobs remain active in the event rotation/respawn cycle rather than permanently despawning on kill
         setEntities((prev) =>
-          prev.map((e) => (e.id === currentCombat.id ? { ...e, defeated: false } : e))
+          prev.map((e) =>
+            e.id === currentCombat.id
+              ? { ...e, defeated: false }
+              : clearedAddIdSet.has(e.id)
+                ? { ...e, defeated: true }
+                : e
+          )
         );
       } else if (currentCombat.isRaid || currentCombat.isBossRuneSpawn) {
-        setEntities((prev) => prev.filter((e) => e.id !== currentCombat.id));
+        setEntities((prev) =>
+          prev
+            .filter((e) => e.id !== currentCombat.id)
+            .map((e) => (clearedAddIdSet.has(e.id) ? { ...e, defeated: true } : e))
+        );
       } else {
         setEntities((prev) =>
           prev.map((e) =>
-            e.id === currentCombat.id || defeatedAddIdSet.has(e.id)
-              ? { ...e, defeated: true }
-              : e
+            newlyClearedIds.has(e.id) ? { ...e, defeated: true } : e
           )
         );
       }
-    } else if (defeatedAddIdSet.size > 0) {
+    } else if (clearedAddIdSet.size > 0) {
       setEntities((prev) =>
-        prev.map((e) => (defeatedAddIdSet.has(e.id) ? { ...e, defeated: true } : e))
+        prev.map((e) => (clearedAddIdSet.has(e.id) ? { ...e, defeated: true } : e))
       );
     }
 
     // Mark defeated enemies inside the active PoE2 themed zone instance and apply per-mob de-aggro cooldown
-    const clearedEngagementIds = [
-      ...(currentCombat ? [currentCombat.id] : []),
-      ...Array.from(defeatedAddIdSet),
-    ];
+    const clearedEngagementIds = Array.from(newlyClearedIds);
     const activeZoneSnap = activeZoneInstanceRef.current;
+    let nextZoneEntitiesSnapshot = activeZoneSnap?.entities ?? null;
     if (activeZoneSnap && !activeGauntletFloorRef.current && clearedEngagementIds.length > 0) {
-      const newlyClearedIds = new Set<string>(clearedEngagementIds);
       const nextZoneEntities = activeZoneSnap.entities.map((e) =>
         newlyClearedIds.has(e.id) ? { ...e, defeated: true } : e
       );
+      nextZoneEntitiesSnapshot = nextZoneEntities;
       const updatedZoneInst: GeneratedThemedZone = {
         ...activeZoneSnap,
         entities: nextZoneEntities,
@@ -12429,6 +12484,153 @@ export default function App() {
     let extraGold = 0;
     let extraBossRunes = 0;
     let extraReapedSouls = 0;
+    let extraEventSouls = 0;
+    let extraEventXp = 0;
+    let completedLiveEventBuff: { buffId: ShrineBuffId; durationSec: number } | null = null;
+    let completedLiveEventSummary: string | null = null;
+
+    // 0. Live Dynamic Overworld Events (Ambush, 3-Wave Cursed Shrine, Warband Patrol, Vanguard Rescue)
+    const curLiveEvent = activeLiveEventRef.current;
+    if (
+      curLiveEvent &&
+      clearedEngagementIds.some((id) => curLiveEvent.entityIds.includes(id))
+    ) {
+      const activePool = nextZoneEntitiesSnapshot ?? entitiesRef.current;
+      const stillAliveIds = curLiveEvent.entityIds.filter(
+        (id) =>
+          !newlyClearedIds.has(id) &&
+          activePool.some((e) => e.id === id && !e.defeated)
+      );
+
+      if (stillAliveIds.length === 0) {
+        if (curLiveEvent.wave < curLiveEvent.totalWaves) {
+          const nextWave = curLiveEvent.wave + 1;
+          const nextCount = Math.min(7, 3 + nextWave);
+          const waveMapGrid =
+            activeZoneSnap && !activeGauntletFloorRef.current
+              ? activeZoneSnap.mapGrid
+              : activeMapGrid;
+          const spawnCenter =
+            activeZoneSnap && !activeGauntletFloorRef.current
+              ? zoneHeroPosRef.current
+              : heroPosRef.current;
+          const nextWaveEntities = buildLiveEventWaveEntities({
+            eventId: curLiveEvent.id,
+            kind: curLiveEvent.kind,
+            wave: nextWave,
+            count: nextCount,
+            mapGrid: waveMapGrid,
+            anchorPos: curLiveEvent.anchorPos ?? spawnCenter,
+            heroTier: heroRef.current.tier,
+            heroLevel: heroRef.current.level,
+            timeOfDay: timeOfDayRef.current,
+            nowMs: Date.now(),
+            minRadius: 2.5,
+            maxRadius: 6.2,
+          });
+          if (nextWaveEntities.length > 0) {
+            const nextEv: OverworldLiveEvent = {
+              ...curLiveEvent,
+              wave: nextWave,
+              totalFoesInWave: nextWaveEntities.length,
+              entityIds: nextWaveEntities.map((e) => e.id),
+            };
+            activeLiveEventRef.current = nextEv;
+            setActiveLiveEvent(nextEv);
+            if (activeZoneSnap && !activeGauntletFloorRef.current) {
+              const appendedEntities = [
+                ...(nextZoneEntitiesSnapshot ?? activeZoneSnap.entities).filter(
+                  (e) => !e.id.startsWith(`live-ev-${curLiveEvent.id}-`) || !e.defeated
+                ),
+                ...nextWaveEntities,
+              ];
+              const nextInst: GeneratedThemedZone = {
+                ...activeZoneSnap,
+                entities: appendedEntities,
+              };
+              activeZoneInstanceRef.current = nextInst;
+              zoneSessionCacheRef.current.set(activeZoneSnap.zoneId, nextInst);
+              setActiveZoneInstance(nextInst);
+            } else {
+              setEntities((prev) => [
+                ...prev.filter(
+                  (e) => !e.id.startsWith(`live-ev-${curLiveEvent.id}-`) || !e.defeated
+                ),
+                ...nextWaveEntities,
+              ]);
+            }
+            soundFx.playObelisk();
+            showEventBanner({
+              id: `banner-wave-${Date.now()}`,
+              archetype: curLiveEvent.kind,
+              badge: `${curLiveEvent.title} · WAVE ${nextWave}/${curLiveEvent.totalWaves}`,
+              title: `Wave ${nextWave} Emerges!`,
+              subtitle: `Purge ${nextWaveEntities.length} escalating Shrine guardians to break the curse!`,
+              accentHex: curLiveEvent.accentHex,
+              createdAtMs: Date.now(),
+              durationMs: 2500,
+            });
+          } else {
+            activeLiveEventRef.current = null;
+            setActiveLiveEvent(null);
+          }
+        } else {
+          // Final wave/pack cleared — award live event completion bounty!
+          extraGold += curLiveEvent.rewardGold;
+          extraEventSouls += curLiveEvent.rewardSouls;
+          extraEventXp += curLiveEvent.rewardXp;
+          if (curLiveEvent.shrineBuffId && curLiveEvent.shrineBuffDurationSec) {
+            completedLiveEventBuff = {
+              buffId: curLiveEvent.shrineBuffId,
+              durationSec: curLiveEvent.shrineBuffDurationSec,
+            };
+          }
+          if (activeZoneSnap && !activeGauntletFloorRef.current) {
+            const prunedEntities = (nextZoneEntitiesSnapshot ?? activeZoneSnap.entities).filter(
+              (e) => !e.id.startsWith(`live-ev-${curLiveEvent.id}-`)
+            );
+            const nextInst: GeneratedThemedZone = {
+              ...activeZoneSnap,
+              entities: prunedEntities,
+            };
+            activeZoneInstanceRef.current = nextInst;
+            zoneSessionCacheRef.current.set(activeZoneSnap.zoneId, nextInst);
+            setActiveZoneInstance(nextInst);
+          } else {
+            setEntities((prev) =>
+              prev.filter((e) => !e.id.startsWith(`live-ev-${curLiveEvent.id}-`))
+            );
+          }
+          activeLiveEventRef.current = null;
+          setActiveLiveEvent(null);
+          const completionTitle =
+            curLiveEvent.kind === 'cursed_shrine'
+              ? 'Cursed Shrine Purified!'
+              : curLiveEvent.kind === 'vanguard_rescue'
+                ? 'Wayfarer Rescued!'
+                : curLiveEvent.kind === 'warband'
+                  ? 'Warband Routed!'
+                  : 'Ambush Swarm Crushed!';
+          completedLiveEventSummary = `${completionTitle} (+${curLiveEvent.rewardGold.toLocaleString()}g · +${curLiveEvent.rewardSouls} Souls · +${curLiveEvent.rewardXp.toLocaleString()} XP)`;
+          showMicroToast({
+            tileKey: `live-ev-done-${curLiveEvent.id}`,
+            title: completionTitle,
+            detail: `+${curLiveEvent.rewardGold.toLocaleString()} Gold · +${curLiveEvent.rewardSouls} Souls · +${curLiveEvent.rewardXp.toLocaleString()} XP${
+              completedLiveEventBuff ? ' · Shrine Boon Active' : ''
+            }`,
+            accentHex: curLiveEvent.accentHex,
+            category: 'shrine_buff',
+            cooldownSec: 0,
+          });
+          appendLiveFeed({
+            category: 'combat',
+            title: completionTitle,
+            detail: completedLiveEventSummary,
+            biomeLabel: BIOMES[combatBiomeId]?.name,
+          });
+        }
+      }
+    }
     let extraVoidFragments = 0;
     let extraStygianShards = 0;
     let caravanClearedNow = false;
@@ -12697,7 +12899,7 @@ export default function App() {
     const loomXpMult = 1 + loomBonuses.utility.xpGainPct / 100;
     const effectiveXpGained = Math.max(
       0,
-      Math.round(xpGained * activeStoreBoosts.xpMultiplier * loomXpMult)
+      Math.round((xpGained + extraEventXp) * activeStoreBoosts.xpMultiplier * loomXpMult)
     );
 
     const totalDropLuckPct =
@@ -12765,7 +12967,7 @@ export default function App() {
     const loomSoulMult = 1 + loomBonuses.utility.soulYieldPct / 100;
     const soulsGained = Math.round(
       baseSouls * computeSoulMultiplier(heroRef.current) * activeStoreBoosts.soulMultiplier * loomSoulMult
-    );
+    ) + extraEventSouls;
 
     const trophySoulMult = 1 + strongholdBonuses.trophySoulYieldPct / 100;
     const baseReaped = wasBoss
@@ -13017,6 +13219,15 @@ export default function App() {
         xp: xpResult.newXp,
         gold: prev.gold + totalGoldGain + salvageRes.salvagedGold,
         souls: (prev.souls ?? 150) + soulsGained,
+        activeShrineBuffs: completedLiveEventBuff
+          ? {
+              ...(prev.activeShrineBuffs ?? {}),
+              [completedLiveEventBuff.buffId]: Math.max(
+                prev.activeShrineBuffs?.[completedLiveEventBuff.buffId] ?? 0,
+                Date.now() + completedLiveEventBuff.durationSec * 1000
+              ),
+            }
+          : prev.activeShrineBuffs,
         eventCurrency: (prev.eventCurrency ?? 0) + worldEventMarksGained,
         seasonalEventProgress:
           activeSeasonalEventIdsRef.current.length > 0
@@ -13102,6 +13313,99 @@ export default function App() {
                 )
             )
           : prev.icelandRealmRoomUnlocked,
+        ...(() => {
+          const nextUnlockedSubZones = new Set<string>(
+            prev.unlockedSubZoneIds ?? [DEFAULT_STARTING_ZONE_ID]
+          );
+          const nextDiscoveredZones = new Set<string>(
+            prev.discoveredZoneIds ?? [DEFAULT_STARTING_ZONE_ID]
+          );
+          const nextDiscoveredTowns = new Set<string>(
+            prev.discoveredTownIds ?? ['town_londinium']
+          );
+          const nextCompletedDungeons = new Set<string>(prev.completedDungeonIds ?? []);
+          const nextKeys = new Set<string>(prev.acquiredProgressionKeys ?? []);
+          let nextHibernia = Boolean(prev.hiberniaTravelUnlocked);
+          let nextUnlockedAct = prev.unlockedAct ?? 1;
+          let nextIcelandSanctuary = Boolean(
+            prev.icelandThingvellirUnlocked || nextLevel >= ASCENSION_UNLOCK_LEVEL
+          );
+
+          if (completedDungeonDef) {
+            nextCompletedDungeons.add(completedDungeonDef.id);
+            if (completedDungeonDef.progressionKeyName) {
+              nextKeys.add(completedDungeonDef.progressionKeyName);
+            }
+            if (completedDungeonDef.unlocksZoneId) {
+              nextUnlockedSubZones.add(completedDungeonDef.unlocksZoneId);
+              nextDiscoveredZones.add(completedDungeonDef.unlocksZoneId);
+            }
+            if (completedDungeonDef.unlocksHibernia) {
+              nextHibernia = true;
+            }
+          }
+
+          if (nextIcelandSanctuary) {
+            nextUnlockedSubZones.add('zone_iceland_thingvellir');
+            nextDiscoveredZones.add('zone_iceland_thingvellir');
+            nextDiscoveredTowns.add('town_thingvellir');
+          }
+
+          const existingSouls = prev.soulReliquary?.harvestedSouls ?? [];
+          let nextSouls = existingSouls;
+          if (soulHarvestEntry) {
+            if (!existingSouls.some((s) => s.act === soulHarvestEntry.act)) {
+              nextSouls = [
+                ...existingSouls,
+                {
+                  act: soulHarvestEntry.act,
+                  realmId: soulHarvestEntry.realmId,
+                  bossId: soulHarvestEntry.bossId,
+                  bossName: soulHarvestEntry.bossName,
+                  soulName: soulHarvestEntry.soulName,
+                  harvestedAt: Date.now(),
+                },
+              ].sort((a, b) => a.act - b.act);
+            }
+            const advAct = Math.min(16, soulHarvestEntry.act + 1);
+            nextUnlockedAct = Math.max(nextUnlockedAct, advAct);
+            const advActDef = CAMPAIGN_ACTS_BY_ID[advAct];
+            if (advActDef) {
+              nextUnlockedSubZones.add(advActDef.defaultEntryZoneId);
+              nextDiscoveredZones.add(advActDef.defaultEntryZoneId);
+              nextDiscoveredTowns.add(advActDef.mainHubId);
+            }
+          }
+
+          const prevHarvest = prev.paleRidersHarvestQuest ?? { active: false };
+          const nowHellUnsealed = Boolean(prevHarvest.hellUnsealed || isUluruSerpentKill || isBeelzebubVictory);
+          const nowBeelzebubSlain = Boolean(prevHarvest.beelzebubSlain || prev.soulReliquary?.beelzebubSoulReaped || isBeelzebubVictory);
+
+          return {
+            unlockedAct: nextUnlockedAct,
+            unlockedSubZoneIds: Array.from(nextUnlockedSubZones),
+            discoveredZoneIds: Array.from(nextDiscoveredZones),
+            discoveredTownIds: Array.from(nextDiscoveredTowns),
+            completedDungeonIds: Array.from(nextCompletedDungeons),
+            acquiredProgressionKeys: Array.from(nextKeys),
+            hiberniaTravelUnlocked: nextHibernia,
+            icelandThingvellirUnlocked: nextIcelandSanctuary,
+            soulReliquary: {
+              harvestedSouls: nextSouls,
+              beelzebubSoulReaped: nowBeelzebubSlain,
+            },
+            paleRidersHarvestQuest: {
+              active: Boolean(prevHarvest.active || nowHellUnsealed || nowBeelzebubSlain),
+              deathManifestedAtUluru: Boolean(prevHarvest.deathManifestedAtUluru || nowHellUnsealed || nowBeelzebubSlain),
+              hellUnsealed: nowHellUnsealed,
+              empoweredForBeelzebub: nowBeelzebubSlain
+                ? false
+                : Boolean(prevHarvest.empoweredForBeelzebub || isUluruSerpentKill),
+              beelzebubSlain: nowBeelzebubSlain,
+              completedAt: isBeelzebubVictory ? Date.now() : prevHarvest.completedAt,
+            },
+          };
+        })(),
         enemyKillCounts: (() => {
           const nextCounts: Record<string, number> = {
             ...(prev.enemyKillCounts ?? {}),
@@ -13271,6 +13575,50 @@ export default function App() {
       ? ` · Tamed Wild Pet: [${tamedPetDef.rarity}] ${tamedPetDef.name} from ${tamedEnemyName}!`
       : '';
 
+    if (projectedXpResult.newLevel >= ASCENSION_UNLOCK_LEVEL && !wasIcelandSanctuaryUnlocked) {
+      soundFx.playImmortalSealBreak();
+      appendLiveFeed({
+        category: 'loot',
+        title: `Level ${ASCENSION_UNLOCK_LEVEL} Milestone · Iceland Sanctuary Unlocked!`,
+        detail: 'Thingvellir & The Geyser Forge is now open on the world map — visit the Tectonic Rift to unlock Ascension Classes.',
+      });
+      showMicroToast({
+        tileKey: 'milestone-iceland-250',
+        title: 'Iceland Sanctuary Unlocked (Lv. 250)!',
+        detail: 'Visit Thingvellir & The Geyser Forge to unlock Ascension Classes.',
+        accentHex: '#2DD4BF',
+        category: 'shrine_buff',
+        cooldownSec: 0,
+      });
+      if (!isUluruSerpentKill && !isBeelzebubVictory) {
+        triggerStoryScene('iceland_lv250_rift');
+      }
+    }
+
+    if (soulHarvestEntry && !heroRef.current.soulReliquary?.harvestedSouls.some((s) => s.act === soulHarvestEntry.act)) {
+      soundFx.playSoulHarvest();
+      appendLiveFeed({
+        category: 'loot',
+        title: `Pale Lantern Sealed: ${soulHarvestEntry.soulName}`,
+        detail: `${soulHarvestEntry.bossName} fell in ${soulHarvestEntry.realmName}. ${
+          soulHarvestEntry.act < 16 ? `Act ${soulHarvestEntry.act + 1} unlocked!` : 'Critical mass reached at Uluru!'
+        }`,
+      });
+      if (soulHarvestEntry.act !== 16) {
+        const harvestSceneId = getSoulHarvestSceneIdForAct(soulHarvestEntry.act);
+        if (harvestSceneId) {
+          triggerStoryScene(harvestSceneId);
+        }
+      }
+    }
+    if (isUluruSerpentKill && !wasHarvestQuestUnsealed && !wasBeelzebubSlainBefore) {
+      soundFx.playImmortalSealBreak();
+      triggerStoryScene('act_16_uluru_betrayal');
+    } else if (isBeelzebubVictory && !wasBeelzebubSlainBefore) {
+      soundFx.playSoulHarvest();
+      triggerStoryScene('finale_beelzebub_reaped');
+    }
+
     if (isDungeonEncounter && dungeonRunSnap) {
       const nextWave = Math.min(DUNGEON_TOTAL_WAVES, dungeonWave + 1);
       const updatedRun: ActiveDungeonRunState = {
@@ -13292,12 +13640,25 @@ export default function App() {
       setCoopSession(null);
 
       if (dungeonWave >= DUNGEON_TOTAL_WAVES) {
+        if (completedDungeonDef?.progressionKeyName) {
+          appendLiveFeed({
+            category: 'loot',
+            title: `Key Obtained: ${completedDungeonDef.progressionKeyName}`,
+            detail: `${completedDungeonDef.name} cleared!${
+              completedDungeonDef.unlocksZoneId
+                ? ` Unlocked passage onward.`
+                : ''
+            }`,
+          });
+        }
         activeDungeonRunRef.current = updatedRun;
         setActiveDungeonRun(updatedRun);
         setActiveCombatEntity(null);
         setDungeonIntermissionMode('complete');
         setWorldMessage(
-          `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+          `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${
+            completedDungeonDef?.progressionKeyName ? ` · Key: ${completedDungeonDef.progressionKeyName}` : ''
+          }${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
         );
         return;
       }
@@ -13360,6 +13721,8 @@ export default function App() {
       ? `Gauntlet Floor ${gauntletFloorCompletedNow} Cleared!`
       : raidState
       ? 'Raid Vanquished!'
+      : completedLiveEventSummary
+      ? completedLiveEventSummary
       : wasWorldEvent
       ? 'World Event Vanquished!'
       : wasBossRuneSpawn
@@ -13478,17 +13841,7 @@ export default function App() {
         setWorldMessage(`${ent.name} is currently engaged in battle!`);
         return;
       }
-      // Clear any pending overworld dynamic event locks/telegraphs cleanly on combat entry
-      if (ambushLaunchTimerRef.current) {
-        window.clearTimeout(ambushLaunchTimerRef.current);
-        ambushLaunchTimerRef.current = null;
-      }
-      pendingCombatTelegraphRef.current = null;
-      setPendingCombatTelegraph(null);
-      activeHazardModalRef.current = null;
-      setActiveHazardModal(null);
-      activeDilemmaRef.current = null;
-      setActiveDilemma(null);
+      // Flush directional movement input cleanly on combat entry
       dispatchInputFlush();
 
       // Share the exact 30-minute Boss lockout timer when challenging Ymir-Vane directly on the overworld
@@ -13553,7 +13906,7 @@ export default function App() {
         !isPhysicalGauntletCombat && !activeTownIdRef.current && activeZoneForCombat
       );
       const verified =
-        isPhysicalGauntletCombat || isThemedZoneCombat
+        isPhysicalGauntletCombat || isThemedZoneCombat || ent.isAmbushSpawn || ent.isWorldEvent
           ? ent
           : auditEntityAtCoordinate(
               ent,
@@ -13585,10 +13938,24 @@ export default function App() {
         packId: ent.packId ?? verified.packId,
         combatInitiative: ent.combatInitiative,
         combatEngagementSource: ent.combatEngagementSource ?? 'player_attack',
-        isRoamingChampion: ent.isRoamingChampion,
-        isAmbushSpawn: ent.isAmbushSpawn,
-        bonusLootMult: ent.bonusLootMult,
+        isWorldEvent: ent.isWorldEvent ?? verified.isWorldEvent,
+        worldEventId: ent.worldEventId ?? verified.worldEventId,
+        isRoamingChampion: ent.isRoamingChampion ?? verified.isRoamingChampion,
+        isAmbushSpawn: ent.isAmbushSpawn ?? verified.isAmbushSpawn,
+        bonusLootMult: ent.bonusLootMult ?? verified.bonusLootMult,
       };
+      const resolveGauntletOrCustomAddTemplate =
+        isPhysicalGauntletCombat && activeFloorForCombat
+          ? (cand: RoamingEntity) =>
+              activeFloorForCombat.templateByEntityId[cand.id] ??
+              buildScaledCelestialTemplate(cand.enemyId, activeFloorForCombat.floor, {
+                isAscended: isAscendedNow,
+                isFloorGuardian: cand.isBoss,
+                isElite: cand.isRoamingChampion,
+                modifierId: activeFloorForCombat.modifier.id,
+              }) ??
+              undefined
+          : undefined;
       const forcedSpecs =
         opts?.forcedAdds && opts.forcedAdds.length > 0
           ? buildForcedCombatAddSpecs({
@@ -13596,11 +13963,16 @@ export default function App() {
               forcedAdds: opts.forcedAdds,
               mapGrid: combatGridForPull,
               heroPos: combatHeroPosForPull,
+              heroFloatPos: overworldHeroFloatRef.current,
+              monsterAiMap: overworldMonsterAiMapRef.current,
               heroLevel: heroRef.current.level,
               heroTier: heroRef.current.tier,
               timeOfDay: timeOfDayRef.current,
               isAscended: isAscendedNow,
-              pullReason: 'charging',
+              isThemedZone: isThemedZoneCombat,
+              isGauntletFloor: isPhysicalGauntletCombat,
+              engagementSource: combatEntityWithTerrain.combatEngagementSource,
+              resolveAddTemplate: resolveGauntletOrCustomAddTemplate,
             })
           : [];
       const claimedIds = new Set<string>([
@@ -13636,18 +14008,7 @@ export default function App() {
               isCustomEncounter: Boolean(resolvedGauntletPrimaryTpl),
               isGauntletFloor: isPhysicalGauntletCombat,
               isThemedZone: isThemedZoneCombat,
-              resolveAddTemplate:
-                isPhysicalGauntletCombat && activeFloorForCombat
-                  ? (cand) =>
-                      activeFloorForCombat.templateByEntityId[cand.id] ??
-                      buildScaledCelestialTemplate(cand.enemyId, activeFloorForCombat.floor, {
-                        isAscended: isAscendedNow,
-                        isFloorGuardian: cand.isBoss,
-                        isElite: cand.isRoamingChampion,
-                        modifierId: activeFloorForCombat.modifier.id,
-                      }) ??
-                      undefined
-                  : undefined,
+              resolveAddTemplate: resolveGauntletOrCustomAddTemplate,
               excludeIds: claimedIds,
               maxAddsOverride: remainingAddSlots,
             })
@@ -13759,17 +14120,9 @@ export default function App() {
   );
   initiateCombatRef.current = initiateCombat;
 
-  // Grant 4.5s post-combat aggro grace whenever exiting combat so nearby hunters never re-engage immediately
+  // Grant post-combat aggro grace whenever exiting combat so nearby hunters never re-engage immediately
   useEffect(() => {
     const inCombat = Boolean(activeCombatEntity);
-    if (inCombat) {
-      if (ambushLaunchTimerRef.current) {
-        window.clearTimeout(ambushLaunchTimerRef.current);
-        ambushLaunchTimerRef.current = null;
-      }
-      pendingCombatTelegraphRef.current = null;
-      setPendingCombatTelegraph(null);
-    }
     if (wasInCombatForGraceRef.current && !inCombat) {
       setPostCombatGraceUntilMs((prev) => Math.max(prev, Date.now() + 3200));
     }
@@ -14313,16 +14666,9 @@ export default function App() {
       return;
     }
     dispatchInputFlush();
-    if (ambushLaunchTimerRef.current) {
-      window.clearTimeout(ambushLaunchTimerRef.current);
-      ambushLaunchTimerRef.current = null;
-    }
-    pendingCombatTelegraphRef.current = null;
-    setPendingCombatTelegraph(null);
-    activeHazardModalRef.current = null;
-    setActiveHazardModal(null);
-    activeDilemmaRef.current = null;
-    setActiveDilemma(null);
+    activeLiveEventRef.current = null;
+    setActiveLiveEvent(null);
+    setEntities((prev) => prev.filter((e) => !e.id.startsWith('live-ev-')));
     activeWorldHazardRef.current = null;
     setActiveWorldHazard(null);
     setEventBanner(null);
@@ -14539,6 +14885,20 @@ export default function App() {
             immId === 'raid_beelzebub'
               ? Math.max(prev.bestBeelzebubDamage ?? 0, beelzebubReckoning.damageDealt)
               : prev.bestBeelzebubDamage,
+          icelandThingvellirUnlocked:
+            Boolean(prev.icelandThingvellirUnlocked) || nextLevel >= ASCENSION_UNLOCK_LEVEL,
+          unlockedSubZoneIds:
+            nextLevel >= ASCENSION_UNLOCK_LEVEL
+              ? Array.from(new Set([...(prev.unlockedSubZoneIds ?? [DEFAULT_STARTING_ZONE_ID]), 'zone_iceland_thingvellir']))
+              : prev.unlockedSubZoneIds,
+          discoveredZoneIds:
+            nextLevel >= ASCENSION_UNLOCK_LEVEL
+              ? Array.from(new Set([...(prev.discoveredZoneIds ?? [DEFAULT_STARTING_ZONE_ID]), 'zone_iceland_thingvellir']))
+              : prev.discoveredZoneIds,
+          discoveredTownIds:
+            nextLevel >= ASCENSION_UNLOCK_LEVEL
+              ? Array.from(new Set([...(prev.discoveredTownIds ?? ['town_londinium']), 'town_thingvellir']))
+              : prev.discoveredTownIds,
           gauntletActiveRun: null,
           dungeonCarryover: null,
           grind: {
@@ -14768,8 +15128,9 @@ export default function App() {
     setDungeonCarryover(null);
     setColosseumSession(null);
     colosseumSessionRef.current = null;
-    if (activeCombatReinforcementsRef.current.length > 0) {
-      const pulledIds = new Set(activeCombatReinforcementsRef.current.map((a) => a.entity.id));
+    const pulledDefeatIds = activeCombatReinforcementsRef.current.map((a) => a.entity.id);
+    if (pulledDefeatIds.length > 0) {
+      const pulledIds = new Set(pulledDefeatIds);
       setInBattleEntityIds((prev) => prev.filter((id) => !pulledIds.has(id)));
       setActiveCombatReinforcements([]);
     }
@@ -14778,7 +15139,12 @@ export default function App() {
       overworldHeroFloatRef.current.x,
       overworldHeroFloatRef.current.y,
       Date.now(),
-      { wasEscape: true }
+      {
+        engagedIds: defeatedCombat
+          ? [defeatedCombat.id, ...pulledDefeatIds]
+          : pulledDefeatIds,
+        wasEscape: true,
+      }
     );
     setPostCombatGraceUntilMs(Date.now() + 5000);
     setActiveBattleSnapshot(null);
@@ -14885,7 +15251,7 @@ export default function App() {
       }
     }
     if (wasDungeon) setDungeonCarryover(null);
-    if (activeCombatEntity?.id.startsWith('colosseum-')) {
+    if (fledCombat?.id.startsWith('colosseum-')) {
       setColosseumSession(null);
       colosseumSessionRef.current = null;
     }
@@ -14921,13 +15287,58 @@ export default function App() {
   };
 
   const handleOpenDungeonAt = useCallback(
-    (x: number, y: number, biome: BiomeId, tile: TileType) => {
-      const dungeon = findDungeonAt(x, y, biome, tile);
+    (x: number, y: number, biome: BiomeId, tile: TileType, explicitDungeonId?: string) => {
+      const dungeon = findDungeonAt(x, y, biome, tile, explicitDungeonId);
       if (!dungeon) return;
       setDungeonPrompt({ dungeon, x, y, tile });
     },
     []
   );
+
+  const handleBeginNewGamePlus = useCallback(() => {
+    const nextCycle = (heroRef.current.newGamePlusCycle ?? 0) + 1;
+    soundFx.playImmortalSealBreak();
+    setHero((prev) => ({
+      ...prev,
+      newGamePlusCycle: (prev.newGamePlusCycle ?? 0) + 1,
+      unlockedAct: 1,
+      unlockedSubZoneIds: [DEFAULT_STARTING_ZONE_ID],
+      discoveredZoneIds: [DEFAULT_STARTING_ZONE_ID],
+      discoveredTownIds: ['town_londinium'],
+      completedDungeonIds: [],
+      acquiredProgressionKeys: [],
+      hiberniaTravelUnlocked: false,
+      soulReliquary: {
+        harvestedSouls: [],
+        beelzebubSoulReaped: false,
+      },
+      paleRidersHarvestQuest: {
+        active: false,
+        deathManifestedAtUluru: false,
+        hellUnsealed: false,
+        empoweredForBeelzebub: false,
+        beelzebubSlain: false,
+      },
+      icelandThingvellirUnlocked:
+        Boolean(prev.icelandThingvellirUnlocked) || prev.level >= ASCENSION_UNLOCK_LEVEL,
+      seenStorySceneIds: ['act_1_awakening'],
+    }));
+    zoneSessionCacheRef.current.clear();
+    setActiveTownId(null);
+    setActiveOuterRealmSanctuaryId(null);
+    setPaleHarvestModalMode(null);
+    setShowSoulReliquaryModal(false);
+    enterThemedZone(DEFAULT_STARTING_ZONE_ID, { forceFresh: true });
+    setActiveStorySceneId('act_1_awakening');
+    appendLiveFeed({
+      category: 'loot',
+      title: `New Game+ Cycle ${nextCycle} Begun!`,
+      detail: 'All 16 Acts and The Pale Lantern reset while preserving your level, gear, Ascension Class, and Zodiac Constellation Tree.',
+    });
+    setWorldMessage(
+      `New Game+ Cycle ${nextCycle}: Awakened once more in Act 1 Albion (Londinum) with all Ascension & Zodiac mastery intact!`
+    );
+  }, []);
 
   const handleStartDungeon = () => {
     if (!dungeonPrompt) return;
@@ -15482,6 +15893,13 @@ export default function App() {
     pushRecordToCloud(createdRec, true, freshHeroWithZone);
     sessionStartMsRef.current = Date.now();
     setScreenState('playing');
+    if (!devModeActive) {
+      setHero((prev) => ({
+        ...prev,
+        seenStorySceneIds: Array.from(new Set([...(prev.seenStorySceneIds ?? []), 'act_1_awakening'])),
+      }));
+      setActiveStorySceneId('act_1_awakening');
+    }
   };
 
   const handleLoadSaveSlot = (slot: SaveSlotId) => {
@@ -15731,6 +16149,17 @@ export default function App() {
 
     sessionStartMsRef.current = Date.now();
     setScreenState('playing');
+    if (
+      !loadedHero.seenStorySceneIds?.includes('act_1_awakening') &&
+      (loadedHero.unlockedAct ?? 1) === 1 &&
+      (loadedHero.soulReliquary?.harvestedSouls?.length ?? 0) === 0
+    ) {
+      setHero((prev) => ({
+        ...prev,
+        seenStorySceneIds: Array.from(new Set([...(prev.seenStorySceneIds ?? []), 'act_1_awakening'])),
+      }));
+      setActiveStorySceneId('act_1_awakening');
+    }
   };
 
   const handleDeleteSaveSlot = (slot: SaveSlotId) => {
@@ -15768,6 +16197,8 @@ export default function App() {
     setDungeonPrompt(null);
     setActiveDungeonRun(null);
     setDungeonIntermissionMode(null);
+    activeLiveEventRef.current = null;
+    setActiveLiveEvent(null);
     setActiveTownId(null);
     activeGauntletFloorRef.current = null;
     setActiveGauntletFloor(null);
@@ -16374,6 +16805,11 @@ export default function App() {
     Boolean(activeOuterRealmSanctuaryId) ||
     showLeaderboardsModal ||
     showRealmShrinesModal ||
+    showSoulReliquaryModal ||
+    showOrinModal ||
+    showThingvellirRiftModal ||
+    Boolean(paleHarvestModalMode) ||
+    Boolean(activeStorySceneId) ||
     Boolean(pendingLeaderboardNamePrompt) ||
     showOptionsModal ||
     showTaweretModal ||
@@ -16382,9 +16818,6 @@ export default function App() {
     Boolean(activeZoneQuestId) ||
     Boolean(activeDuelistId) ||
     Boolean(maritimeWarning) ||
-    Boolean(activeDilemma) ||
-    Boolean(activeHazardModal) ||
-    Boolean(pendingCombatTelegraph) ||
     showDevModeModal ||
     logOverlayOpen;
   isOverworldModalOpenRef.current = isOverworldModalOpen;
@@ -17092,7 +17525,12 @@ export default function App() {
         }
         showCollisionOverlay={showCollisionOverlay}
         isModalOpen={isOverworldModalOpen}
-        onTriggerCombat={(ent) => initiateCombat(ent)}
+        onTriggerCombat={(ent, nearbyAdds) =>
+          initiateCombat(
+            ent,
+            nearbyAdds && nearbyAdds.length > 0 ? { forcedAdds: nearbyAdds } : undefined
+          )
+        }
         onActivateObelisk={handleActivateObelisk}
         onUseShrine={handleUseShrine}
         onEnterPort={handleEnterPort}
@@ -17161,6 +17599,7 @@ export default function App() {
         activeTrainingTargetType={lastTrainingConfig.encounterType}
         isMidwinterActive={isMidwinterActive && !activeTownArea && !activeGauntletFloor}
         activeWorldHazard={!activeTownArea && !activeGauntletFloor ? activeWorldHazard : null}
+        activeLiveEvent={!activeTownArea && !activeGauntletFloor ? activeLiveEvent : null}
         landmarkCooldowns={landmarkCooldowns}
         postCombatGraceUntilMs={postCombatGraceUntilMs}
         onTriggerMicroLandmark={handleMicroLandmarkInteract}
@@ -17334,6 +17773,10 @@ export default function App() {
             soundFx.playUiConfirm();
             setShowRealmShrinesModal(true);
           }}
+          onOpenSoulReliquary={() => {
+            soundFx.playUiConfirm();
+            setShowSoulReliquaryModal(true);
+          }}
           onOpenEncyclopaedia={() => {
             soundFx.playUiConfirm();
             handleOpenEncyclopaedia({
@@ -17403,18 +17846,15 @@ export default function App() {
         />
       )}
 
-      {/* LAYER 1.5: Dynamic Overworld Event Telegraph, Active Hazard Chip, Micro-Interaction Toast & Forced Event Modals */}
+      {/* LAYER 1.5: Non-Blocking Live Threat HUD Banner, Active Hazard Chip & Completion Toast */}
       {!activeTownArea && !activeCombatEntity && !playerScreenOpen && (
         <OverworldEventOverlay
           banner={eventBanner}
           microToast={microToast}
           activeHazard={activeWorldHazard}
           hazardSecLeft={hazardSecLeft}
-          activeDilemma={activeDilemma}
-          onResolveDilemma={handleResolveDilemma}
-          activeHazardModal={activeHazardModal}
-          onResolveHazardModal={handleResolveHazardModal}
-          pendingCombatTelegraph={pendingCombatTelegraph}
+          activeLiveEvent={!activeGauntletFloor ? activeLiveEvent : null}
+          liveEventDefeatedCount={liveEventDefeatedCount}
           terrainHint={{
             label: currentTerrainProfile.label,
             kind: currentTerrainProfile.kind,
@@ -17950,6 +18390,17 @@ export default function App() {
           soundFx.playUiConfirm();
           setShowRealmShrinesModal(true);
         }}
+        onOpenSoulReliquary={() => {
+          setPlayerScreenOpen(false);
+          soundFx.playUiConfirm();
+          setShowSoulReliquaryModal(true);
+        }}
+        onTravelToThingvellir={() => {
+          setPlayerScreenOpen(false);
+          enterThemedZone('zone_iceland_thingvellir', {
+            entryFromId: activeZoneInstance?.zoneId ?? activeTownArea?.town.id ?? null,
+          });
+        }}
         onChallengeImmortal={(immId) => {
           setPlayerScreenOpen(false);
           soundFx.playObelisk();
@@ -18127,6 +18578,14 @@ export default function App() {
           discoveredZoneIds={hero.discoveredZoneIds ?? [DEFAULT_STARTING_ZONE_ID]}
           discoveredTownIds={hero.discoveredTownIds ?? ['town_londinium']}
           heroTier={hero.tier}
+          heroLevel={hero.level}
+          unlockedAct={hero.unlockedAct ?? 1}
+          completedDungeonIds={hero.completedDungeonIds ?? []}
+          acquiredProgressionKeys={hero.acquiredProgressionKeys ?? []}
+          orinZodiacUnlocked={Boolean(hero.orinZodiacUnlocked)}
+          icelandThingvellirUnlocked={Boolean(
+            hero.icelandThingvellirUnlocked || hero.level >= ASCENSION_UNLOCK_LEVEL
+          )}
           defeatedBossIds={hero.defeatedBossIds}
           onTravelToZone={(zId, forceFresh) =>
             enterThemedZone(zId, {
@@ -18358,6 +18817,84 @@ export default function App() {
             soundFx.playObelisk();
             setActiveOuterRealmSanctuaryId(rId);
           }}
+        />
+      )}
+
+      {showSoulReliquaryModal && !activeCombatEntity && (
+        <SoulReliquaryModal
+          hero={hero}
+          onClose={() => setShowSoulReliquaryModal(false)}
+          onTravelToHellPortal={() => {
+            setShowSoulReliquaryModal(false);
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId('hell');
+          }}
+          onBeginNewGamePlus={handleBeginNewGamePlus}
+          onReplayStoryScene={(sceneId) => {
+            setShowSoulReliquaryModal(false);
+            triggerStoryScene(sceneId, { force: true });
+          }}
+        />
+      )}
+
+      {showOrinModal && !activeCombatEntity && (
+        <OrinStarBellModal
+          hero={hero}
+          onClose={() => setShowOrinModal(false)}
+          onOpenZodiacLoom={() => {
+            setShowOrinModal(false);
+            openPlayerScreenAt('astral_web');
+          }}
+          onSailToAct10={() => {
+            setShowOrinModal(false);
+            handleTeleportToTown('town_vladivostok');
+          }}
+        />
+      )}
+
+      {showThingvellirRiftModal && !activeCombatEntity && (
+        <ThingvellirRiftModal
+          hero={hero}
+          onClose={() => setShowThingvellirRiftModal(false)}
+          onSelectAscension={handleSelectAscension}
+          onTravelToAct11={() => {
+            setShowThingvellirRiftModal(false);
+            handleTeleportToTown('town_brattahlid');
+          }}
+        />
+      )}
+
+      {paleHarvestModalMode && !activeCombatEntity && (
+        <PaleRidersHarvestModal
+          mode={paleHarvestModalMode}
+          hero={hero}
+          onClose={() => setPaleHarvestModalMode(null)}
+          onEnterHellBattle={() => {
+            setPaleHarvestModalMode(null);
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId('hell');
+          }}
+          onBeginNewGamePlus={handleBeginNewGamePlus}
+        />
+      )}
+
+      {activeStorySceneId && !activeCombatEntity && (
+        <PaleHarvestSceneModal
+          sceneId={activeStorySceneId}
+          hero={hero}
+          onClose={() => setActiveStorySceneId(null)}
+          onOpenZodiacLoom={() => openPlayerScreenAt('astral_web')}
+          onOpenThingvellirRift={() => {
+            enterThemedZone('zone_iceland_thingvellir', {
+              entryFromId: activeZoneInstance?.zoneId ?? activeTownArea?.town.id ?? null,
+            });
+          }}
+          onEnterHellBattle={() => {
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId('hell');
+          }}
+          onBeginNewGamePlus={handleBeginNewGamePlus}
+          onOpenWorldAtlas={() => openPlayerScreenAt('atlas')}
         />
       )}
 

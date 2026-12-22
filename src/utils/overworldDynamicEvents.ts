@@ -14,7 +14,41 @@ import { getTerrainTravelProfile } from './overworldLandmarksAndTerrain';
 import { directionToVector } from './overworldMonsterAI';
 import { rollVerifiedMobAtTile } from './spawnEngine';
 
-export type DynamicEventArchetype = 'ambush' | 'hazard' | 'dilemma' | 'roaming_threat';
+export type DynamicEventArchetype =
+  | 'ambush'
+  | 'hazard'
+  | 'cursed_shrine'
+  | 'warband'
+  | 'vanguard_rescue'
+  | 'dilemma'
+  | 'roaming_threat';
+
+export type OverworldLiveEventKind =
+  | 'ambush'
+  | 'cursed_shrine'
+  | 'warband'
+  | 'vanguard_rescue';
+
+export interface OverworldLiveEvent {
+  id: string;
+  kind: OverworldLiveEventKind;
+  title: string;
+  objectiveLabel: string;
+  accentHex: string;
+  wave: number;
+  totalWaves: number;
+  totalFoesInWave: number;
+  entityIds: string[];
+  biome: BiomeId;
+  anchorPos: { x: number; y: number };
+  shrineNodeId?: string;
+  rewardGold: number;
+  rewardSouls: number;
+  rewardXp: number;
+  shrineBuffId?: ShrineBuffId;
+  shrineBuffDurationSec?: number;
+  startedAtMs: number;
+}
 
 export type WorldHazardKind = 'tempest_squall' | 'volcanic_ashfall' | 'astral_surge' | 'mire_fog';
 
@@ -143,6 +177,7 @@ export interface RollDynamicEventParams {
   totalSteps: number;
   nowMs: number;
   hasActiveHazard: boolean;
+  hasActiveLiveEvent?: boolean;
   hasNearbyChampion: boolean;
   isSafeZone: boolean;
   isTownMap: boolean;
@@ -152,26 +187,15 @@ export interface RollDynamicEventParams {
 
 export type DynamicEventRollResult =
   | {
-      kind: 'ambush';
+      kind: 'live_spawn_event';
+      liveEvent: OverworldLiveEvent;
+      spawnedEntities: RoamingEntity[];
       banner: OverworldTelegraphBanner;
-      entity: RoamingEntity;
-      ambushAdds: RoamingEntity[];
     }
   | {
       kind: 'hazard';
       banner: OverworldTelegraphBanner;
       hazard: ActiveOverworldHazard;
-    }
-  | {
-      kind: 'dilemma';
-      banner: OverworldTelegraphBanner;
-      dilemma: ActiveOverworldDilemma;
-    }
-  | {
-      kind: 'roaming_threat';
-      banner: OverworldTelegraphBanner;
-      champion: RoamingEntity;
-      escortAdds: RoamingEntity[];
     }
   | null;
 
@@ -841,9 +865,406 @@ export function resolveOverworldDilemmaChoice(
   }
 }
 
+function collectNearbyWalkableTiles(
+  mapGrid: MapTileCell[][],
+  centerPos: { x: number; y: number },
+  count: number,
+  minRadius = 2.6,
+  maxRadius = 6.5,
+  restrictBiome?: BiomeId
+): Array<{ x: number; y: number }> {
+  const rows = mapGrid.length;
+  const cols = mapGrid[0]?.length ?? 0;
+  const candidates: Array<{ x: number; y: number; score: number }> = [];
+  const rCeil = Math.ceil(maxRadius);
+
+  for (let dy = -rCeil; dy <= rCeil; dy++) {
+    for (let dx = -rCeil; dx <= rCeil; dx++) {
+      const dist = Math.hypot(dx, dy);
+      if (dist < minRadius || dist > maxRadius) continue;
+      const cx = centerPos.x + dx;
+      const cy = centerPos.y + dy;
+      if (cx < 1 || cy < 1 || cx >= cols - 1 || cy >= rows - 1) continue;
+      const cell = mapGrid[cy]?.[cx];
+      if (!cell || !cell.walkable || cell.obstacle) continue;
+      if (
+        cell.tile === 'water' ||
+        cell.tile === 'town' ||
+        cell.tile === 'port' ||
+        cell.tile === 'portal' ||
+        cell.tile === 'building'
+      ) {
+        continue;
+      }
+      if (restrictBiome && cell.biome !== restrictBiome) continue;
+      if (isCoordInSafeTown(cx, cy, cell.biome)) continue;
+      candidates.push({
+        x: cx,
+        y: cy,
+        score: Math.abs(dist - (minRadius + maxRadius) * 0.48) + Math.random() * 1.8,
+      });
+    }
+  }
+
+  candidates.sort((a, b) => a.score - b.score);
+  const picked: Array<{ x: number; y: number }> = [];
+  const used = new Set<string>();
+  for (const cand of candidates) {
+    if (picked.length >= count) break;
+    const key = `${cand.x},${cand.y}`;
+    if (used.has(key)) continue;
+    used.add(key);
+    picked.push({ x: cand.x, y: cand.y });
+  }
+  return picked;
+}
+
 /**
- * Evaluates on each overworld step whether an unavoidable dynamic event triggers.
- * Strictly excludes safe towns, modals, active combat, and enforces balanced step + time cooldowns.
+ * Generates physical overworld monsters for a wave of a live event (Ambush, Cursed Shrine 3-Wave,
+ * Warband Patrol, or Vanguard Rescue), scattered organically around `anchorPos`.
+ */
+export function buildLiveEventWaveEntities(params: {
+  eventId: string;
+  kind: OverworldLiveEventKind;
+  wave: number;
+  count: number;
+  mapGrid: MapTileCell[][];
+  anchorPos: { x: number; y: number };
+  heroTier: number;
+  heroLevel: number;
+  timeOfDay: 'day' | 'night';
+  nowMs: number;
+  minRadius?: number;
+  maxRadius?: number;
+}): RoamingEntity[] {
+  const {
+    eventId,
+    kind,
+    wave,
+    count,
+    mapGrid,
+    anchorPos,
+    heroTier,
+    heroLevel,
+    timeOfDay,
+    nowMs,
+    minRadius = 2.6,
+    maxRadius = 6.2,
+  } = params;
+  const anchorBiome = mapGrid[anchorPos.y]?.[anchorPos.x]?.biome;
+  const tiles = collectNearbyWalkableTiles(
+    mapGrid,
+    anchorPos,
+    count,
+    minRadius,
+    maxRadius,
+    anchorBiome
+  );
+  if (tiles.length === 0) return [];
+
+  const packId = `live-event-${eventId}-w${wave}`;
+  const isPatrolWarband = kind === 'warband';
+  const result: RoamingEntity[] = [];
+
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    const isLeader =
+      i === 0 && (kind === 'warband' || kind === 'ambush' || (kind === 'cursed_shrine' && wave >= 2) || kind === 'vanguard_rescue');
+    const rolled = rollVerifiedMobAtTile(
+      mapGrid,
+      t.x,
+      t.y,
+      isLeader ? Math.min(10, heroTier + 1) : heroTier,
+      anchorPos,
+      Math.random,
+      isLeader ? heroLevel + 2 : heroLevel,
+      timeOfDay
+    );
+    const cell = mapGrid[t.y]?.[t.x];
+    const prefix =
+      kind === 'cursed_shrine' && isLeader
+        ? `Shrine Warden`
+        : kind === 'warband' && isLeader
+          ? `Warband Captain`
+          : kind === 'ambush' && isLeader
+            ? `Ambush Alpha`
+            : kind === 'vanguard_rescue' && isLeader
+              ? `Raider Chief`
+              : null;
+
+    result.push({
+      id: `live-ev-${eventId}-w${wave}-m${i}-${Math.random().toString(36).slice(2, 5)}`,
+      enemyId: rolled.enemyId,
+      sprite: rolled.sprite,
+      name: prefix ? `${prefix} (${rolled.name})` : rolled.name,
+      x: t.x,
+      y: t.y,
+      biome: rolled.biome,
+      terrainTile: cell?.tile ?? rolled.terrainTile,
+      tier: isLeader ? Math.min(10, Math.max(rolled.tier, heroTier)) : rolled.tier,
+      level: isLeader ? Math.min(250, Math.max(rolled.level + 1, heroLevel + 2)) : Math.max(1, Math.min(250, rolled.level)),
+      isBoss: false,
+      isRoamingChampion: isLeader,
+      isWorldEvent: true,
+      isAmbushSpawn: !isPatrolWarband,
+      worldEventId: eventId,
+      packId,
+      aiStance: isPatrolWarband ? 'patrol' : 'prowl',
+      bobSpeed: 0.96 + Math.random() * 0.25,
+      bobPhase: Math.random() * Math.PI * 2,
+      jitterX: Number(((Math.random() - 0.5) * 0.2).toFixed(3)),
+      jitterY: Number(((Math.random() - 0.5) * 0.18).toFixed(3)),
+      emergedAtMs: nowMs,
+      defeated: false,
+      bonusLootMult: kind === 'cursed_shrine' ? 1.55 : kind === 'warband' ? 1.6 : 1.35,
+      spawnTime: rolled.spawnTime,
+    });
+  }
+
+  return result;
+}
+
+export function buildOverworldLiveEvent(params: {
+  kind: OverworldLiveEventKind;
+  mapGrid: MapTileCell[][];
+  heroPos: { x: number; y: number };
+  heroDir: Direction4;
+  heroTier: number;
+  heroLevel: number;
+  timeOfDay: 'day' | 'night';
+  nowMs: number;
+  shrineNodeId?: string;
+}): { liveEvent: OverworldLiveEvent; spawnedEntities: RoamingEntity[]; banner: OverworldTelegraphBanner } | null {
+  const { kind, mapGrid, heroPos, heroDir, heroTier, heroLevel, timeOfDay, nowMs, shrineNodeId } = params;
+  const eventId = `${kind}-${nowMs}-${Math.random().toString(36).slice(2, 5)}`;
+  const cell = mapGrid[heroPos.y]?.[heroPos.x];
+  const biome = cell?.biome ?? 'uk';
+  const dirVec = directionToVector(heroDir);
+  const cols = mapGrid[0]?.length ?? 0;
+  const rows = mapGrid.length;
+
+  let anchorPos = { ...heroPos };
+  if (kind === 'warband' || kind === 'vanguard_rescue') {
+    const candX = Math.max(2, Math.min(cols - 3, heroPos.x + dirVec.x * 5));
+    const candY = Math.max(2, Math.min(rows - 3, heroPos.y + dirVec.y * 5));
+    if (mapGrid[candY]?.[candX]?.walkable && !mapGrid[candY]?.[candX]?.obstacle) {
+      anchorPos = { x: candX, y: candY };
+    }
+  }
+
+  const tierScale = Math.max(1, heroTier);
+  const rewardGold = Math.round((85 + tierScale * 95 + heroLevel * 6) * (kind === 'cursed_shrine' ? 1.65 : 1.15));
+  const rewardSouls = Math.round(14 + tierScale * 10);
+  const rewardXp = Math.round(110 + heroLevel * 22);
+
+  if (kind === 'ambush') {
+    const mobCount = Math.min(8, Math.max(5, 4 + Math.floor(tierScale / 2)));
+    const spawned = buildLiveEventWaveEntities({
+      eventId,
+      kind,
+      wave: 1,
+      count: mobCount,
+      mapGrid,
+      anchorPos: heroPos,
+      heroTier,
+      heroLevel,
+      timeOfDay,
+      nowMs,
+      minRadius: 2.5,
+      maxRadius: 5.6,
+    });
+    if (spawned.length === 0) return null;
+    const liveEvent: OverworldLiveEvent = {
+      id: eventId,
+      kind,
+      title: 'EVENT: AMBUSH!',
+      objectiveLabel: 'DEFEAT THE SWARM',
+      accentHex: '#EF4444',
+      wave: 1,
+      totalWaves: 1,
+      totalFoesInWave: spawned.length,
+      entityIds: spawned.map((e) => e.id),
+      biome,
+      anchorPos,
+      rewardGold,
+      rewardSouls,
+      rewardXp,
+      startedAtMs: nowMs,
+    };
+    return {
+      liveEvent,
+      spawnedEntities: spawned,
+      banner: {
+        id: `banner-${nowMs}`,
+        archetype: 'ambush',
+        badge: 'LIVE OVERWORLD AMBUSH',
+        title: `Ambush! ${spawned.length} Raiders Emerge!`,
+        subtitle: 'Foes surge from cover around you — engage and purge the swarm in real time!',
+        accentHex: '#EF4444',
+        createdAtMs: nowMs,
+        durationMs: 2600,
+      },
+    };
+  }
+
+  if (kind === 'cursed_shrine') {
+    const mobCount = Math.min(6, Math.max(4, 3 + Math.floor(tierScale / 3)));
+    const spawned = buildLiveEventWaveEntities({
+      eventId,
+      kind,
+      wave: 1,
+      count: mobCount,
+      mapGrid,
+      anchorPos,
+      heroTier,
+      heroLevel,
+      timeOfDay,
+      nowMs,
+      minRadius: 2.5,
+      maxRadius: 6.0,
+    });
+    if (spawned.length === 0) return null;
+    const liveEvent: OverworldLiveEvent = {
+      id: eventId,
+      kind,
+      title: 'CURSED SHRINE',
+      objectiveLabel: 'PURGE THE WAVES',
+      accentHex: '#38BDF8',
+      wave: 1,
+      totalWaves: 3,
+      totalFoesInWave: spawned.length,
+      entityIds: spawned.map((e) => e.id),
+      biome,
+      anchorPos,
+      shrineNodeId,
+      rewardGold: Math.round(rewardGold * 1.35),
+      rewardSouls: Math.round(rewardSouls * 1.6),
+      rewardXp: Math.round(rewardXp * 1.45),
+      shrineBuffId: 'astral_aegis',
+      shrineBuffDurationSec: 120,
+      startedAtMs: nowMs,
+    };
+    return {
+      liveEvent,
+      spawnedEntities: spawned,
+      banner: {
+        id: `banner-${nowMs}`,
+        archetype: 'cursed_shrine',
+        badge: 'CURSED MONOLITH · WAVE 1/3',
+        title: 'The Shrine Awakens Hostile Guardians!',
+        subtitle: 'Survive 3 escalating waves in the overworld to claim the Shrine Blessing & Spoils!',
+        accentHex: '#38BDF8',
+        createdAtMs: nowMs,
+        durationMs: 2800,
+      },
+    };
+  }
+
+  if (kind === 'warband') {
+    const mobCount = 5;
+    const spawned = buildLiveEventWaveEntities({
+      eventId,
+      kind,
+      wave: 1,
+      count: mobCount,
+      mapGrid,
+      anchorPos,
+      heroTier,
+      heroLevel,
+      timeOfDay,
+      nowMs,
+      minRadius: 1.0,
+      maxRadius: 3.6,
+    });
+    if (spawned.length === 0) return null;
+    const liveEvent: OverworldLiveEvent = {
+      id: eventId,
+      kind,
+      title: 'WARBAND PATROL',
+      objectiveLabel: 'ROUT THE WARBAND',
+      accentHex: '#F59E0B',
+      wave: 1,
+      totalWaves: 1,
+      totalFoesInWave: spawned.length,
+      entityIds: spawned.map((e) => e.id),
+      biome,
+      anchorPos,
+      rewardGold,
+      rewardSouls,
+      rewardXp,
+      startedAtMs: nowMs,
+    };
+    return {
+      liveEvent,
+      spawnedEntities: spawned,
+      banner: {
+        id: `banner-${nowMs}`,
+        archetype: 'warband',
+        badge: 'ROVING WARBAND',
+        title: `A Warband of ${spawned.length} Prowls Ahead!`,
+        subtitle: 'An Elite Captain leads raiders along this path — crush them for bonus bounty!',
+        accentHex: '#F59E0B',
+        createdAtMs: nowMs,
+        durationMs: 2600,
+      },
+    };
+  }
+
+  // 'vanguard_rescue'
+  const mobCount = Math.min(7, Math.max(5, 4 + Math.floor(tierScale / 3)));
+  const spawned = buildLiveEventWaveEntities({
+    eventId,
+    kind: 'vanguard_rescue',
+    wave: 1,
+    count: mobCount,
+    mapGrid,
+    anchorPos,
+    heroTier,
+    heroLevel,
+    timeOfDay,
+    nowMs,
+    minRadius: 1.4,
+    maxRadius: 4.2,
+  });
+  if (spawned.length === 0) return null;
+  const liveEvent: OverworldLiveEvent = {
+    id: eventId,
+    kind: 'vanguard_rescue',
+    title: 'VANGUARD RESCUE',
+    objectiveLabel: 'SAVE THE WAYFARER',
+    accentHex: '#34D399',
+    wave: 1,
+    totalWaves: 1,
+    totalFoesInWave: spawned.length,
+    entityIds: spawned.map((e) => e.id),
+    biome,
+    anchorPos,
+    rewardGold: Math.round(rewardGold * 0.9),
+    rewardSouls: Math.round(rewardSouls * 1.4),
+    rewardXp: Math.round(rewardXp * 1.25),
+    shrineBuffId: 'wayfarer',
+    shrineBuffDurationSec: 120,
+    startedAtMs: nowMs,
+  };
+  return {
+    liveEvent,
+    spawnedEntities: spawned,
+    banner: {
+      id: `banner-${nowMs}`,
+      archetype: 'vanguard_rescue',
+      badge: 'OVERWORLD RESCUE',
+      title: 'A Wayfarer Is Besieged Ahead!',
+      subtitle: `Slay all ${spawned.length} encircling monsters to rescue them and claim Souls + Wayfarer Boon!`,
+      accentHex: '#34D399',
+      createdAtMs: nowMs,
+      durationMs: 2800,
+    },
+  };
+}
+
+/**
+ * Evaluates on each overworld step whether a live dynamic overworld event triggers.
+ * Eliminates blocking text-only popups: every event spawns physically in the live overworld canvas.
  */
 export function evaluateStepDynamicEvent(params: RollDynamicEventParams): DynamicEventRollResult {
   const {
@@ -853,11 +1274,11 @@ export function evaluateStepDynamicEvent(params: RollDynamicEventParams): Dynami
     heroDir,
     heroTier,
     heroLevel,
-    heroGold,
     timeOfDay,
     totalSteps,
     nowMs,
     hasActiveHazard,
+    hasActiveLiveEvent,
     hasNearbyChampion,
     isSafeZone,
     isTownMap,
@@ -871,8 +1292,9 @@ export function evaluateStepDynamicEvent(params: RollDynamicEventParams): Dynami
 
   director.stepsSinceEvent += 1;
 
-  // Cooldown gate: never fire back-to-back
+  // Cooldown gate: never fire back-to-back or stack two live overworld events
   if (
+    hasActiveLiveEvent ||
     director.stepsSinceEvent < MIN_STEPS_BETWEEN_EVENTS ||
     nowMs - director.lastEventAtMs < MIN_MS_BETWEEN_EVENTS
   ) {
@@ -887,18 +1309,17 @@ export function evaluateStepDynamicEvent(params: RollDynamicEventParams): Dynami
   const terrain = getTerrainTravelProfile(cell);
   const stepsPastMin = director.stepsSinceEvent - MIN_STEPS_BETWEEN_EVENTS;
 
-  // Gradually ramps up after cooldown so exploration stays lively without feeling random-spammy
-  const baseChance = (0.045 + Math.min(0.11, stepsPastMin * 0.0055)) * terrain.rareEventMult;
+  const baseChance = (0.048 + Math.min(0.11, stepsPastMin * 0.0055)) * terrain.rareEventMult;
   if (Math.random() > baseChance) {
     return null;
   }
 
-  // Pick archetype (avoid repeating the exact same archetype twice in a row)
   const rawWeighted: Array<{ type: DynamicEventArchetype; weight: number }> = [
-    { type: 'dilemma', weight: terrain.kind === 'road' ? 36 : 30 },
-    { type: 'ambush', weight: terrain.isOffRoadRich ? 30 : 24 },
-    { type: 'hazard', weight: hasActiveHazard ? 0 : 22 },
-    { type: 'roaming_threat', weight: hasNearbyChampion ? 0 : terrain.isOffRoadRich ? 28 : 18 },
+    { type: 'ambush', weight: terrain.isOffRoadRich ? 34 : 28 },
+    { type: 'cursed_shrine', weight: 24 },
+    { type: 'warband', weight: hasNearbyChampion ? 12 : terrain.kind === 'road' ? 30 : 22 },
+    { type: 'vanguard_rescue', weight: terrain.kind === 'road' ? 28 : 22 },
+    { type: 'hazard', weight: hasActiveHazard ? 0 : 16 },
   ];
   const weighted = rawWeighted.filter((item) => item.weight > 0);
 
@@ -908,7 +1329,7 @@ export function evaluateStepDynamicEvent(params: RollDynamicEventParams): Dynami
       : weighted;
   const totalWeight = filtered.reduce((acc, w) => acc + w.weight, 0);
   let r = Math.random() * totalWeight;
-  let picked: DynamicEventArchetype = filtered[0]?.type ?? 'dilemma';
+  let picked: DynamicEventArchetype = filtered[0]?.type ?? 'ambush';
   for (const item of filtered) {
     r -= item.weight;
     if (r <= 0) {
@@ -917,37 +1338,10 @@ export function evaluateStepDynamicEvent(params: RollDynamicEventParams): Dynami
     }
   }
 
-  // Commit cooldown before returning event
   director.lastEventStep = totalSteps;
   director.lastEventAtMs = nowMs;
   director.stepsSinceEvent = 0;
   director.lastArchetype = picked;
-
-  if (picked === 'ambush') {
-    const ambush = buildAmbushEncounterGroup(
-      mapGrid,
-      heroPos,
-      heroTier,
-      heroLevel,
-      timeOfDay,
-      terrain.kind === 'road'
-    );
-    return {
-      kind: 'ambush',
-      entity: ambush.entity,
-      ambushAdds: ambush.ambushAdds,
-      banner: {
-        id: `banner-${nowMs}`,
-        archetype: 'ambush',
-        badge: ambush.totalCount >= 7 ? `HORDE AMBUSH (${ambush.totalCount})` : 'AMBUSH',
-        title: ambush.title,
-        subtitle: ambush.subtitle,
-        accentHex: '#EF4444',
-        createdAtMs: nowMs,
-        durationMs: 2200,
-      },
-    };
-  }
 
   if (picked === 'hazard') {
     const hKind = pickBiomeHazardKind(cell.biome, terrain.isOffRoadRich, timeOfDay);
@@ -976,84 +1370,29 @@ export function evaluateStepDynamicEvent(params: RollDynamicEventParams): Dynami
     };
   }
 
-  if (picked === 'roaming_threat') {
-    const champion = buildRoamingChampion(
-      mapGrid,
-      heroPos,
-      heroDir,
-      heroTier,
-      heroLevel,
-      timeOfDay
-    );
-    if (champion) {
-      const effectiveTier = Math.max(champion.tier, heroTier);
-      const escortTotal = Math.max(2, Math.min(18, Math.round(rollTierScaledHordeCount(effectiveTier) * 0.7)));
-      const escortGroup = buildAmbushEncounterGroup(
-        mapGrid,
-        heroPos,
-        heroTier,
-        heroLevel,
-        timeOfDay,
-        terrain.kind === 'road',
-        escortTotal
-      );
-      const escortAdds = escortGroup.ambushAdds.map((a, idx) => ({
-        ...a,
-        id: `dyn-champ-escort-${nowMs}-${idx}`,
-        packId: `pack-champ-${champion.id}`,
-      }));
-      const champLead: RoamingEntity = {
-        ...champion,
-        x: heroPos.x,
-        y: heroPos.y,
-        packId: `pack-champ-${champion.id}`,
-        combatInitiative: 'neutral',
-        combatEngagementSource: 'enemy_rush',
-      };
-      return {
-        kind: 'roaming_threat',
-        champion: champLead,
-        escortAdds,
-        banner: {
-          id: `banner-${nowMs}`,
-          archetype: 'roaming_threat',
-          badge: escortAdds.length > 0 ? `WARBAND INTERCEPT (${escortAdds.length + 1})` : 'ROAMING THREAT',
-          title: `${champion.name} Intercepts!`,
-          subtitle:
-            escortAdds.length > 0
-              ? `Elite Champion (Lv.${champion.level}) and ${escortAdds.length} warband raiders cut off your path (+75% Spoils)!`
-              : `A glowing Elite Champion (Lv.${champion.level}) cuts off your path (+75% Spoils)!`,
-          accentHex: '#F59E0B',
-          createdAtMs: nowMs,
-          durationMs: 2400,
-        },
-      };
-    }
-    // Fallback to dilemma if terrain blocked champion spawn
-  }
+  const liveKind: OverworldLiveEventKind =
+    picked === 'cursed_shrine' || picked === 'warband' || picked === 'vanguard_rescue'
+      ? picked
+      : 'ambush';
 
-  const dilemma = buildDilemma(
-    cell.biome,
-    heroPos.x,
-    heroPos.y,
+  const built = buildOverworldLiveEvent({
+    kind: liveKind,
+    mapGrid,
+    heroPos,
+    heroDir,
     heroTier,
-    heroGold,
-    terrain.kind === 'road',
-    terrain.isOffRoadRich
-  );
+    heroLevel,
+    timeOfDay,
+    nowMs,
+  });
+
+  if (!built) return null;
+
   return {
-    kind: 'dilemma',
-    dilemma,
-    banner: {
-      id: `banner-${nowMs}`,
-      archetype: 'dilemma',
-      badge: dilemma.badge,
-      title: dilemma.title,
-      subtitle: dilemma.prompt,
-      accentHex: dilemma.accentHex,
-      createdAtMs: nowMs,
-      durationMs: 2600,
-    },
+    kind: 'live_spawn_event',
+    liveEvent: built.liveEvent,
+    spawnedEntities: built.spawnedEntities,
+    banner: built.banner,
   };
 }
 
@@ -1075,36 +1414,38 @@ export function renderDynamicHazardOverlay(
   ctx.save();
 
   if (hazard.kind === 'tempest_squall') {
-    ctx.fillStyle = 'rgba(14, 30, 56, 0.22)';
+    ctx.fillStyle = reducedMotion ? 'rgba(14, 30, 56, 0.16)' : 'rgba(14, 30, 56, 0.2)';
     ctx.fillRect(0, 0, viewW, viewH);
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.32)';
+    ctx.strokeStyle = reducedMotion ? 'rgba(125, 211, 252, 0.18)' : 'rgba(125, 211, 252, 0.28)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    const streaks = 26;
+    const streaks = reducedMotion ? 14 : 24;
     for (let i = 0; i < streaks; i++) {
-      const sx = ((i * 97 + t * 290) % (viewW + 60)) - 30;
-      const sy = ((i * 61 + t * 520) % (viewH + 60)) - 30;
+      const sx = ((i * 97 + t * 240) % (viewW + 60)) - 30;
+      const sy = ((i * 61 + t * 440) % (viewH + 60)) - 30;
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx - 8, sy + 18);
     }
     ctx.stroke();
   } else if (hazard.kind === 'volcanic_ashfall') {
-    ctx.fillStyle = 'rgba(42, 16, 8, 0.2)';
+    ctx.fillStyle = 'rgba(42, 16, 8, 0.18)';
     ctx.fillRect(0, 0, viewW, viewH);
-    for (let i = 0; i < 24; i++) {
-      const sx = ((i * 83 + t * 55 + Math.sin(t * 2 + i) * 18) % viewW + viewW) % viewW;
-      const sy = ((i * 59 + t * 88) % viewH + viewH) % viewH;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(251, 146, 60, 0.65)' : 'rgba(203, 213, 225, 0.45)';
+    const count = reducedMotion ? 14 : 24;
+    for (let i = 0; i < count; i++) {
+      const sx = ((i * 83 + t * 48 + Math.sin(t * 1.4 + i) * 14) % viewW + viewW) % viewW;
+      const sy = ((i * 59 + t * 76) % viewH + viewH) % viewH;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(251, 146, 60, 0.55)' : 'rgba(203, 213, 225, 0.38)';
       ctx.fillRect(Math.round(sx), Math.round(sy), i % 3 === 0 ? 2.5 : 2, 2);
     }
   } else if (hazard.kind === 'astral_surge') {
-    const pulse = reducedMotion ? 0.14 : 0.1 + 0.06 * Math.sin(t * 2.6);
+    const pulse = reducedMotion ? 0.1 : 0.08 + 0.03 * Math.sin(t * 1.4);
     ctx.fillStyle = `rgba(139, 92, 246, ${pulse.toFixed(3)})`;
     ctx.fillRect(0, 0, viewW, viewH);
-    for (let i = 0; i < 18; i++) {
-      const sx = ((i * 113 + Math.cos(t + i) * 26) % viewW + viewW) % viewW;
-      const sy = ((i * 71 - t * 44) % viewH + viewH) % viewH;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(216, 180, 254, 0.72)' : 'rgba(103, 232, 249, 0.65)';
+    const count = reducedMotion ? 10 : 18;
+    for (let i = 0; i < count; i++) {
+      const sx = ((i * 113 + Math.cos(t * 0.8 + i) * 20) % viewW + viewW) % viewW;
+      const sy = ((i * 71 - t * 38) % viewH + viewH) % viewH;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(216, 180, 254, 0.6)' : 'rgba(103, 232, 249, 0.55)';
       ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
     }
   } else if (hazard.kind === 'mire_fog') {

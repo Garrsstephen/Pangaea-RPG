@@ -8,6 +8,8 @@ import {
   scaleWorldCoord,
 } from '../data/worldData';
 import { HeroBuildState, RoamingEntity } from '../types/game';
+import { resolveCampaignZone } from '../data/campaignZonesData';
+import { resolveSafeTownId } from '../data/explorationGauntletData';
 import {
   ENTITLEMENTS_STORAGE_KEY,
   getStoredEntitlements,
@@ -262,14 +264,20 @@ export function readSaveSlotRecord(slot: SaveSlotId): SaveSlotRecord | null {
       map: parsed.map,
       activeMapId: parsed.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world',
       greeceMap: parsed.greeceMap,
-      activeTownId: typeof parsed.activeTownId === 'string' ? parsed.activeTownId : null,
+      activeTownId:
+        typeof parsed.activeTownId === 'string' && parsed.activeTownId
+          ? resolveSafeTownId(parsed.activeTownId) ?? parsed.activeTownId
+          : null,
       townHeroPos:
         parsed.townHeroPos &&
         typeof parsed.townHeroPos.x === 'number' &&
         typeof parsed.townHeroPos.y === 'number'
           ? parsed.townHeroPos
           : null,
-      activeZoneId: typeof parsed.activeZoneId === 'string' ? parsed.activeZoneId : null,
+      activeZoneId:
+        typeof parsed.activeZoneId === 'string' && parsed.activeZoneId
+          ? resolveCampaignZone(parsed.activeZoneId).id
+          : null,
       zoneHeroPos:
         parsed.zoneHeroPos &&
         typeof parsed.zoneHeroPos.x === 'number' &&
@@ -465,6 +473,14 @@ export function migrateSaveState(
         hero: sanitizedHero,
         map: migratedWorldMap,
         greeceMap: migratedGreeceMap,
+        activeTownId:
+          typeof rec.activeTownId === 'string' && rec.activeTownId
+            ? resolveSafeTownId(rec.activeTownId) ?? rec.activeTownId
+            : null,
+        activeZoneId:
+          typeof rec.activeZoneId === 'string' && rec.activeZoneId
+            ? resolveCampaignZone(rec.activeZoneId).id
+            : null,
       };
       localStorage.setItem(getSlotStorageKey(slot), JSON.stringify(upgraded));
 
@@ -615,10 +631,21 @@ export function importFullSaveBundleJson(
         map: migratedMap,
         activeMapId: rawRec.activeMapId === 'ancient_greece' ? 'ancient_greece' : 'world',
         greeceMap: migratedGreece,
-        activeTownId: typeof rawRec.activeTownId === 'string' ? rawRec.activeTownId : null,
+        activeTownId:
+          typeof rawRec.activeTownId === 'string' && rawRec.activeTownId
+            ? resolveSafeTownId(rawRec.activeTownId) ?? rawRec.activeTownId
+            : null,
         townHeroPos:
           rawRec.townHeroPos && typeof rawRec.townHeroPos.x === 'number' && typeof rawRec.townHeroPos.y === 'number'
             ? rawRec.townHeroPos
+            : null,
+        activeZoneId:
+          typeof rawRec.activeZoneId === 'string' && rawRec.activeZoneId
+            ? resolveCampaignZone(rawRec.activeZoneId).id
+            : null,
+        zoneHeroPos:
+          rawRec.zoneHeroPos && typeof rawRec.zoneHeroPos.x === 'number' && typeof rawRec.zoneHeroPos.y === 'number'
+            ? rawRec.zoneHeroPos
             : null,
       };
       const serializedRec = JSON.stringify(rec);

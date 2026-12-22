@@ -1608,7 +1608,11 @@ function useBiomeCanvasBackground(
                     ? 'stone_circle'
                     : realmKey === 'marble_pantheon'
                       ? 'forum'
-                      : terrainTile;
+                      : realmKey === 'solar_observatory'
+                        ? 'ziggurat'
+                        : realmKey === 'eye_of_the_tempest'
+                          ? 'road'
+                          : terrainTile;
         const arenaFloorPat = getHdTerrainPattern(
           effectiveFloorTile === 'water' || effectiveFloorTile === 'port' ? 'road' : (effectiveFloorTile ?? 'meadow'),
           ctx
@@ -2391,17 +2395,25 @@ export function CombatArena({
     isHellCombat,
     immortalDef?.realmKey
   );
+  const isSoulReaperEmpoweredVsBeelzebub = Boolean(
+    hero.paleRidersHarvestQuest?.empoweredForBeelzebub &&
+      (immortalDef?.id === 'raid_beelzebub' || entity.enemyId === 'raid_beelzebub')
+  );
   const levelGapMods = useMemo(() => {
     const base = computeLevelGapModifiers(hero.level, enemyTemplate.level, { isAscendedHero });
+    const reapedMult = isSoulReaperEmpoweredVsBeelzebub ? 1.35 : 1;
     if (ascensionId === 'monk_astral') {
       return {
         ...base,
         statusResistPenalty: 0,
-        heroOutgoingMult: Math.max(1, base.heroOutgoingMult),
+        heroOutgoingMult: Math.max(1, base.heroOutgoingMult) * reapedMult,
       };
     }
-    return base;
-  }, [hero.level, enemyTemplate.level, isAscendedHero, ascensionId]);
+    return {
+      ...base,
+      heroOutgoingMult: base.heroOutgoingMult * reapedMult,
+    };
+  }, [hero.level, enemyTemplate.level, isAscendedHero, ascensionId, isSoulReaperEmpoweredVsBeelzebub]);
   const enemyAffinities = useMemo(() => getEnemyAffinities(enemyTemplate), [enemyTemplate]);
 
   const heroStatBreakdown = useMemo(
@@ -14791,6 +14803,9 @@ export function CombatArena({
       if (heroExposedTurnsRef.current > 0) {
         incomingAmpMult *= 1.2; // Normalized 2 Down (+20% damage taken)
       }
+      if (isSoulReaperEmpoweredVsBeelzebub) {
+        incomingAmpMult *= 0.75; // Death's Soul-Reaper Empowerment (-25% incoming vs Beelzebub)
+      }
 
       const heroStatusIds = currentHeroStatusList.map((s) => s.id);
       const heroStatusElMod = computeStatusElementDamageModifier(heroStatusIds, incomingEl);
@@ -22810,14 +22825,64 @@ export function CombatArena({
     setEnemyStatusList(nextEnemyStatusList);
 
     const surgeBypassWard = Boolean(isPeakUltimate && echoSurgeSpec.bypassAllWardAndArmor);
-    const surgeRes = dmg > 0 ? applyIncomingDamageToEnemy(dmg, enemyHp, surgeBypassWard) : null;
+    const livingAddsAtSurge = packAddsRef.current.filter((a) => a.arrived && !a.defeated && a.hp > 0);
+    const leadAliveBeforeSurge = enemyHp > 0;
+    const surgeRes = dmg > 0 && leadAliveBeforeSurge ? applyIncomingDamageToEnemy(dmg, enemyHp, surgeBypassWard) : null;
     let nextEnemyHp = surgeRes ? surgeRes.nextEnemyHp : enemyHp;
     if (nextEnemyHp > 0) {
       const echoTriad = advanceAstralTriad([echoSurgeSpec.element], nextEnemyHp, 400);
       nextEnemyHp = echoTriad.nextEnemyHp;
     }
-    if (dmg > 0 || nextEnemyHp !== enemyHp) {
+    if ((dmg > 0 && leadAliveBeforeSurge) || nextEnemyHp !== enemyHp) {
       setEnemyHp(nextEnemyHp);
+    }
+
+    if (dmg > 0 && livingAddsAtSurge.length > 0) {
+      const primaryAddId = !leadAliveBeforeSurge
+        ? (livingAddsAtSurge.find((a) => a.id === selectedTargetId)?.id ?? livingAddsAtSurge[0].id)
+        : null;
+      const surgeAccent = reaction ? reaction.accentHex : surgeElColor;
+      const splashDmg = Math.max(1, Math.round(dmg * 0.85));
+      const surgeStId =
+        echoSurgeSpec.element === 'wind' && appliedSurgeStatusIds.includes('stunned')
+          ? 'stunned'
+          : echoSurgeSpec.inflictStatuses[0]?.id;
+      const surgeStChance = surgeStId ? 0.55 * potency : 0;
+      livingAddsAtSurge.forEach((add, idx) => {
+        const addRawDmg = add.id === primaryAddId ? dmg : splashDmg;
+        const addDelay = 180 + idx * 45;
+        const res = applyHitToPackAdd(add.id, addRawDmg, {
+          element: echoSurgeSpec.element,
+          isCrit: isCrit && add.id === primaryAddId,
+          statusId: surgeStId,
+          statusChance: surgeStChance,
+          bypassWard: surgeBypassWard,
+          label: 'ECHO',
+          calloutDelayMs: addDelay,
+          suppressDefaultCallout: true,
+        });
+        dispatchTargetSpellHitVfx({
+          targetId: add.id,
+          element: echoSurgeSpec.element,
+          color: surgeAccent,
+          kind: 'synergy',
+          mode: 'aoe',
+          intensityScale: add.id === primaryAddId ? 1.05 : 0.92,
+          delayMs: addDelay,
+          hopIndex: idx + 1,
+          variant: echoSurgeSpec.lineId === 'impact' ? 'sky_bombard' : 'convergence_ult',
+          secondaryElement: reaction?.triggerElement ?? 'astral',
+          isCrit: isCrit && add.id === primaryAddId,
+          dodged: res.dodged,
+          popupText: res.dodged
+            ? 'DODGED'
+            : `ECHO -${res.dealt}${isCrit && add.id === primaryAddId ? ' CRIT!' : ''}`,
+          popupColor: surgeAccent,
+          popupKind: isCrit && add.id === primaryAddId ? 'crit' : 'synergy',
+          appliedStatusId: res.appliedStatusId,
+          killed: res.killed,
+        });
+      });
     }
 
     appendLog({
@@ -22832,7 +22897,7 @@ export function CombatArena({
       detail: `${hero.name} triggers ${echoSurgeSpec.name} at ${currentCharge}% Charge${dmg > 0 ? ` for ${dmg} dmg` : ''} — ${summaryNotes.join(' · ')}.`,
     });
 
-    if (nextEnemyHp <= 0) {
+    if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
       scheduleVictoryAfterAnimation(
         `${enemyTemplate.name} overwhelmed by ${echoSurgeSpec.name} (${currentCharge}% Resonance)!`,
         760
@@ -22845,6 +22910,15 @@ export function CombatArena({
       scheduleTurnStep(() => {
         finishTurnToHero();
       }, 1200);
+      return;
+    }
+
+    if (nextEnemyHp <= 0) {
+      scheduleTurnStep(() => {
+        if (!defeatResolvedRef.current && !victoryResolvedRef.current) {
+          runLivingPackAddsTurn(true, { incrementTurnAfter: true });
+        }
+      }, 720);
       return;
     }
 
@@ -27201,7 +27275,7 @@ export function CombatArena({
                     tamedPet?.id,
                     buildCarryoverSnapshot(),
                     false,
-                    packRewardSummary.defeatedAddIds
+                    computeDefeatedPackRewards(packAddsRef.current).defeatedAddIds
                   );
                 }}
               />
@@ -27294,7 +27368,7 @@ export function CombatArena({
                     tamedPet?.id,
                     buildCarryoverSnapshot(),
                     false,
-                    packRewardSummary.defeatedAddIds
+                    computeDefeatedPackRewards(packAddsRef.current).defeatedAddIds
                   );
                 }}
                 onExitSequence={
@@ -27324,7 +27398,7 @@ export function CombatArena({
                           tamedPet?.id,
                           buildCarryoverSnapshot(),
                           true,
-                          packRewardSummary.defeatedAddIds
+                          computeDefeatedPackRewards(packAddsRef.current).defeatedAddIds
                         );
                       }
                     : undefined

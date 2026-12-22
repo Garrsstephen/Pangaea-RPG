@@ -73,24 +73,26 @@ export interface MonsterContactTrigger {
 }
 
 const AI_ACTIVE_RADIUS = 15;
+const EVENT_ACTIVE_RADIUS = 24;
 const PATROL_SPEED = 0.86;
 const CHASE_SPEED = 2.28;
 const INTERCEPT_SPEED = 2.48;
 const FLEE_SPEED = 2.0;
 const RETURN_SPEED = 1.65;
-const NORMAL_LEASH_RADIUS = 6.5;
-const GUARD_LEASH_RADIUS = 5.0;
-const CHAMPION_LEASH_RADIUS = 8.8;
+const NORMAL_LEASH_RADIUS = 6.8;
+const GUARD_LEASH_RADIUS = 5.2;
+const CHAMPION_LEASH_RADIUS = 9.0;
 const BOSS_LEASH_RADIUS = 6.8;
+const EVENT_LEASH_RADIUS = 24.0;
 const CONTACT_ENGAGE_RADIUS = 0.76;
 const CHAMPION_CONTACT_ENGAGE_RADIUS = 0.96;
-const PACK_BROADCAST_RADIUS = 3.6;
-const SAME_PACK_BROADCAST_RADIUS = 4.8;
-const DEFENSIVE_RALLY_RADIUS = 4.0;
+const PACK_BROADCAST_RADIUS = 4.4;
+const SAME_PACK_BROADCAST_RADIUS = 12.0;
+const DEFENSIVE_RALLY_RADIUS = 4.8;
 const CHAMPION_DETECT_RADIUS = 4.8;
 const BOSS_DETECT_RADIUS = 4.2;
 const MOB_COLLISION_RADIUS = 0.22;
-const MOB_SEPARATION_DIST = 0.72;
+const MOB_SEPARATION_DIST = 0.78;
 
 /** Returns true for Elite Champions, Zone Bosses, or Blood Moon Bosses that auto-engage cleanly (excludes world-raid anchors) */
 export function isChampionOrZoneBoss(ent: RoamingEntity): boolean {
@@ -282,14 +284,17 @@ function pickNextPatrolWaypoint(
   rt: MonsterRuntimeState,
   mapGrid: MapTileCell[][],
   biome: string,
-  ignoreSafeTownCheck = false
+  ignoreSafeTownCheck = false,
+  packCenter?: { x: number; y: number }
 ): { x: number; y: number } {
-  const maxR = rt.isTerritorialGuard ? 1.5 : 2.6;
+  const maxR = rt.isTerritorialGuard ? 1.5 : 3.2;
+  const anchorX = packCenter ? rt.homeX * 0.45 + packCenter.x * 0.55 : rt.homeX;
+  const anchorY = packCenter ? rt.homeY * 0.45 + packCenter.y * 0.55 : rt.homeY;
   for (let attempt = 0; attempt < 8; attempt++) {
     const angle = Math.random() * Math.PI * 2;
     const dist = 0.7 + Math.random() * (maxR - 0.7);
-    const wx = rt.homeX + Math.cos(angle) * dist;
-    const wy = rt.homeY + Math.sin(angle) * dist;
+    const wx = anchorX + Math.cos(angle) * dist;
+    const wy = anchorY + Math.sin(angle) * dist;
     if (canMobOccupy(wx, wy, mapGrid, biome, ignoreSafeTownCheck)) {
       return { x: wx, y: wy };
     }
@@ -541,15 +546,19 @@ export function stepOverworldMonsterAI(
     const isChampionOrBoss = isChampionOrZoneBoss(ent);
     const isZoneBoss = Boolean(ent.isBoss && !ent.isRoamingChampion);
 
+    const isLiveOverworldEventMob = Boolean(ent.isAmbushSpawn || (ent.isWorldEvent && ent.packId?.startsWith('live-event-')));
+    const maxMobActiveRadius = isLiveOverworldEventMob ? EVENT_ACTIVE_RADIUS : AI_ACTIVE_RADIUS;
+    const isStillEmerging = Boolean(ent.emergedAtMs && nowMs - ent.emergedAtMs < 950);
+
     const baseDist = Math.hypot(ent.x + 0.5 - heroFx, ent.y + 0.5 - heroFy);
     let rt = aiMap.get(ent.id);
 
     if (!rt) {
-      if (baseDist > AI_ACTIVE_RADIUS + 2) continue;
+      if (baseDist > maxMobActiveRadius + 2) continue;
       const guardAnchor = isChampionOrBoss
         ? { x: ent.x + 0.5, y: ent.y + 0.5 }
         : findTerritorialGuardAnchor(ent, activeNodes, mapGrid);
-      const isGuard = Boolean(guardAnchor);
+      const isGuard = !isLiveOverworldEventMob && Boolean(guardAnchor);
       const seedAngle = hashUnit(ent.id) * Math.PI * 2;
       rt = {
         entityId: ent.id,
@@ -568,10 +577,10 @@ export function stepOverworldMonsterAI(
         guardAnchorY: guardAnchor?.y ?? ent.y + 0.5,
         waypointX: ent.x + 0.5,
         waypointY: ent.y + 0.5,
-        waitUntilMs: nowMs + Math.round(hashUnit(`${ent.id}_w`) * 1800),
+        waitUntilMs: nowMs + Math.round(hashUnit(`${ent.id}_w`) * 1400),
         alertStartedAtMs: 0,
-        indicator: isChampionOrBoss ? 'guard' : null,
-        indicatorUntilMs: isChampionOrBoss ? nowMs + 1500 : 0,
+        indicator: isLiveOverworldEventMob ? '!' : isChampionOrBoss ? 'guard' : null,
+        indicatorUntilMs: isLiveOverworldEventMob ? nowMs + 2200 : isChampionOrBoss ? nowMs + 1500 : 0,
         lastAggroSoundMs: 0,
         walkCycle: hashUnit(`${ent.id}_c`) * Math.PI * 2,
         leashCooldownUntilMs: 0,
@@ -595,7 +604,7 @@ export function stepOverworldMonsterAI(
     }
 
     const distToHero = Math.hypot(heroFx - rt.fx, heroFy - rt.fy);
-    if (distToHero > AI_ACTIVE_RADIUS + 4) {
+    if (distToHero > maxMobActiveRadius + 4) {
       rt.fx = rt.homeX;
       rt.fy = rt.homeY;
       rt.behavior = rt.isTerritorialGuard ? 'guard' : 'patrol';
@@ -611,15 +620,17 @@ export function stepOverworldMonsterAI(
 
     const mobTileX = Math.floor(rt.fx);
     const mobTileY = Math.floor(rt.fy);
-    const isVisibleInFog = (fogGrid[mobTileY]?.[mobTileX] ?? 0) > 0 || distToHero <= 2.6;
+    const isVisibleInFog = (fogGrid[mobTileY]?.[mobTileX] ?? 0) > 0 || distToHero <= 2.6 || isLiveOverworldEventMob;
     const distFromHome = Math.hypot(rt.fx - rt.homeX, rt.fy - rt.homeY);
-    const leashLimit = ent.isRoamingChampion
-      ? CHAMPION_LEASH_RADIUS
-      : isZoneBoss
-        ? BOSS_LEASH_RADIUS
-        : rt.isTerritorialGuard
-          ? GUARD_LEASH_RADIUS
-          : NORMAL_LEASH_RADIUS;
+    const leashLimit = isLiveOverworldEventMob
+      ? EVENT_LEASH_RADIUS
+      : ent.isRoamingChampion
+        ? CHAMPION_LEASH_RADIUS
+        : isZoneBoss
+          ? BOSS_LEASH_RADIUS
+          : rt.isTerritorialGuard
+            ? GUARD_LEASH_RADIUS
+            : NORMAL_LEASH_RADIUS;
 
     if (
       rt.indicatorUntilMs > 0 &&
@@ -631,6 +642,7 @@ export function stepOverworldMonsterAI(
     }
 
     const canSenseHero =
+      !isStillEmerging &&
       isVisibleInFog &&
       !heroInSafeZone &&
       nowMs >= postCombatGraceUntilMs &&
@@ -640,6 +652,13 @@ export function stepOverworldMonsterAI(
     if (rt.behavior === 'flee') {
       rt.behavior = rt.isTerritorialGuard ? 'guard' : 'patrol';
       rt.indicator = null;
+    }
+
+    // Live overworld ambush/shrine wave hunters relentlessly pursue the player once emerged
+    if (isLiveOverworldEventMob && canSenseHero && distToHero <= EVENT_ACTIVE_RADIUS) {
+      rt.behavior = ent.isRoamingChampion || ent.isBoss ? 'intercept' : 'chase';
+      rt.indicator = ent.isRoamingChampion || ent.isBoss ? '!!' : '!';
+      rt.indicatorUntilMs = nowMs + 1800;
     }
 
     const dxH = heroFx - rt.fx;
@@ -789,8 +808,7 @@ export function stepOverworldMonsterAI(
     });
   }
 
-  // PASS 2: Tightened Coordinated Pack Rush (prevents room-wide or cross-zone chain pulls)
-  // Only mobs genuinely close to the aggroing pack (or sharing packId within 4.4 tiles) with clear proximity join.
+  // PASS 2: Coordinated Pack Rush (prevents room-wide chain pulls while keeping same-pack allies cohesive)
   if (!heroInSafeZone && nowMs >= postCombatGraceUntilMs) {
     const aggroSources = activeEntries.filter(
       (e) =>
@@ -807,7 +825,7 @@ export function stepOverworldMonsterAI(
         ) {
           continue;
         }
-        if (candidate.distFromHome > candidate.leashLimit * 0.88) continue;
+        if (candidate.distFromHome > candidate.leashLimit * 1.15) continue;
 
         // Exclude mobs standing inside safe towns
         const cTx = Math.floor(candidate.rt.fx);
@@ -829,6 +847,7 @@ export function stepOverworldMonsterAI(
             break;
           }
           if (
+            candidate.distFromHome <= candidate.leashLimit * 0.88 &&
             distBetween <= PACK_BROADCAST_RADIUS &&
             candidate.distToHero <= PACK_BROADCAST_RADIUS + 1.6 &&
             hasClearObstaclePath(candidate.rt.fx, candidate.rt.fy, src.rt.fx, src.rt.fy, mapGrid, candidate.ent.biome, isInstancedDungeon)
@@ -857,6 +876,17 @@ export function stepOverworldMonsterAI(
     }
   }
 
+  // Precompute pack centroids for cohesive warband patrolling & swarm clustering
+  const packSumMap = new Map<string, { x: number; y: number; count: number }>();
+  for (const e of activeEntries) {
+    if (!e.ent.packId) continue;
+    const cur = packSumMap.get(e.ent.packId) ?? { x: 0, y: 0, count: 0 };
+    cur.x += e.rt.fx;
+    cur.y += e.rt.fy;
+    cur.count += 1;
+    packSumMap.set(e.ent.packId, cur);
+  }
+
   // Index actively rushing mobs so they fan out smoothly into flanking slots around the hero
   const rushingEntries = activeEntries.filter(
     (e) => e.rt.behavior === 'chase' || e.rt.behavior === 'intercept'
@@ -882,14 +912,16 @@ export function stepOverworldMonsterAI(
         targetY += hv.y * 1.1;
       }
 
-      // Smooth flanking fan-out when multiple pack members rush together (prevents flat sprite overlap)
+      // Multi-ring flanking fan-out when 2-12 pack/swarm members rush together (prevents overlapping or wall-pinning)
       const rushCount = rushingEntries.length;
-      if (rushCount > 1 && distToHero > 0.85 && distToHero < 4.2) {
+      if (rushCount > 1 && distToHero > 0.85 && distToHero < 4.8) {
         const myIdx = rushIndexMap.get(ent.id) ?? 0;
         const baseAngle = Math.atan2(rt.fy - heroFy, rt.fx - heroFx);
-        const fanSpread = ((myIdx % 2 === 0 ? 1 : -1) * Math.ceil(myIdx / 2) * 0.42);
+        const ring = myIdx >= 6 ? 1 : 0;
+        const ringRank = ring === 0 ? myIdx : myIdx - 6;
+        const fanSpread = ((ringRank % 2 === 0 ? 1 : -1) * Math.ceil(ringRank / 2) * 0.46) + ring * 0.23;
         const flankAngle = baseAngle + fanSpread;
-        const flankRadius = Math.min(0.65, distToHero * 0.24);
+        const flankRadius = Math.min(0.62 + ring * 0.55, distToHero * (0.24 + ring * 0.14));
         const candX = heroFx + Math.cos(flankAngle) * flankRadius;
         const candY = heroFy + Math.sin(flankAngle) * flankRadius;
         if (isMobTileWalkable(Math.floor(candX), Math.floor(candY), mapGrid, ent.biome, isInstancedDungeon)) {
@@ -981,11 +1013,16 @@ export function stepOverworldMonsterAI(
         const dy = rt.waypointY - rt.fy;
         const len = Math.hypot(dx, dy);
         if (len < 0.2) {
-          const nextWp = pickNextPatrolWaypoint(rt, mapGrid, ent.biome, isInstancedDungeon);
+          const packSum = ent.packId ? packSumMap.get(ent.packId) : undefined;
+          const packCenter =
+            packSum && packSum.count > 1
+              ? { x: packSum.x / packSum.count, y: packSum.y / packSum.count }
+              : undefined;
+          const nextWp = pickNextPatrolWaypoint(rt, mapGrid, ent.biome, isInstancedDungeon, packCenter);
           rt.waypointX = nextWp.x;
           rt.waypointY = nextWp.y;
           rt.waitUntilMs =
-            nowMs + (rt.isTerritorialGuard ? 2200 : 1100) + Math.round(Math.random() * 1600);
+            nowMs + (rt.isTerritorialGuard ? 2200 : 1000) + Math.round(Math.random() * 1400);
           if (rt.isTerritorialGuard) {
             rt.facingAngle = Math.atan2(rt.fy - rt.guardAnchorY, rt.fx - rt.guardAnchorX);
             rt.facingLeft = Math.cos(rt.facingAngle) < 0;

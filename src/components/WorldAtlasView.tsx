@@ -27,7 +27,8 @@ import {
   getGreeceIslandAt,
   getPortAt,
 } from '../data/worldData';
-import { SAFE_TOWNS, getSafeTownAt } from '../data/explorationGauntletData';
+import { SAFE_TOWNS, getSafeTownAt, resolveSafeTownId } from '../data/explorationGauntletData';
+import { ASCENSION_UNLOCK_LEVEL } from '../data/ascensionData';
 import {
   IMMORTAL_ENCOUNTERS,
   ImmortalId,
@@ -39,7 +40,11 @@ import {
   countBrokenOuterSeals,
   isPaleBastionPinnacleUnsealed,
 } from '../data/realmImmortalData';
-import { RoamingEntity } from '../types/game';
+import {
+  PaleRidersHarvestState,
+  RoamingEntity,
+  StoryReliquaryState,
+} from '../types/game';
 import { ActiveWorldMapId } from '../utils/saveSystem';
 import { getRealmPortalCanvas, type CustomRealmPortalId } from '../utils/sprites/realmPortalSprites';
 import { getLocalRealmPersonalBest } from '../leaderboardService';
@@ -84,6 +89,13 @@ function RealmPortalThumbCanvas({
 
 interface WorldAtlasViewProps {
   heroTier: number;
+  heroLevel?: number;
+  unlockedAct?: number;
+  soulReliquary?: StoryReliquaryState;
+  paleRidersHarvestQuest?: PaleRidersHarvestState;
+  newGamePlusCycle?: number;
+  onOpenSoulReliquary?: () => void;
+  onTravelToThingvellir?: () => void;
   mapGrid: MapTileCell[][];
   fogGrid: number[][];
   heroPos: { x: number; y: number };
@@ -145,41 +157,49 @@ function getOuterRealmRingTileCoords(realm: OuterRealmDef): { rx: number; ry: nu
   };
 }
 
+function hashCartography2D(x: number, y: number): number {
+  let h = Math.imul(x ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(y ^ 0xc2b2ae35, 0x27d4eb2f);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return (h >>> 0) / 4294967295;
+}
+
 const TILE_COLORS: Record<TileType, string> = {
-  water: '#163D5C',
-  road: '#8A7352',
-  meadow: '#2F5E3D',
-  stone_circle: '#6E7F91',
-  tundra: '#52738C',
-  prairie: '#4E6B37',
-  reed: '#544F32',
-  clay_ruin: '#B07F4A',
-  jungle: '#224B36',
-  ziggurat: '#5E7563',
-  sun_temple: '#C97A2B',
-  plateau: '#6B422C',
-  stepwell: '#357FA8',
-  mountain: '#2D4550',
-  pagoda: '#A94139',
-  sand: '#61463A',
-  labyrinth: '#8F3933',
-  red_outback: '#7D3B28',
-  forum: '#CBD5E1',
-  pine: '#2D6A4F',
-  savanna: '#856936',
-  cherry_grove: '#EC4899',
-  obelisk: '#D4A24C',
-  shrine: '#38BDF8',
-  spell_shop: '#A855F7',
-  port: '#D4A24C',
-  portal: '#2DD4BF',
-  town: '#F59E0B',
-  building: '#78716C',
-  dense_forest: '#143825',
-  astral_spire: '#C084FC',
-  colosseum: '#EAB308',
-  gates_tartarus: '#DC2626',
-  pale_bastion: '#94A3B8',
+  water: '#0F161E',
+  road: '#736048',
+  meadow: '#272F25',
+  stone_circle: '#52575F',
+  tundra: '#39454E',
+  prairie: '#353A28',
+  reed: '#3D3724',
+  clay_ruin: '#6A4832',
+  jungle: '#1C261E',
+  ziggurat: '#454C42',
+  sun_temple: '#784E2C',
+  plateau: '#533425',
+  stepwell: '#2C4A5B',
+  mountain: '#363C44',
+  pagoda: '#632B2A',
+  sand: '#534332',
+  labyrinth: '#582A28',
+  red_outback: '#573124',
+  forum: '#756F63',
+  pine: '#1A231B',
+  savanna: '#574831',
+  cherry_grove: '#57303A',
+  obelisk: '#9A7940',
+  shrine: '#2B6886',
+  spell_shop: '#533A68',
+  port: '#9A7841',
+  portal: '#276867',
+  town: '#A17E43',
+  building: '#585147',
+  dense_forest: '#121814',
+  astral_spire: '#655178',
+  colosseum: '#876B3C',
+  gates_tartarus: '#682123',
+  pale_bastion: '#636A73',
 };
 
 const FILTER_OPTIONS: { id: AtlasFilterLayer; label: string }[] = [
@@ -191,8 +211,70 @@ const FILTER_OPTIONS: { id: AtlasFilterLayer; label: string }[] = [
   { id: 'bosses', label: 'Bosses & Events' },
 ];
 
+function CartographyTooltipIcon({
+  kind,
+}: {
+  kind: 'boss' | 'landmark' | 'quest' | 'waypoint' | 'port' | 'town';
+}) {
+  if (kind === 'boss') {
+    return (
+      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0 text-[#A88652]" fill="none" aria-hidden="true">
+        <circle cx="8" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.2" fill="#1C1917" />
+        <circle cx="6.4" cy="6.6" r="0.8" fill="currentColor" />
+        <circle cx="9.6" cy="6.6" r="0.8" fill="currentColor" />
+        <path d="M6.2 10.5v2M8 10.8v2.2M9.8 10.5v2" stroke="currentColor" strokeWidth="1.1" />
+      </svg>
+    );
+  }
+  if (kind === 'waypoint') {
+    return (
+      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0 text-[#7DD3FC]" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.5" stroke="#8C96A4" strokeWidth="1.2" fill="#0B1926" />
+        <circle cx="8" cy="8" r="2.7" fill="#22A8E8" />
+        <circle cx="8" cy="8" r="1.1" fill="#E0F2FE" />
+      </svg>
+    );
+  }
+  if (kind === 'port') {
+    return (
+      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0 text-[#9FB2C7]" fill="none" aria-hidden="true">
+        <path d="M8 2.5v10M5.5 5h5M4.5 9.5a3.5 3.5 0 0 0 7 0" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'town') {
+    return (
+      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0 text-[#D4A95B]" fill="none" aria-hidden="true">
+        <path d="M3 7.5 8 3l5 4.5v5.5H3V7.5Z" stroke="currentColor" strokeWidth="1.2" fill="#241D13" />
+        <path d="M6.8 13V9.5h2.4V13" stroke="currentColor" strokeWidth="1.1" />
+      </svg>
+    );
+  }
+  if (kind === 'quest') {
+    return (
+      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0 text-[#B4A68E]" fill="none" aria-hidden="true">
+        <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        <circle cx="8" cy="8" r="1.6" fill="#221D16" stroke="currentColor" strokeWidth="1" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0 text-[#9B9180]" fill="none" aria-hidden="true">
+      <path d="M4 13V5l4-2 4 2v8H4Z" stroke="currentColor" strokeWidth="1.15" fill="#1B1916" />
+      <path d="M6.5 8.5h3M6.5 11h3" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  );
+}
+
 export function WorldAtlasView({
   heroTier,
+  heroLevel = 1,
+  unlockedAct = 1,
+  soulReliquary,
+  paleRidersHarvestQuest,
+  newGamePlusCycle = 0,
+  onOpenSoulReliquary,
+  onTravelToThingvellir,
   mapGrid,
   fogGrid,
   heroPos,
@@ -258,6 +340,7 @@ export function WorldAtlasView({
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
   const [hoveredPin, setHoveredPin] = useState<AtlasPin | null>(null);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [tooltipDismissed, setTooltipDismissed] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const baseTerrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -297,6 +380,11 @@ export function WorldAtlasView({
       isDevRealmsUnlocked ||
       (outerRealmProgress ? isPaleBastionPinnacleUnsealed(outerRealmProgress) : false),
     [outerRealmProgress, isDevRealmsUnlocked]
+  );
+
+  const normalizedDiscoveredTownSet = useMemo(
+    () => new Set(['town_londinium', ...discoveredTownIds.map((id) => resolveSafeTownId(id))]),
+    [discoveredTownIds]
   );
 
   const biome = BIOMES[selectedBiome];
@@ -394,7 +482,7 @@ export function WorldAtlasView({
       for (const town of SAFE_TOWNS) {
         const fog = viewFogGrid[town.centerY]?.[town.centerX] ?? 0;
         const unlocked =
-          town.id === 'town_londinium' || discoveredTownIds.includes(town.id) || fog > 0;
+          town.id === 'town_londinium' || normalizedDiscoveredTownSet.has(town.id) || fog > 0;
         if (!unlocked) continue;
         list.push({
           id: `town:${town.id}`,
@@ -560,7 +648,7 @@ export function WorldAtlasView({
     [allPins, selectedPinId]
   );
 
-  // Bake static offscreen terrain + coastline + fog canvas for crisp smooth pan/zoom
+  // Bake static offscreen dark-fantasy hand-inked cartography canvas (grain, cross-hatching, pines, ruins, ridges, vignette)
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const off = document.createElement('canvas');
@@ -570,31 +658,34 @@ export function WorldAtlasView({
     if (!ctx) return;
 
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#030508';
+    ctx.fillStyle = '#080A0E';
     ctx.fillRect(0, 0, baseW, baseH);
 
+    // Pass 1: Base cartographic parchment/charcoal terrain, oceans & subtle regional washes
     for (let y = 0; y < viewRows; y++) {
+      const row = viewMapGrid[y];
+      const fogRow = viewFogGrid[y];
+      if (!row) continue;
       for (let x = 0; x < viewCols; x++) {
-        const cell = viewMapGrid[y]?.[x];
+        const cell = row[x];
         if (!cell) continue;
-        const fog = viewFogGrid[y]?.[x] ?? 0;
+        const fog = fogRow?.[x] ?? 0;
         const px = x * ATLAS_TILE_PX;
         const py = y * ATLAS_TILE_PX;
+        const h = hashCartography2D(x, y);
 
         if (fog === 0) {
-          ctx.fillStyle = '#04060A';
+          ctx.fillStyle = h > 0.88 ? '#10141C' : h < 0.14 ? '#07090D' : '#0B0E14';
           ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
-          if ((x + y) % 18 === 0) {
-            ctx.fillStyle = '#0B111C';
-            ctx.fillRect(px + 1, py + 1, 1, 1);
+          // Ink-washed uncharted parchment cross-hatching
+          if ((x + y) % 9 === 0 || (x - y + 4096) % 13 === 0) {
+            ctx.fillStyle = '#151B24';
+            ctx.fillRect(px, py, 1, 1);
           }
           continue;
         }
 
-        const isSelectedRegion = cell.biome === selectedBiome && cell.tile !== 'water';
-        ctx.save();
-        ctx.globalAlpha = fog === 2 ? 1 : 0.65;
-
+        const isDimmedSeen = fog < 2;
         if (cell.tile === 'water') {
           const nearLand =
             (viewMapGrid[y - 1]?.[x] && viewMapGrid[y - 1][x].tile !== 'water') ||
@@ -608,13 +699,28 @@ export function WorldAtlasView({
               (viewMapGrid[y]?.[x - 2] && viewMapGrid[y][x - 2].tile !== 'water') ||
               (viewMapGrid[y]?.[x + 2] && viewMapGrid[y][x + 2].tile !== 'water'));
 
-          ctx.fillStyle = nearLand ? '#22658F' : midShelf ? '#194A70' : '#11304C';
+          ctx.fillStyle = nearLand
+            ? isDimmedSeen
+              ? '#18222C'
+              : '#1E2B37'
+            : midShelf
+              ? isDimmedSeen
+                ? '#121A22'
+                : '#151F29'
+              : '#0D131A';
           ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
-          if ((x * 7 + y * 13) % 11 === 0) {
-            ctx.fillStyle = nearLand ? '#7DD3FC' : '#286694';
-            ctx.fillRect(px, py + 1, 1, 1);
+
+          // Hand-inked bathymetric wave ticks
+          if (nearLand && h > 0.62) {
+            ctx.fillStyle = '#334556';
+            ctx.fillRect(px, py, 2, 1);
+          } else if (midShelf && (x + y * 3) % 11 === 0) {
+            ctx.fillStyle = '#1D2B38';
+            ctx.fillRect(px, py + 1, 2, 1);
+          } else if ((x * 5 + y * 11) % 23 === 0) {
+            ctx.fillStyle = '#141D26';
+            ctx.fillRect(px, py, 1, 1);
           }
-          ctx.restore();
           continue;
         }
 
@@ -625,62 +731,205 @@ export function WorldAtlasView({
             cell.tile === 'gates_tartarus')
             ? 'meadow'
             : cell.tile;
-        let baseColor = TILE_COLORS[effectiveAtlasTile] ?? BIOMES[cell.biome].groundHex;
+
+        let baseColor = TILE_COLORS[effectiveAtlasTile] ?? '#283026';
         if (cell.tile === 'mountain' && !cell.walkable) {
-          baseColor = '#5B7D8C';
+          baseColor = '#464C55';
         }
+
         ctx.fillStyle = baseColor;
         ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
 
-        if (cell.tile === 'road') {
-          ctx.fillStyle = '#B89D74';
-          ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
-        } else if (cell.tile === 'mountain') {
-          ctx.fillStyle = cell.walkable ? '#94A3B8' : '#E2E8F0';
-          ctx.fillRect(px, py, 2, 1);
-          ctx.fillStyle = '#0F172A';
-          ctx.fillRect(px + 1, py + 1, 1, 1);
-        } else if (cell.tile === 'plateau') {
-          ctx.fillStyle = '#C48A5A';
-          ctx.fillRect(px, py, 2, 1);
-          ctx.fillStyle = '#3B2014';
-          ctx.fillRect(px, py + 1, 2, 1);
-        } else if (cell.tile === 'pine' || cell.tile === 'jungle') {
-          ctx.fillStyle = cell.tile === 'jungle' ? '#14532D' : '#1B4332';
-          ctx.fillRect(px, py, 2, 2);
-          if ((x + y) % 2 === 0) {
-            ctx.fillStyle = cell.tile === 'jungle' ? '#4ADE80' : '#52B788';
-            ctx.fillRect(px, py, 1, 1);
+        // Burnt umber & crimson-rust atmospheric regional shading
+        if (
+          cell.biome === 'australia' ||
+          cell.biome === 'africa' ||
+          cell.biome === 'mediterranean'
+        ) {
+          if (h > 0.45) {
+            ctx.fillStyle = 'rgba(116, 66, 36, 0.24)';
+            ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
           }
-        } else if (cell.tile === 'cherry_grove') {
-          ctx.fillStyle = '#F9A8D4';
-          ctx.fillRect(px, py, 1, 1);
+        } else if (
+          cell.biome === 'japan' ||
+          cell.biome === 'eastern_europe' ||
+          cell.tile === 'labyrinth' ||
+          cell.tile === 'pagoda' ||
+          cell.tile === 'gates_tartarus'
+        ) {
+          if (h > 0.56) {
+            ctx.fillStyle = 'rgba(108, 34, 34, 0.22)';
+            ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
+          }
+        } else if (cell.tile === 'meadow' || cell.tile === 'prairie') {
+          // Desaturated parchment-moss mottling
+          if (h > 0.72) {
+            ctx.fillStyle = '#343A2B';
+            ctx.fillRect(px, py, 1, 1);
+          } else if (h < 0.2) {
+            ctx.fillStyle = '#1D241C';
+            ctx.fillRect(px + 1, py + 1, 1, 1);
+          }
         }
 
-        if (isSelectedRegion) {
-          ctx.fillStyle = `${BIOMES[cell.biome].accentHex}34`;
+        // Weathered inked road ruts
+        if (cell.tile === 'road') {
+          ctx.fillStyle = h > 0.5 ? '#877255' : '#6A5841';
+          ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
+          if (h > 0.78) {
+            ctx.fillStyle = '#2A2118';
+            ctx.fillRect(px, py + 1, 1, 1);
+          }
+        }
+
+        // Dim slightly if only previously scouted (fog === 1)
+        if (isDimmedSeen) {
+          ctx.fillStyle = 'rgba(8, 10, 14, 0.36)';
           ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
         }
 
+        // Selected region muted antique-gold wash
+        if (cell.biome === selectedBiome) {
+          ctx.fillStyle = 'rgba(196, 156, 86, 0.16)';
+          ctx.fillRect(px, py, ATLAS_TILE_PX, ATLAS_TILE_PX);
+        }
+
+        // Crisp hand-inked coastline outlines + bone-parchment inner rim
         if (viewMapGrid[y - 1]?.[x]?.tile === 'water') {
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+          ctx.fillStyle = '#07090D';
           ctx.fillRect(px, py, ATLAS_TILE_PX, 1);
+          ctx.fillStyle = 'rgba(164, 152, 128, 0.42)';
+          ctx.fillRect(px, py + 1, ATLAS_TILE_PX, 1);
         }
         if (viewMapGrid[y + 1]?.[x]?.tile === 'water') {
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.48)';
+          ctx.fillStyle = '#06080B';
           ctx.fillRect(px, py + ATLAS_TILE_PX - 1, ATLAS_TILE_PX, 1);
         }
         if (viewMapGrid[y]?.[x - 1]?.tile === 'water') {
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.36)';
+          ctx.fillStyle = '#07090D';
           ctx.fillRect(px, py, 1, ATLAS_TILE_PX);
+          ctx.fillStyle = 'rgba(164, 152, 128, 0.32)';
+          ctx.fillRect(px + 1, py, 1, ATLAS_TILE_PX);
         }
         if (viewMapGrid[y]?.[x + 1]?.tile === 'water') {
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.40)';
+          ctx.fillStyle = '#06080B';
           ctx.fillRect(px + ATLAS_TILE_PX - 1, py, 1, ATLAS_TILE_PX);
         }
-        ctx.restore();
       }
     }
+
+    // Pass 2: Hand-inked landmarks — dense dark pine clusters, jagged ridges & ruined stonework
+    for (let y = 0; y < viewRows; y += 2) {
+      const row = viewMapGrid[y];
+      const fogRow = viewFogGrid[y];
+      if (!row) continue;
+      for (let x = 0; x < viewCols; x += 2) {
+        const fog = fogRow?.[x] ?? 0;
+        if (fog === 0) continue;
+        const cell = row[x];
+        if (!cell || cell.tile === 'water') continue;
+
+        const h = hashCartography2D(x * 3 + 7, y * 5 + 11);
+        const px = x * ATLAS_TILE_PX;
+        const py = y * ATLAS_TILE_PX;
+
+        if (cell.tile === 'pine' || cell.tile === 'jungle' || cell.tile === 'dense_forest') {
+          if (h > 0.28) {
+            // Tiny inked dark pine silhouette cluster
+            ctx.fillStyle = '#0A0E0B';
+            ctx.fillRect(px + 1, py, 2, 1);
+            ctx.fillRect(px, py + 1, 4, 2);
+            ctx.fillStyle = cell.tile === 'jungle' ? '#2A3B29' : '#313E30';
+            ctx.fillRect(px + 1, py + 1, 1, 1);
+            ctx.fillStyle = '#0E120E';
+            ctx.fillRect(px + 1, py + 3, 2, 1);
+          }
+        } else if (cell.tile === 'mountain' || cell.tile === 'plateau') {
+          // Hand-inked jagged ridge chevron with sunlit bone-slate crest & ink shadow flank
+          const isPlateau = cell.tile === 'plateau';
+          ctx.fillStyle = '#0A0C10';
+          ctx.fillRect(px, py + 2, 4, 2);
+          ctx.fillStyle = isPlateau ? '#825B3E' : cell.walkable ? '#747C86' : '#969DA6';
+          ctx.fillRect(px + 1, py, 2, 1);
+          ctx.fillRect(px, py + 1, 2, 2);
+          ctx.fillStyle = '#181B20';
+          ctx.fillRect(px + 2, py + 1, 2, 2);
+        } else if (
+          cell.tile === 'building' ||
+          cell.tile === 'town' ||
+          cell.tile === 'stone_circle' ||
+          cell.tile === 'clay_ruin' ||
+          cell.tile === 'ziggurat' ||
+          cell.tile === 'sun_temple' ||
+          cell.tile === 'pagoda' ||
+          cell.tile === 'forum' ||
+          cell.tile === 'colosseum' ||
+          cell.tile === 'pale_bastion'
+        ) {
+          // Ruined stonework masonry blocks with ink mortar seams
+          ctx.fillStyle = '#0D0F13';
+          ctx.fillRect(px, py, 4, 4);
+          ctx.fillStyle =
+            cell.tile === 'sun_temple' || cell.tile === 'clay_ruin'
+              ? '#8A6444'
+              : cell.tile === 'pagoda'
+                ? '#7D3B38'
+                : '#726B5E';
+          ctx.fillRect(px + 1, py + 1, 2, 1);
+          ctx.fillRect(px, py + 2, 3, 1);
+        } else if (cell.tile === 'cherry_grove' && h > 0.4) {
+          ctx.fillStyle = '#161114';
+          ctx.fillRect(px, py + 1, 3, 2);
+          ctx.fillStyle = '#874D5B';
+          ctx.fillRect(px + 1, py, 2, 2);
+        }
+      }
+    }
+
+    // Pass 3: Subtle hand-inked cross-hatching lines over deep ocean & uncharted fog
+    ctx.save();
+    ctx.strokeStyle = 'rgba(18, 24, 34, 0.24)';
+    ctx.lineWidth = 1;
+    for (let d = -baseH; d < baseW + baseH; d += 18) {
+      ctx.beginPath();
+      ctx.moveTo(d, 0);
+      ctx.lineTo(d - baseH * 0.45, baseH);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Pass 4: Baked procedural paper/charcoal grain (zero per-frame cost on Android WebView)
+    try {
+      const img = ctx.getImageData(0, 0, baseW, baseH);
+      const data = img.data;
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const px = p % baseW;
+        const py = (p / baseW) | 0;
+        const n = ((Math.imul(px + 17, 73856093) ^ Math.imul(py + 31, 19349663)) >>> 24) & 15;
+        const delta = n - 7;
+        data[i] = Math.max(0, Math.min(255, data[i] + delta));
+        data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + delta));
+        data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + delta - 1));
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch {
+      // Ignore if canvas security context prevents getImageData
+    }
+
+    // Pass 5: Baked aged parchment/ink edge vignette
+    const vig = ctx.createRadialGradient(
+      baseW * 0.5,
+      baseH * 0.5,
+      Math.min(baseW, baseH) * 0.28,
+      baseW * 0.5,
+      baseH * 0.5,
+      Math.hypot(baseW, baseH) * 0.56
+    );
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.7, 'rgba(6, 7, 10, 0.22)');
+    vig.addColorStop(1, 'rgba(3, 4, 6, 0.72)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, baseW, baseH);
 
     baseTerrainCanvasRef.current = off;
   }, [viewMapGrid, viewFogGrid, viewCols, viewRows, baseW, baseH, selectedBiome, heroTier]);
@@ -698,7 +947,7 @@ export function WorldAtlasView({
     return { viewTileW, viewTileH, minTileX, minTileY, tileToCanvasX, tileToCanvasY, canvasToTileX, canvasToTileY };
   };
 
-  // Render crisp interactive overlay canvas
+  // Render crisp interactive dark-fantasy cartography overlay canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     const baseOff = baseTerrainCanvasRef.current;
@@ -710,10 +959,10 @@ export function WorldAtlasView({
       getViewportTransform();
 
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#030508';
+    ctx.fillStyle = '#07090D';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // Subtle cosmic backdrop gradient + Celestial Overview Ring when zoomed out past 1.0x
+    // Subtle deep ink-parchment radial wash when zoomed out past 1.0x
     if (!isViewingGreece && zoom < 1.0) {
       const bgGrad = ctx.createRadialGradient(
         tileToCanvasX(viewCols / 2),
@@ -721,16 +970,16 @@ export function WorldAtlasView({
         60,
         tileToCanvasX(viewCols / 2),
         tileToCanvasY(viewRows / 2),
-        CANVAS_W * 0.56
+        CANVAS_W * 0.58
       );
-      bgGrad.addColorStop(0, '#07111F');
-      bgGrad.addColorStop(0.65, '#070918');
-      bgGrad.addColorStop(1, '#020308');
+      bgGrad.addColorStop(0, '#0E131B');
+      bgGrad.addColorStop(0.65, '#090B10');
+      bgGrad.addColorStop(1, '#050608');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     }
 
-    // Blit cropped / zoomed portion of base terrain map cleanly (supports both <1.0x overview and >=1.0x zoom)
+    // Blit cropped / zoomed portion of baked hand-inked terrain canvas
     const visStartX = Math.max(0, minTileX);
     const visStartY = Math.max(0, minTileY);
     const visEndX = Math.min(viewCols, minTileX + viewTileW);
@@ -747,14 +996,14 @@ export function WorldAtlasView({
       ctx.drawImage(baseOff, sx, sy, sw, sh, dx, dy, dw, dh);
     }
 
-    // World Earth border + glowing Celestial Circular Overview Ring (< 1.0x)
+    // World Earth border + aged-brass 16-Realm Ring (< 1.0x)
     if (!isViewingGreece && zoom < 1.0) {
       const ex = tileToCanvasX(0);
       const ey = tileToCanvasY(0);
       const ew = tileToCanvasX(viewCols) - ex;
       const eh = tileToCanvasY(viewRows) - ey;
       ctx.save();
-      ctx.strokeStyle = 'rgba(212, 162, 76, 0.35)';
+      ctx.strokeStyle = 'rgba(154, 122, 68, 0.42)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(ex, ey, ew, eh);
 
@@ -763,22 +1012,22 @@ export function WorldAtlasView({
       const ringRx = Math.abs(tileToCanvasX(viewCols / 2 + OUTER_RING_RX_TILE) - centerX);
       const ringRy = Math.abs(tileToCanvasY(viewRows / 2 + OUTER_RING_RY_TILE) - centerY);
 
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.25)';
-      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(38, 44, 54, 0.65)';
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.ellipse(centerX, centerY, ringRx, ringRy, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = 'rgba(205, 174, 114, 0.56)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([6, 5]);
       ctx.beginPath();
       ctx.ellipse(centerX, centerY, ringRx, ringRy, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Persistent Branching Ley-Line Arms from all 16 outer Portal Anchors (visible at ALL zoom levels)
+    // Persistent Branching Realm Ink Arms from the 16 Portal Anchors
     if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports')) {
       ctx.save();
       for (const realm of OUTER_REALM_DEFS) {
@@ -789,7 +1038,7 @@ export function WorldAtlasView({
         const by = tileToCanvasY(ry);
 
         const attuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
-        const alphaScale = attuned ? 0.85 : 0.56;
+        const alphaScale = attuned ? 0.72 : 0.42;
 
         const mx = (ax + bx) / 2;
         const my = (ay + by) / 2;
@@ -801,52 +1050,36 @@ export function WorldAtlasView({
         const ctrlX = mx + nx * (zoom < 1 ? 16 : 24);
         const ctrlY = my + ny * (zoom < 1 ? 16 : 24);
 
-        const grad = ctx.createLinearGradient(ax, ay, bx, by);
-        grad.addColorStop(0, realm.primaryHex);
-        grad.addColorStop(0.55, realm.glowHex);
-        grad.addColorStop(1, realm.secondaryHex);
-
-        ctx.globalAlpha = alphaScale * 0.35;
-        ctx.strokeStyle = realm.glowHex;
-        ctx.lineWidth = zoom < 1 ? 4.2 : 5.5;
+        ctx.globalAlpha = alphaScale * 0.45;
+        ctx.strokeStyle = '#07090D';
+        ctx.lineWidth = zoom < 1 ? 3.2 : 4;
         ctx.beginPath();
         ctx.moveTo(ax, ay);
         ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
         ctx.stroke();
 
         ctx.globalAlpha = alphaScale;
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = zoom < 1 ? 1.5 : 2.1;
+        ctx.strokeStyle = attuned ? realm.primaryHex : '#8B7D65';
+        ctx.lineWidth = zoom < 1 ? 1.2 : 1.5;
+        ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.moveTo(ax, ay);
         ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        // Twin branching sub-tendrils near the physical Portal Anchor
-        const fLen = Math.min(34, len * 0.22);
-        const ux = dx / len;
-        const uy = dy / len;
-        ctx.globalAlpha = alphaScale * 0.65;
-        ctx.lineWidth = 1.1;
+        // Anchor rivet dot
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = attuned ? '#7DD3FC' : '#9B8966';
         ctx.beginPath();
-        ctx.moveTo(ax + ux * 4, ay + uy * 4);
-        ctx.lineTo(ax + ux * fLen + nx * 11, ay + uy * fLen + ny * 11);
-        ctx.moveTo(ax + ux * 6, ay + uy * 6);
-        ctx.lineTo(ax + ux * (fLen * 0.88) - nx * 10, ay + uy * (fLen * 0.88) - ny * 10);
-        ctx.stroke();
-
-        // Anchor jewel glow on terrain
-        ctx.globalAlpha = 0.92;
-        ctx.fillStyle = realm.primaryHex;
-        ctx.beginPath();
-        ctx.arc(ax, ay, zoom < 1 ? 2.6 : 3.6, 0, Math.PI * 2);
+        ctx.arc(ax, ay, zoom < 1 ? 2.2 : 3, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // Maritime Sea-Lanes
-    if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports')) {
+    // Travel Paths: Delicate dashed pale-gold / bone-white ink lines curving smoothly between hubs & harbors
+    if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports' || filterLayer === 'towns')) {
       const seaRoutes: [BiomeId, BiomeId][] = [
         ['uk', 'greenland'],
         ['uk', 'iceland'],
@@ -868,29 +1101,77 @@ export function WorldAtlasView({
         ['asia', 'japan'],
         ['asia', 'australia'],
       ];
+
       ctx.save();
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([5, 5]);
+      ctx.lineCap = 'round';
       for (const [aId, bId] of seaRoutes) {
         const a = getBiomePort(aId);
         const b = getBiomePort(bId);
         const allowed =
           checkMaritimeTierGate(heroTier, aId).allowed &&
           checkMaritimeTierGate(heroTier, bId).allowed;
-        ctx.strokeStyle = allowed ? 'rgba(56, 189, 248, 0.36)' : 'rgba(100, 116, 139, 0.20)';
         const ax = tileToCanvasX(a.x + 0.5);
         const ay = tileToCanvasY(a.y + 0.5);
         const bx = tileToCanvasX(b.x + 0.5);
         const by = tileToCanvasY(b.y + 0.5);
+        const midX = (ax + bx) / 2;
+        const midY = (ay + by) / 2 - Math.min(24, Math.hypot(bx - ax, by - ay) * 0.14);
+
+        // Dark ink casing underneath so dashed bone-white ink remains sharp over any terrain
+        ctx.strokeStyle = 'rgba(6, 8, 12, 0.72)';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([4, 5]);
         ctx.beginPath();
         ctx.moveTo(ax, ay);
-        ctx.quadraticCurveTo((ax + bx) / 2, Math.min(ay, by) - 18, bx, by);
+        ctx.quadraticCurveTo(midX, midY, bx, by);
+        ctx.stroke();
+
+        ctx.strokeStyle = allowed ? 'rgba(232, 217, 181, 0.72)' : 'rgba(138, 128, 112, 0.28)';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(midX, midY, bx, by);
+        ctx.stroke();
+      }
+
+      // Delicate overland trails linking discovered Sanctuary Towns to their regional harbors
+      for (const town of SAFE_TOWNS) {
+        const fog = viewFogGrid[town.centerY]?.[town.centerX] ?? 0;
+        const unlocked =
+          town.id === 'town_londinium' || normalizedDiscoveredTownSet.has(town.id) || fog > 0;
+        if (!unlocked) continue;
+        const port = getBiomePort(town.biomeId);
+        if (!port) continue;
+        const ax = tileToCanvasX(town.centerX + 0.5);
+        const ay = tileToCanvasY(town.centerY + 0.5);
+        const bx = tileToCanvasX(port.x + 0.5);
+        const by = tileToCanvasY(port.y + 0.5);
+        const dx = bx - ax;
+        const dy = by - ay;
+        const ctrlX = (ax + bx) / 2 - dy * 0.18;
+        const ctrlY = (ay + by) / 2 + dx * 0.18;
+
+        ctx.strokeStyle = 'rgba(6, 8, 12, 0.78)';
+        ctx.lineWidth = 2.3;
+        ctx.setLineDash([2.5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(222, 198, 146, 0.78)';
+        ctx.lineWidth = 1.15;
+        ctx.setLineDash([2.5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Roaming mobs inside line of sight (subtle red specks)
+    // Roaming mobs inside active line-of-sight (muted crimson ink marks)
     if (viewedMap === activeMapId && filterLayer === 'all') {
       for (const ent of entities) {
         if (ent.defeated || ent.isBoss || ent.isWorldEvent) continue;
@@ -898,199 +1179,413 @@ export function WorldAtlasView({
         const ex = Math.round(tileToCanvasX(ent.x + 0.5));
         const ey = Math.round(tileToCanvasY(ent.y + 0.5));
         if (ex < -4 || ey < -4 || ex > CANVAS_W + 4 || ey > CANVAS_H + 4) continue;
-        ctx.fillStyle = '#F87171';
-        ctx.fillRect(ex - 1.5, ey - 1.5, 3, 3);
+        ctx.fillStyle = '#07090D';
+        ctx.fillRect(ex - 2, ey - 2, 4, 4);
+        ctx.fillStyle = '#B84444';
+        ctx.fillRect(ex - 1, ey - 1, 2, 2);
       }
     }
 
-    // Draw interactive map pins
-    const pinScale = Math.min(1.45, 0.95 + (zoom - 1) * 0.18);
+    // Helper: Draw PoE2-inspired upward brass/gold spire banner above hubs & selected targets
+    const drawUpwardSpire = (cx: number, cy: number, r: number, isHeroHub: boolean) => {
+      ctx.save();
+      const baseTop = cy - r - 1;
+      const tipY = baseTop - (isHeroHub ? 17 : 13);
+      ctx.fillStyle = '#07090D';
+      ctx.beginPath();
+      ctx.moveTo(cx, tipY - 2);
+      ctx.lineTo(cx + 4.5, baseTop - 3);
+      ctx.lineTo(cx, baseTop + 1);
+      ctx.lineTo(cx - 4.5, baseTop - 3);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = isHeroHub ? '#E6C275' : '#C49A4B';
+      ctx.beginPath();
+      ctx.moveTo(cx, tipY);
+      ctx.lineTo(cx + 3, baseTop - 3);
+      ctx.lineTo(cx, baseTop);
+      ctx.lineTo(cx - 3, baseTop - 3);
+      ctx.closePath();
+      ctx.fill();
+
+      if (isHeroHub) {
+        ctx.fillStyle = '#4B7744';
+        ctx.fillRect(cx + 2, baseTop - 7, 3, 5);
+        ctx.strokeStyle = '#D4A858';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(cx + 2, baseTop - 7, 3, 5);
+      }
+      ctx.restore();
+    };
+
+    // Draw ornate circular medallions for every interactive node
+    const pinScale = Math.min(1.42, 0.96 + (zoom - 1) * 0.16);
+    const activeTownHere = !isViewingGreece
+      ? getSafeTownAt(viewHeroPos.x, viewHeroPos.y, 'world')
+      : undefined;
+
     for (const pin of filteredPins) {
       const cx = Math.round(tileToCanvasX(pin.x + 0.5));
       const cy = Math.round(tileToCanvasY(pin.y + 0.5));
-      if (cx < -20 || cy < -20 || cx > CANVAS_W + 20 || cy > CANVAS_H + 20) continue;
+      if (cx < -24 || cy < -24 || cx > CANVAS_W + 24 || cy > CANVAS_H + 24) continue;
 
       const isSelected = pin.id === selectedPinId;
       const isHovered = hoveredPin?.id === pin.id;
       const fog = viewFogGrid[pin.y]?.[pin.x] ?? 0;
+      const isCurrentHub =
+        (pin.kind === 'town' &&
+          (activeTownHere?.id === pin.townId || pin.biome === currentTileBiome)) ||
+        (pin.kind === 'port' && currentPort?.id && pin.port?.id === currentPort.id);
 
+      const baseR =
+        pin.kind === 'town' || pin.kind === 'portal' || pin.kind === 'event'
+          ? 8.4 * pinScale
+          : pin.kind === 'port' || pin.kind === 'boss'
+            ? 7.8 * pinScale
+            : 6.8 * pinScale;
+
+      ctx.save();
+
+      // Selection / hover outer halo ring
       if (isSelected || isHovered) {
-        ctx.save();
-        ctx.strokeStyle = isSelected ? '#FDE047' : 'rgba(255, 255, 255, 0.85)';
-        ctx.lineWidth = isSelected ? 2 : 1.5;
+        ctx.strokeStyle = isSelected ? '#E6C275' : 'rgba(226, 214, 186, 0.85)';
+        ctx.lineWidth = isSelected ? 2 : 1.4;
         ctx.beginPath();
-        ctx.arc(cx, cy, 11 * pinScale, 0, Math.PI * 2);
+        ctx.arc(cx, cy, baseR + 3.2, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.restore();
       }
 
-      if (pin.kind === 'port') {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(Math.PI / 4);
-        const s = Math.round(6 * pinScale);
-        ctx.fillStyle = pin.isLocked ? '#334155' : fog > 0 ? '#06B6D4' : '#155E75';
-        ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.strokeStyle = pin.isLocked ? '#94A3B8' : fog > 0 ? '#FEF08A' : '#38BDF8';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(-s, -s, s * 2, s * 2);
-        ctx.restore();
-      } else if (pin.kind === 'town') {
-        const s = Math.round(5.5 * pinScale);
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - s - 1, cy - s - 1, s * 2 + 2, s * 2 + 2);
-        ctx.fillStyle = '#10B981';
-        ctx.fillRect(cx - s, cy - s, s * 2, s * 2);
-        ctx.fillStyle = '#FDE68A';
-        ctx.fillRect(cx - 2, cy - 2, 4, 4);
-        ctx.strokeStyle = '#6EE7B7';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(cx - s, cy - s, s * 2, s * 2);
-      } else if (pin.kind === 'portal') {
-        const linkedRealm = pin.realmId ? OUTER_REALM_MAP[pin.realmId] : null;
-        const isHell = pin.title.toLowerCase().includes('hell');
-        const isPaleBastion = pin.title.toLowerCase().includes('pale bastion');
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(Math.PI / 4);
-        const s = Math.round((linkedRealm ? 6.2 : 5.5) * pinScale);
-        ctx.fillStyle = linkedRealm
-          ? pin.isLocked
-            ? '#334155'
-            : linkedRealm.primaryHex
-          : isHell
-            ? '#DC2626'
-            : isPaleBastion
-              ? pin.isLocked
-                ? '#475569'
-                : '#D4C878'
-              : '#14B8A6';
-        ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.strokeStyle = linkedRealm
-          ? pin.isLocked
-            ? '#94A3B8'
-            : linkedRealm.secondaryHex
-          : isHell
-            ? '#FB923C'
-            : isPaleBastion
-              ? pin.isLocked
-                ? '#94A3B8'
-                : '#34D399'
-              : '#FDE68A';
-        ctx.lineWidth = 1.6;
-        ctx.strokeRect(-s, -s, s * 2, s * 2);
-        ctx.restore();
-      } else if (pin.kind === 'boss') {
-        const s = Math.round(5.5 * pinScale);
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - s - 1, cy - s - 1, s * 2 + 2, s * 2 + 2);
-        ctx.fillStyle = '#DC2626';
-        ctx.fillRect(cx - s, cy - s, s * 2, s * 2);
-        ctx.fillStyle = '#FDE68A';
-        ctx.fillRect(cx - 2.5, cy - 2.5, 2, 2);
-        ctx.fillRect(cx + 0.5, cy - 2.5, 2, 2);
-        ctx.strokeStyle = '#FDE68A';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(cx - s, cy - s, s * 2, s * 2);
-      } else if (pin.kind === 'event') {
-        const s = Math.round(7 * pinScale);
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - s - 1, cy - s - 1, s * 2 + 2, s * 2 + 2);
-        ctx.fillStyle = '#E11D48';
-        ctx.fillRect(cx - s, cy - s, s * 2, s * 2);
-        ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(cx - 2, cy - s + 1, 4, s * 2 - 2);
-        ctx.fillRect(cx - s + 1, cy - 2, s * 2 - 2, 4);
-      } else if (pin.kind === 'obelisk') {
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - 4, cy - 6, 8, 12);
-        ctx.fillStyle = pin.isActivated ? '#FBBF24' : '#94A3B8';
-        ctx.fillRect(cx - 3, cy - 5, 6, 10);
-        ctx.fillStyle = pin.isActivated ? '#38BDF8' : '#E2E8F0';
-        ctx.fillRect(cx - 1.5, cy - 2, 3, 3);
-      } else if (pin.kind === 'shrine') {
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - 4.5, cy - 4.5, 9, 9);
-        ctx.fillStyle = '#38BDF8';
-        ctx.fillRect(cx - 3.5, cy - 3.5, 7, 7);
-        ctx.fillStyle = '#E0F2FE';
-        ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
-      } else if (pin.kind === 'shop') {
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - 4.5, cy - 4.5, 9, 9);
-        ctx.fillStyle = '#A855F7';
-        ctx.fillRect(cx - 3.5, cy - 3.5, 7, 7);
-        ctx.fillStyle = '#FDE68A';
-        ctx.fillRect(cx - 2, cy - 3.5, 4, 2);
+      // 1. Dark forged iron outer drop-border
+      ctx.fillStyle = '#06080B';
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR + 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Metallic bezel ring (warm brass/gold for hero hubs, dark iron/silver for waypoints, muted charcoal for locked)
+      const isUnvisitedOrLocked =
+        Boolean(pin.isLocked) ||
+        (pin.kind === 'obelisk' && !pin.isActivated) ||
+        (pin.kind === 'port' && fog === 0 && !isCurrentHub);
+
+      const ringGrad = ctx.createLinearGradient(cx - baseR, cy - baseR, cx + baseR, cy + baseR);
+      if (isCurrentHub) {
+        ringGrad.addColorStop(0, '#F6DA8D');
+        ringGrad.addColorStop(0.5, '#BA8E45');
+        ringGrad.addColorStop(1, '#58411D');
+      } else if (isUnvisitedOrLocked) {
+        ringGrad.addColorStop(0, '#5A616C');
+        ringGrad.addColorStop(0.5, '#3A4049');
+        ringGrad.addColorStop(1, '#20242A');
+      } else if (pin.kind === 'boss' || pin.kind === 'event') {
+        ringGrad.addColorStop(0, '#B08C54');
+        ringGrad.addColorStop(0.55, '#685031');
+        ringGrad.addColorStop(1, '#2E2318');
       } else {
-        ctx.fillStyle = '#090C12';
-        ctx.fillRect(cx - 4, cy - 4, 8, 8);
-        ctx.fillStyle = '#F59E0B';
-        ctx.fillRect(cx - 3, cy - 3, 6, 6);
-        ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(cx - 1, cy - 1, 2, 2);
+        ringGrad.addColorStop(0, '#A5AFBD');
+        ringGrad.addColorStop(0.5, '#596270');
+        ringGrad.addColorStop(1, '#272C34');
       }
+
+      ctx.fillStyle = ringGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Dark recessed medallion well
+      const innerR = Math.max(3, baseR - 2.3);
+      ctx.fillStyle = '#0B0E14';
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR + 0.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Medallion Core by Node Role
+      if (isUnvisitedOrLocked) {
+        // Muted charcoal ring + dim question mark
+        ctx.fillStyle = '#1B1F27';
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#8C94A3';
+        ctx.font = `700 ${Math.max(8, Math.round(innerR * 1.65))}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', cx, cy + 0.5);
+      } else if (isCurrentHub || pin.kind === 'town') {
+        // Warm brass/gold sanctuary medallion core + miniature town gable
+        const coreGrad = ctx.createRadialGradient(cx, cy - 1, 0.5, cx, cy, innerR);
+        coreGrad.addColorStop(0, '#5E4B2B');
+        coreGrad.addColorStop(0.7, '#2A2216');
+        coreGrad.addColorStop(1, '#120F0A');
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sanctuary spire / house roof glyph
+        ctx.fillStyle = '#E8CA82';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - innerR * 0.62);
+        ctx.lineTo(cx + innerR * 0.58, cy + innerR * 0.05);
+        ctx.lineTo(cx + innerR * 0.38, cy + innerR * 0.05);
+        ctx.lineTo(cx + innerR * 0.38, cy + innerR * 0.56);
+        ctx.lineTo(cx - innerR * 0.38, cy + innerR * 0.56);
+        ctx.lineTo(cx - innerR * 0.38, cy + innerR * 0.05);
+        ctx.lineTo(cx - innerR * 0.58, cy + innerR * 0.05);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#2B2012';
+        ctx.fillRect(cx - 1, cy + 1, 2, Math.max(2, innerR * 0.42));
+
+        if (isCurrentHub) {
+          drawUpwardSpire(cx, cy, baseR, true);
+        }
+      } else if (
+        pin.kind === 'port' ||
+        pin.kind === 'portal' ||
+        pin.kind === 'shrine' ||
+        (pin.kind === 'obelisk' && pin.isActivated)
+      ) {
+        // Active / unlocked waypoint: glowing arcane cyan-blue core inside dark iron/silver ring
+        const orbGrad = ctx.createRadialGradient(
+          cx - innerR * 0.22,
+          cy - innerR * 0.22,
+          0.5,
+          cx,
+          cy,
+          innerR
+        );
+        orbGrad.addColorStop(0, '#E0F2FE');
+        orbGrad.addColorStop(0.38, '#38BDF8');
+        orbGrad.addColorStop(0.75, '#0369A1');
+        orbGrad.addColorStop(1, '#081B2B');
+        ctx.fillStyle = orbGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle inner arcane swirl highlight
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR * 0.58, -0.4, 2.2);
+        ctx.stroke();
+
+        if (pin.kind === 'portal' && pin.realmId) {
+          const linkedRealm = OUTER_REALM_MAP[pin.realmId];
+          if (linkedRealm) {
+            ctx.strokeStyle = linkedRealm.primaryHex;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, baseR - 0.6, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      } else if (pin.kind === 'boss' || pin.kind === 'event') {
+        // Boss / Event: dark crimson core with bone skull/star sigil
+        ctx.fillStyle = pin.kind === 'event' ? '#58151B' : '#3C1618';
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#E6D6B8';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 0.6, innerR * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#190B0C';
+        ctx.fillRect(cx - 2, cy - 1.2, 1.4, 1.4);
+        ctx.fillRect(cx + 0.6, cy - 1.2, 1.4, 1.4);
+      } else {
+        // Quest NPC / Spell Shop: dark bronze core with bone-gold emblem
+        ctx.fillStyle = pin.kind === 'shop' ? '#241B2D' : '#262018';
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pin.kind === 'shop' ? '#C4B5FD' : '#E2C388';
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (isSelected && !isCurrentHub) {
+        drawUpwardSpire(cx, cy, baseR, false);
+      }
+
+      ctx.restore();
 
       if (zoom >= 2.0 || isSelected || isHovered) {
         ctx.save();
-        ctx.font = '600 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-        const shortLabel = pin.title.split('—')[0].split('(')[0].trim().slice(0, 22);
-        const tw = ctx.measureText(shortLabel).width + 6;
-        ctx.fillStyle = 'rgba(7, 10, 16, 0.88)';
-        ctx.fillRect(cx - tw / 2, cy - 19, tw, 11);
-        ctx.strokeStyle = isSelected ? '#FDE047' : 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = 0.85;
-        ctx.strokeRect(cx - tw / 2, cy - 19, tw, 11);
-        ctx.fillStyle = isSelected ? '#FEF08A' : '#F3F4F6';
+        ctx.font = '600 8.5px "Cinzel", Georgia, serif';
+        const shortLabel = pin.title.split('—')[0].split('(')[0].trim().slice(0, 22).toUpperCase();
+        const tw = ctx.measureText(shortLabel).width + 8;
+        const labelOffset = isSelected || isCurrentHub ? 32 : 20;
+        ctx.fillStyle = 'rgba(13, 15, 19, 0.92)';
+        ctx.fillRect(cx - tw / 2, cy - labelOffset, tw, 12);
+        ctx.strokeStyle = isSelected ? '#C7A262' : 'rgba(148, 126, 86, 0.48)';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(cx - tw / 2, cy - labelOffset, tw, 12);
+        ctx.fillStyle = isSelected ? '#EBD39D' : '#D5CFC3';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(shortLabel, cx, cy - 13.5);
+        ctx.fillText(shortLabel, cx, cy - labelOffset + 6.5);
         ctx.restore();
       }
     }
 
-    // Crisp Brass Pixel Compass Rose in bottom-left
-    const compX = 34;
-    const compY = CANVAS_H - 34;
+    // Engraved Vintage Compass Rose in bottom-left corner (aged brass & dark ink linework)
+    const compX = 48;
+    const compY = CANVAS_H - 48;
     ctx.save();
-    ctx.globalAlpha = 0.86;
-    ctx.fillStyle = '#090D14';
-    ctx.fillRect(compX - 15, compY - 15, 30, 30);
-    ctx.strokeStyle = '#B45309';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(compX - 14, compY - 14, 28, 28);
-    ctx.fillStyle = '#FDE047';
-    ctx.fillRect(compX - 2, compY - 11, 4, 10);
-    ctx.fillStyle = '#94A3B8';
-    ctx.fillRect(compX - 2, compY + 1, 4, 10);
-    ctx.fillStyle = '#FBBF24';
-    ctx.fillRect(compX - 11, compY - 2, 10, 4);
-    ctx.fillRect(compX + 1, compY - 2, 10, 4);
-    ctx.fillStyle = '#FEF9C3';
-    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.globalAlpha = 0.9;
+    // Soft ink halo backing so compass linework stays crisp over dark forest or water
+    const compBg = ctx.createRadialGradient(compX, compY, 8, compX, compY, 34);
+    compBg.addColorStop(0, 'rgba(9, 11, 15, 0.84)');
+    compBg.addColorStop(0.75, 'rgba(9, 11, 15, 0.48)');
+    compBg.addColorStop(1, 'rgba(9, 11, 15, 0)');
+    ctx.fillStyle = compBg;
+    ctx.beginPath();
+    ctx.arc(compX, compY, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer double graduated rings
+    ctx.strokeStyle = 'rgba(156, 124, 70, 0.72)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(compX, compY, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(120, 102, 72, 0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(compX, compY, 17, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Degree tick notches around outer ring
+    for (let t = 0; t < 16; t++) {
+      const ang = (t * Math.PI) / 8;
+      const rIn = t % 4 === 0 ? 18 : 19.5;
+      ctx.strokeStyle = t % 4 === 0 ? 'rgba(209, 182, 126, 0.78)' : 'rgba(156, 124, 70, 0.45)';
+      ctx.lineWidth = t % 4 === 0 ? 1.2 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(compX + Math.cos(ang) * rIn, compY + Math.sin(ang) * rIn);
+      ctx.lineTo(compX + Math.cos(ang) * 22, compY + Math.sin(ang) * 22);
+      ctx.stroke();
+    }
+
+    // 4 minor diagonal star points
+    for (let i = 0; i < 4; i++) {
+      const ang = Math.PI / 4 + (i * Math.PI) / 2;
+      const tipX = compX + Math.cos(ang) * 14;
+      const tipY = compY + Math.sin(ang) * 14;
+      const leftX = compX + Math.cos(ang - 0.35) * 4.5;
+      const leftY = compY + Math.sin(ang - 0.35) * 4.5;
+      const rightX = compX + Math.cos(ang + 0.35) * 4.5;
+      const rightY = compY + Math.sin(ang + 0.35) * 4.5;
+      ctx.fillStyle = '#5B4D36';
+      ctx.beginPath();
+      ctx.moveTo(compX, compY);
+      ctx.lineTo(leftX, leftY);
+      ctx.lineTo(tipX, tipY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#9E855B';
+      ctx.beginPath();
+      ctx.moveTo(compX, compY);
+      ctx.lineTo(rightX, rightY);
+      ctx.lineTo(tipX, tipY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 4 major split-shaded cardinal points (N / E / S / W)
+    for (let i = 0; i < 4; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 2;
+      const len = i === 0 ? 21 : 18.5;
+      const tipX = compX + Math.cos(ang) * len;
+      const tipY = compY + Math.sin(ang) * len;
+      const leftX = compX + Math.cos(ang - 0.42) * 5;
+      const leftY = compY + Math.sin(ang - 0.42) * 5;
+      const rightX = compX + Math.cos(ang + 0.42) * 5;
+      const rightY = compY + Math.sin(ang + 0.42) * 5;
+
+      ctx.fillStyle = i === 0 ? '#E8CFA0' : '#B9A071';
+      ctx.beginPath();
+      ctx.moveTo(compX, compY);
+      ctx.lineTo(leftX, leftY);
+      ctx.lineTo(tipX, tipY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#4B3E2A';
+      ctx.beginPath();
+      ctx.moveTo(compX, compY);
+      ctx.lineTo(rightX, rightY);
+      ctx.lineTo(tipX, tipY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#090B0E';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(leftX, leftY);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(rightX, rightY);
+      ctx.stroke();
+    }
+
+    // Center brass rivet
+    ctx.fillStyle = '#090B0E';
+    ctx.beginPath();
+    ctx.arc(compX, compY, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#D4AC63';
+    ctx.beginPath();
+    ctx.arc(compX, compY, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Engraved serif cardinal letters
+    ctx.fillStyle = '#E6D2A2';
+    ctx.font = '700 8.5px "Cinzel", Georgia, serif';
     ctx.textAlign = 'center';
-    ctx.fillText('N', compX, compY - 18);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', compX, compY - 28.5);
+    ctx.fillStyle = 'rgba(196, 174, 132, 0.72)';
+    ctx.font = '600 7.5px "Cinzel", Georgia, serif';
+    ctx.fillText('S', compX, compY + 28.5);
+    ctx.fillText('E', compX + 28.5, compY + 0.5);
+    ctx.fillText('W', compX - 28.5, compY + 0.5);
     ctx.restore();
 
-    // Hovered tile highlight
+    // Hovered tile reticle (thin aged gold bracket)
     if (hoveredTile && !hoveredPin) {
       const hx = Math.round(tileToCanvasX(hoveredTile.x));
       const hy = Math.round(tileToCanvasY(hoveredTile.y));
-      ctx.strokeStyle = 'rgba(246, 226, 179, 0.7)';
+      ctx.strokeStyle = 'rgba(218, 188, 126, 0.75)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(hx, hy, Math.max(3, CANVAS_W / viewTileW), Math.max(3, CANVAS_H / viewTileH));
+      ctx.strokeRect(hx, hy, Math.max(4, CANVAS_W / viewTileW), Math.max(4, CANVAS_H / viewTileH));
     }
 
-    // Hero marker
+    // Current Hero Marker — Warm brass/gold medallion + upward spire banner
     if (viewedMap === activeMapId) {
       const hx = Math.round(tileToCanvasX(viewHeroPos.x + 0.5));
       const hy = Math.round(tileToCanvasY(viewHeroPos.y + 0.5));
-      ctx.fillStyle = '#090C12';
-      ctx.fillRect(hx - 6, hy - 6, 12, 12);
-      ctx.fillStyle = '#FBBF24';
-      ctx.fillRect(hx - 5, hy - 5, 10, 10);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(hx - 2, hy - 2, 4, 4);
+      ctx.save();
+      ctx.fillStyle = '#06080B';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 7.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#E6C275';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1B1610';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FEF3C7';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      drawUpwardSpire(hx, hy, 6.2, true);
+      ctx.restore();
     }
   }, [
     viewMapGrid,
@@ -1114,6 +1609,9 @@ export function WorldAtlasView({
     entities,
     heroTier,
     filterLayer,
+    discoveredTownIds,
+    currentTileBiome,
+    currentPort,
   ]);
 
   const findNearestPinAtCanvasPoint = (canvasX: number, canvasY: number): AtlasPin | null => {
@@ -1303,6 +1801,7 @@ export function WorldAtlasView({
     if (pinHit) {
       setSelectedPinId(pinHit.id);
       setSelectedBiome(pinHit.biome);
+      setTooltipDismissed(false);
       return;
     }
 
@@ -1315,6 +1814,7 @@ export function WorldAtlasView({
     if (cell && fog > 0 && cell.tile !== 'water') {
       setSelectedPinId(null);
       setSelectedBiome(cell.biome);
+      setTooltipDismissed(false);
     }
   };
 
@@ -1406,7 +1906,7 @@ export function WorldAtlasView({
       };
     }
     const townHere = !isViewingGreece ? getSafeTownAt(hoveredTile.x, hoveredTile.y, 'world') : undefined;
-    if (townHere && (fog > 0 || discoveredTownIds.includes(townHere.id) || townHere.id === 'town_londinium')) {
+    if (townHere && (fog > 0 || normalizedDiscoveredTownSet.has(townHere.id) || townHere.id === 'town_londinium')) {
       return {
         title: `${townHere.name} (${townHere.centerX}, ${townHere.centerY})`,
         sub: `${townHere.subtitle} · Click to inspect or Waystone teleport`,
@@ -1423,6 +1923,165 @@ export function WorldAtlasView({
     };
   }, [hoveredPin, hoveredTile, viewFogGrid, viewMapGrid, viewPorts, isViewingGreece, discoveredTownIds]);
 
+  const cartographyCard = useMemo(() => {
+    type TooltipRowIcon = 'boss' | 'landmark' | 'quest' | 'waypoint' | 'port' | 'town';
+    interface TooltipCardData {
+      title: string;
+      subheader: string;
+      flavor: string;
+      rows: Array<{ icon: TooltipRowIcon; label: string }>;
+    }
+
+    if (selectedOuterRealmId) {
+      const realm = OUTER_REALM_MAP[selectedOuterRealmId];
+      const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
+      const sealBroken = brokenSealsSet.has(realm.immortalId);
+      const standardBested = defeatedStandardRealms.includes(realm.id);
+      return {
+        title: realm.name,
+        subheader: `CELESTIAL REALM · ${imm.title.toUpperCase()}`,
+        flavor: realm.subtitle,
+        rows: [
+          {
+            icon: 'boss',
+            label: `${imm.name} · ${standardBested ? 'Standard Bested' : 'Throne Encounter Ready'}`,
+          },
+          {
+            icon: 'waypoint',
+            label: `Earth Anchor (${realm.anchorX}, ${realm.anchorY}) · ${sealBroken ? 'Seal Shattered' : 'Outer Seal Intact'}`,
+          },
+        ],
+      } satisfies TooltipCardData;
+    }
+
+    const focusPin = hoveredPin ?? selectedPin;
+    if (focusPin) {
+      const b = BIOMES[focusPin.biome];
+      const pinIcon: TooltipRowIcon =
+        focusPin.kind === 'boss' || focusPin.kind === 'event'
+          ? 'boss'
+          : focusPin.kind === 'port'
+            ? 'port'
+            : focusPin.kind === 'town'
+              ? 'town'
+              : focusPin.kind === 'npc' || focusPin.kind === 'shop'
+                ? 'quest'
+                : focusPin.kind === 'obelisk' || focusPin.kind === 'portal'
+                  ? 'waypoint'
+                  : 'landmark';
+      return {
+        title: focusPin.title,
+        subheader: `${b ? b.tierRange.toUpperCase() : 'WAYPOINT'} · (${focusPin.x}, ${focusPin.y})`,
+        flavor: focusPin.subtitle,
+        rows: [
+          {
+            icon: pinIcon,
+            label: b ? `${b.countryLabel} · ${b.name}` : 'Cartographic Node',
+          },
+          ...(b?.landmarks?.[0]
+            ? [{ icon: 'landmark' as const, label: b.landmarks[0] }]
+            : []),
+          ...(b?.deities?.[0]
+            ? [{ icon: 'quest' as const, label: `Pantheon: ${b.deities.slice(0, 2).join(', ')}` }]
+            : []),
+        ],
+      } satisfies TooltipCardData;
+    }
+
+    if (hoveredTile) {
+      const port = getPortAt(hoveredTile.x, hoveredTile.y, viewPorts);
+      const fog = viewFogGrid[hoveredTile.y]?.[hoveredTile.x] ?? 0;
+      const cell = viewMapGrid[hoveredTile.y]?.[hoveredTile.x];
+      if (port) {
+        const pb = BIOMES[port.biome];
+        return {
+          title: port.name,
+          subheader: `${pb ? pb.tierRange.toUpperCase() : 'HARBOR'} · (${port.x}, ${port.y})`,
+          flavor: `${port.countryLabel} · ${port.seaLabel}`,
+          rows: [
+            { icon: 'port', label: 'Maritime Waypoint & Harbor Mooring' },
+            ...(pb?.landmarks?.[0] ? [{ icon: 'landmark' as const, label: pb.landmarks[0] }] : []),
+          ],
+        } satisfies TooltipCardData;
+      }
+      if (cell && fog === 0) {
+        return {
+          title: 'UNCHARTED EXPANSE',
+          subheader: `SURVEY COORDS (${hoveredTile.x}, ${hoveredTile.y})`,
+          flavor: 'Shrouded by fog-of-war until scouted or revealed by a regional obelisk.',
+          rows: [
+            { icon: 'waypoint', label: 'Awaken a nearby Waystone or Obelisk to chart' },
+          ],
+        } satisfies TooltipCardData;
+      }
+      if (cell) {
+        const greeceIsland = isViewingGreece
+          ? getGreeceIslandAt(hoveredTile.x, hoveredTile.y)
+          : null;
+        if (greeceIsland) {
+          return {
+            title: greeceIsland.name,
+            subheader: `MYTHIC TIER ${greeceIsland.tier} · (${hoveredTile.x}, ${hoveredTile.y})`,
+            flavor: greeceIsland.subtitle,
+            rows: [
+              { icon: 'landmark', label: `Aegean Rift Sanctuary · Tier ${greeceIsland.tier}` },
+            ],
+          } satisfies TooltipCardData;
+        }
+        const townHere = !isViewingGreece ? getSafeTownAt(hoveredTile.x, hoveredTile.y, 'world') : undefined;
+        if (townHere && (fog > 0 || normalizedDiscoveredTownSet.has(townHere.id) || townHere.id === 'town_londinium')) {
+          return {
+            title: townHere.name,
+            subheader: `SANCTUARY HUB · (${townHere.centerX}, ${townHere.centerY})`,
+            flavor: townHere.subtitle,
+            rows: [
+              { icon: 'town', label: 'Fast-Travel Waystone & Town Haven' },
+              { icon: 'quest', label: 'Outfitter, Blacksmith & Local Envoys' },
+            ],
+          } satisfies TooltipCardData;
+        }
+        const b = BIOMES[cell.biome];
+        return {
+          title: `${b.countryLabel} · ${b.name}`,
+          subheader: `${b.tierRange.toUpperCase()} · ${cell.tile.replace('_', ' ').toUpperCase()}`,
+          flavor: b.civilization,
+          rows: [
+            ...(b.landmarks.slice(0, 2).map((lm) => ({ icon: 'landmark' as const, label: lm }))),
+            { icon: 'quest', label: `Pantheon: ${b.deities.slice(0, 2).join(', ')}` },
+          ],
+        } satisfies TooltipCardData;
+      }
+    }
+
+    const activeBiome = BIOMES[selectedBiome];
+    const activePort = getBiomePort(selectedBiome);
+    const activeStat = explorationStats.perBiome[selectedBiome];
+    const activePct = Math.round((activeStat.seen / Math.max(1, activeStat.total)) * 100);
+    return {
+      title: `${activeBiome.countryLabel} — ${activeBiome.name}`,
+      subheader: `${activeBiome.tierRange.toUpperCase()} · ${selectedBiome === 'ancient_greece' ? 'RIFT DOMAIN' : `${activePct}% CHARTED`}`,
+      flavor: activeBiome.civilization,
+      rows: [
+        { icon: 'port', label: `${activePort.name} (${activePort.x}, ${activePort.y})` },
+        ...(activeBiome.landmarks.slice(0, 2).map((lm) => ({ icon: 'landmark' as const, label: lm }))),
+      ],
+    } satisfies TooltipCardData;
+  }, [
+    selectedOuterRealmId,
+    brokenSealsSet,
+    defeatedStandardRealms,
+    hoveredPin,
+    selectedPin,
+    hoveredTile,
+    viewPorts,
+    viewFogGrid,
+    viewMapGrid,
+    isViewingGreece,
+    discoveredTownIds,
+    selectedBiome,
+    explorationStats,
+  ]);
+
   const activeWorldEvents = useMemo(
     () => entities.filter((ent) => !ent.defeated && ent.isWorldEvent),
     [entities]
@@ -1432,9 +2091,9 @@ export function WorldAtlasView({
     () =>
       SAFE_TOWNS.filter((t) => {
         const revealedOnWorld = (worldFogGrid?.[t.centerY]?.[t.centerX] ?? fogGrid[t.centerY]?.[t.centerX] ?? 0) > 0;
-        return t.id === 'town_londinium' || discoveredTownIds.includes(t.id) || revealedOnWorld;
+        return t.id === 'town_londinium' || normalizedDiscoveredTownSet.has(t.id) || revealedOnWorld;
       }),
-    [worldFogGrid, fogGrid, discoveredTownIds]
+    [worldFogGrid, fogGrid, normalizedDiscoveredTownSet]
   );
 
   const canSailFromHere = Boolean(currentPort);
@@ -1443,15 +2102,27 @@ export function WorldAtlasView({
     : selectedBiome === currentTileBiome;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
       {/* Section Header & Primary Harbor Sail Action */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-3.5">
-        <div className="max-w-2xl">
-          <p className="text-xs text-[#D4A24C] font-medium mb-1 tabular-nums">
-            Cartography · {explorationStats.totalPct}% Revealed ({explorationStats.totalSeen}/{explorationStats.totalTiles} Land Tiles)
-          </p>
-          <h2 className="text-2xl font-bold text-[#F3F4F6] text-balance">
-            Interactive World Atlas
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#8C7042]/45 pb-3.5">
+        <div className="max-w-2xl space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[11px] uppercase tracking-[0.14em] text-[#B89758] font-semibold tabular-nums">
+              Cartography · {explorationStats.totalPct}% Charted ({explorationStats.totalSeen}/{explorationStats.totalTiles} Land Tiles) · Act {Math.min(16, unlockedAct)}/16
+            </p>
+            {newGamePlusCycle > 0 && (
+              <span className="px-2 py-0.5 rounded bg-amber-950/75 border border-amber-400/60 text-[10px] font-mono font-bold text-amber-200 tabular-nums">
+                NG+ Cycle {newGamePlusCycle}
+              </span>
+            )}
+            {paleRidersHarvestQuest?.hellUnsealed && !paleRidersHarvestQuest?.beelzebubSlain && (
+              <span className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-400/60 text-[10px] font-mono font-bold text-rose-200">
+                Hell Unsealed · Uluru Rift
+              </span>
+            )}
+          </div>
+          <h2 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-[0.06em] text-[#E6D1A5] text-balance">
+            World Cartography Atlas
           </h2>
         </div>
 
@@ -1460,12 +2131,12 @@ export function WorldAtlasView({
             type="button"
             disabled={isAtSelectedDestination}
             onClick={() => onSailToBiomePort(selectedBiome)}
-            className={`min-h-[42px] px-4 py-2 rounded-lg text-sm font-semibold text-center leading-tight flex items-center gap-2 transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-4 py-2 rounded-md text-xs sm:text-sm font-semibold text-center leading-tight flex items-center gap-2 transition-colors border whitespace-nowrap cursor-pointer ${
               isAtSelectedDestination
-                ? 'bg-[#22D3EE] opacity-45 text-[#09111A] cursor-not-allowed'
+                ? 'bg-[#171A21] border-[#8C7042]/30 text-[#7E7668] cursor-not-allowed'
                 : !selectedGate.allowed
-                  ? 'bg-[#1E2430] border border-white/15 text-[#94A3B8] hover:border-amber-400/50 hover:text-amber-200'
-                  : 'bg-[#22D3EE] hover:bg-[#38BDF8] text-[#09111A]'
+                  ? 'bg-[#171920] border-[#8C7042]/45 text-[#9C9282] hover:border-[#C5A059]/70 hover:text-[#E6D1A5]'
+                  : 'bg-[#1B2A30] hover:bg-[#233942] border-[#6BA6B8]/70 text-[#DDF3F8]'
             }`}
           >
             {!selectedGate.allowed && !isAtSelectedDestination ? (
@@ -1480,10 +2151,10 @@ export function WorldAtlasView({
                 : `Set Sail to ${selectedPort.countryLabel}`}
           </button>
         ) : (
-          <div className="px-3 py-2 rounded-lg bg-[#141A26] border border-[#22D3EE]/30 text-xs text-[#A3ACB9] flex items-center gap-2">
+          <div className="px-3 py-2 rounded-md bg-[#12151B] border border-[#8C7042]/45 text-xs text-[#A39988] flex items-center gap-2">
             <PixelPortAnchorIcon className="w-4 h-4 shrink-0" />
             <span>
-              Nearest Harbor: <strong className="text-[#E6E8EE]">{localPort.name}</strong> ({localPort.x}, {localPort.y})
+              Nearest Harbor: <strong className="text-[#E6D1A5]">{localPort.name}</strong> ({localPort.x}, {localPort.y})
             </span>
           </div>
         )}
@@ -1491,9 +2162,9 @@ export function WorldAtlasView({
 
       {/* Live Celestial Events Banner (only when active) */}
       {activeWorldEvents.length > 0 && (
-        <div className="bg-[#1B0F17] border border-rose-500/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-mono font-bold text-rose-300 uppercase tracking-wider">
-            Active World Events ({activeWorldEvents.length})
+        <div className="bg-[#170F12] border border-[#8C3B3B]/60 rounded-md p-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-mono font-bold text-[#D98A82] uppercase tracking-[0.12em]">
+            Active World Omens ({activeWorldEvents.length})
           </span>
           <div className="flex flex-wrap gap-2">
             {activeWorldEvents.map((ev) => (
@@ -1504,12 +2175,13 @@ export function WorldAtlasView({
                   setViewedMap('world');
                   setSelectedBiome(ev.biome);
                   setSelectedPinId(`event:${ev.id}`);
+                  setTooltipDismissed(false);
                   focusMapCoord(ev.x, ev.y, 2.6);
                 }}
-                className="px-2.5 py-1 rounded-md bg-[#120A10] hover:bg-[#2A1320] border border-rose-400/45 text-xs text-[#FDE68A] font-medium flex items-center gap-2 cursor-pointer transition-colors"
+                className="px-2.5 py-1 rounded-sm bg-[#100A0C] hover:bg-[#241318] border border-[#9E4747]/55 text-xs text-[#E6D1A5] font-medium flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <span>{ev.name}</span>
-                <span className="font-mono text-[11px] text-rose-300 tabular-nums">
+                <span className="font-mono text-[11px] text-[#D98A82] tabular-nums">
                   ({ev.x}, {ev.y})
                 </span>
               </button>
@@ -1520,25 +2192,26 @@ export function WorldAtlasView({
 
       {/* MAIN INTERACTIVE MAP + COMPACT REGION / WAYSTONE SIDEBAR */}
       <div className="grid grid-cols-1 xl:grid-cols-[1.65fr_1fr] gap-5 items-start">
-        <div className="bg-[#0B0E14] border border-white/15 rounded-xl p-3.5 space-y-3">
+        <div className="bg-[#101217] border-2 border-[#07080B] ring-1 ring-[#8C7042]/65 rounded-lg p-3 sm:p-3.5 space-y-3 shadow-[0_14px_34px_rgba(0,0,0,0.6)]">
           {/* Interactive Controls Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {greeceMapGrid && (
-                <div className="inline-flex rounded-lg border border-white/15 bg-[#111722] p-0.5 text-[11px]">
+                <div className="inline-flex rounded-md border border-[#8C7042]/45 bg-[#151820] p-0.5 text-[11px]">
                   <button
                     type="button"
                     onClick={() => {
                       setViewedMap('world');
                       setSelectedPinId(null);
                       setHoveredTile(null);
+                      setTooltipDismissed(false);
                       setZoom(1);
                       setPanFrac({ x: 0.5, y: 0.5 });
                     }}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                       !isViewingGreece
-                        ? 'bg-[#D4A24C] text-[#090C12]'
-                        : 'text-[#9AA4B2] hover:text-white'
+                        ? 'bg-[#8C7042] text-[#0D0E12]'
+                        : 'text-[#9E9585] hover:text-[#E6D1A5]'
                     }`}
                   >
                     Earth World
@@ -1550,13 +2223,14 @@ export function WorldAtlasView({
                       setSelectedBiome('ancient_greece');
                       setSelectedPinId(null);
                       setHoveredTile(null);
+                      setTooltipDismissed(false);
                       setZoom(1);
                       setPanFrac({ x: 0.5, y: 0.5 });
                     }}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                       isViewingGreece
-                        ? 'bg-[#2DD4BF] text-[#090C12]'
-                        : 'text-[#9AA4B2] hover:text-white'
+                        ? 'bg-[#2B6E75] text-[#F2F6F7]'
+                        : 'text-[#9E9585] hover:text-[#E6D1A5]'
                     }`}
                   >
                     Atlantis
@@ -1564,7 +2238,7 @@ export function WorldAtlasView({
                 </div>
               )}
 
-              <div className="inline-flex items-center rounded-lg border border-white/15 bg-[#111722] text-xs font-mono">
+              <div className="inline-flex items-center rounded-md border border-[#8C7042]/45 bg-[#151820] text-xs font-mono">
                 <button
                   type="button"
                   onClick={() => {
@@ -1574,12 +2248,12 @@ export function WorldAtlasView({
                     setPanFrac((p) => clampPan(p.x, p.y, nextZ));
                   }}
                   disabled={zoom <= MIN_ZOOM}
-                  className="px-2 py-1 text-[#C8D0DC] hover:text-white disabled:opacity-35 cursor-pointer"
+                  className="px-2.5 py-1 text-[#C8BEAE] hover:text-[#E6D1A5] disabled:opacity-35 cursor-pointer"
                   aria-label="Zoom out map"
                 >
                   −
                 </button>
-                <span className="px-2 py-1 text-[#F6E2B3] tabular-nums border-x border-white/10">
+                <span className="px-2 py-1 text-[#E6D1A5] tabular-nums border-x border-[#8C7042]/30">
                   {zoom.toFixed(2)}×
                 </span>
                 <button
@@ -1591,7 +2265,7 @@ export function WorldAtlasView({
                     setPanFrac((p) => clampPan(p.x, p.y, nextZ));
                   }}
                   disabled={zoom >= MAX_ZOOM}
-                  className="px-2 py-1 text-[#C8D0DC] hover:text-white disabled:opacity-35 cursor-pointer"
+                  className="px-2.5 py-1 text-[#C8BEAE] hover:text-[#E6D1A5] disabled:opacity-35 cursor-pointer"
                   aria-label="Zoom in map"
                 >
                   +
@@ -1611,13 +2285,47 @@ export function WorldAtlasView({
                       setPanFrac({ x: 0.5, y: 0.5 });
                     }
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     zoom < 0.92
-                      ? 'border-purple-400/75 bg-purple-950/65 text-purple-100'
-                      : 'border-indigo-400/40 bg-[#12162A] hover:bg-[#1B2240] text-indigo-200'
+                      ? 'border-[#C5A059]/80 bg-[#251E15] text-[#F1DFBA]'
+                      : 'border-[#8C7042]/45 bg-[#151820] hover:bg-[#1E222B] hover:border-[#C5A059]/60 text-[#D4C7B2]'
                   }`}
                 >
-                  {zoom < 0.92 ? 'Earth View (1.0×)' : '16-Realm Ring (0.48×)'}
+                  {zoom < 0.92 ? 'Earth View (1.0×)' : `${OUTER_REALM_DEFS.length}-Realm Ring (0.48×)`}
+                </button>
+              )}
+
+              {onOpenSoulReliquary && (
+                <button
+                  type="button"
+                  onClick={onOpenSoulReliquary}
+                  className="px-2.5 py-1 rounded-md border border-teal-400/60 bg-[#0D1E22] hover:bg-[#132C32] text-teal-200 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors tabular-nums"
+                >
+                  Pale Lantern ({soulReliquary?.harvestedSouls.length ?? 0}/15 Souls)
+                </button>
+              )}
+
+              {onTravelToThingvellir && (
+                <button
+                  type="button"
+                  disabled={heroLevel < ASCENSION_UNLOCK_LEVEL}
+                  onClick={() => {
+                    if (heroLevel >= ASCENSION_UNLOCK_LEVEL) onTravelToThingvellir();
+                  }}
+                  title={
+                    heroLevel >= ASCENSION_UNLOCK_LEVEL
+                      ? 'Travel to Thingvellir & The Geyser Forge (Iceland Sanctuary)'
+                      : `Automatically unlocks on the World Map at Level ${ASCENSION_UNLOCK_LEVEL}`
+                  }
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    heroLevel >= ASCENSION_UNLOCK_LEVEL
+                      ? 'border-emerald-400/65 bg-[#0F241D] hover:bg-[#15332A] text-emerald-200 cursor-pointer'
+                      : 'border-white/10 bg-[#14161B] text-[#7D7568] opacity-75 cursor-not-allowed'
+                  }`}
+                >
+                  {heroLevel >= ASCENSION_UNLOCK_LEVEL
+                    ? '★ Iceland Sanctuary (Thingvellir)'
+                    : `🔒 Iceland Sanctuary (Lv.${ASCENSION_UNLOCK_LEVEL})`}
                 </button>
               )}
 
@@ -1625,7 +2333,7 @@ export function WorldAtlasView({
                 <button
                   type="button"
                   onClick={onOpenRealmShrines}
-                  className="px-2.5 py-1 rounded-lg border border-emerald-400/55 bg-emerald-950/55 hover:bg-emerald-900/65 text-emerald-100 text-[11px] font-semibold cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-md border border-[#5B7A62]/65 bg-[#141D18] hover:bg-[#1B2821] text-[#C5DBC9] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                 >
                   Realm Shrines ({claimedRealmBlessings.length}/{ALL_THRONE_REALM_IDS.length})
                 </button>
@@ -1647,12 +2355,12 @@ export function WorldAtlasView({
                     title={
                       icelandReady
                         ? 'Enter Iceland · Glacial Caldera Throne Room to challenge Thor for Mjölnir'
-                        : `Best all 17 Standard Realm Bosses (${standardCount}/${STANDARD_THRONE_REALM_IDS.length}) to unlock the Iceland Realm Room`
+                        : `Best all ${STANDARD_THRONE_REALM_IDS.length} Standard Realm Bosses (${standardCount}/${STANDARD_THRONE_REALM_IDS.length}) to unlock the Iceland Realm Room`
                     }
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       icelandReady
-                        ? 'border-sky-300/80 bg-gradient-to-r from-sky-900/85 via-indigo-900/85 to-amber-900/75 hover:brightness-115 text-sky-100 shadow-md cursor-pointer'
-                        : 'border-white/12 bg-[#111620] text-slate-400 opacity-75 cursor-not-allowed'
+                        ? 'border-[#7FB4D4]/75 bg-[#15202B] hover:bg-[#1D2D3D] text-[#D8ECF8] cursor-pointer'
+                        : 'border-[#8C7042]/25 bg-[#14161B] text-[#7D7568] opacity-75 cursor-not-allowed'
                     }`}
                   >
                     {icelandReady
@@ -1666,7 +2374,7 @@ export function WorldAtlasView({
                 <button
                   type="button"
                   onClick={() => onChallengeImmortal('immortal_poseidon')}
-                  className="px-2.5 py-1 rounded-lg border border-teal-400/65 bg-teal-950/60 hover:bg-teal-900/70 text-teal-100 text-[11px] font-semibold cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-md border border-[#5B8E94]/70 bg-[#142224] hover:bg-[#1C3033] text-[#CBE6E8] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                 >
                   Atlantis Throne (Poseidon)
                 </button>
@@ -1676,7 +2384,7 @@ export function WorldAtlasView({
                 <button
                   type="button"
                   onClick={() => focusMapCoord(viewHeroPos.x, viewHeroPos.y, Math.max(2.2, zoom))}
-                  className="px-2.5 py-1 rounded-lg border border-[#FBBF24]/40 bg-[#1B1710] hover:bg-[#2A2216] text-[11px] font-medium text-[#FDE68A] cursor-pointer"
+                  className="px-2.5 py-1 rounded-md border border-[#C5A059]/55 bg-[#211B13] hover:bg-[#2C2418] text-[11px] font-medium text-[#E6D1A5] whitespace-nowrap cursor-pointer"
                 >
                   Center Hero ({viewHeroPos.x}, {viewHeroPos.y})
                 </button>
@@ -1689,16 +2397,16 @@ export function WorldAtlasView({
                     setZoom(1);
                     setPanFrac({ x: 0.5, y: 0.5 });
                   }}
-                  className="px-2.5 py-1 rounded-lg border border-white/15 bg-[#111722] hover:bg-[#1B2231] text-[11px] text-[#C8D0DC] cursor-pointer"
+                  className="px-2.5 py-1 rounded-md border border-[#8C7042]/40 bg-[#151820] hover:bg-[#1E222C] text-[11px] text-[#C8BEAE] whitespace-nowrap cursor-pointer"
                 >
                   Reset View
                 </button>
               )}
             </div>
 
-            <span className="text-[11px] font-mono text-[#9AA4B2] flex items-center gap-1.5">
+            <span className="text-[11px] font-mono text-[#968D7E] flex items-center gap-1.5">
               <PixelEyeSightIcon className="w-3.5 h-3.5 shrink-0" />
-              Scroll / Pinch (&lt;1× for Realms) · Drag · Click pins
+              Scroll / Pinch (&lt;1× Realms) · Drag · Inspect Pins
             </span>
           </div>
 
@@ -1711,10 +2419,10 @@ export function WorldAtlasView({
                   key={opt.id}
                   type="button"
                   onClick={() => setFilterLayer(opt.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-sm text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#D4A24C]/20 border-[#D4A24C] text-[#FDE68A]'
-                      : 'bg-[#111620] border-white/10 text-[#9AA4B2] hover:text-[#F3F4F6] hover:border-white/25'
+                      ? 'bg-[#282117] border-[#C5A059] text-[#F1DFBA]'
+                      : 'bg-[#151820] border-[#8C7042]/30 text-[#9B9283] hover:text-[#E6D1A5] hover:border-[#8C7042]/65'
                   }`}
                 >
                   {opt.label}
@@ -1723,8 +2431,24 @@ export function WorldAtlasView({
             })}
           </div>
 
-          {/* Interactive Zoomable & Pannable Cartographic Canvas + 16-Realm Circular VFX Ring */}
-          <div className="relative w-full overflow-hidden rounded-lg border border-[#D4A24C]/30 bg-[#030508]">
+          {/* Forged Iron & Aged Brass Cartographic Frame */}
+          <div className="relative w-full overflow-hidden rounded-md bg-[#06080C] border-[3px] border-[#1A1D24] ring-1 ring-[#8C7042]/75 shadow-[inset_0_0_26px_rgba(0,0,0,0.9)]">
+            {/* Corner Forged Brass & Iron Rivets */}
+            <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1.5 z-20 w-2 h-2 rounded-full bg-[#6E5631] border border-[#07080B] shadow-inner" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-1.5 right-1.5 z-20 w-2 h-2 rounded-full bg-[#6E5631] border border-[#07080B] shadow-inner" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-1.5 z-20 w-2 h-2 rounded-full bg-[#6E5631] border border-[#07080B] shadow-inner" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 w-2 h-2 rounded-full bg-[#6E5631] border border-[#07080B] shadow-inner" />
+
+            {/* Weathered Parchment Left Cartouche Plaque */}
+            <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 hidden sm:flex flex-col bg-[#161411]/90 border border-[#8C7042]/70 ring-1 ring-[#07080B] rounded-sm px-2.5 py-1.5 shadow-md">
+              <span className="font-display text-[10px] uppercase tracking-[0.14em] text-[#D8C194] leading-tight">
+                {isViewingGreece ? 'Aegean Rift' : 'Pangaea Chart'}
+              </span>
+              <span className="font-mono text-[10px] text-[#9E9484] tabular-nums leading-tight mt-0.5">
+                {explorationStats.totalPct}% Revealed
+              </span>
+            </div>
+
             <canvas
               ref={canvasRef}
               width={CANVAS_W}
@@ -1782,6 +2506,7 @@ export function WorldAtlasView({
                         onClick={() => {
                           setSelectedOuterRealmId(realm.id);
                           setSelectedPinId(null);
+                          setTooltipDismissed(false);
                           if (onEnterOuterRealm) {
                             onEnterOuterRealm(realm.id, 'overview');
                           }
@@ -1793,12 +2518,12 @@ export function WorldAtlasView({
                         className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 group flex flex-col items-center cursor-pointer focus:outline-none"
                       >
                         <div
-                          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg bg-[#070B13]/92 border flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${
-                            isSelected ? 'ring-2 ring-amber-300 scale-110' : ''
+                          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#090B10]/94 border-2 flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${
+                            isSelected ? 'ring-2 ring-[#E6D1A5] scale-110' : ''
                           } ${isLocked ? 'opacity-75 saturate-50' : 'opacity-100'}`}
                           style={{
-                            borderColor: isSelected ? '#FDE047' : `${realm.primaryHex}AA`,
-                            boxShadow: `0 0 14px ${realm.glowHex}88`,
+                            borderColor: isSelected ? '#E6D1A5' : '#8C7042',
+                            boxShadow: `0 0 12px ${realm.glowHex}66`,
                           }}
                         >
                           <RealmPortalThumbCanvas realmId={realm.id} size={44} />
@@ -1808,18 +2533,18 @@ export function WorldAtlasView({
                             </span>
                           )}
                           {!isLocked && sealBroken && (
-                            <span className="absolute top-0.5 right-0.5 text-[9px] leading-none font-bold text-amber-300 drop-shadow">
+                            <span className="absolute top-0.5 right-0.5 text-[9px] leading-none font-bold text-[#E6D1A5] drop-shadow">
                               ★
                             </span>
                           )}
                         </div>
                         <span
-                          className={`mt-0.5 px-1.5 py-[1px] rounded bg-[#070910]/92 border text-[8px] sm:text-[8.5px] font-mono font-bold whitespace-nowrap leading-tight ${
+                          className={`mt-0.5 px-1.5 py-[1px] rounded-sm bg-[#0A0C10]/95 border text-[8px] sm:text-[8.5px] font-mono font-semibold whitespace-nowrap leading-tight ${
                             sealBroken
-                              ? 'border-amber-400/75 text-amber-200'
+                              ? 'border-[#C5A059]/80 text-[#E6D1A5]'
                               : isAttuned
-                                ? 'border-white/30 text-white'
-                                : 'border-white/10 text-slate-400'
+                                ? 'border-[#8C7042]/55 text-[#D8CEBE]'
+                                : 'border-white/15 text-[#9B9283]'
                           }`}
                         >
                           {realm.name} · {imm.name}
@@ -1830,10 +2555,88 @@ export function WorldAtlasView({
                 </div>
               );
             })()}
+
+            {/* Floating PoE2-Inspired Zone Tooltip Card (Desktop overlay; placed cleanly below frame on narrow mobile) */}
+            {!tooltipDismissed && cartographyCard && (
+              <div className="hidden sm:block pointer-events-auto sm:absolute sm:top-2.5 sm:right-2.5 z-20 sm:w-[272px] rounded-sm bg-[#101216]/94 border border-[#8C7042]/75 ring-1 ring-[#07080B] p-3 shadow-[0_12px_28px_rgba(0,0,0,0.78)] backdrop-blur-xs">
+                <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-[#8C7042]/35">
+                  <div className="min-w-0">
+                    <h3 className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[#E6D1A5] leading-snug break-words">
+                      {cartographyCard.title}
+                    </h3>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#9E9585] mt-0.5 tabular-nums">
+                      {cartographyCard.subheader}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTooltipDismissed(true)}
+                    aria-label="Close zone tooltip"
+                    className="text-[#8E8577] hover:text-[#E6D1A5] text-xs leading-none px-1 py-0.5 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="text-[11px] italic text-[#AEA493] leading-snug mt-2 break-words">
+                  {cartographyCard.flavor}
+                </p>
+                {cartographyCard.rows.length > 0 && (
+                  <ul className="mt-2.5 space-y-1.5 pt-2 border-t border-white/10">
+                    {cartographyCard.rows.map((row, idx) => (
+                      <li key={`${row.icon}-${idx}`} className="flex items-start gap-2 text-[11px] text-[#D4CBB9] leading-snug">
+                        <span className="mt-0.5 shrink-0">
+                          <CartographyTooltipIcon kind={row.icon} />
+                        </span>
+                        <span className="break-words">{row.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
+          {/* Mobile Zone Cartography Tooltip Card (unclipped above inspector on narrow screens) */}
+          {!tooltipDismissed && cartographyCard && (
+            <div className="sm:hidden rounded-sm bg-[#101216]/95 border border-[#8C7042]/70 ring-1 ring-[#07080B] p-3 shadow-md">
+              <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-[#8C7042]/35">
+                <div className="min-w-0">
+                  <h3 className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[#E6D1A5] leading-snug break-words">
+                    {cartographyCard.title}
+                  </h3>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#9E9585] mt-0.5 tabular-nums">
+                    {cartographyCard.subheader}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTooltipDismissed(true)}
+                  aria-label="Close zone tooltip"
+                  className="text-[#8E8577] hover:text-[#E6D1A5] text-sm leading-none px-1.5 py-0.5 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+              <p className="text-[11px] italic text-[#AEA493] leading-snug mt-1.5 break-words">
+                {cartographyCard.flavor}
+              </p>
+              {cartographyCard.rows.length > 0 && (
+                <ul className="mt-2 space-y-1.5 pt-2 border-t border-white/10">
+                  {cartographyCard.rows.map((row, idx) => (
+                    <li key={`m-${row.icon}-${idx}`} className="flex items-start gap-2 text-[11px] text-[#D4CBB9] leading-snug">
+                      <span className="mt-0.5 shrink-0">
+                        <CartographyTooltipIcon kind={row.icon} />
+                      </span>
+                      <span className="break-words">{row.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           {/* Selected Outer Ring Realm OR Selected Pin Inspector OR Live Hover Readout */}
-          <div className="rounded-lg bg-[#111622] border border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-md bg-[#13161C] border border-[#8C7042]/40 p-3 flex flex-wrap items-center justify-between gap-3">
             {selectedOuterRealmId ? (() => {
               const realm = OUTER_REALM_MAP[selectedOuterRealmId];
               const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
@@ -1849,21 +2652,21 @@ export function WorldAtlasView({
                 <>
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div
-                      className="rounded-lg bg-[#080B13] border p-1 shrink-0"
-                      style={{ borderColor: `${realm.primaryHex}88` }}
+                      className="rounded-full bg-[#090B10] border p-1 shrink-0"
+                      style={{ borderColor: '#8C7042' }}
                     >
                       <RealmPortalThumbCanvas realmId={realm.id} size={46} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold leading-snug break-words" style={{ color: realm.primaryHex }}>
+                      <p className="font-display text-xs font-bold uppercase tracking-[0.06em] leading-snug break-words text-[#E6D1A5]">
                         {realm.name} · {realm.subtitle}
                       </p>
-                      <p className="text-xs text-[#C8D0DC] leading-snug break-words mt-0.5">
-                        Realm Leader: <strong className="text-amber-200">{imm.name}</strong> ({imm.title})
+                      <p className="text-xs text-[#C4BCB0] leading-snug break-words mt-0.5">
+                        Realm Leader: <strong className="text-[#E6D1A5]">{imm.name}</strong> ({imm.title})
                         {bestPushDmg > 0 ? (
                           <>
                             {' · '}
-                            <span className="text-emerald-300 font-mono">
+                            <span className="text-[#94C9A9] font-mono">
                               Damage-Push PB: {formatNumber(bestPushDmg)}
                             </span>
                           </>
@@ -1880,7 +2683,7 @@ export function WorldAtlasView({
                       <button
                         type="button"
                         onClick={() => onEnterOuterRealm(realm.id, 'overview')}
-                        className="min-h-[44px] px-3.5 py-1.5 rounded-md bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400/65 text-xs font-semibold text-purple-100 cursor-pointer"
+                        className="min-h-[42px] px-3.5 py-1.5 rounded-sm bg-[#292016] hover:bg-[#362A1C] border border-[#C5A059]/75 text-xs font-semibold text-[#F1DFBA] cursor-pointer"
                       >
                         Enter Throne Room
                       </button>
@@ -1891,7 +2694,7 @@ export function WorldAtlasView({
                         setSelectedOuterRealmId(null);
                         focusMapCoord(realm.anchorX, realm.anchorY, 2.4);
                       }}
-                      className="px-3 py-1.5 rounded-md bg-[#1C2333] hover:bg-[#252F44] border border-white/15 text-xs font-medium text-[#E5E7EB] cursor-pointer"
+                      className="px-3 py-1.5 rounded-sm bg-[#1A1D24] hover:bg-[#232730] border border-[#8C7042]/45 text-xs font-medium text-[#D8CEBE] cursor-pointer"
                     >
                       Locate Anchor ({realm.anchorX}, {realm.anchorY})
                     </button>
@@ -1901,13 +2704,13 @@ export function WorldAtlasView({
             })() : selectedPin ? (
               <>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#FDE68A] leading-snug break-words">
+                  <p className="font-display text-xs font-bold uppercase tracking-[0.06em] text-[#E6D1A5] leading-snug break-words">
                     {selectedPin.title}{' '}
-                    <span className="font-mono text-[#9AA4B2] font-normal tabular-nums">
+                    <span className="font-mono text-[#968D7E] font-normal tabular-nums normal-case">
                       ({selectedPin.x}, {selectedPin.y})
                     </span>
                   </p>
-                  <p className="text-xs text-[#C8D0DC] leading-snug break-words mt-0.5">
+                  <p className="text-xs text-[#C4BCB0] leading-snug break-words mt-0.5">
                     {selectedPin.subtitle}
                   </p>
                 </div>
@@ -1917,10 +2720,10 @@ export function WorldAtlasView({
                       type="button"
                       disabled={selectedPin.isLocked}
                       onClick={() => onEnterOuterRealm(selectedPin.realmId!, 'anchor')}
-                      className={`px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-sm border text-xs font-semibold cursor-pointer ${
                         selectedPin.isLocked
-                          ? 'bg-slate-900/60 border-white/10 text-slate-400 cursor-not-allowed'
-                          : 'bg-purple-600/30 hover:bg-purple-600/45 border-purple-400/65 text-purple-100'
+                          ? 'bg-[#14161B] border-white/10 text-[#7D7568] cursor-not-allowed'
+                          : 'bg-[#292016] hover:bg-[#362A1C] border-[#C5A059]/75 text-[#F1DFBA]'
                       }`}
                     >
                       {selectedPin.isLocked ? 'Realm Sealed' : 'Enter Realm'}
@@ -1930,7 +2733,7 @@ export function WorldAtlasView({
                     <button
                       type="button"
                       onClick={() => onTeleportToTown(selectedPin.townId!)}
-                      className="px-3 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/55 text-xs font-semibold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-sm bg-[#162722] hover:bg-[#1E352E] border border-[#5D9B84]/70 text-xs font-semibold text-[#CBE8DC] flex items-center gap-1.5 cursor-pointer"
                     >
                       <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" />
                       Teleport to Town
@@ -1940,7 +2743,7 @@ export function WorldAtlasView({
                     <button
                       type="button"
                       onClick={() => onSailToBiomePort(selectedPin.port!.biome)}
-                      className="px-3 py-1.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/55 text-xs font-semibold text-cyan-200 flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-sm bg-[#16252B] hover:bg-[#1E333B] border border-[#6BA6B8]/70 text-xs font-semibold text-[#D6EEF5] flex items-center gap-1.5 cursor-pointer"
                     >
                       <PixelGalleonShipIcon className="w-3.5 h-3.5 shrink-0" />
                       Sail Here
@@ -1949,7 +2752,7 @@ export function WorldAtlasView({
                   <button
                     type="button"
                     onClick={() => focusMapCoord(selectedPin.x, selectedPin.y, 2.8)}
-                    className="px-3 py-1.5 rounded-md bg-[#1C2333] hover:bg-[#252F44] border border-white/15 text-xs font-medium text-[#E5E7EB] cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm bg-[#1A1D24] hover:bg-[#232730] border border-[#8C7042]/45 text-xs font-medium text-[#D8CEBE] cursor-pointer"
                   >
                     Zoom to Pin
                   </button>
@@ -1957,34 +2760,34 @@ export function WorldAtlasView({
               </>
             ) : hoveredInfo ? (
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#F3F4F6] leading-snug break-words">
+                <p className="font-display text-xs font-semibold uppercase tracking-[0.06em] text-[#E6D1A5] leading-snug break-words">
                   {hoveredInfo.title}
                 </p>
-                <p className="text-xs text-[#9AA4B2] leading-snug break-words">{hoveredInfo.sub}</p>
+                <p className="text-xs text-[#9E9585] leading-snug break-words">{hoveredInfo.sub}</p>
               </div>
             ) : (
-              <p className="text-xs text-[#8892A0]">
+              <p className="text-xs text-[#968D7E]">
                 {zoom < 0.92
-                  ? `Celestial Realm Ring Active (${brokenOuterSealsCount}/15 Outer Seals Broken). Click an Attuned Portal to fast-travel or an Unattuned Portal to locate its Earth anchor.`
-                  : 'Zoom out past 1.0× to view the 16-Realm Celestial Ring, or click pins to inspect destinations.'}
+                  ? `Celestial Realm Ring Active (${brokenOuterSealsCount}/${OUTER_REALM_DEFS.length - 1} Outer Seals Broken). Click an Attuned Portal to fast-travel or an Unattuned Portal to locate its Earth anchor.`
+                  : `Zoom out past 1.0× to view the ${OUTER_REALM_DEFS.length}-Realm Celestial Ring, or tap medallions to inspect routes and destinations.`}
               </p>
             )}
           </div>
         </div>
 
         {/* Interactive Sidebar: Regions OR Fast-Travel Waystones */}
-        <div className="bg-[#141822] border border-white/10 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-            <h3 className="text-sm font-bold text-[#F3F4F6]">
+        <div className="bg-[#12151B] border-2 border-[#07080B] ring-1 ring-[#8C7042]/55 rounded-lg p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#8C7042]/35 pb-2.5">
+            <h3 className="font-display text-sm font-bold uppercase tracking-[0.07em] text-[#E6D1A5]">
               {isViewingGreece ? 'Mythic Islands' : sideTab === 'regions' ? 'World Regions' : 'Unlocked Towns'}
             </h3>
             {!isViewingGreece && onTeleportToTown && (
-              <div className="inline-flex rounded-md border border-white/10 bg-[#0C1018] p-0.5 text-[11px]">
+              <div className="inline-flex rounded-sm border border-[#8C7042]/40 bg-[#0C0E12] p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setSideTab('regions')}
-                  className={`px-2 py-1 rounded font-medium cursor-pointer ${
-                    sideTab === 'regions' ? 'bg-[#1F2737] text-[#F6E2B3]' : 'text-[#8892A0] hover:text-white'
+                  className={`px-2 py-1 rounded-sm font-medium cursor-pointer ${
+                    sideTab === 'regions' ? 'bg-[#282117] text-[#E6D1A5]' : 'text-[#8F8678] hover:text-[#E6D1A5]'
                   }`}
                 >
                   Regions
@@ -1992,10 +2795,10 @@ export function WorldAtlasView({
                 <button
                   type="button"
                   onClick={() => setSideTab('fast_travel')}
-                  className={`px-2 py-1 rounded font-medium cursor-pointer ${
+                  className={`px-2 py-1 rounded-sm font-medium cursor-pointer ${
                     sideTab === 'fast_travel'
-                      ? 'bg-[#103029] text-[#6EE7B7]'
-                      : 'text-[#8892A0] hover:text-white'
+                      ? 'bg-[#172822] text-[#A8D5C2]'
+                      : 'text-[#8F8678] hover:text-[#E6D1A5]'
                   }`}
                 >
                   Waystones ({unlockedTowns.length})
@@ -2014,24 +2817,25 @@ export function WorldAtlasView({
                     type="button"
                     onClick={() => {
                       setSelectedPinId(null);
+                      setTooltipDismissed(false);
                       focusMapCoord(isl.center.x, isl.center.y, 2.4);
                     }}
-                    className={`w-full text-left rounded-lg p-2.5 border transition-colors space-y-1 cursor-pointer ${
+                    className={`w-full text-left rounded-md p-2.5 border transition-colors space-y-1 cursor-pointer ${
                       locked
-                        ? 'bg-[#0B0E14] border-white/10 opacity-65 hover:opacity-85'
-                        : 'bg-[#0D141C] border-[#2DD4BF]/35 hover:border-[#2DD4BF]'
+                        ? 'bg-[#0C0E13] border-white/10 opacity-65 hover:opacity-85'
+                        : 'bg-[#11191E] border-[#5B8E94]/45 hover:border-[#7AB8BF]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-[#F3F4F6] flex items-center gap-1.5 min-w-0">
+                      <p className="font-display text-xs font-bold uppercase tracking-[0.04em] text-[#E6D1A5] flex items-center gap-1.5 min-w-0">
                         {locked && <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0" />}
                         <span className="break-words">{isl.name}</span>
                       </p>
-                      <span className="font-mono text-[11px] font-bold text-[#5EEAD4] tabular-nums shrink-0">
+                      <span className="font-mono text-[11px] font-bold text-[#7AB8BF] tabular-nums shrink-0">
                         T{isl.tier}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
+                    <p className="text-[11px] text-[#9E9585] leading-snug break-words">
                       {isl.subtitle} · ({isl.center.x}, {isl.center.y})
                     </p>
                   </button>
@@ -2041,26 +2845,29 @@ export function WorldAtlasView({
               unlockedTowns.map((t) => (
                 <div
                   key={t.id}
-                  className="rounded-lg px-3 py-2.5 bg-[#0C1D1B] border border-emerald-500/35 flex items-center justify-between gap-2"
+                  className="rounded-md px-3 py-2.5 bg-[#111917] border border-[#5D9B84]/45 flex items-center justify-between gap-2"
                 >
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedBiome(t.biomeId);
                       setSelectedPinId(`town:${t.id}`);
+                      setTooltipDismissed(false);
                       focusMapCoord(t.centerX, t.centerY, 2.6);
                     }}
                     className="text-left min-w-0 cursor-pointer"
                   >
-                    <p className="text-xs font-bold text-[#F3F4F6] truncate">{t.name}</p>
-                    <p className="text-[11px] text-[#9AA4B2] truncate tabular-nums">
+                    <p className="font-display text-xs font-bold uppercase tracking-[0.04em] text-[#E6D1A5] truncate">
+                      {t.name}
+                    </p>
+                    <p className="text-[11px] text-[#9E9585] truncate tabular-nums">
                       {BIOMES[t.biomeId]?.countryLabel ?? t.subtitle} ({t.centerX}, {t.centerY})
                     </p>
                   </button>
                   <button
                     type="button"
                     onClick={() => onTeleportToTown(t.id)}
-                    className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-[11px] font-semibold text-emerald-200 shrink-0 cursor-pointer"
+                    className="px-2.5 py-1 rounded-sm bg-[#182C25] hover:bg-[#213B32] border border-[#5D9B84]/65 text-[11px] font-semibold text-[#CBE8DC] shrink-0 cursor-pointer"
                   >
                     Teleport
                   </button>
@@ -2082,6 +2889,7 @@ export function WorldAtlasView({
                     type="button"
                     onClick={() => {
                       setSelectedBiome(id);
+                      setTooltipDismissed(false);
                       if (id === 'ancient_greece' && greeceMapGrid) {
                         setViewedMap('ancient_greece');
                         setZoom(1);
@@ -2092,44 +2900,44 @@ export function WorldAtlasView({
                         focusMapCoord(port.x, port.y, 1.8);
                       }
                     }}
-                    className={`w-full text-left rounded-lg p-2.5 border transition-colors space-y-1.5 cursor-pointer ${
+                    className={`w-full text-left rounded-md p-2.5 border transition-colors space-y-1.5 cursor-pointer ${
                       !gate.allowed
                         ? active
-                          ? 'bg-[#161B26] border-amber-500/50 opacity-75 grayscale-[35%]'
-                          : 'bg-[#0B0E14] border-white/10 opacity-55 grayscale-[50%] hover:opacity-75'
+                          ? 'bg-[#17191F] border-[#8C7042]/60 opacity-80 grayscale-[35%]'
+                          : 'bg-[#0C0E13] border-white/10 opacity-55 grayscale-[50%] hover:opacity-75'
                         : active
-                          ? 'bg-[#1B2231] border-[#D4A24C]'
-                          : 'bg-[#0D1017] border-white/10 hover:bg-[#161C29]'
+                          ? 'bg-[#1F1B15] border-[#C5A059]'
+                          : 'bg-[#0E1015] border-[#8C7042]/25 hover:bg-[#171920] hover:border-[#8C7042]/55'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#F3F4F6] flex items-start gap-1.5 leading-snug">
+                        <p className="font-display text-xs font-bold uppercase tracking-[0.04em] text-[#E6D1A5] flex items-start gap-1.5 leading-snug">
                           {!gate.allowed && <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
                           <span className="break-words">
                             {b.countryLabel} {isHere ? '· Here' : ''}
                           </span>
                         </p>
-                        <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
+                        <p className="text-[11px] text-[#9E9585] leading-snug break-words">
                           {b.civilization}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="font-mono text-xs font-semibold tabular-nums text-[#D4A24C] block">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-[#C5A059] block">
                           {id === 'ancient_greece' ? 'Rift' : `${pct}%`}
                         </span>
-                        <span className="font-mono text-[10px] text-[#8892A0]">
+                        <span className="font-mono text-[10px] text-[#8A8274]">
                           {b.tierRange.split('(')[0].trim()}
                         </span>
                       </div>
                     </div>
 
-                    <div className="h-1.5 bg-[#1A202C] rounded overflow-hidden">
+                    <div className="h-1.5 bg-[#1B1E26] rounded-sm overflow-hidden border border-black/50">
                       <div
                         className="h-full transition-all duration-200"
                         style={{
                           width: `${id === 'ancient_greece' ? 100 : pct}%`,
-                          backgroundColor: gate.allowed ? b.accentHex : '#475569',
+                          backgroundColor: gate.allowed ? b.accentHex : '#4A515E',
                         }}
                       />
                     </div>
@@ -2143,13 +2951,13 @@ export function WorldAtlasView({
 
       {/* Zone Narrative Dossier (Focused on Geography, Pantheon, History & Expedition Narrative) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 bg-[#141822] border border-white/10 rounded-xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-3.5">
+        <div className="lg:col-span-2 bg-[#12151B] border-2 border-[#07080B] ring-1 ring-[#8C7042]/45 rounded-lg p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#8C7042]/35 pb-3.5">
             <div>
-              <p className="text-xs text-[#9AA4B2]">
+              <p className="text-xs text-[#9E9585]">
                 {biome.civilization} · {biome.tierRange}
               </p>
-              <h3 className="text-xl sm:text-2xl font-bold text-[#F3F4F6] mt-0.5">
+              <h3 className="font-display text-lg sm:text-xl font-bold uppercase tracking-[0.06em] text-[#E6D1A5] mt-0.5">
                 {biome.countryLabel} — {biome.name}
               </h3>
             </div>
@@ -2157,9 +2965,10 @@ export function WorldAtlasView({
               type="button"
               onClick={() => {
                 setSelectedPinId(`port:${selectedPort.id}`);
+                setTooltipDismissed(false);
                 focusMapCoord(selectedPort.x, selectedPort.y, 2.4);
               }}
-              className="text-xs font-mono text-[#22D3EE] hover:text-[#67E8F9] flex items-center gap-1.5 cursor-pointer"
+              className="text-xs font-mono text-[#7BC2D6] hover:text-[#B4E0ED] flex items-center gap-1.5 cursor-pointer"
             >
               <PixelPortAnchorIcon className="w-3.5 h-3.5 shrink-0" />
               <span className="tabular-nums">
@@ -2170,35 +2979,35 @@ export function WorldAtlasView({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             <div className="space-y-1">
-              <p className="text-xs font-semibold text-[#D4A24C]">Climate &amp; Geography</p>
-              <p className="text-[#C8D0DC] leading-relaxed">{biome.climate}</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#C5A059]">Climate &amp; Geography</p>
+              <p className="text-[#C8C0B4] leading-relaxed">{biome.climate}</p>
             </div>
             <div className="space-y-1">
-              <p className="text-xs font-semibold text-[#D4A24C]">Regional Pantheon</p>
-              <p className="text-[#C8D0DC] leading-relaxed">{biome.deities.join(' · ')}</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#C5A059]">Regional Pantheon</p>
+              <p className="text-[#C8C0B4] leading-relaxed">{biome.deities.join(' · ')}</p>
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-3 border-t border-white/10">
-            <p className="text-xs font-semibold text-[#F3F4F6] flex items-center gap-1.5">
+          <div className="space-y-1.5 pt-3 border-t border-[#8C7042]/25">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#E6D1A5] flex items-center gap-1.5">
               <PixelShieldAlertIcon className="w-4 h-4 shrink-0" /> Historical Collapse Element
             </p>
-            <p className="text-sm text-[#C8D0DC] leading-relaxed">{biome.historicalCollapse}</p>
+            <p className="text-sm text-[#C8C0B4] leading-relaxed">{biome.historicalCollapse}</p>
           </div>
 
-          <div className="space-y-1.5 pt-3 border-t border-white/10">
-            <p className="text-xs font-semibold text-[#F3F4F6] flex items-center gap-1.5">
+          <div className="space-y-1.5 pt-3 border-t border-[#8C7042]/25">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#E6D1A5] flex items-center gap-1.5">
               <PixelCompassMapIcon className="w-4 h-4 shrink-0" /> Regional Expedition Questline
             </p>
-            <p className="text-sm text-[#C8D0DC] leading-relaxed">{biome.overarchingQuest}</p>
+            <p className="text-sm text-[#C8C0B4] leading-relaxed">{biome.overarchingQuest}</p>
           </div>
         </div>
 
-        <div className="bg-[#141822] border border-white/10 rounded-xl p-5 sm:p-6 space-y-3">
-          <p className="text-xs font-semibold text-[#D4A24C] flex items-center gap-1.5">
+        <div className="bg-[#12151B] border-2 border-[#07080B] ring-1 ring-[#8C7042]/45 rounded-lg p-5 sm:p-6 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#C5A059] flex items-center gap-1.5">
             <PixelMapPinIcon className="w-3.5 h-3.5 shrink-0" /> Regional Landmarks
           </p>
-          <ul className="space-y-2 text-sm text-[#C8D0DC]">
+          <ul className="space-y-2 text-sm text-[#C8C0B4]">
             {biome.landmarks.map((lm) => (
               <li key={lm} className="pb-2 border-b border-white/5 last:border-b-0 leading-snug">
                 {lm}

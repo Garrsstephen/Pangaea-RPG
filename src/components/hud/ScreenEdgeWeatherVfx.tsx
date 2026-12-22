@@ -1,5 +1,6 @@
 import type { WeatherDefinition } from '../../data/combatData';
 import { usePerformanceSettings } from '../../utils/performanceSettings';
+import { useUiLayoutSettings } from '../../utils/uiLayoutSettings';
 
 interface ScreenEdgeWeatherVfxProps {
   weather: WeatherDefinition;
@@ -15,18 +16,22 @@ export function ScreenEdgeWeatherVfx({
   timeOfDay = 'night',
 }: ScreenEdgeWeatherVfxProps) {
   const perfSettings = usePerformanceSettings();
+  const uiLayoutSettings = useUiLayoutSettings();
   if (perfSettings.disableWeatherOverlays || perfSettings.vfxQuality === 'minimal') {
     return null;
   }
   const weatherId = weather.id ?? 'clear';
   const isBloodMoonActive = Boolean(weather.nightOnly) && timeOfDay === 'night';
+  const calmOverlay = uiLayoutSettings.comfortCamera || perfSettings.reduceAnimations;
 
   return (
     <div
       aria-hidden="true"
       data-weather={weatherId}
       data-blood-moon={isBloodMoonActive ? 'true' : 'false'}
-      className="pointer-events-none fixed inset-0 z-[5] overflow-hidden select-none"
+      className={`pointer-events-none fixed inset-0 z-[5] overflow-hidden select-none ${
+        calmOverlay ? 'opacity-65' : ''
+      }`}
     >
       {/* Peripheral color-grading vignette & animated 64-bit edge texture */}
       <div

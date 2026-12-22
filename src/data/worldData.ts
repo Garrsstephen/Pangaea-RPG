@@ -113,7 +113,9 @@ export type TownNpcRole =
   | 'astral_aquarius'
   | 'astral_gauntlet'
   | 'astral_constellation'
-  | 'astral_rift_orrery';
+  | 'astral_rift_orrery'
+  | 'astral_orin'
+  | 'thingvellir_rift';
 
 export interface WorldNode {
   id: string;
@@ -125,6 +127,7 @@ export interface WorldNode {
   enemyId?: string;
   duelistId?: string;
   zoneQuestId?: string;
+  dungeonId?: string;
   portalTargetMap?: 'world' | 'ancient_greece';
   portalTargetPos?: { x: number; y: number };
   portalTargetRealmId?: string;
@@ -884,23 +887,25 @@ export const WORLD_NODES: WorldNode[] = [
     y: sc(76),
     kind: 'portal',
     biome: 'australia',
-    label: 'Hell Rift Anchor — Beelzebub (Requires Tier 10)',
+    label: 'Hell (The Pit of Ash & Flies) — Beelzebub (Requires Tier 10)',
     portalTheme: 'hell',
     portalRaidBossId: 'raid_beelzebub',
     outerRealmId: 'hell',
   },
-  // Remaining 13 Outer Realm Portal Anchors (Tier 10 Gate + Attunement Fast Travel)
-  { id: 'portal-realm-niflheim', x: 151, y: 28, kind: 'portal', biome: 'greenland', label: "Niflheim's Portal Anchor — Ymir (Requires Tier 10)", portalTheme: 'aether', outerRealmId: 'niflheim' },
+  // Remaining 15 Outer Realm Portal Anchors (Tier 10 Gate + Attunement Fast Travel)
+  { id: 'portal-realm-niflheim', x: 151, y: 28, kind: 'portal', biome: 'greenland', label: "Niflheim's Abyss Anchor — Ymir (Requires Tier 10)", portalTheme: 'aether', outerRealmId: 'niflheim' },
   { id: 'portal-realm-valhalla', x: 245, y: 26, kind: 'portal', biome: 'scandinavia', label: 'Valhalla Portal Anchor — Odin (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'valhalla' },
   { id: 'portal-realm-winter-dark', x: 318, y: 36, kind: 'portal', biome: 'eastern_europe', label: 'Winter-Dark Portal Anchor — Krampus (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'winter_dark' },
   { id: 'portal-realm-the-jade', x: 372, y: 88, kind: 'portal', biome: 'asia', label: 'The Jade Portal Anchor — Sun Wukong (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'the_jade' },
-  { id: 'portal-realm-sanctum', x: 332, y: 98, kind: 'portal', biome: 'asia', label: 'Sanctum Portal Anchor — Shiva (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'sanctum' },
-  { id: 'portal-realm-uluru', x: 374, y: 185, kind: 'portal', biome: 'australia', label: 'Uluru Monolith Anchor — Rainbow Snake (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'uluru' },
+  { id: 'portal-realm-sanctum', x: 332, y: 98, kind: 'portal', biome: 'asia', label: 'The Sanctum Portal Anchor — Shiva (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'sanctum' },
+  { id: 'portal-realm-uluru', x: 374, y: 185, kind: 'portal', biome: 'australia', label: 'The Uluru Dreaming Arena — The Rainbow Serpent (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'uluru' },
   { id: 'portal-realm-overvoid', x: 278, y: 96, kind: 'portal', biome: 'mediterranean', label: 'Overvoid Portal Anchor — Khonsu (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'overvoid' },
-  { id: 'portal-realm-caverns', x: 245, y: 144, kind: 'portal', biome: 'africa', label: 'The Caverns Portal Anchor — Nyx (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'caverns' },
-  { id: 'portal-realm-xibalba', x: 120, y: 174, kind: 'portal', biome: 'south_america', label: "Xibalba's Threshold Anchor — Quetzalcoatl (Requires Tier 10)", portalTheme: 'aether', outerRealmId: 'xibalba' },
+  { id: 'portal-realm-caverns', x: 245, y: 144, kind: 'portal', biome: 'africa', label: 'The Crypt Portal Anchor — Nyx (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'caverns' },
+  { id: 'portal-realm-xibalba', x: 120, y: 174, kind: 'portal', biome: 'south_america', label: 'Xibalba Portal Anchor — Quetzalcoatl (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'xibalba' },
+  { id: 'portal-realm-eye-of-the-tempest', x: 102, y: 122, kind: 'portal', biome: 'north_america', label: 'The Eye of the Tempest — Huracán (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'eye_of_the_tempest' },
+  { id: 'portal-realm-solar-observatory', x: 122, y: 186, kind: 'portal', biome: 'south_america', label: 'The Solar Observatory — Inti (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'solar_observatory' },
   { id: 'portal-realm-hunting-grounds', x: 84, y: 74, kind: 'portal', biome: 'north_america', label: 'The Hunting Grounds Anchor — The Wendigo (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'hunting_grounds' },
-  { id: 'portal-realm-stonehenge', x: 202, y: 59, kind: 'portal', biome: 'uk', label: 'Stonehenge Ley Anchor — Dagda (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'stonehenge' },
+  { id: 'portal-realm-stonehenge', x: 202, y: 59, kind: 'portal', biome: 'uk', label: 'Ring of Brodgar Anchor — The Dagda (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'stonehenge' },
   { id: 'portal-realm-iron-wood', x: 244, y: 62, kind: 'portal', biome: 'europe', label: 'The Iron-Wood Anchor — Mars (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'iron_wood' },
   { id: 'portal-realm-marble-pantheon', x: 259, y: 75, kind: 'portal', biome: 'southern_europe', label: 'The Marble Pantheon Anchor — Jupiter (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'marble_pantheon' },
   // Regional Gear & Provision Treasure Chests (All 11 Biomes)
@@ -1890,18 +1895,23 @@ export interface SafeTownFootprint {
 
 export const SAFE_TOWN_FOOTPRINTS: SafeTownFootprint[] = [
   { id: 'town_londinium', name: 'Londinium', biomeId: 'uk', centerX: 209, centerY: 68, safeRadius: 3 },
-  { id: 'town_nidaros', name: 'Nidaros', biomeId: 'scandinavia', centerX: 236, centerY: 27, safeRadius: 3 },
-  { id: 'town_lutetia', name: 'Lutetia', biomeId: 'europe', centerX: 248, centerY: 68, safeRadius: 3 },
-  { id: 'town_roma', name: 'Roma', biomeId: 'southern_europe', centerX: 258, centerY: 77, safeRadius: 3 },
-  { id: 'town_sighisoara', name: 'Sighisoara', biomeId: 'eastern_europe', centerX: 302, centerY: 59, safeRadius: 3 },
+  { id: 'town_kirkwall', name: 'Kirkwall', biomeId: 'uk', centerX: 198, centerY: 49, safeRadius: 2 },
+  { id: 'town_bergen', name: 'Bergen', biomeId: 'scandinavia', centerX: 236, centerY: 27, safeRadius: 3 },
+  { id: 'town_lubeck', name: 'Lübeck', biomeId: 'europe', centerX: 248, centerY: 68, safeRadius: 3 },
+  { id: 'town_verona', name: 'Verona', biomeId: 'southern_europe', centerX: 258, centerY: 77, safeRadius: 3 },
   { id: 'town_alexandria', name: 'Alexandria', biomeId: 'mediterranean', centerX: 275, centerY: 95, safeRadius: 2 },
+  { id: 'town_jinja', name: 'Jinja', biomeId: 'africa', centerX: 228, centerY: 135, safeRadius: 2 },
+  { id: 'town_kochi', name: 'Kochi', biomeId: 'asia', centerX: 346, centerY: 92, safeRadius: 2 },
+  { id: 'town_dali', name: 'Dali', biomeId: 'asia', centerX: 369, centerY: 82, safeRadius: 2 },
+  { id: 'town_nagasaki', name: 'Nagasaki', biomeId: 'japan', centerX: 403, centerY: 90, safeRadius: 2 },
+  { id: 'town_vladivostok', name: 'Vladivostok', biomeId: 'eastern_europe', centerX: 302, centerY: 59, safeRadius: 3 },
+  { id: 'town_thingvellir', name: 'Thingvellir & The Geyser Forge', biomeId: 'iceland', centerX: 196, centerY: 31, safeRadius: 2 },
   { id: 'town_brattahlid', name: 'Brattahlíð', biomeId: 'greenland', centerX: 149, centerY: 25, safeRadius: 2 },
-  { id: 'town_cahokia', name: 'Cahokia', biomeId: 'north_america', centerX: 72, centerY: 83, safeRadius: 2 },
-  { id: 'town_cusco', name: 'Cusco', biomeId: 'south_america', centerX: 128, centerY: 162, safeRadius: 2 },
-  { id: 'town_timbuktu', name: 'Timbuktu', biomeId: 'africa', centerX: 228, centerY: 135, safeRadius: 2 },
-  { id: 'town_changan', name: "Chang'an", biomeId: 'asia', centerX: 369, centerY: 82, safeRadius: 2 },
-  { id: 'town_kyoto', name: 'Heian-kyō', biomeId: 'japan', centerX: 403, centerY: 90, safeRadius: 2 },
-  { id: 'town_karlu', name: 'Karlu Haven', biomeId: 'australia', centerX: 378, centerY: 185, safeRadius: 2 },
+  { id: 'town_quebec', name: 'Quebec City', biomeId: 'north_america', centerX: 72, centerY: 83, safeRadius: 2 },
+  { id: 'town_veracruz', name: 'Veracruz', biomeId: 'north_america', centerX: 80, centerY: 108, safeRadius: 2 },
+  { id: 'town_port_royal', name: 'Port Royal', biomeId: 'north_america', centerX: 96, centerY: 118, safeRadius: 2 },
+  { id: 'town_cartagena', name: 'Cartagena', biomeId: 'south_america', centerX: 128, centerY: 162, safeRadius: 2 },
+  { id: 'town_port_jackson', name: 'Port Jackson', biomeId: 'australia', centerX: 378, centerY: 185, safeRadius: 2 },
 ];
 
 export function isCoordInSafeTown(x: number, y: number, biome?: BiomeId): boolean {

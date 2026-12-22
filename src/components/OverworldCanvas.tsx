@@ -39,7 +39,7 @@ import {
   getZoneQuestIndicatorState,
   getZoneQuestState,
 } from '../data/questData';
-import { findDungeonAt, getDungeonThemeMeta, isDungeonEntranceTile } from '../data/dungeonData';
+import { STONEHENGE_DUNGEONS, findDungeonAt, getDungeonThemeMeta, isDungeonEntranceTile } from '../data/dungeonData';
 import { NPC_DUELISTS_BY_ID } from '../data/duelistCardData';
 import {
   FOUNTAIN_COOLDOWN_MS,
@@ -76,6 +76,9 @@ import {
   getHdEnvCanvas,
   getHdTerrainPattern,
   getHdTerrainPatternByKey,
+  getHdTerrainVariantPattern,
+  getHdTerrainVariantPatternByKey,
+  getTerrainPatternVersion,
   getThemedZoneTerrainSwatch,
   HD_TERRAIN_PATTERN_SCALE,
   HdEnvPropKey,
@@ -103,6 +106,12 @@ import {
   isAmbientImmersionEnabled,
   usePerformanceSettings,
 } from '../utils/performanceSettings';
+import { useUiLayoutSettings } from '../utils/uiLayoutSettings';
+import {
+  computeDirectionalWalkPose,
+  drawDirectionalPixelSprite,
+  resolveDirection4FromVector,
+} from '../utils/sprites/directionalSprite';
 import {
   createOverworldPetFollowerState,
   resetOverworldPetFollower,
@@ -110,14 +119,21 @@ import {
 } from '../utils/overworldPetFollower';
 import { isRoadConnectableTile } from '../utils/overworldRoadNetwork';
 import {
+  createHeroMotionState,
   createOverworldImmersionState,
   drawBiomeMicroLandmark,
+  drawHeroMotionDebugOverlay,
   drawShorelineRipples,
   drawSwayingGrassTuft,
   drawTownOrShrineLantern,
+  installMotionDebugGlobal,
+  isMotionDebugEnabled,
   renderOverworldImmersionOverlay,
+  resetHeroMotionState,
   resetOverworldImmersionState,
+  stepHeroMotionState,
   stepOverworldImmersion,
+  type HeroMotionState,
 } from '../utils/overworldImmersion';
 import {
   GP_BUTTON,
@@ -154,6 +170,7 @@ import {
 import {
   renderDynamicHazardOverlay,
   type ActiveOverworldHazard,
+  type OverworldLiveEvent,
 } from '../utils/overworldDynamicEvents';
 import {
   computeOverhangFadeAlpha,
@@ -166,6 +183,10 @@ import {
   type DarkFantasySilhouetteKind,
 } from '../utils/overworldTerrainObstacles';
 import { findOverworldAStarPath } from '../utils/overworldPathfinding';
+import {
+  collectNearbyOverworldCombatAdds,
+  PROXIMITY_PULL_RADIUS,
+} from '../utils/proximityCombat';
 
 interface OverworldCanvasProps {
   mapGrid: MapTileCell[][];
@@ -176,7 +197,9 @@ interface OverworldCanvasProps {
   entities: RoamingEntity[];
   showCollisionOverlay: boolean;
   isModalOpen: boolean;
-  onTriggerCombat: (entity: RoamingEntity) => void;
+  onTriggerCombat: (entity: RoamingEntity, nearbyAdds?: RoamingEntity[]) => void;
+  /** Configurable proximity pull radius (tiles) for gathering nearby overworld monsters into one fight */
+  proximityAggroRadius?: number;
   onActivateObelisk: (obeliskId: string, x: number, y: number, label: string) => void;
   onUseShrine: (shrineId: string, label: string) => void;
   onEnterPort: (port: WorldPort) => void;
@@ -196,7 +219,7 @@ interface OverworldCanvasProps {
   onOpenDuelistModal?: (duelistId: string) => void;
   activeWeather?: WeatherDefinition;
   onOpenChest?: (chestId: string, label: string, biome: BiomeId) => void;
-  onEnterDungeon?: (x: number, y: number, biome: BiomeId, tile: TileType) => void;
+  onEnterDungeon?: (x: number, y: number, biome: BiomeId, tile: TileType, explicitDungeonId?: string) => void;
   onGamepadInteractRef?: React.MutableRefObject<(() => void) | null>;
   activeNodes?: WorldNode[];
   activePorts?: WorldPort[];
@@ -237,6 +260,7 @@ interface OverworldCanvasProps {
   activeTrainingTargetType?: TrainingEncounterType;
   isMidwinterActive?: boolean;
   activeWorldHazard?: ActiveOverworldHazard | null;
+  activeLiveEvent?: OverworldLiveEvent | null;
   landmarkCooldowns?: Record<string, number>;
   postCombatGraceUntilMs?: number;
   onTriggerMicroLandmark?: (landmark: ClusteredLandmarkInfo) => void;
@@ -259,18 +283,24 @@ export const MAX_OVERWORLD_ZOOM = 4.6;
 function get3DCameraProjection(
   cameraZoom: number,
   viewportWidth: number,
+  viewportHeight: number,
   isThemedOrDungeon: boolean
 ): { effZoom: number; tiltY: number; uprightScaleY: number } {
-  const responsiveScale =
-    viewportWidth < 480 ? 0.80 : viewportWidth < 768 ? 0.90 : 1.0;
-  const effZoom = cameraZoom * responsiveScale;
-  const tiltY = isThemedOrDungeon ? 0.74 : 0.80;
+  const minDim = Math.min(viewportWidth, viewportHeight);
+  const aspect = viewportWidth / Math.max(1, viewportHeight);
+  const widthScale =
+    viewportWidth < 420 ? 0.84 : viewportWidth < 640 ? 0.9 : viewportWidth < 900 ? 0.95 : 1.0;
+  const heightGuard = minDim < 380 ? 0.9 : aspect > 2.05 ? 0.94 : 1.0;
+  const responsiveScale = Math.max(0.76, Math.min(1.04, widthScale * heightGuard));
+  const clampedZoom = Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, cameraZoom));
+  const effZoom = clampedZoom * responsiveScale;
+  const tiltY = isThemedOrDungeon ? 0.84 : 0.88;
   return { effZoom, tiltY, uprightScaleY: 1 / tiltY };
 }
 
 const HERO_MAX_SPEED_TILES_PER_SEC = 2.85;
 const HERO_ACCEL = 16.0;
-const HERO_FRICTION = 18.0;
+const HERO_FRICTION = 14.0;
 const HERO_COLLISION_RADIUS = 0.24;
 const PROXIMITY_INTERACT_RADIUS = 3.85;
 const getMaxViewRadius = (archetype: HeroBuildState['archetype']): number =>
@@ -383,7 +413,7 @@ function getEntityOverworldSpriteSize(
 ): number {
   if (ent.isRaid) return 54;
   if (ent.isBoss) return isHdHeroSpriteKey(ent.sprite) ? 40 : 30;
-  if (ent.isRoamingChampion) return isHdHeroSpriteKey(ent.sprite) ? 29 : 25;
+  if (ent.isRoamingChampion) return isHdHeroSpriteKey(ent.sprite) ? 26 : 23;
   return isHdHeroSpriteKey(ent.sprite) ? 22 : 19;
 }
 
@@ -871,20 +901,20 @@ function drawTreeCrown(
   }
 
   const size = Math.round(28 * s);
-  // Crisp 16-bit GBA dark-fantasy tree color grading without muddy sepia haze
+  // Cohesive desaturated dark-fantasy foliage grading aligned with PoE2 concept boards
   const sat =
     tree.variant === 'withered'
-      ? (0.68 + tree.toneJitter * 0.14).toFixed(2)
+      ? (0.62 + tree.toneJitter * 0.12).toFixed(2)
       : tree.variant === 'soot'
-        ? (0.76 + tree.toneJitter * 0.14).toFixed(2)
-        : (0.86 + tree.toneJitter * 0.16).toFixed(2);
+        ? (0.70 + tree.toneJitter * 0.12).toFixed(2)
+        : (0.76 + tree.toneJitter * 0.14).toFixed(2);
   const bright =
     tree.variant === 'soot'
-      ? (0.86 + tree.toneJitter * 0.10).toFixed(2)
+      ? (0.82 + tree.toneJitter * 0.08).toFixed(2)
       : tree.variant === 'withered'
-        ? (0.90 + tree.toneJitter * 0.10).toFixed(2)
-        : (0.96 + tree.toneJitter * 0.10).toFixed(2);
-  const treeFilter = `saturate(${sat}) brightness(${bright}) contrast(1.12)`;
+        ? (0.85 + tree.toneJitter * 0.09).toFixed(2)
+        : (0.88 + tree.toneJitter * 0.09).toFixed(2);
+  const treeFilter = `saturate(${sat}) brightness(${bright}) contrast(1.08)`;
 
   if (
     drawHdEnvSprite(
@@ -924,15 +954,15 @@ function drawTreeCrown(
   };
 
   if (tree.kind === 'pine') {
-    // Mockup-matched 3-tier outlined GBA pine silhouette with cel-stepped sage highlights
-    const darkPalette = ['#214A34', '#264E38', '#1F4430'];
-    const midPalette = ['#356E4B', '#3B7452', '#316545'];
-    const hiPalette = ['#4E9665', '#559D6D', '#478B5D'];
-    const rimPalette = ['#74BC84', '#7DC48C', '#6BB17B'];
+    // Weathered dark-fantasy conifer silhouette with muted mossy/slate needles & ink outline
+    const darkPalette = ['#1C2F23', '#203327', '#18281E'];
+    const midPalette = ['#2B4431', '#314B37', '#263D2B'];
+    const hiPalette = ['#3E593E', '#466246', '#385038'];
+    const rimPalette = ['#55724F', '#5E7B57', '#4D6848'];
 
     for (let tier = 0; tier < 18; tier++) {
       const halfW = Math.max(1, Math.round((tier / 17) * 8.5));
-      pxRect(-halfW - 1, -22 + tier, halfW * 2 + 2, 1, '#14151B');
+      pxRect(-halfW - 1, -22 + tier, halfW * 2 + 2, 1, '#111316');
     }
     for (let tier = 0; tier < 16; tier++) {
       const halfW = Math.max(1, Math.round((tier / 15) * 7.5));
@@ -948,39 +978,39 @@ function drawTreeCrown(
       }
     }
   } else if (tree.kind === 'cherry') {
-    pxRect(-8, -16, 16, 13, '#14151B');
-    pxRect(-9, -13, 18, 8, '#14151B');
-    pxRect(-7, -15, 14, 11, tree.shade === 0 ? '#6E2949' : '#7D3054');
-    pxRect(-8, -12, 16, 6, tree.shade === 0 ? '#6E2949' : '#7D3054');
-    pxRect(-6, -15, 11, 8, '#A6466F');
-    pxRect(1, -13, 6, 5, '#A6466F');
-    pxRect(-5, -14, 7, 5, '#C97092');
-    pxRect(-4, -14, 4, 3, '#E49EB7');
-    pxRect(2, -11, 2, 2, '#E49EB7');
+    pxRect(-8, -16, 16, 13, '#111316');
+    pxRect(-9, -13, 18, 8, '#111316');
+    pxRect(-7, -15, 14, 11, tree.shade === 0 ? '#5C253E' : '#692C48');
+    pxRect(-8, -12, 16, 6, tree.shade === 0 ? '#5C253E' : '#692C48');
+    pxRect(-6, -15, 11, 8, '#8B3E5E');
+    pxRect(1, -13, 6, 5, '#8B3E5E');
+    pxRect(-5, -14, 7, 5, '#AC5F7C');
+    pxRect(-4, -14, 4, 3, '#C7859D');
+    pxRect(2, -11, 2, 2, '#C7859D');
   } else if (tree.kind === 'jungle') {
-    pxRect(-9, -16, 18, 13, '#14151B');
-    pxRect(-10, -13, 20, 8, '#14151B');
-    pxRect(-8, -15, 16, 11, '#1D4930');
-    pxRect(-9, -12, 18, 6, '#1D4930');
-    pxRect(-7, -15, 12, 8, tree.shade === 1 ? '#2C6A44' : '#265E3B');
-    pxRect(2, -12, 5, 5, '#2C6A44');
-    pxRect(-6, -14, 7, 5, '#3E8758');
-    pxRect(-5, -14, 3, 2, '#62AD77');
-    pxRect(3, -11, 2, 2, '#539A68');
+    pxRect(-9, -16, 18, 13, '#111316');
+    pxRect(-10, -13, 20, 8, '#111316');
+    pxRect(-8, -15, 16, 11, '#1A3424');
+    pxRect(-9, -12, 18, 6, '#1A3424');
+    pxRect(-7, -15, 12, 8, tree.shade === 1 ? '#284733' : '#233F2D');
+    pxRect(2, -12, 5, 5, '#284733');
+    pxRect(-6, -14, 7, 5, '#375B42');
+    pxRect(-5, -14, 3, 2, '#4F7756');
+    pxRect(3, -11, 2, 2, '#456B4D');
   } else if (tree.kind === 'acacia') {
-    pxRect(-1, -10, 2, 10, '#4E3220');
-    pxRect(-10, -15, 20, 7, '#14151B');
-    pxRect(-9, -14, 18, 5, '#594820');
-    pxRect(-7, -15, 14, 3, '#846E35');
+    pxRect(-1, -10, 2, 10, '#3D291C');
+    pxRect(-10, -15, 20, 7, '#111316');
+    pxRect(-9, -14, 18, 5, '#4C3D1F');
+    pxRect(-7, -15, 14, 3, '#6F5B30');
   } else {
-    pxRect(-8, -16, 16, 13, '#14151B');
-    pxRect(-9, -13, 18, 8, '#14151B');
-    pxRect(-7, -15, 14, 11, '#264E35');
-    pxRect(-8, -12, 16, 6, '#264E35');
-    pxRect(-6, -15, 11, 7, '#3B744B');
-    pxRect(1, -12, 5, 4, '#3B744B');
-    pxRect(-5, -14, 6, 4, '#549664');
-    pxRect(-4, -14, 3, 2, '#78BA82');
+    pxRect(-8, -16, 16, 13, '#111316');
+    pxRect(-9, -13, 18, 8, '#111316');
+    pxRect(-7, -15, 14, 11, '#223526');
+    pxRect(-8, -12, 16, 6, '#223526');
+    pxRect(-6, -15, 11, 7, '#324A34');
+    pxRect(1, -12, 5, 4, '#324A34');
+    pxRect(-5, -14, 6, 4, '#466144');
+    pxRect(-4, -14, 3, 2, '#5F7B58');
   }
   ctx.restore();
 }
@@ -1050,39 +1080,39 @@ function getGroundSurfaceGroup(tile: TileType): GroundSurfaceGroup {
 function getGroundBlendRgb(tile: TileType): string {
   switch (tile) {
     case 'meadow':
-      return '52,70,50';
+      return '58,74,50';
     case 'prairie':
     case 'reed':
-      return '66,74,46';
+      return '70,78,48';
     case 'pine':
     case 'jungle':
     case 'dense_forest':
     case 'cherry_grove':
-      return '38,58,44';
+      return '36,52,38';
     case 'savanna':
-      return '86,74,44';
+      return '86,72,44';
     case 'sand':
-      return '116,96,68';
+      return '112,92,64';
     case 'red_outback':
-      return '102,56,42';
+      return '98,54,40';
     case 'tundra':
-      return '106,124,138';
+      return '108,124,136';
     case 'road':
     case 'port':
     case 'town':
-      return '84,74,60';
+      return '80,62,45';
     case 'mountain':
     case 'plateau':
-      return '56,66,74';
+      return '60,68,74';
     case 'astral_spire':
     case 'pale_bastion':
     case 'gates_tartarus':
     case 'portal':
       return '44,40,68';
     case 'water':
-      return '28,62,88';
+      return '22,48,66';
     default:
-      return '74,80,86';
+      return '74,80,84';
   }
 }
 
@@ -1106,9 +1136,6 @@ function renderSharedEdgeTransition(
   if (tileA === tileB) return;
   const grpA = getGroundSurfaceGroup(tileA);
   const grpB = getGroundSurfaceGroup(tileB);
-  if (grpA === grpB && tileA !== 'savanna' && tileB !== 'savanna' && tileA !== 'prairie' && tileB !== 'prairie' && tileA !== 'meadow' && tileB !== 'meadow') {
-    return;
-  }
 
   const p0x = Math.round(v0.x - camX);
   const p0y = Math.round(v0.y - camY);
@@ -1130,28 +1157,28 @@ function renderSharedEdgeTransition(
     { x: Math.round(pmx * 0.58 + p1x * 0.42), y: Math.round(pmy * 0.58 + p1y * 0.42) },
   ];
 
-  // 1. Water <-> Land crisp 16-bit GBA shoreline bank & bright pixel foam curb
+  // 1. Water <-> Land weathered damp-earth bank & muted slate-foam rim
   if ((grpA === 'water') !== (grpB === 'water')) {
     const dirToWater = grpB === 'water' ? 1 : -1;
     const landTile = grpA === 'water' ? tileB : tileA;
-    const bankCol = landTile === 'tundra' ? '#94A8BA' : '#B69C72';
+    const bankCol = landTile === 'tundra' ? '#7D8E9B' : '#7C684E';
     ctx.save();
-    ctx.strokeStyle = '#14151B';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#121518';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(p0x, p0y);
     ctx.lineTo(p1x, p1y);
     ctx.stroke();
 
     ctx.strokeStyle = bankCol;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(p0x - nx * dirToWater * 1.5, p0y - ny * dirToWater * 1.5);
-    ctx.lineTo(p1x - nx * dirToWater * 1.5, p1y - ny * dirToWater * 1.5);
+    ctx.moveTo(p0x - nx * dirToWater * 1.6, p0y - ny * dirToWater * 1.6);
+    ctx.lineTo(p1x - nx * dirToWater * 1.6, p1y - ny * dirToWater * 1.6);
     ctx.stroke();
 
-    ctx.strokeStyle = waterPhase ? 'rgba(224, 242, 254, 0.72)' : 'rgba(186, 230, 253, 0.52)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = waterPhase ? 'rgba(196, 214, 228, 0.46)' : 'rgba(164, 188, 206, 0.34)';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(p0x + nx * dirToWater * 2.2, p0y + ny * dirToWater * 2.2);
     ctx.lineTo(p1x + nx * dirToWater * 2.2, p1y + ny * dirToWater * 2.2);
@@ -1160,7 +1187,35 @@ function renderSharedEdgeTransition(
     return;
   }
 
-  // 2. Grass <-> Stone / Ruin / Road / Arcane: crisp GBA turf-edge pixel tufts & clean road verge border
+  // Smooth neighbor autotile feathering across the shared edge (eliminates harsh rectangular tile seams)
+  const rgbA = getGroundBlendRgb(tileA);
+  const rgbB = getGroundBlendRgb(tileB);
+  const blendHalf = K(4.8);
+  const grad = ctx.createLinearGradient(
+    pmx - nx * blendHalf,
+    pmy - ny * blendHalf,
+    pmx + nx * blendHalf,
+    pmy + ny * blendHalf
+  );
+  grad.addColorStop(0, `rgba(${rgbA}, 0)`);
+  grad.addColorStop(0.5, `rgba(${rgbA}, 0.30)`);
+  grad.addColorStop(0.52, `rgba(${rgbB}, 0.30)`);
+  grad.addColorStop(1, `rgba(${rgbB}, 0)`);
+  ctx.save();
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = blendHalf * 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(p0x, p0y);
+  ctx.lineTo(p1x, p1y);
+  ctx.stroke();
+  ctx.restore();
+
+  if (grpA === grpB && tileA !== 'savanna' && tileB !== 'savanna' && tileA !== 'prairie' && tileB !== 'prairie' && tileA !== 'meadow' && tileB !== 'meadow') {
+    return;
+  }
+
+  // 2. Grass <-> Stone / Ruin / Road / Arcane: muted moss-verge overlap & dark-fantasy verge dirt
   const isHardSurface = (g: GroundSurfaceGroup) => g === 'stone' || g === 'road' || g === 'arcane';
   if ((grpA === 'grass' && isHardSurface(grpB)) || (grpB === 'grass' && isHardSurface(grpA))) {
     const dirToStone = grpA === 'grass' ? 1 : -1;
@@ -1171,64 +1226,71 @@ function renderSharedEdgeTransition(
       const h = unitHash2D(seedX, seedY, (isSouthEdge ? 617 : 509) + i * 23);
       const pt = edgePts[i];
       if (isRoadBorder) {
-        // Scalloped GBA dirt-verge border ticks overlapping cleanly along road borders
-        ctx.fillStyle = 'rgba(128, 102, 64, 0.52)';
+        // Scalloped damp burnt-umber mud & encroaching dark moss tufts
+        ctx.fillStyle = 'rgba(72, 54, 36, 0.56)';
         ctx.fillRect(
           Math.round(pt.x - nx * dirToStone * K(2.2) - 2),
           Math.round(pt.y - ny * dirToStone * K(2.2) - 1),
           4,
           3
         );
-        if (h > 0.45) {
-          ctx.fillStyle = '#538E6B';
+        if (h > 0.42) {
+          ctx.fillStyle = h > 0.72 ? '#4C603D' : '#3A4A2E';
           ctx.fillRect(
-            Math.round(pt.x + nx * dirToStone * K(1.4) - 1),
-            Math.round(pt.y + ny * dirToStone * K(1.4) - 1),
+            Math.round(pt.x + nx * dirToStone * K(1.3) - 1),
+            Math.round(pt.y + ny * dirToStone * K(1.3) - 1),
             3,
             2
           );
         }
       } else {
-        ctx.fillStyle = 'rgba(18, 22, 28, 0.34)';
+        ctx.fillStyle = 'rgba(18, 22, 20, 0.36)';
         ctx.fillRect(
           Math.round(pt.x + nx * dirToStone * K(1.0) - 2),
           Math.round(pt.y + ny * dirToStone * K(1.0) - 1),
           4,
           2
         );
+        if (h > 0.54) {
+          ctx.fillStyle = 'rgba(66, 82, 52, 0.52)';
+          ctx.fillRect(
+            Math.round(pt.x + nx * dirToStone * K(1.6) - 1),
+            Math.round(pt.y + ny * dirToStone * K(1.6) - 1),
+            3,
+            2
+          );
+        }
       }
     }
     ctx.restore();
   } else {
-    // 3. Crisp 16-bit staggered pixel fringe along biome-to-biome borders
-    const rgbA = getGroundBlendRgb(tileA);
-    const rgbB = getGroundBlendRgb(tileB);
+    // 3. Staggered organic pixel fringe along biome-to-biome borders
     ctx.save();
     for (let i = 0; i < edgePts.length; i++) {
       const h = unitHash2D(seedX, seedY, (isSouthEdge ? 823 : 757) + i * 29);
-      if (h < 0.38) continue;
+      if (h < 0.36) continue;
       const pt = edgePts[i];
-      ctx.fillStyle = `rgba(${rgbA}, 0.52)`;
+      ctx.fillStyle = `rgba(${rgbA}, 0.46)`;
       ctx.fillRect(Math.round(pt.x + nx * K(2.4) - 2), Math.round(pt.y + ny * K(2.4) - 1), 4, 2);
-      ctx.fillStyle = `rgba(${rgbB}, 0.52)`;
+      ctx.fillStyle = `rgba(${rgbB}, 0.46)`;
       ctx.fillRect(Math.round(pt.x - nx * K(2.4) - 2), Math.round(pt.y - ny * K(2.4) - 1), 4, 2);
     }
     ctx.restore();
   }
 
-  // 4. Crisp GBA stepped cliff/plateau elevation drop rim onto lower ground
+  // 4. Stepped cliff/plateau elevation drop rim onto lower ground
   const elevA = getTileElevated(tileA);
   const elevB = getTileElevated(tileB);
   if (elevA !== elevB) {
     const dirToLower = elevA > elevB ? 1 : -1;
     ctx.save();
-    ctx.strokeStyle = '#14151B';
+    ctx.strokeStyle = '#121316';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(p0x + nx * dirToLower * 1.5, p0y + ny * dirToLower * 1.5);
     ctx.lineTo(p1x + nx * dirToLower * 1.5, p1y + ny * dirToLower * 1.5);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(130, 92, 62, 0.72)';
+    ctx.strokeStyle = 'rgba(104, 78, 54, 0.72)';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(p0x + nx * dirToLower * 3.5, p0y + ny * dirToLower * 3.5);
@@ -1304,32 +1366,31 @@ function renderGroundDetails(
       const connS = isRoadConnectableTile(sTile);
       const connW = isRoadConnectableTile(wTile);
       const connE = isRoadConnectableTile(eTile);
-      const targets: Point2D[] = [];
-      if (connN) targets.push(getEdgeMidPoint(x, y, true, TILE_PX));
-      if (connS) targets.push(getEdgeMidPoint(x, y + 1, true, TILE_PX));
-      if (connW) targets.push(getEdgeMidPoint(x, y, false, TILE_PX));
-      if (connE) targets.push(getEdgeMidPoint(x + 1, y, false, TILE_PX));
 
       const hasWaterN = nTile === 'water';
       const hasWaterS = sTile === 'water';
       const hasWaterW = wTile === 'water';
       const hasWaterE = eTile === 'water';
+      const isStreamBridge = (hasWaterN && hasWaterS) || (hasWaterW && hasWaterE);
       const style =
-        cell.roadStyle ??
-        ((hasWaterN && hasWaterS) || (hasWaterW && hasWaterE)
+        cell.roadStyle === 'wood_bridge' && isStreamBridge
           ? 'wood_bridge'
-          : cell.biome === 'ancient_greece' || cell.biome === 'southern_europe'
-            ? 'cobblestone'
-            : cell.biome === 'scandinavia' ||
-                cell.biome === 'iceland' ||
-                cell.biome === 'greenland' ||
-                cell.biome === 'japan'
-              ? 'weathered_stone'
-              : cell.biome === 'mediterranean' ||
-                  cell.biome === 'africa' ||
-                  cell.biome === 'australia'
-                ? 'sand_trail'
-                : 'dirt');
+          : isStreamBridge
+            ? 'wood_bridge'
+            : cell.roadStyle && cell.roadStyle !== 'wood_bridge'
+              ? cell.roadStyle
+              : cell.biome === 'ancient_greece' || cell.biome === 'southern_europe'
+                ? 'cobblestone'
+                : cell.biome === 'scandinavia' ||
+                    cell.biome === 'iceland' ||
+                    cell.biome === 'greenland' ||
+                    cell.biome === 'japan'
+                  ? 'weathered_stone'
+                  : cell.biome === 'mediterranean' ||
+                      cell.biome === 'africa' ||
+                      cell.biome === 'australia'
+                    ? 'sand_trail'
+                    : 'dirt';
 
       // 64-bit Wooden Footbridge spanning narrow streams
       if (style === 'wood_bridge') {
@@ -1385,7 +1446,6 @@ function renderGroundDetails(
             ctx.fillRect(bx, by, bw, bh);
             ctx.fillStyle = highlightTone;
             ctx.fillRect(bx, by + 1, Math.max(1, bw - 1), Math.max(1, Math.round(K(2))));
-            // Iron nail heads near railings
             ctx.fillStyle = '#26170D';
             ctx.fillRect(bx + 1, by + railThick + 1, 1, 1);
             ctx.fillRect(bx + 1, by + bh - railThick - 2, 1, 1);
@@ -1443,190 +1503,72 @@ function renderGroundDetails(
         break;
       }
 
+      // Clean, seamless terrain-blended path finish (no artificial '+' grid strokes or crossroads posts)
       const isAtlantisRoad = cell.biome === 'ancient_greece';
-      const roadPalette = isAtlantisRoad
-        ? {
-            verge: 'rgba(15, 118, 110, 0.34)',
-            body: 'rgba(148, 176, 196, 0.36)',
-            crown: 'rgba(226, 232, 240, 0.38)',
-            curb: 'rgba(203, 213, 225, 0.55)',
-            curbShadow: 'rgba(15, 23, 42, 0.38)',
-            speckLight: 'rgba(241, 245, 249, 0.42)',
-            speckDark: 'rgba(30, 41, 59, 0.32)',
-          }
+      const tintWash = isAtlantisRoad
+        ? 'rgba(148, 176, 196, 0.14)'
         : style === 'cobblestone'
-          ? {
-              verge: 'rgba(30, 34, 42, 0.36)',
-              body: 'rgba(138, 134, 124, 0.34)',
-              crown: 'rgba(188, 182, 168, 0.28)',
-              curb: 'rgba(176, 172, 160, 0.52)',
-              curbShadow: 'rgba(24, 28, 36, 0.40)',
-              speckLight: 'rgba(226, 222, 212, 0.34)',
-              speckDark: 'rgba(42, 46, 54, 0.32)',
-            }
+          ? 'rgba(138, 134, 124, 0.13)'
           : style === 'weathered_stone'
-            ? {
-                verge: 'rgba(24, 32, 42, 0.34)',
-                body: 'rgba(104, 116, 128, 0.30)',
-                crown: 'rgba(156, 170, 184, 0.24)',
-                curb: 'rgba(140, 154, 168, 0.42)',
-                curbShadow: 'rgba(18, 26, 36, 0.36)',
-                speckLight: 'rgba(196, 210, 224, 0.28)',
-                speckDark: 'rgba(30, 41, 59, 0.34)',
-              }
+            ? 'rgba(116, 128, 140, 0.12)'
             : style === 'sand_trail'
-              ? {
-                  verge: 'rgba(106, 68, 34, 0.28)',
-                  body: 'rgba(188, 148, 96, 0.30)',
-                  crown: 'rgba(224, 188, 134, 0.26)',
-                  curb: 'rgba(202, 162, 108, 0.34)',
-                  curbShadow: 'rgba(92, 56, 26, 0.26)',
-                  speckLight: 'rgba(242, 214, 166, 0.34)',
-                  speckDark: 'rgba(116, 74, 38, 0.28)',
-                }
-                : {
-                    verge: 'rgba(132, 106, 68, 0.72)',
-                    body: 'rgba(210, 182, 134, 0.76)',
-                    crown: 'rgba(228, 206, 160, 0.62)',
-                    curb: 'rgba(164, 136, 92, 0.72)',
-                    curbShadow: 'rgba(84, 62, 34, 0.48)',
-                    speckLight: 'rgba(240, 224, 186, 0.68)',
-                    speckDark: 'rgba(122, 96, 58, 0.56)',
-                  };
+              ? 'rgba(188, 148, 96, 0.15)'
+              : 'rgba(110, 84, 58, 0.16)';
+      const edgeFade = 'rgba(15, 23, 32, 0.10)';
+      const speckLight = isAtlantisRoad
+        ? 'rgba(226, 232, 240, 0.28)'
+        : style === 'cobblestone'
+          ? 'rgba(214, 210, 200, 0.24)'
+          : style === 'weathered_stone'
+            ? 'rgba(196, 210, 224, 0.20)'
+            : style === 'sand_trail'
+              ? 'rgba(242, 214, 166, 0.26)'
+              : 'rgba(176, 146, 108, 0.22)';
+      const speckDark = isAtlantisRoad
+        ? 'rgba(30, 41, 59, 0.20)'
+        : 'rgba(28, 22, 16, 0.22)';
 
-      const traceRoadRibbon = () => {
-        ctx.beginPath();
-        if (targets.length === 0) {
-          ctx.arc(cx, cy, K(6.5), 0, Math.PI * 2);
-        } else {
-          for (const t of targets) {
-            ctx.moveTo(cx, cy);
-            ctx.lineTo(t.x - camX, t.y - camY);
-          }
-        }
-      };
+      ctx.fillStyle = tintWash;
+      ctx.fillRect(Math.round(px), Math.round(py), Math.ceil(TILE_PX), Math.ceil(TILE_PX));
 
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      // Layer 1: Outer verge / shadow border
-      ctx.strokeStyle = roadPalette.verge;
-      ctx.lineWidth = K(18);
-      traceRoadRibbon();
-      ctx.stroke();
-
-      // Layer 2: Main biome-matched path body
-      ctx.strokeStyle = roadPalette.body;
-      ctx.lineWidth = K(13.5);
-      traceRoadRibbon();
-      ctx.stroke();
-
-      // Layer 3: Sunlit worn center track / crown
-      ctx.strokeStyle = roadPalette.crown;
-      ctx.lineWidth = K(7.2);
-      traceRoadRibbon();
-      ctx.stroke();
-
-      // Clean dressed curb edges along open (unconnected) borders for cobblestone & weathered stone
-      if (style === 'cobblestone' || style === 'weathered_stone') {
-        const curbLen = Math.round(TILE_PX - K(6));
-        const curbW = Math.max(1, Math.round(K(2)));
-        const pad = Math.round(K(3));
-        if (!connN && nTile !== 'water') {
-          ctx.fillStyle = roadPalette.curbShadow;
-          ctx.fillRect(Math.round(px + pad), Math.round(py + pad - 1), curbLen, curbW + 1);
-          ctx.fillStyle = roadPalette.curb;
-          ctx.fillRect(Math.round(px + pad), Math.round(py + pad), curbLen, curbW);
-        }
-        if (!connS && sTile !== 'water') {
-          ctx.fillStyle = roadPalette.curb;
-          ctx.fillRect(Math.round(px + pad), Math.round(py + TILE_PX - pad - curbW), curbLen, curbW);
-          ctx.fillStyle = roadPalette.curbShadow;
-          ctx.fillRect(Math.round(px + pad), Math.round(py + TILE_PX - pad), curbLen, 1);
-        }
-        if (!connW && wTile !== 'water') {
-          ctx.fillStyle = roadPalette.curb;
-          ctx.fillRect(Math.round(px + pad), Math.round(py + pad), curbW, curbLen);
-        }
-        if (!connE && eTile !== 'water') {
-          ctx.fillStyle = roadPalette.curb;
-          ctx.fillRect(Math.round(px + TILE_PX - pad - curbW), Math.round(py + pad), curbW, curbLen);
-        }
+      // Gentle soft border feather only on outer non-road grass/cliff transitions
+      const featherW = Math.max(1, Math.round(K(2.2)));
+      ctx.fillStyle = edgeFade;
+      if (!connN && nTile !== 'water') {
+        ctx.fillRect(Math.round(px), Math.round(py), Math.ceil(TILE_PX), featherW);
+      }
+      if (!connS && sTile !== 'water') {
+        ctx.fillRect(Math.round(px), Math.round(py + TILE_PX - featherW), Math.ceil(TILE_PX), featherW);
+      }
+      if (!connW && wTile !== 'water') {
+        ctx.fillRect(Math.round(px), Math.round(py), featherW, Math.ceil(TILE_PX));
+      }
+      if (!connE && eTile !== 'water') {
+        ctx.fillRect(Math.round(px + TILE_PX - featherW), Math.round(py), featherW, Math.ceil(TILE_PX));
       }
 
-      // 64-bit pixel-art surface texture details per road style
-      if (style === 'cobblestone') {
-        // Staggered dressed cobble highlights & mortar ticks
-        ctx.fillStyle = roadPalette.speckLight;
-        ctx.fillRect(Math.round(cx - K(5) + jx * 0.15), Math.round(cy - K(3)), Math.max(2, Math.round(K(3.2))), Math.max(1, Math.round(K(2))));
-        ctx.fillRect(Math.round(cx + K(1.5)), Math.round(cy + K(1.2) + jy * 0.15), Math.max(2, Math.round(K(3.0))), Math.max(1, Math.round(K(2))));
-        ctx.fillStyle = roadPalette.speckDark;
-        ctx.fillRect(Math.round(cx - K(1.5)), Math.round(cy - K(1)), Math.max(1, Math.round(K(2.2))), 1);
-        ctx.fillRect(Math.round(cx - K(4)), Math.round(cy + K(3.2)), Math.max(1, Math.round(K(2.5))), 1);
-        if (isAtlantisRoad && h2 > 0.35) {
-          ctx.fillStyle = h3 > 0.55 ? 'rgba(212, 162, 76, 0.46)' : 'rgba(45, 212, 191, 0.36)';
-          ctx.fillRect(Math.round(cx - K(2)), Math.round(cy - K(1)), Math.round(K(4)), Math.round(K(2)));
-        }
-      } else if (style === 'weathered_stone') {
-        // Fractured highland flagstones + subtle alpine lichen/moss along margins
-        ctx.fillStyle = roadPalette.speckLight;
-        ctx.fillRect(Math.round(cx - K(4.5)), Math.round(cy - K(2.5)), Math.max(2, Math.round(K(4))), Math.max(1, Math.round(K(1.5))));
-        ctx.fillStyle = roadPalette.speckDark;
-        ctx.fillRect(Math.round(cx + K(1)), Math.round(cy + K(1.5)), Math.max(2, Math.round(K(3.5))), Math.max(1, Math.round(K(1.5))));
-        if (h1 > 0.4 && (!connN || !connW)) {
-          ctx.fillStyle = 'rgba(74, 134, 88, 0.42)';
-          ctx.fillRect(Math.round(px + K(4.5)), Math.round(py + K(4.5)), Math.max(2, Math.round(K(2.5))), Math.max(1, Math.round(K(2))));
-        }
-      } else if (style === 'sand_trail') {
-        // Wind-swept sand ridges & sunlit gravel flecks
-        ctx.fillStyle = roadPalette.speckLight;
-        ctx.fillRect(Math.round(cx - K(4.5) + jx * 0.2), Math.round(cy - K(2)), Math.max(2, Math.round(K(4))), 1);
-        ctx.fillRect(Math.round(cx + K(0.5)), Math.round(cy + K(2.5) + jy * 0.2), Math.max(2, Math.round(K(3.5))), 1);
-        if (h2 > 0.5) {
-          ctx.fillStyle = roadPalette.speckDark;
-          ctx.fillRect(Math.round(cx + K(3.5)), Math.round(cy - K(3)), 2, 1);
-        }
-      } else {
-        // Crisp 16-bit GBA packed dirt road: pebbles & scalloped verge curb dots
-        if (h2 > 0.25) {
-          ctx.fillStyle = roadPalette.speckLight;
-          ctx.fillRect(Math.round(cx - K(4) + jx * 0.25), Math.round(cy - K(2)), 2, 2);
-          ctx.fillStyle = roadPalette.speckDark;
-          ctx.fillRect(Math.round(cx + K(2.8)), Math.round(cy + K(2) + jy * 0.2), 2, 1);
-          if (h3 > 0.6) {
-            ctx.fillRect(Math.round(cx - K(1.5)), Math.round(cy + K(4.5)), 2, 2);
-          }
-        }
-        if (!connN && nTile !== 'water') {
-          ctx.fillStyle = roadPalette.curbShadow;
-          ctx.fillRect(Math.round(px + K(6)), Math.round(py + K(4.2)), 3, 1);
-          ctx.fillRect(Math.round(px + TILE_PX - K(10)), Math.round(py + K(4.2)), 3, 1);
-        }
-        if (!connS && sTile !== 'water') {
-          ctx.fillStyle = roadPalette.curbShadow;
-          ctx.fillRect(Math.round(px + K(7)), Math.round(py + TILE_PX - K(5)), 3, 1);
-          ctx.fillRect(Math.round(px + TILE_PX - K(11)), Math.round(py + TILE_PX - K(5)), 3, 1);
-        }
+      // Sparse deterministic micro-pebbles & weathered surface ticks (never uniform grid clutter)
+      if (h1 > 0.56) {
+        ctx.fillStyle = speckLight;
+        ctx.fillRect(
+          Math.round(cx - K(4.5) + jx * 0.45),
+          Math.round(cy - K(2.5) + jy * 0.35),
+          Math.max(1, Math.round(K(2.2))),
+          Math.max(1, Math.round(K(1.4)))
+        );
       }
-
-      if (
-        nTile === 'building' ||
-        nTile === 'town' ||
-        sTile === 'building' ||
-        sTile === 'town'
-      ) {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
-        ctx.fillRect(Math.round(px + 2), Math.round(py + 2), Math.round(TILE_PX - 4), Math.round(TILE_PX - 4));
+      if (h2 > 0.62) {
+        ctx.fillStyle = speckDark;
+        ctx.fillRect(
+          Math.round(cx + K(2.2) - jx * 0.3),
+          Math.round(cy + K(2.0) + jy * 0.35),
+          Math.max(1, Math.round(K(2.0))),
+          1
+        );
       }
-
-      // Crisp miniature roadside waymarker signpost at 3-way / 4-way crossroads
-      if (targets.length >= 3 && !hasWaterN && !hasWaterS && !hasWaterW && !hasWaterE) {
-        ctx.fillStyle = '#0F172A';
-        ctx.fillRect(Math.round(cx + K(7)), Math.round(cy - K(9)), Math.round(K(3)), Math.round(K(7)));
-        ctx.fillStyle = style === 'cobblestone' || style === 'weathered_stone' ? '#64748B' : '#9E6B3E';
-        ctx.fillRect(Math.round(cx + K(7.5)), Math.round(cy - K(8)), Math.round(K(2)), Math.round(K(5)));
-        ctx.fillStyle = '#FBBF24';
-        ctx.fillRect(Math.round(cx + K(7.5)), Math.round(cy - K(9)), Math.round(K(2)), Math.round(K(2)));
+      if (style === 'weathered_stone' && h3 > 0.72 && (!connN || !connW)) {
+        ctx.fillStyle = 'rgba(74, 134, 88, 0.28)';
+        ctx.fillRect(Math.round(px + K(3.5)), Math.round(py + K(3.5)), 2, 2);
       }
       break;
     }
@@ -1697,39 +1639,77 @@ function renderGroundDetails(
       break;
     }
     case 'meadow': {
-      // Crisp GBA 16-bit meadow details: clustered encounter tall-grass patches & tiny V-blade ticks
-      const clusterHash = unitHash2D(Math.floor(x / 2), Math.floor(y / 2), 409);
-      if (clusterHash > 0.72 && !cell.obstacle) {
-        // 2x2 crisp outlined GBA encounter grass patch (matches mockup)
-        const baseX = Math.round(cx - K(6));
-        const baseY = Math.round(cy - K(4));
-        for (let gyOff = 0; gyOff < 2; gyOff++) {
-          for (let gxOff = 0; gxOff < 2; gxOff++) {
-            const tx = baseX + gxOff * Math.round(K(9));
-            const ty = baseY + gyOff * Math.round(K(8));
-            ctx.fillStyle = '#14151B';
-            ctx.fillRect(tx - 3, ty - 4, 7, 5);
-            ctx.fillStyle = '#4A935D';
-            ctx.fillRect(tx - 2, ty - 3, 5, 3);
-            ctx.fillStyle = '#7FD38D';
-            ctx.fillRect(tx - 2, ty - 3, 1, 1);
-            ctx.fillRect(tx, ty - 4, 1, 2);
-            ctx.fillRect(tx + 2, ty - 3, 1, 1);
-          }
+      // Soft canopy AO cast from northern/western woodland & cliff neighbors
+      const forestShade = (t?: TileType) =>
+        t === 'pine' || t === 'dense_forest' || t === 'jungle' || t === 'mountain';
+      if (forestShade(nTile) || forestShade(wTile)) {
+        ctx.fillStyle = 'rgba(12, 16, 14, 0.24)';
+        ctx.fillRect(Math.round(px), Math.round(py), Math.round(TILE_PX), Math.round(K(9)));
+      }
+      // Deterministic dark-fantasy organic ground decals (pebble clusters, moss patches, cracks, fallen leaves, roots)
+      const nearWoods =
+        forestShade(nTile) || forestShade(sTile) || forestShade(wTile) || forestShade(eTile);
+      if (h1 > 0.64 && !cell.obstacle) {
+        const decalRoll = unitHash2D(x, y, 521);
+        const dx = Math.round(cx + jx * 0.8);
+        const dy = Math.round(cy + jy * 0.8);
+        ctx.save();
+        ctx.translate(dx, dy);
+        if (flipH) ctx.scale(-1, 1);
+        ctx.rotate((h2 - 0.5) * 0.9);
+        if (nearWoods && decalRoll < 0.28) {
+          // Branching dark exposed root + fallen amber leaves
+          ctx.strokeStyle = '#2A1E15';
+          ctx.lineWidth = Math.max(1.2, K(1.8));
+          ctx.beginPath();
+          ctx.moveTo(-K(5), -K(2));
+          ctx.quadraticCurveTo(0, 0, K(6), K(2));
+          ctx.moveTo(-K(1), 0);
+          ctx.lineTo(K(3), -K(3));
+          ctx.stroke();
+          ctx.fillStyle = '#8F5730';
+          ctx.fillRect(Math.round(-K(3)), Math.round(K(1.5)), 2, 1);
+          ctx.fillStyle = '#6B4226';
+          ctx.fillRect(Math.round(K(2)), Math.round(-K(2)), 2, 1);
+        } else if (decalRoll < 0.56) {
+          // Muted mossy turf patch with 2-step dark olive shading
+          ctx.fillStyle = 'rgba(20, 24, 18, 0.52)';
+          ctx.fillRect(Math.round(-K(4)), Math.round(-K(1.5)), Math.round(K(8)), Math.round(K(3.2)));
+          ctx.fillStyle = '#3B4C31';
+          ctx.fillRect(Math.round(-K(3.5)), Math.round(-K(2)), Math.round(K(7)), Math.round(K(2.8)));
+          ctx.fillStyle = '#536841';
+          ctx.fillRect(Math.round(-K(2)), Math.round(-K(3)), 2, 2);
+          ctx.fillRect(Math.round(K(0.5)), Math.round(-K(2.5)), 2, 2);
+        } else if (decalRoll < 0.80) {
+          // Weathered charcoal-slate pebble cluster
+          ctx.fillStyle = 'rgba(14, 16, 18, 0.56)';
+          ctx.fillRect(Math.round(-K(3)), Math.round(-K(1)), 4, 3);
+          ctx.fillRect(Math.round(K(1)), Math.round(K(0.5)), 3, 2);
+          ctx.fillStyle = '#596066';
+          ctx.fillRect(Math.round(-K(3)), Math.round(-K(1.5)), 3, 2);
+          ctx.fillStyle = '#737A7F';
+          ctx.fillRect(Math.round(K(1)), 0, 2, 2);
+          ctx.fillStyle = '#6E5A44';
+          ctx.fillRect(Math.round(-K(0.5)), Math.round(K(1.5)), 2, 1);
+        } else {
+          // Hairline cracked earth + fallen burnt-amber leaf scatter
+          ctx.strokeStyle = 'rgba(18, 20, 18, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(-K(4), -K(1));
+          ctx.lineTo(0, K(0.5));
+          ctx.lineTo(K(4.5), -K(1.5));
+          ctx.moveTo(0, K(0.5));
+          ctx.lineTo(K(1.5), K(3.5));
+          ctx.stroke();
+          ctx.fillStyle = '#8C5630';
+          ctx.fillRect(Math.round(-K(2.5)), Math.round(K(1.5)), 2, 1);
         }
-        break;
-      }
-      if (h1 > 0.35) {
-        const tx = Math.round(cx + jx);
-        const ty = Math.round(cy + jy);
-        ctx.fillStyle = '#4A7F64';
-        ctx.fillRect(tx - 1, ty, 1, 2);
-        ctx.fillRect(tx + 1, ty, 1, 2);
-        ctx.fillRect(tx, ty + 1, 1, 1);
-      }
-      if (h3 > 0.84) {
-        ctx.fillStyle = h1 > 0.65 ? '#F8FAFC' : h1 > 0.4 ? '#FACC15' : '#FB7185';
-        ctx.fillRect(Math.round(cx - jx * 0.7), Math.round(cy + jy * 0.5), 2, 1);
+        ctx.restore();
+      } else if (h3 > 0.88) {
+        // Sparse muted wildclover/pebble fleck
+        ctx.fillStyle = h1 > 0.5 ? '#5E6E4A' : '#6A7176';
+        ctx.fillRect(Math.round(cx - jx * 0.6), Math.round(cy + jy * 0.5), 2, 1);
       }
       break;
     }
@@ -1751,36 +1731,37 @@ function renderGroundDetails(
         }
       }
       if (h2 > 0.48) {
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.56)';
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.42)';
         ctx.fillRect(Math.round(cx + jx - 4), Math.round(cy + jy), 8, 2);
       }
-      if (h3 > 0.78) {
-        ctx.fillStyle = 'rgba(147, 197, 253, 0.64)';
+      if (h3 > 0.74) {
+        ctx.fillStyle = 'rgba(92, 108, 122, 0.58)';
         ctx.fillRect(Math.round(cx - jx * 0.6), Math.round(cy + jy * 0.6), 3, 2);
       }
       break;
     }
     case 'prairie':
-      if (h1 > 0.44) {
+      if (h1 > 0.56) {
         const tx = Math.round(cx + jx);
         const ty = Math.round(cy + jy);
-        ctx.fillStyle = '#538E6B';
-        ctx.fillRect(tx - 1, ty, 1, 2);
-        ctx.fillRect(tx + 1, ty, 1, 2);
-        if (h3 > 0.68) {
-          ctx.fillStyle = '#FDE047';
-          ctx.fillRect(tx + 2, ty - 1, 2, 1);
+        ctx.fillStyle = '#4A5739';
+        ctx.fillRect(tx - 2, ty, 3, 2);
+        ctx.fillStyle = '#6B774B';
+        ctx.fillRect(tx - 1, ty - 1, 2, 1);
+        if (h3 > 0.74) {
+          ctx.fillStyle = '#8E7342';
+          ctx.fillRect(tx + 2, ty + 1, 2, 1);
         }
       }
       break;
     case 'reed': {
       const tx = Math.round(cx + jx);
       const ty = Math.round(cy + jy);
-      ctx.fillStyle = '#14151B';
-      ctx.fillRect(tx - 4, ty - 5, 8, 6);
-      ctx.fillStyle = '#4B915E';
-      ctx.fillRect(tx - 3, ty - 4, 6, 4);
-      ctx.fillStyle = '#7ED28E';
+      ctx.fillStyle = 'rgba(18, 22, 16, 0.58)';
+      ctx.fillRect(tx - 4, ty - 4, 8, 5);
+      ctx.fillStyle = '#3B4A2D';
+      ctx.fillRect(tx - 3, ty - 3, 6, 3);
+      ctx.fillStyle = '#5E6E44';
       ctx.fillRect(tx - 3, ty - 4, 1, 2);
       ctx.fillRect(tx, ty - 5, 1, 3);
       ctx.fillRect(tx + 2, ty - 4, 1, 2);
@@ -1790,8 +1771,9 @@ function renderGroundDetails(
       if (h1 > 0.58) {
         const tx = Math.round(cx + jx);
         const ty = Math.round(cy + jy);
-        ctx.fillStyle = '#33754C';
-        ctx.fillRect(tx - 2, ty, 2, 1);
+        ctx.fillStyle = '#2B422C';
+        ctx.fillRect(tx - 2, ty, 3, 2);
+        ctx.fillStyle = '#6E4C2E';
         ctx.fillRect(tx + 1, ty - 1, 2, 1);
       }
       break;
@@ -1821,7 +1803,7 @@ function renderGroundDetails(
         }
       }
       if (h2 > 0.52) {
-        ctx.fillStyle = 'rgba(154, 100, 68, 0.45)';
+        ctx.fillStyle = 'rgba(118, 82, 56, 0.45)';
         ctx.fillRect(Math.round(cx + jx - 2), Math.round(cy + jy), 4, 2);
       }
       break;
@@ -1855,7 +1837,7 @@ function renderGroundDetails(
       }
       ctx.fillStyle = '#0B0E14';
       ctx.fillRect(Math.round(px + K(6)), Math.round(py + TILE_PX - K(7)), Math.round(TILE_PX - K(12)), Math.round(K(7)));
-      ctx.fillStyle = cell.walkable ? '#344F5C' : '#4C6B7A';
+      ctx.fillStyle = cell.walkable ? '#3E474E' : '#535E66';
       ctx.fillRect(Math.round(px + K(8)), Math.round(py + K(10)), Math.round(K(32)), Math.round(K(24)));
       break;
     }
@@ -1883,35 +1865,37 @@ function renderGroundDetails(
         }
       }
       if (h2 > 0.58) {
-        ctx.fillStyle = cell.tile === 'red_outback' ? 'rgba(176, 94, 68, 0.45)' : 'rgba(186, 152, 106, 0.45)';
+        ctx.fillStyle = cell.tile === 'red_outback' ? 'rgba(136, 74, 52, 0.48)' : 'rgba(148, 122, 86, 0.48)';
         ctx.fillRect(Math.round(cx + jx - 3), Math.round(cy + jy), 6, 1);
       }
       break;
     }
     case 'pine':
     case 'dense_forest':
-      if (h1 > 0.52 || cell.tile === 'dense_forest') {
+      if (h1 > 0.54 || cell.tile === 'dense_forest') {
         const tx = Math.round(cx + jx);
         const ty = Math.round(cy + jy);
-        ctx.fillStyle = cell.tile === 'dense_forest' ? '#2B5B3F' : '#3E7A56';
-        ctx.fillRect(tx - 1, ty, 1, 2);
-        ctx.fillRect(tx + 1, ty, 1, 2);
+        ctx.fillStyle = cell.tile === 'dense_forest' ? '#2B3E2B' : '#3C4D36';
+        ctx.fillRect(tx - 1, ty, 2, 2);
+        if (h2 > 0.52) {
+          ctx.fillStyle = '#7E4D2C';
+          ctx.fillRect(tx + 2, ty + 1, 2, 1);
+        }
       }
       break;
     case 'savanna':
       if (h1 > 0.55) {
         const tx = Math.round(cx + jx);
         const ty = Math.round(cy + jy);
-        ctx.fillStyle = '#9C8344';
-        ctx.fillRect(tx - 1, ty, 1, 2);
-        ctx.fillRect(tx + 1, ty, 1, 2);
+        ctx.fillStyle = '#7B6737';
+        ctx.fillRect(tx - 1, ty, 2, 2);
       }
       break;
     case 'cherry_grove':
       if (h1 > 0.48) {
-        ctx.fillStyle = 'rgba(244, 168, 198, 0.64)';
+        ctx.fillStyle = 'rgba(214, 146, 174, 0.56)';
         ctx.fillRect(Math.round(cx + jx - 1), Math.round(cy + jy), 2, 1);
-        ctx.fillStyle = 'rgba(216, 132, 166, 0.58)';
+        ctx.fillStyle = 'rgba(182, 114, 142, 0.52)';
         ctx.fillRect(Math.round(cx + jx + 3), Math.round(cy + jy - 2), 2, 1);
       }
       break;
@@ -3850,7 +3834,8 @@ function renderOverworldWeatherParticles(
   camPxY: number,
   nowMs: number,
   weather: WeatherDefinition | undefined,
-  prefersReducedMotion: boolean
+  prefersReducedMotion: boolean,
+  calmWeather = false
 ): void {
   if (!weather) return;
   const wId = weather.id;
@@ -3863,12 +3848,12 @@ function renderOverworldWeatherParticles(
 
   if (wId === 'rain' || wId === 'thunderstorm') {
     const isStorm = wId === 'thunderstorm';
-    const count = isStorm ? 76 : 54;
+    const count = calmWeather ? (isStorm ? 48 : 36) : isStorm ? 76 : 54;
     const speedY = isStorm ? 0.48 : 0.34;
     const speedX = isStorm ? -0.14 : -0.07;
 
-    if (isStorm && !prefersReducedMotion && Math.floor(t / 90) % 78 === 0) {
-      ctx.fillStyle = 'rgba(191, 219, 254, 0.14)';
+    if (isStorm && !prefersReducedMotion && !calmWeather && Math.floor(t / 140) % 92 === 0) {
+      ctx.fillStyle = 'rgba(191, 219, 254, 0.065)';
       ctx.fillRect(0, 0, viewW, viewH);
     }
 
@@ -4065,12 +4050,14 @@ export function OverworldCanvas({
   activeTrainingTargetType = 'boss',
   isMidwinterActive = false,
   activeWorldHazard = null,
+  activeLiveEvent = null,
   landmarkCooldowns,
   postCombatGraceUntilMs = 0,
   onTriggerMicroLandmark,
   onTerritorialGuardAlert,
   externalMonsterAiMapRef,
   externalHeroFloatRef,
+  proximityAggroRadius = PROXIMITY_PULL_RADIUS,
 }: OverworldCanvasProps) {
   const resolvedNodes = activeNodes ?? WORLD_NODES;
   const resolvedPorts = activePorts ?? WORLD_PORTS;
@@ -4086,15 +4073,21 @@ export function OverworldCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const perfSettings = usePerformanceSettings();
+  const uiLayoutSettings = useUiLayoutSettings();
   const [viewport, setViewport] = useState(() => ({
     width: 1280,
     height: 720,
-    dpr: typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1,
+    dpr:
+      typeof window !== 'undefined'
+        ? Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+        : 1,
   }));
   const prefersReducedMotion =
     perfSettings.reduceAnimations ||
     (typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
+  const comfortCamera = Boolean(uiLayoutSettings.comfortCamera || perfSettings.reduceCameraShake);
+  const calmMotion = Boolean(prefersReducedMotion || uiLayoutSettings.comfortCamera);
 
   // Continuous sub-pixel physics & steering refs
   const internalHeroFloatRef = useRef<{ x: number; y: number }>({
@@ -4127,6 +4120,7 @@ export function OverworldCanvas({
   const stepSoundLastMsRef = useRef(0);
   const isWalkingRef = useRef(false);
   const heroWalkPhaseRef = useRef(0);
+  const heroMotionRef = useRef<HeroMotionState>(createHeroMotionState(heroDir));
   const remoteWalkPhaseRef = useRef(0);
   const remoteLerpRef = useRef<{ fx: number; fy: number; active: boolean; prevMapKey: string }>({
     fx: 0,
@@ -4168,6 +4162,11 @@ export function OverworldCanvas({
     lastHeroTileX: number;
     lastHeroTileY: number;
   } | null>(null);
+  const terrainChunkCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const smoothZoomRef = useRef<number>(
+    Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, cameraZoom))
+  );
+  const snapCameraNextFrameRef = useRef<boolean>(true);
 
   const pointerDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -4179,6 +4178,7 @@ export function OverworldCanvas({
   const initialCamProj = get3DCameraProjection(
     cameraZoom,
     viewport.width,
+    viewport.height,
     Boolean(resolvedIsThemedZone || resolvedIsGauntletFloor)
   );
   const initialEffW = viewport.width / initialCamProj.effZoom;
@@ -4198,6 +4198,7 @@ export function OverworldCanvas({
   // Preload 64-bit themed dungeon obstacles, shrines, waypoints, gates, and floor tiles on mount
   useEffect(() => {
     preloadThemedDungeonArt();
+    installMotionDebugGlobal();
   }, []);
 
   const mapIdentityKey = `${resolvedIsGreece}:${resolvedIsTown}:${resolvedIsPaleBastion}:${resolvedIsAstralSpire}:${resolvedIsGauntletFloor}:${resolvedIsThemedZone}:${currentMapScopeId}:${mapCols}x${mapRows}`;
@@ -4237,13 +4238,24 @@ export function OverworldCanvas({
       walkTargetRef.current = null;
       if (isInitialMount || mapChanged || floatOutOfBounds || floatDiverged) {
         roadDustRef.current = [];
+        heroWalkPhaseRef.current = 0;
+        resetHeroMotionState(heroMotionRef.current, stateRef.current.heroDir);
         monsterAiMapRef.current.clear();
         resetOverworldImmersionState(immersionRef.current);
+        if (mapChanged) {
+          terrainChunkCacheRef.current.clear();
+        }
+        snapCameraNextFrameRef.current = true;
         const s = stateRef.current;
+        smoothZoomRef.current = Math.max(
+          MIN_OVERWORLD_ZOOM,
+          Math.min(MAX_OVERWORLD_ZOOM, s.cameraZoom)
+        );
         const centroid = getCellCentroid(heroPos.x, heroPos.y, TILE_PX);
         const proj = get3DCameraProjection(
-          s.cameraZoom,
+          smoothZoomRef.current,
           s.viewport.width,
+          s.viewport.height,
           Boolean(s.isThemedZone || s.isGauntletFloor)
         );
         const effW = s.viewport.width / proj.effZoom;
@@ -4267,19 +4279,26 @@ export function OverworldCanvas({
       walkTargetRef.current = null;
       pendingInteractionRef.current = null;
       heroVelRef.current = { vx: 0, vy: 0 };
+      heroMotionRef.current.smoothVx = 0;
+      heroMotionRef.current.smoothVy = 0;
+      heroMotionRef.current.accelX = 0;
+      heroMotionRef.current.accelY = 0;
+      heroMotionRef.current.walkWeight = 0;
       heldKeysRef.current = { up: false, down: false, left: false, right: false };
       heldPadDirRef.current = { dx: 0, dy: 0 };
       isWalkingRef.current = false;
     }
   }, [isModalOpen]);
 
-  // Track container dimensions & full native HiDPI devicePixelRatio
+  // Track container dimensions & clamped HiDPI devicePixelRatio (max 2x for crisp, steady mobile WebView FPS)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const updateSize = () => {
       const dpr =
-        typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
+        typeof window !== 'undefined'
+          ? Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+          : 1;
       setViewport({
         width: Math.max(320, el.clientWidth),
         height: Math.max(320, el.clientHeight),
@@ -4358,6 +4377,8 @@ export function OverworldCanvas({
     onEnterDungeon,
     viewport,
     prefersReducedMotion,
+    comfortCamera,
+    calmMotion,
     perfSettings,
     remotePlayer,
     remotePeerSummons,
@@ -4369,10 +4390,12 @@ export function OverworldCanvas({
     activeTrainingTargetType,
     isMidwinterActive,
     activeWorldHazard,
+    activeLiveEvent,
     landmarkCooldowns,
     postCombatGraceUntilMs,
     onTriggerMicroLandmark,
     onTerritorialGuardAlert,
+    proximityAggroRadius,
     mapIdentityKey,
   });
   stateRef.current = {
@@ -4436,6 +4459,8 @@ export function OverworldCanvas({
     onEnterDungeon,
     viewport,
     prefersReducedMotion,
+    comfortCamera,
+    calmMotion,
     perfSettings,
     remotePlayer,
     remotePeerSummons,
@@ -4447,10 +4472,12 @@ export function OverworldCanvas({
     activeTrainingTargetType,
     isMidwinterActive,
     activeWorldHazard,
+    activeLiveEvent,
     landmarkCooldowns,
     postCombatGraceUntilMs,
     onTriggerMicroLandmark,
     onTerritorialGuardAlert,
+    proximityAggroRadius,
     mapIdentityKey,
   };
 
@@ -4461,10 +4488,15 @@ export function OverworldCanvas({
     walkTargetRef.current = null;
     pendingInteractionRef.current = null;
 
-    if (dx < 0) s.setHeroDir('left');
-    else if (dx > 0) s.setHeroDir('right');
-    else if (dy < 0) s.setHeroDir('up');
-    else if (dy > 0) s.setHeroDir('down');
+    let stepDir: Direction4 | null = null;
+    if (dx < 0) stepDir = 'left';
+    else if (dx > 0) stepDir = 'right';
+    else if (dy < 0) stepDir = 'up';
+    else if (dy > 0) stepDir = 'down';
+    if (stepDir) {
+      s.setHeroDir(stepDir);
+      resetHeroMotionState(heroMotionRef.current, stepDir);
+    }
 
     const nx = lastCommittedTileRef.current.x + dx;
     const ny = lastCommittedTileRef.current.y + dy;
@@ -4524,7 +4556,7 @@ export function OverworldCanvas({
           return;
         }
       }
-      if (s.isTownMap) {
+      if (s.isTownMap || s.isThemedZone) {
         const nearTownNpc = s.activeNodes
           .filter((n) => n.kind === 'npc' && n.townNpcRole && distTo(n.x, n.y) <= interactRadius)
           .sort((a, b) => distTo(a.x, a.y) - distTo(b.x, b.y))[0];
@@ -4808,24 +4840,50 @@ export function OverworldCanvas({
           s.heroDir,
           false
         );
-        const audited = auditEntityAtCoordinate(
-          { ...nearestMob, x: pos.tx, y: pos.ty },
-          s.mapGrid,
-          s.hero.tier,
-          s.heroPos,
-          s.hero.level,
-          s.timeOfDay,
-          { isAscended: Boolean(getEffectiveAscensionId(s.hero)) }
+        const liveNearestMob: RoamingEntity = { ...nearestMob, x: pos.tx, y: pos.ty };
+        const skipAudit = Boolean(
+          s.isGauntletFloor ||
+            s.isThemedZone ||
+            nearestMob.isAmbushSpawn ||
+            nearestMob.isWorldEvent
         );
-        s.onTriggerCombat({
+        const audited = skipAudit
+          ? liveNearestMob
+          : auditEntityAtCoordinate(
+              liveNearestMob,
+              s.mapGrid,
+              s.hero.tier,
+              s.heroPos,
+              s.hero.level,
+              s.timeOfDay,
+              { isAscended: Boolean(getEffectiveAscensionId(s.hero)) }
+            );
+        const primaryCombatEnt: RoamingEntity = {
           ...audited,
           packId: nearestMob.packId,
           combatInitiative,
           combatEngagementSource: 'player_attack',
+          isWorldEvent: nearestMob.isWorldEvent,
+          worldEventId: nearestMob.worldEventId,
           isRoamingChampion: nearestMob.isRoamingChampion,
           isAmbushSpawn: nearestMob.isAmbushSpawn,
           bonusLootMult: nearestMob.bonusLootMult,
+        };
+        const nearbyAdds = collectNearbyOverworldCombatAdds({
+          primaryEntity: primaryCombatEnt,
+          entities: s.entities,
+          mapGrid: s.mapGrid,
+          heroPos: lastCommittedTileRef.current,
+          heroFloatPos: heroFloatRef.current,
+          monsterAiMap: monsterAiMapRef.current,
+          inBattleEntityIds: s.inBattleEntityIds ?? [],
+          aggroRadius: s.proximityAggroRadius,
+          isInstancedZone: Boolean(
+            s.isGauntletFloor || s.isThemedZone || s.isPaleBastionRealm || s.isAstralSpireRealm
+          ),
+          isTownMap: s.isTownMap,
         });
+        s.onTriggerCombat(primaryCombatEnt, nearbyAdds);
       }
     };
   }
@@ -4854,6 +4912,11 @@ export function OverworldCanvas({
     heldKeysRef.current = { up: false, down: false, left: false, right: false };
     heldPadDirRef.current = { dx: 0, dy: 0 };
     heroVelRef.current = { vx: 0, vy: 0 };
+    heroMotionRef.current.smoothVx = 0;
+    heroMotionRef.current.smoothVy = 0;
+    heroMotionRef.current.accelX = 0;
+    heroMotionRef.current.accelY = 0;
+    heroMotionRef.current.walkWeight = 0;
     walkPathRef.current = [];
     walkTargetRef.current = null;
     pendingInteractionRef.current = null;
@@ -5015,7 +5078,7 @@ export function OverworldCanvas({
         }
       }
 
-      const camTiltY = Boolean(s.isThemedZone || s.isGauntletFloor) ? 0.74 : 0.80;
+      const camTiltY = Boolean(s.isThemedZone || s.isGauntletFloor) ? 0.84 : 0.88;
       const analogPadDx = pad.dx;
       const analogPadDy = pad.dy !== 0 ? pad.dy / camTiltY : 0;
       const digitalX = (k.right ? 1 : 0) - (k.left ? 1 : 0);
@@ -5152,43 +5215,77 @@ export function OverworldCanvas({
           HERO_MAX_SPEED_TILES_PER_SEC * throttle * shrineSpeedMult * stablesMult * roadStrideMult;
         const targetVx = inputX * maxSpeed;
         const targetVy = inputY * maxSpeed;
-        const blend = Math.min(1, HERO_ACCEL * dt);
+        const blend = 1 - Math.exp(-HERO_ACCEL * dt);
         heroVelRef.current.vx += (targetVx - heroVelRef.current.vx) * blend;
         heroVelRef.current.vy += (targetVy - heroVelRef.current.vy) * blend;
-
-        if (inputX < -0.05) {
-          heroHorizontalFacingRef.current = -1;
-        } else if (inputX > 0.05) {
-          heroHorizontalFacingRef.current = 1;
-        }
-
-        const nextDir: Direction4 =
-          Math.abs(inputX) >= Math.abs(inputY)
-            ? inputX < 0
-              ? 'left'
-              : 'right'
-            : inputY < 0
-              ? 'up'
-              : 'down';
-        liveDirRef.current = nextDir;
-        if (nextDir !== s.heroDir && nowMs - lastDirSyncMs >= 120) {
-          lastDirSyncMs = nowMs;
-          s.setHeroDir(nextDir);
-        }
       } else {
-        const decay = Math.max(0, 1 - HERO_FRICTION * dt);
+        const decay = Math.exp(-HERO_FRICTION * dt);
         heroVelRef.current.vx *= decay;
         heroVelRef.current.vy *= decay;
-        if (Math.hypot(heroVelRef.current.vx, heroVelRef.current.vy) < 0.05) {
+        if (Math.hypot(heroVelRef.current.vx, heroVelRef.current.vy) < 0.04) {
           heroVelRef.current.vx = 0;
           heroVelRef.current.vy = 0;
         }
       }
 
       const speed = Math.hypot(heroVelRef.current.vx, heroVelRef.current.vy);
+      const motionState = stepHeroMotionState(heroMotionRef.current, {
+        inputX,
+        inputY,
+        inputMag: len,
+        vx: heroVelRef.current.vx,
+        vy: heroVelRef.current.vy,
+        dt,
+        strideRate: heroOnRoad ? 4.8 : 4.3,
+        refSpeed: Math.max(0.8, HERO_MAX_SPEED_TILES_PER_SEC * 0.45),
+        reducedMotion: s.calmMotion,
+      });
+
+      const cosFacing = Math.cos(motionState.facingAngle);
+      if (cosFacing < -0.22) {
+        heroHorizontalFacingRef.current = -1;
+      } else if (cosFacing > 0.22) {
+        heroHorizontalFacingRef.current = 1;
+      }
+
+      const nextDir = motionState.activeDir4;
+      liveDirRef.current = nextDir;
+      if (nextDir !== s.heroDir && nowMs - lastDirSyncMs >= 110) {
+        lastDirSyncMs = nowMs;
+        s.setHeroDir(nextDir);
+      }
+
       isWalkingRef.current = speed > 0.2;
-      if (speed > 0.12) {
-        heroWalkPhaseRef.current = (heroWalkPhaseRef.current + speed * dt * (heroOnRoad ? 4.8 : 4.3)) % (Math.PI * 200);
+      heroWalkPhaseRef.current = motionState.walkPhase;
+
+      // Subtle braking dust puffs on sharp stops
+      if (
+        motionState.sharpStopDustTrigger &&
+        !s.prefersReducedMotion &&
+        s.perfSettings.vfxQuality !== 'minimal'
+      ) {
+        const stopWorld = getContinuousWorldPos(
+          heroFloatRef.current.x,
+          heroFloatRef.current.y,
+          TILE_PX
+        );
+        const puffs = roadDustRef.current;
+        for (let i = 0; i < 3; i++) {
+          const jitterX = (Math.random() - 0.5) * 6;
+          puffs.push({
+            wx: stopWorld.x + jitterX,
+            wy: stopWorld.y + 5.5 + (Math.random() - 0.5) * 2,
+            vx: Math.cos(motionState.facingAngle) * (6 + Math.random() * 6) + (Math.random() - 0.5) * 4,
+            vy: -(4 + Math.random() * 5),
+            age: 0,
+            maxAge: 0.28 + Math.random() * 0.12,
+            size: i === 0 ? 2 : 1.5,
+            color: heroOnRoad ? '#DEC19B' : '#94A3B8',
+          });
+        }
+        if (puffs.length > 26) {
+          puffs.splice(0, puffs.length - 26);
+        }
       }
 
       if (speed > 0.001) {
@@ -5359,7 +5456,7 @@ export function OverworldCanvas({
             ? { ...rawEnt, x: Math.floor(contactRt.fx), y: Math.floor(contactRt.fy) }
             : rawEnt;
           const audited =
-            s.isGauntletFloor || s.isThemedZone
+            s.isGauntletFloor || s.isThemedZone || rawEnt.isAmbushSpawn || rawEnt.isWorldEvent
               ? liveContactEnt
               : auditEntityAtCoordinate(
                 liveContactEnt,
@@ -5370,15 +5467,32 @@ export function OverworldCanvas({
                 s.timeOfDay,
                 { isAscended: Boolean(getEffectiveAscensionId(s.hero)) }
               );
-          s.onTriggerCombat({
+          const primaryCombatEnt: RoamingEntity = {
             ...audited,
             packId: rawEnt.packId,
             combatInitiative: aiStep.contactTrigger.initiative,
             combatEngagementSource: 'enemy_rush',
+            isWorldEvent: rawEnt.isWorldEvent,
+            worldEventId: rawEnt.worldEventId,
             isRoamingChampion: rawEnt.isRoamingChampion,
             isAmbushSpawn: rawEnt.isAmbushSpawn,
             bonusLootMult: rawEnt.bonusLootMult,
+          };
+          const nearbyAdds = collectNearbyOverworldCombatAdds({
+            primaryEntity: primaryCombatEnt,
+            entities: s.entities,
+            mapGrid: s.mapGrid,
+            heroPos: lastCommittedTileRef.current,
+            heroFloatPos: heroFloatRef.current,
+            monsterAiMap: monsterAiMapRef.current,
+            inBattleEntityIds: s.inBattleEntityIds ?? [],
+            aggroRadius: s.proximityAggroRadius,
+            isInstancedZone: Boolean(
+              s.isGauntletFloor || s.isThemedZone || s.isPaleBastionRealm || s.isAstralSpireRealm
+            ),
+            isTownMap: s.isTownMap,
           });
+          s.onTriggerCombat(primaryCombatEnt, nearbyAdds);
         }
       }
 
@@ -5422,9 +5536,19 @@ export function OverworldCanvas({
         lastCommittedTileRef.current = { x: Math.floor(safeX), y: Math.floor(safeY) };
       }
 
+      const targetZoom = Math.max(MIN_OVERWORLD_ZOOM, Math.min(MAX_OVERWORLD_ZOOM, s.cameraZoom));
+      const zoomLerp = snapCameraNextFrameRef.current
+        ? 1
+        : 1 - Math.exp(-(s.comfortCamera ? 8.5 : 12.0) * Math.max(0.001, dt));
+      smoothZoomRef.current += (targetZoom - smoothZoomRef.current) * zoomLerp;
+      if (Math.abs(targetZoom - smoothZoomRef.current) < 0.002) {
+        smoothZoomRef.current = targetZoom;
+      }
+
       const { effZoom, tiltY, uprightScaleY } = get3DCameraProjection(
-        s.cameraZoom,
+        smoothZoomRef.current,
         s.viewport.width,
+        s.viewport.height,
         Boolean(s.isThemedZone || s.isGauntletFloor)
       );
       const effW = s.viewport.width / effZoom;
@@ -5435,7 +5559,7 @@ export function OverworldCanvas({
         heroFloatRef.current.y,
         TILE_PX
       );
-      // Lock camera smoothly onto the player and clamp cleanly within map boundaries
+      // Lock camera smoothly onto the player with exponential damping + soft deadzone
       const clampedTarget = clampCameraToMapBounds(
         heroWorld.x - effW / 2,
         heroWorld.y - effH * 0.46,
@@ -5444,17 +5568,33 @@ export function OverworldCanvas({
         s.mapCols,
         s.mapRows
       );
-      const camLerp = s.prefersReducedMotion ? 1 : 1 - Math.exp(-10.5 * Math.max(0.001, dt));
-      const nextCam = clampCameraToMapBounds(
-        camPosRef.current.x + (clampedTarget.x - camPosRef.current.x) * camLerp,
-        camPosRef.current.y + (clampedTarget.y - camPosRef.current.y) * camLerp,
-        effW,
-        effH,
-        s.mapCols,
-        s.mapRows
-      );
-      camPosRef.current.x = nextCam.x;
-      camPosRef.current.y = nextCam.y;
+      if (snapCameraNextFrameRef.current) {
+        camPosRef.current.x = clampedTarget.x;
+        camPosRef.current.y = clampedTarget.y;
+        snapCameraNextFrameRef.current = false;
+      } else {
+        const camDx = clampedTarget.x - camPosRef.current.x;
+        const camDy = clampedTarget.y - camPosRef.current.y;
+        const camDist = Math.hypot(camDx, camDy);
+        const deadzonePx = s.comfortCamera ? 6.5 : 1.5;
+        if (camDist > deadzonePx) {
+          const pullRatio = (camDist - deadzonePx) / camDist;
+          const goalX = camPosRef.current.x + camDx * pullRatio;
+          const goalY = camPosRef.current.y + camDy * pullRatio;
+          const camLambda = s.comfortCamera ? 6.4 : s.prefersReducedMotion ? 7.8 : 10.2;
+          const camLerp = 1 - Math.exp(-camLambda * Math.max(0.001, dt));
+          const nextCam = clampCameraToMapBounds(
+            camPosRef.current.x + (goalX - camPosRef.current.x) * camLerp,
+            camPosRef.current.y + (goalY - camPosRef.current.y) * camLerp,
+            effW,
+            effH,
+            s.mapCols,
+            s.mapRows
+          );
+          camPosRef.current.x = nextCam.x;
+          camPosRef.current.y = nextCam.y;
+        }
+      }
 
       const camX = camPosRef.current.x;
       const camY = camPosRef.current.y;
@@ -5578,13 +5718,174 @@ export function OverworldCanvas({
         }
       };
 
-      // PASS 1A: Ground Terrain Polygons & Seamless World-Locked Patterns
+      const resolveTerrainFillAndPat = (
+        targetCtx: CanvasRenderingContext2D,
+        cell: MapTileCell,
+        effectiveTerrainTile: TileType,
+        variantIdx = 0
+      ): { baseFill: string; hdTerrainPat: CanvasPattern | null } => {
+        let baseFill = BIOMES[cell.biome].groundHex;
+        switch (cell.tile) {
+          case 'water':
+          case 'port':
+            baseFill = '#162D3B';
+            break;
+          case 'road':
+            baseFill =
+              cell.roadStyle === 'wood_bridge'
+                ? '#1A3B52'
+                : cell.roadStyle === 'cobblestone'
+                  ? '#5C6166'
+                  : cell.roadStyle === 'weathered_stone'
+                    ? '#4F575D'
+                    : cell.roadStyle === 'sand_trail'
+                      ? '#8B724E'
+                      : '#5E4934';
+            break;
+          case 'meadow':
+          case 'stone_circle':
+            baseFill = cell.tile === 'stone_circle' ? '#545B61' : '#3E4F37';
+            break;
+          case 'tundra':
+            baseFill = '#7B8C99';
+            break;
+          case 'prairie':
+            baseFill = '#4A5739';
+            break;
+          case 'reed':
+            baseFill = '#3D442B';
+            break;
+          case 'clay_ruin':
+            baseFill = '#48453E';
+            break;
+          case 'jungle':
+          case 'ziggurat':
+            baseFill = cell.tile === 'ziggurat' ? '#414844' : '#223828';
+            break;
+          case 'pine':
+            baseFill = cell.biome === 'scandinavia' ? '#223328' : '#243528';
+            break;
+          case 'plateau':
+          case 'stepwell':
+            baseFill = cell.tile === 'stepwell' ? '#4B443E' : '#433831';
+            break;
+          case 'mountain':
+          case 'pagoda':
+            baseFill = cell.tile === 'pagoda' ? '#464A4D' : '#354048';
+            break;
+          case 'sand':
+            baseFill = '#6E5B42';
+            break;
+          case 'labyrinth':
+            baseFill = '#473E3A';
+            break;
+          case 'red_outback':
+            baseFill = '#5C3427';
+            break;
+          case 'forum':
+            baseFill = '#484E54';
+            break;
+          case 'savanna':
+            baseFill = '#564A2F';
+            break;
+          case 'cherry_grove':
+            baseFill = '#2B3F33';
+            break;
+          case 'portal':
+            baseFill = '#252440';
+            break;
+          case 'town':
+            baseFill = '#48443C';
+            break;
+          case 'building':
+            baseFill = '#3B4148';
+            break;
+          case 'dense_forest':
+            baseFill = '#1C2A20';
+            break;
+          case 'astral_spire':
+            baseFill = s.hero.tier >= 10 ? '#322952' : '#2C4330';
+            break;
+          case 'pale_bastion':
+            baseFill = s.hero.tier >= 10 ? '#273144' : '#2C4330';
+            break;
+          case 'gates_tartarus':
+            baseFill = s.hero.tier >= 10 ? '#301E44' : '#2C4330';
+            break;
+          case 'colosseum':
+            baseFill = '#523E30';
+            break;
+        }
+
+        if (s.isPaleBastionRealm) {
+          baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#070c10' : '#d4d3c0';
+        } else if (s.isAstralSpireRealm || s.isGauntletFloor) {
+          baseFill =
+            cell.tile === 'water' || cell.tile === 'port'
+              ? '#150B2A'
+              : cell.tile === 'road'
+                ? '#5B4E7C'
+                : '#463D5E';
+        } else if (cell.biome === 'ancient_greece') {
+          if (cell.tile === 'water' || cell.tile === 'port' || cell.tile === 'stepwell') {
+            baseFill = '#0C3B44';
+          } else if (cell.tile === 'forum') {
+            baseFill = '#7E8790';
+          } else if (cell.tile === 'road') {
+            baseFill = cell.roadStyle === 'wood_bridge' ? '#0C3B44' : '#535F6B';
+          } else if (cell.tile === 'clay_ruin' || cell.tile === 'ziggurat') {
+            baseFill = '#164B4F';
+          }
+        }
+
+        const themedFloorSwatch =
+          !s.isPaleBastionRealm && (s.isThemedZone || s.isGauntletFloor)
+            ? getThemedZoneTerrainSwatch(cell.biome, cell.tile, Boolean(s.isGauntletFloor))
+            : null;
+        const hdTerrainPat = s.isPaleBastionRealm
+          ? getHdTerrainVariantPatternByKey(
+              cell.tile === 'water' || cell.tile === 'port'
+                ? 'terrain_throne_mist'
+                : 'terrain_throne_ivory_court',
+              variantIdx,
+              targetCtx
+            )
+          : (themedFloorSwatch ? getHdTerrainVariantPatternByKey(themedFloorSwatch, variantIdx, targetCtx) : null) ??
+            (s.isAstralSpireRealm || s.isGauntletFloor
+              ? getHdTerrainVariantPatternByKey(
+                  cell.tile === 'water' || cell.tile === 'port'
+                    ? 'terrain_astral_void'
+                    : cell.tile === 'road'
+                      ? 'terrain_arcane_slate'
+                      : 'terrain_astral_flagstone',
+                  variantIdx,
+                  targetCtx
+                )
+              : cell.tile === 'road'
+                ? getHdTerrainVariantPatternByKey(
+                    cell.roadStyle === 'wood_bridge'
+                      ? 'terrain_water'
+                      : cell.roadStyle === 'cobblestone'
+                        ? 'terrain_road_cobble'
+                        : cell.roadStyle === 'weathered_stone'
+                          ? 'terrain_road_weathered_stone'
+                          : cell.roadStyle === 'sand_trail'
+                            ? 'terrain_road_sand'
+                            : 'terrain_road_dirt',
+                    variantIdx,
+                    targetCtx
+                  )
+                : getHdTerrainVariantPattern(effectiveTerrainTile, variantIdx, targetCtx));
+
+        return { baseFill, hdTerrainPat };
+      };
+
+      // PASS 1A: Out-of-bounds coastal/abyssal border tiles & visible entity/prop collection
       for (let y = startRow; y <= endRow; y++) {
         for (let x = startCol; x <= endCol; x++) {
           const distFromHero = Math.hypot(x + 0.5 - heroFloatX, y + 0.5 - heroFloatY);
 
           if (x < 0 || y < 0 || x >= s.mapCols || y >= s.mapRows) {
-            // Canvas is already cleared to #000000: skip out-of-sight black OOB tiles entirely!
             if (distFromHero > maxViewRadius) {
               continue;
             }
@@ -5637,192 +5938,14 @@ export function OverworldCanvas({
           const fog = s.fogGrid[y]?.[x] ?? 0;
 
           if (fog === 0) {
-            // Canvas is already #000000; queue for Pass 8 blackout mask without redundant Pass 1A fill/stroke
             unexploredCells.push({ x, y });
             continue;
           }
 
-          traceGroundCell(x, y);
-
           const center = isSquareGridMap
             ? { x: (x + 0.5) * TILE_PX, y: (y + 0.5) * TILE_PX }
             : getCellCentroid(x, y, TILE_PX);
-
-          let baseFill = BIOMES[cell.biome].groundHex;
-          switch (cell.tile) {
-            case 'water':
-            case 'port':
-              baseFill = '#16354D';
-              break;
-            case 'road':
-              baseFill =
-                cell.roadStyle === 'wood_bridge'
-                  ? '#1E4A6D'
-                  : cell.roadStyle === 'cobblestone'
-                    ? '#78746D'
-                    : cell.roadStyle === 'weathered_stone'
-                      ? '#64707C'
-                      : cell.roadStyle === 'sand_trail'
-                        ? '#D1B383'
-                        : '#C4A676';
-              break;
-            case 'meadow':
-            case 'stone_circle':
-              baseFill = cell.tile === 'stone_circle' ? '#646E78' : '#589476';
-              break;
-            case 'tundra':
-              baseFill = '#8AA2B6';
-              break;
-            case 'prairie':
-              baseFill = '#70986E';
-              break;
-            case 'reed':
-              baseFill = '#43442C';
-              break;
-            case 'clay_ruin':
-              baseFill = '#474640';
-              break;
-            case 'jungle':
-            case 'ziggurat':
-              baseFill = cell.tile === 'ziggurat' ? '#414844' : '#203B2B';
-              break;
-            case 'pine':
-              baseFill = cell.biome === 'scandinavia' ? '#233B2F' : '#253D2D';
-              break;
-            case 'plateau':
-            case 'stepwell':
-              baseFill = cell.tile === 'stepwell' ? '#4B443E' : '#433831';
-              break;
-            case 'mountain':
-            case 'pagoda':
-              baseFill = cell.tile === 'pagoda' ? '#464A4D' : '#30404B';
-              break;
-            case 'sand':
-              baseFill = '#755F44';
-              break;
-            case 'labyrinth':
-              baseFill = '#473E3A';
-              break;
-            case 'red_outback':
-              baseFill = '#663628';
-              break;
-            case 'forum':
-              baseFill = '#454C54';
-              break;
-            case 'savanna':
-              baseFill = '#5B4B2D';
-              break;
-            case 'cherry_grove':
-              baseFill = '#2B4236';
-              break;
-            case 'portal':
-              baseFill = '#252440';
-              break;
-            case 'town':
-              baseFill = '#47453C';
-              break;
-            case 'building':
-              baseFill = '#3B414A';
-              break;
-            case 'dense_forest':
-              baseFill = '#193022';
-              break;
-            case 'astral_spire':
-              baseFill = s.hero.tier >= 10 ? '#322952' : '#2C4330';
-              break;
-            case 'pale_bastion':
-              baseFill = s.hero.tier >= 10 ? '#273144' : '#2C4330';
-              break;
-            case 'gates_tartarus':
-              baseFill = s.hero.tier >= 10 ? '#301E44' : '#2C4330';
-              break;
-            case 'colosseum':
-              baseFill = '#523E30';
-              break;
-          }
-
-          if (s.isPaleBastionRealm) {
-            baseFill = cell.tile === 'water' || cell.tile === 'port' ? '#070c10' : '#d4d3c0';
-          } else if (s.isAstralSpireRealm || s.isGauntletFloor) {
-            baseFill =
-              cell.tile === 'water' || cell.tile === 'port'
-                ? '#150B2A'
-                : cell.tile === 'road'
-                  ? '#5B4E7C'
-                  : '#463D5E';
-          } else if (cell.biome === 'ancient_greece') {
-            if (cell.tile === 'water' || cell.tile === 'port' || cell.tile === 'stepwell') {
-              baseFill = '#0C3B44';
-            } else if (cell.tile === 'forum') {
-              baseFill = '#8B95A1';
-            } else if (cell.tile === 'road') {
-              baseFill = cell.roadStyle === 'wood_bridge' ? '#0C3B44' : '#566473';
-            } else if (cell.tile === 'clay_ruin' || cell.tile === 'ziggurat') {
-              baseFill = '#164B4F';
-            }
-          }
-
-          ctx.fillStyle = baseFill;
-          ctx.fill();
           const effectiveTerrainTile = getEffectiveGroundTile(cell.tile, s.hero.tier);
-          const themedFloorSwatch =
-            !s.isPaleBastionRealm && (s.isThemedZone || s.isGauntletFloor)
-              ? getThemedZoneTerrainSwatch(cell.biome, cell.tile, Boolean(s.isGauntletFloor))
-              : null;
-          const hdTerrainPat = s.isPaleBastionRealm
-            ? getHdTerrainPatternByKey(
-                cell.tile === 'water' || cell.tile === 'port'
-                  ? 'terrain_throne_mist'
-                  : 'terrain_throne_ivory_court',
-                ctx
-              )
-            : (themedFloorSwatch ? getHdTerrainPatternByKey(themedFloorSwatch, ctx) : null) ??
-              (s.isAstralSpireRealm || s.isGauntletFloor
-                ? getHdTerrainPatternByKey(
-                    cell.tile === 'water' || cell.tile === 'port'
-                      ? 'terrain_astral_void'
-                      : cell.tile === 'road'
-                        ? 'terrain_arcane_slate'
-                        : 'terrain_astral_flagstone',
-                    ctx
-                  )
-                : cell.tile === 'road'
-                  ? getHdTerrainPatternByKey(
-                      cell.roadStyle === 'wood_bridge'
-                        ? 'terrain_water'
-                        : cell.roadStyle === 'cobblestone'
-                          ? 'terrain_road_cobble'
-                          : cell.roadStyle === 'weathered_stone'
-                            ? 'terrain_road_weathered_stone'
-                            : cell.roadStyle === 'sand_trail'
-                              ? 'terrain_road_sand'
-                              : 'terrain_road_dirt',
-                      ctx
-                    )
-                  : getHdTerrainPattern(effectiveTerrainTile, ctx));
-          if (hdTerrainPat) {
-            ctx.save();
-            ctx.imageSmoothingEnabled = false;
-            ctx.globalAlpha = 1.0;
-            if (
-              terrainMatrix &&
-              !syncedTerrainPatterns.has(hdTerrainPat) &&
-              typeof hdTerrainPat.setTransform === 'function'
-            ) {
-              hdTerrainPat.setTransform(terrainMatrix);
-              syncedTerrainPatterns.add(hdTerrainPat);
-            }
-            ctx.fillStyle = hdTerrainPat;
-            ctx.fill();
-            ctx.strokeStyle = hdTerrainPat;
-            ctx.lineWidth = s.isPaleBastionRealm || s.isAstralSpireRealm ? 0.55 : 0.95;
-            ctx.stroke();
-            ctx.restore();
-          } else {
-            ctx.strokeStyle = baseFill;
-            ctx.lineWidth = 0.75;
-            ctx.stroke();
-          }
 
           visibleLandCells.push({
             cell,
@@ -5852,7 +5975,288 @@ export function OverworldCanvas({
         }
       }
 
-      // PASS 1B: Soft Organic Biome/Stone Edge Transitions (drawn after base fills so nothing half-clips) & Subtle Ground Accents
+      // PASS 1A-CHUNK: LRU Offscreen Static Terrain Chunk Cache (eliminates per-frame polygon rasterization & subpixel tile shimmer)
+      if (typeof document !== 'undefined' && visibleLandCells.length > 0) {
+        const CHUNK_TILES = 16;
+        const CHUNK_PAD = 12;
+        const MAX_CHUNKS = 24;
+        const patVer = getTerrainPatternVersion();
+        const chunkCache = terrainChunkCacheRef.current;
+
+        const minChunkX = Math.max(0, Math.floor(Math.max(0, startCol) / CHUNK_TILES));
+        const maxChunkX = Math.min(
+          Math.floor(Math.max(0, s.mapCols - 1) / CHUNK_TILES),
+          Math.floor(Math.max(0, endCol) / CHUNK_TILES)
+        );
+        const minChunkY = Math.max(0, Math.floor(Math.max(0, startRow) / CHUNK_TILES));
+        const maxChunkY = Math.min(
+          Math.floor(Math.max(0, s.mapRows - 1) / CHUNK_TILES),
+          Math.floor(Math.max(0, endRow) / CHUNK_TILES)
+        );
+
+        const prevSmooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
+
+        for (let cy = minChunkY; cy <= maxChunkY; cy++) {
+          for (let cx = minChunkX; cx <= maxChunkX; cx++) {
+            const tileStartX = cx * CHUNK_TILES;
+            const tileStartY = cy * CHUNK_TILES;
+            const tileEndX = Math.min(s.mapCols, tileStartX + CHUNK_TILES);
+            const tileEndY = Math.min(s.mapRows, tileStartY + CHUNK_TILES);
+            const innerW = (tileEndX - tileStartX) * TILE_PX;
+            const innerH = (tileEndY - tileStartY) * TILE_PX;
+            if (innerW <= 0 || innerH <= 0) continue;
+
+            const chunkKey = `${s.mapIdentityKey}:${s.hero.tier >= 10 ? 1 : 0}:${isNight ? 'n' : 'd'}:${patVer}:${cx},${cy}`;
+            let chunkCanvas = chunkCache.get(chunkKey);
+            if (chunkCanvas) {
+              // Refresh LRU insertion order
+              chunkCache.delete(chunkKey);
+              chunkCache.set(chunkKey, chunkCanvas);
+            } else {
+              chunkCanvas = document.createElement('canvas');
+              chunkCanvas.width = innerW + CHUNK_PAD * 2;
+              chunkCanvas.height = innerH + CHUNK_PAD * 2;
+              const cctx = chunkCanvas.getContext('2d');
+              if (cctx) {
+                cctx.imageSmoothingEnabled = false;
+                const chunkCamX = tileStartX * TILE_PX - CHUNK_PAD;
+                const chunkCamY = tileStartY * TILE_PX - CHUNK_PAD;
+                const CHUNK_VARIANT_OFFSETS: readonly [number, number][] = [
+                  [0, 0],
+                  [47, 73],
+                  [113, 29],
+                  [179, 101],
+                ];
+                const chunkVariantMatrices =
+                  typeof DOMMatrix !== 'undefined'
+                    ? CHUNK_VARIANT_OFFSETS.map(([ox, oy]) =>
+                        new DOMMatrix()
+                          .translate(-chunkCamX + ox, -chunkCamY + oy)
+                          .scale(HD_TERRAIN_PATTERN_SCALE)
+                      )
+                    : null;
+                const chunkSyncedPats = new Set<CanvasPattern>();
+
+                const minTileY = Math.max(0, tileStartY - 1);
+                const maxTileY = Math.min(s.mapRows - 1, tileEndY);
+                const minTileX = Math.max(0, tileStartX - 1);
+                const maxTileX = Math.min(s.mapCols - 1, tileEndX);
+
+                // Bake static base fills & 4 seeded world-locked HD terrain variants to break repetition
+                for (let ty = minTileY; ty <= maxTileY; ty++) {
+                  for (let tx = minTileX; tx <= maxTileX; tx++) {
+                    const cell = s.mapGrid[ty]?.[tx];
+                    if (!cell) continue;
+                    const effectiveTile = getEffectiveGroundTile(cell.tile, s.hero.tier);
+                    const variantIdx = Math.floor(unitHash2D(tx, ty, 311) * 4);
+                    const { baseFill, hdTerrainPat } = resolveTerrainFillAndPat(
+                      cctx,
+                      cell,
+                      effectiveTile,
+                      variantIdx
+                    );
+
+                    if (isSquareGridMap) {
+                      cctx.beginPath();
+                      cctx.rect(
+                        tx * TILE_PX - chunkCamX,
+                        ty * TILE_PX - chunkCamY,
+                        TILE_PX + 0.6,
+                        TILE_PX + 0.6
+                      );
+                    } else {
+                      traceCellPolygon(cctx, tx, ty, TILE_PX, chunkCamX, chunkCamY);
+                    }
+
+                    cctx.fillStyle = baseFill;
+                    cctx.fill();
+
+                    if (hdTerrainPat) {
+                      cctx.save();
+                      cctx.imageSmoothingEnabled = false;
+                      cctx.globalAlpha = 1.0;
+                      const variantMatrix = chunkVariantMatrices?.[variantIdx] ?? null;
+                      if (
+                        variantMatrix &&
+                        !chunkSyncedPats.has(hdTerrainPat) &&
+                        typeof hdTerrainPat.setTransform === 'function'
+                      ) {
+                        hdTerrainPat.setTransform(variantMatrix);
+                        chunkSyncedPats.add(hdTerrainPat);
+                      }
+                      cctx.fillStyle = hdTerrainPat;
+                      cctx.fill();
+                      cctx.strokeStyle = hdTerrainPat;
+                      cctx.lineWidth =
+                        s.isPaleBastionRealm || s.isAstralSpireRealm ? 0.55 : 0.95;
+                      cctx.stroke();
+                      cctx.restore();
+                    } else {
+                      cctx.strokeStyle = baseFill;
+                      cctx.lineWidth = 0.75;
+                      cctx.stroke();
+                    }
+                  }
+                }
+
+                // Bake static biome borders, road ruts, pebble details, 2.5D cliffs & terraces
+                for (let ty = minTileY; ty <= maxTileY; ty++) {
+                  for (let tx = minTileX; tx <= maxTileX; tx++) {
+                    const cell = s.mapGrid[ty]?.[tx];
+                    if (!cell) continue;
+                    const effectiveTile = getEffectiveGroundTile(cell.tile, s.hero.tier);
+                    const center = isSquareGridMap
+                      ? { x: (tx + 0.5) * TILE_PX, y: (ty + 0.5) * TILE_PX }
+                      : getCellCentroid(tx, ty, TILE_PX);
+
+                    const eastCell = s.mapGrid[ty]?.[tx + 1];
+                    if (eastCell) {
+                      const eastTile = getEffectiveGroundTile(eastCell.tile, s.hero.tier);
+                      if (effectiveTile !== eastTile) {
+                        renderSharedEdgeTransition(
+                          cctx,
+                          effectiveTile,
+                          eastTile,
+                          getVertexPoint(tx + 1, ty, TILE_PX),
+                          getEdgeMidPoint(tx + 1, ty, false, TILE_PX),
+                          getVertexPoint(tx + 1, ty + 1, TILE_PX),
+                          center,
+                          getCellCentroid(tx + 1, ty, TILE_PX),
+                          chunkCamX,
+                          chunkCamY,
+                          tx,
+                          ty,
+                          false,
+                          false
+                        );
+                      }
+                    }
+
+                    const southCell = s.mapGrid[ty + 1]?.[tx];
+                    if (southCell) {
+                      const southTile = getEffectiveGroundTile(southCell.tile, s.hero.tier);
+                      if (effectiveTile !== southTile) {
+                        renderSharedEdgeTransition(
+                          cctx,
+                          effectiveTile,
+                          southTile,
+                          getVertexPoint(tx, ty + 1, TILE_PX),
+                          getEdgeMidPoint(tx, ty + 1, true, TILE_PX),
+                          getVertexPoint(tx + 1, ty + 1, TILE_PX),
+                          center,
+                          getCellCentroid(tx, ty + 1, TILE_PX),
+                          chunkCamX,
+                          chunkCamY,
+                          tx,
+                          ty,
+                          true,
+                          false
+                        );
+                      }
+                    }
+
+                    if (cell.tile !== 'water') {
+                      renderGroundDetails(
+                        cctx,
+                        cell,
+                        s.mapGrid,
+                        center,
+                        chunkCamX,
+                        chunkCamY,
+                        false
+                      );
+                    }
+
+                    if (isSquareGridMap) {
+                      const tileScreenX = center.x - TILE_PX / 2 - chunkCamX;
+                      const tileScreenY = center.y - TILE_PX / 2 - chunkCamY;
+                      drawThemed3DFloorDetails(
+                        cctx,
+                        cell,
+                        s.mapGrid,
+                        tileScreenX,
+                        tileScreenY,
+                        TILE_PX,
+                        isNight,
+                        Boolean(s.isGauntletFloor)
+                      );
+
+                      const southNeighbor = s.mapGrid[ty + 1]?.[tx];
+                      const northNeighbor = s.mapGrid[ty - 1]?.[tx];
+                      if (
+                        cell.walkable &&
+                        cell.tile !== 'water' &&
+                        (!southNeighbor ||
+                          southNeighbor.tile === 'water' ||
+                          southNeighbor.obstacle === 'cliff_ridge')
+                      ) {
+                        drawCliffChasmDropOff(
+                          cctx,
+                          tileScreenX,
+                          tileScreenY,
+                          TILE_PX,
+                          Boolean(s.isGauntletFloor || s.isAstralSpireRealm),
+                          isNight
+                        );
+                      }
+
+                      if (THEMED_ZONE_COURTYARD_TILES.has(cell.tile) && cell.walkable) {
+                        const southIsLower = Boolean(
+                          southNeighbor &&
+                            southNeighbor.walkable &&
+                            southNeighbor.tile !== 'water' &&
+                            !THEMED_ZONE_COURTYARD_TILES.has(southNeighbor.tile)
+                        );
+                        const northIsLower = Boolean(
+                          northNeighbor &&
+                            northNeighbor.walkable &&
+                            northNeighbor.tile !== 'water' &&
+                            !THEMED_ZONE_COURTYARD_TILES.has(northNeighbor.tile)
+                        );
+                        if (southIsLower || northIsLower) {
+                          drawTerraceStepTrim(
+                            cctx,
+                            tileScreenX,
+                            tileScreenY,
+                            TILE_PX,
+                            southIsLower,
+                            northIsLower,
+                            Boolean(s.isGauntletFloor || s.isAstralSpireRealm)
+                          );
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (chunkCache.size >= MAX_CHUNKS) {
+                const oldestKey = chunkCache.keys().next().value;
+                if (oldestKey !== undefined) {
+                  chunkCache.delete(oldestKey);
+                }
+              }
+              chunkCache.set(chunkKey, chunkCanvas);
+            }
+
+            ctx.drawImage(
+              chunkCanvas,
+              CHUNK_PAD,
+              CHUNK_PAD,
+              innerW,
+              innerH,
+              tileStartX * TILE_PX - camX,
+              tileStartY * TILE_PX - camY,
+              innerW,
+              innerH
+            );
+          }
+        }
+        ctx.imageSmoothingEnabled = prevSmooth;
+      }
+
+      // PASS 1B-DYNAMIC: Animated Water Ripples, Swaying Grass Tufts & Biome Micro-Landmarks
       const allowMicroLandmarks =
         !s.isTownMap && !s.isPaleBastionRealm && !s.isAstralSpireRealm && !s.isGauntletFloor && !s.isThemedZone;
       let occupiedPropTiles: Set<number> | null = null;
@@ -5884,119 +6288,12 @@ export function OverworldCanvas({
       }
 
       for (const vc of visibleLandCells) {
-        const { cell, effectiveTile, center } = vc;
+        const { cell, center } = vc;
         const gx = cell.x;
         const gy = cell.y;
 
-        const eastCell = s.mapGrid[gy]?.[gx + 1];
-        if (eastCell && (s.fogGrid[gy]?.[gx + 1] ?? 0) > 0) {
-          const eastTile = getEffectiveGroundTile(eastCell.tile, s.hero.tier);
-          if (effectiveTile !== eastTile) {
-            renderSharedEdgeTransition(
-              ctx,
-              effectiveTile,
-              eastTile,
-              getVertexPoint(gx + 1, gy, TILE_PX),
-              getEdgeMidPoint(gx + 1, gy, false, TILE_PX),
-              getVertexPoint(gx + 1, gy + 1, TILE_PX),
-              center,
-              getCellCentroid(gx + 1, gy, TILE_PX),
-              camX,
-              camY,
-              gx,
-              gy,
-              false,
-              waterPhase
-            );
-          }
-        }
-
-        const southCell = s.mapGrid[gy + 1]?.[gx];
-        if (southCell && (s.fogGrid[gy + 1]?.[gx] ?? 0) > 0) {
-          const southTile = getEffectiveGroundTile(southCell.tile, s.hero.tier);
-          if (effectiveTile !== southTile) {
-            renderSharedEdgeTransition(
-              ctx,
-              effectiveTile,
-              southTile,
-              getVertexPoint(gx, gy + 1, TILE_PX),
-              getEdgeMidPoint(gx, gy + 1, true, TILE_PX),
-              getVertexPoint(gx + 1, gy + 1, TILE_PX),
-              center,
-              getCellCentroid(gx, gy + 1, TILE_PX),
-              camX,
-              camY,
-              gx,
-              gy,
-              true,
-              waterPhase
-            );
-          }
-        }
-
-        renderGroundDetails(ctx, cell, s.mapGrid, center, camX, camY, waterPhase);
-        if (isSquareGridMap) {
-          const tileScreenX = center.x - TILE_PX / 2 - camX;
-          const tileScreenY = center.y - TILE_PX / 2 - camY;
-          drawThemed3DFloorDetails(
-            ctx,
-            cell,
-            s.mapGrid,
-            tileScreenX,
-            tileScreenY,
-            TILE_PX,
-            isNight,
-            Boolean(s.isGauntletFloor)
-          );
-
-          // 2.5D cliff drop-off walls bordering sunken water/chasm/OOB abyss to the south
-          const southNeighbor = s.mapGrid[gy + 1]?.[gx];
-          const northNeighbor = s.mapGrid[gy - 1]?.[gx];
-          if (
-            cell.walkable &&
-            cell.tile !== 'water' &&
-            (!southNeighbor || southNeighbor.tile === 'water' || southNeighbor.obstacle === 'cliff_ridge')
-          ) {
-            drawCliffChasmDropOff(
-              ctx,
-              tileScreenX,
-              tileScreenY,
-              TILE_PX,
-              Boolean(s.isGauntletFloor || s.isAstralSpireRealm),
-              isNight
-            );
-          }
-
-          // Raised courtyard / sanctum stone terrace step trim overlooking sunken corridors
-          if (THEMED_ZONE_COURTYARD_TILES.has(cell.tile) && cell.walkable) {
-            const southIsLower = Boolean(
-              southNeighbor &&
-                southNeighbor.walkable &&
-                southNeighbor.tile !== 'water' &&
-                !THEMED_ZONE_COURTYARD_TILES.has(southNeighbor.tile)
-            );
-            const northIsLower = Boolean(
-              northNeighbor &&
-                northNeighbor.walkable &&
-                northNeighbor.tile !== 'water' &&
-                !THEMED_ZONE_COURTYARD_TILES.has(northNeighbor.tile)
-            );
-            if (southIsLower || northIsLower) {
-              drawTerraceStepTrim(
-                ctx,
-                tileScreenX,
-                tileScreenY,
-                TILE_PX,
-                southIsLower,
-                northIsLower,
-                Boolean(s.isGauntletFloor || s.isAstralSpireRealm)
-              );
-            }
-          }
-        }
-
-        // Lightweight 64-bit shoreline water ripples & swaying grass tufts (purely visual)
         if (cell.tile === 'water') {
+          renderGroundDetails(ctx, cell, s.mapGrid, center, camX, camY, waterPhase);
           const landN = Boolean(s.mapGrid[gy - 1]?.[gx] && s.mapGrid[gy - 1][gx].tile !== 'water');
           const landS = Boolean(s.mapGrid[gy + 1]?.[gx] && s.mapGrid[gy + 1][gx].tile !== 'water');
           const landW = Boolean(s.mapGrid[gy]?.[gx - 1] && s.mapGrid[gy][gx - 1].tile !== 'water');
@@ -6014,7 +6311,7 @@ export function OverworldCanvas({
               nowMs,
               unitHash2D(gx, gy, 271),
               cell.biome === 'ancient_greece',
-              s.prefersReducedMotion
+              s.calmMotion
             );
           }
         } else {
@@ -6037,7 +6334,7 @@ export function OverworldCanvas({
               gy,
               cell.tile,
               nowMs,
-              s.prefersReducedMotion
+              s.calmMotion
             );
           }
 
@@ -6068,7 +6365,7 @@ export function OverworldCanvas({
                 TILE_PX,
                 isNight,
                 nowMs,
-                s.prefersReducedMotion
+                s.calmMotion
               );
             }
           }
@@ -7241,19 +7538,31 @@ export function OverworldCanvas({
                 ctx,
                 centerScreenX,
                 champFootY + 0.6,
-                10.6 * shadowPulse,
-                3.6 * shadowPulse,
-                0.54 * shadowAlphaScale
+                10.2 * shadowPulse,
+                3.4 * shadowPulse,
+                0.56 * shadowAlphaScale
               );
-              ctx.fillStyle = `rgba(217, 119, 6, ${(0.34 * pulse).toFixed(3)})`;
+              ctx.fillStyle = `rgba(217, 119, 6, ${(0.32 * pulse).toFixed(3)})`;
               ctx.beginPath();
-              ctx.ellipse(centerScreenX, champFootY, 9.2 * shadowPulse, 3.1 * shadowPulse, 0, 0, Math.PI * 2);
+              ctx.ellipse(centerScreenX, champFootY, 8.8 * shadowPulse, 2.9 * shadowPulse, 0, 0, Math.PI * 2);
               ctx.fill();
-              ctx.strokeStyle = `rgba(253, 224, 71, ${(0.88 * pulse).toFixed(3)})`;
-              ctx.lineWidth = 1.1;
+              ctx.strokeStyle = `rgba(253, 224, 71, ${(0.86 * pulse).toFixed(3)})`;
+              ctx.lineWidth = 1.05;
               ctx.beginPath();
-              ctx.ellipse(centerScreenX, champFootY, 11.4 * shadowPulse, 3.8 * shadowPulse, 0, 0, Math.PI * 2);
+              ctx.ellipse(centerScreenX, champFootY, 10.8 * shadowPulse, 3.6 * shadowPulse, 0, 0, Math.PI * 2);
               ctx.stroke();
+
+              // Subtle orbiting amber Champion ember sparks
+              if (!s.prefersReducedMotion) {
+                for (let ei = 0; ei < 3; ei++) {
+                  const ePhase = (nowMs * 0.0018 + ei / 3) % 1;
+                  const eAng = nowMs * 0.0022 + (ei * Math.PI * 2) / 3;
+                  const exMote = Math.round(centerScreenX + Math.cos(eAng) * 9.5);
+                  const eyMote = Math.round(champFootY - 4 - ePhase * 11 + Math.sin(eAng) * 2.4);
+                  ctx.fillStyle = `rgba(253, 224, 71, ${(0.72 * (1 - ePhase)).toFixed(2)})`;
+                  ctx.fillRect(exMote, eyMote, 1.5, 1.5);
+                }
+              }
             } else {
               const shadowSpread = (1 + (mobScaleX - 1) * 1.4) * shadowPulse;
               const mobFootScreenX = drawCx - camX + (rtMoving ? 0 : motion.jitterDx * 0.4);
@@ -7263,12 +7572,12 @@ export function OverworldCanvas({
                 ctx,
                 mobFootScreenX,
                 mobFootScreenY,
-                6.2 * shadowSpread,
+                6.4 * shadowSpread,
                 2.4 * shadowPulse,
-                0.54 * shadowAlphaScale
+                0.56 * shadowAlphaScale
               );
 
-              // Crisp crimson pack-aggro rush ring while actively charging the player
+              // Crimson pack-aggro rush ring while actively charging the player
               if (rt && (rt.behavior === 'chase' || rt.behavior === 'intercept')) {
                 const rushPulse = s.prefersReducedMotion
                   ? 0.85
@@ -7281,8 +7590,28 @@ export function OverworldCanvas({
               }
             }
 
+            // Emergence ground ripple ring when an ambush/shrine/warband mob spawns in
+            if (ent.emergedAtMs && inProximity) {
+              const emergeAge = nowMs - ent.emergedAtMs;
+              if (emergeAge >= 0 && emergeAge < 950) {
+                const t = emergeAge / 950;
+                const emergeCx = drawCx - camX;
+                const emergeCy = ey + offset + spriteSize - 0.5;
+                ctx.strokeStyle = `rgba(251, 191, 36, ${((1 - t) * 0.85).toFixed(3)})`;
+                ctx.lineWidth = 1.4 - t * 0.6;
+                ctx.beginPath();
+                ctx.ellipse(emergeCx, emergeCy, 5 + t * 14, 2 + t * 5, 0, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+            }
+
             const footCenterX = ex + offset + spriteSize / 2 + (rtMoving ? 0 : motion.jitterDx);
             const footY = ey + offset + spriteSize + walkBobY + (rtMoving ? 0 : motion.jitterDy);
+            const mobDir4 = rt
+              ? resolveDirection4FromVector(rt.vx, rt.vy, rt.facingLeft ? 'left' : 'right', 0.04)
+              : spriteFacingLeft
+                ? 'left'
+                : 'right';
             ctx.save();
             ctx.translate(footCenterX, footY);
             if (mobTilt !== 0) {
@@ -7292,6 +7621,9 @@ export function OverworldCanvas({
             if (!inProximity) {
               // Dark shadow silhouette when lurking at outer torchlight edge
               ctx.filter = 'brightness(0.32) contrast(1.22)';
+            } else if (mobDir4 === 'up') {
+              // Subtle cool rear-facing depth shade when walking north away from camera
+              ctx.filter = 'brightness(0.86) saturate(0.92)';
             }
             drawPixelSprite(
               ctx,
@@ -7338,6 +7670,69 @@ export function OverworldCanvas({
             ctx.restore();
           },
         });
+      }
+
+      // Live Overworld Dynamic Event World Anchors (Cursed Shrine sigil / Vanguard Rescue wayfarer)
+      if (s.activeLiveEvent && (s.activeLiveEvent.kind === 'cursed_shrine' || s.activeLiveEvent.kind === 'vanguard_rescue')) {
+        const ev = s.activeLiveEvent;
+        const ax = ev.anchorPos.x;
+        const ay = ev.anchorPos.y;
+        const aFog = s.fogGrid[ay]?.[ax] ?? 0;
+        const aDist = Math.hypot(ax + 0.5 - heroFloatX, ay + 0.5 - heroFloatY);
+        if (aFog > 0 && aDist <= maxViewRadius) {
+          const aCenter = getCellCentroid(ax, ay, TILE_PX);
+          actorQueue.push({
+            sortY: aCenter.y,
+            draw: () => {
+              const sx = aCenter.x - camX;
+              const sy = aCenter.y - camY;
+              const pulse = s.prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.006) * 0.22;
+              if (ev.kind === 'cursed_shrine') {
+                const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 18);
+                glow.addColorStop(0, `rgba(168, 85, 247, ${(0.42 * pulse).toFixed(3)})`);
+                glow.addColorStop(0.65, `rgba(126, 34, 206, ${(0.22 * pulse).toFixed(3)})`);
+                glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(sx, sy, 18, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = `rgba(216, 180, 254, ${(0.88 * pulse).toFixed(3)})`;
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.ellipse(sx, sy + 2, 11.5, 4.2, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                drawSoftDropShadow(ctx, sx, sy + 4, 7, 2.5, 0.52);
+                ctx.fillStyle = '#3B2F4A';
+                ctx.fillRect(Math.round(sx - 4), Math.round(sy - 8), 8, 10);
+                ctx.fillStyle = '#C084FC';
+                ctx.fillRect(Math.round(sx - 2), Math.round(sy - 6), 4, 4);
+              } else {
+                const glow = ctx.createRadialGradient(sx, sy + 2, 2, sx, sy + 2, 14);
+                glow.addColorStop(0, `rgba(52, 211, 153, ${(0.36 * pulse).toFixed(3)})`);
+                glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(sx, sy + 2, 14, 0, Math.PI * 2);
+                ctx.fill();
+
+                drawSoftDropShadow(ctx, sx, sy + 6, 7.2, 2.6, 0.54);
+                ctx.strokeStyle = `rgba(110, 231, 183, ${(0.78 * pulse).toFixed(3)})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.ellipse(sx, sy + 6, 9, 3, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(sx, sy + 6);
+                ctx.scale(1, uprightScaleY);
+                drawPixelSprite(ctx, 'duelist_avalon_herald', -10, -20, 20);
+                ctx.restore();
+              }
+            },
+          });
+        }
       }
 
       // Quest Giver NPCs & Regional Duelists
@@ -7708,6 +8103,38 @@ export function OverworldCanvas({
                 textColor: '#DDD6FE',
                 borderColor: 'rgba(139, 92, 246, 0.94)',
                 auraColor: 'rgba(139, 92, 246, 0.3)',
+              };
+            }
+            if (n.townNpcRole === 'astral_orin') {
+              const orinDone = Boolean(s.hero.orinZodiacUnlocked);
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t9_celestial' as SpriteKey,
+                isWaystone: false,
+                badgeIcon: (orinDone ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
+                label: 'Orin · Star-Bell Keeper',
+                textColor: '#FDE68A',
+                borderColor: 'rgba(251, 191, 36, 0.98)',
+                auraColor: 'rgba(192, 132, 252, 0.38)',
+                questMarkerState: (orinDone ? 'completed' : 'available') as QuestIndicatorState,
+              };
+            }
+            if (n.townNpcRole === 'thingvellir_rift') {
+              const ascChosen = Boolean(
+                s.hero.ascensionId || s.hero.classAscensions?.[s.hero.archetype]
+              );
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: 'mage_t10_pangaean' as SpriteKey,
+                isWaystone: false,
+                badgeIcon: (ascChosen ? 'check' : 'diamond') as CanvasPixelBadgeKind,
+                label: ascChosen ? 'Tectonic Rift · Ascended' : 'Tectonic Rift · Ascension',
+                textColor: '#99F6E4',
+                borderColor: 'rgba(45, 212, 191, 0.98)',
+                auraColor: 'rgba(45, 212, 191, 0.38)',
+                questMarkerState: (ascChosen ? 'completed' : 'available') as QuestIndicatorState,
               };
             }
             return {
@@ -8256,7 +8683,7 @@ export function OverworldCanvas({
                 isShrineLantern,
                 nowMs,
                 seed,
-                s.prefersReducedMotion,
+                s.calmMotion,
                 uprightScaleY
               );
               drawTownOrShrineLantern(
@@ -8267,7 +8694,7 @@ export function OverworldCanvas({
                 isShrineLantern,
                 nowMs,
                 seed + 0.37,
-                s.prefersReducedMotion,
+                s.calmMotion,
                 uprightScaleY
               );
             },
@@ -8275,7 +8702,7 @@ export function OverworldCanvas({
         }
       }
 
-      // Hero Actor (Sub-Pixel Continuous Position — closer 3D framing, upright counter-scale & crisp figure separation)
+      // Hero Actor (4-Directional Orientation, 4-Phase Walk Cycle, Grounded Shadow & Upright 2.5D Scale)
       const heroStandingTile =
         s.mapGrid[Math.floor(heroFloatY)]?.[Math.floor(heroFloatX)]?.tile;
       const heroRoadStrideActive =
@@ -8284,58 +8711,43 @@ export function OverworldCanvas({
       const heroVisual = cachedHeroVisualKey;
       const heroSpriteSize = isHdHeroSpriteKey(heroVisual) ? 23 : 19;
       const heroOffset = Math.floor((TILE_PX - heroSpriteSize) / 2);
-      const hx = heroWorld.x - TILE_PX / 2 - camX;
       const hy = heroWorld.y - TILE_PX / 2 - camY;
-      const heroMoveSpeed = Math.hypot(heroVelRef.current.vx, heroVelRef.current.vy);
-      const heroWalkWeight = s.prefersReducedMotion
-        ? 0
-        : Math.min(1, heroMoveSpeed / Math.max(0.8, HERO_MAX_SPEED_TILES_PER_SEC * 0.45));
-      const heroWalkPhase = heroWalkPhaseRef.current;
-      const heroBreathWave = s.prefersReducedMotion ? 0 : Math.sin(nowMs / 415);
-      const heroWalkBob =
-        -Math.abs(Math.sin(heroWalkPhase)) * (heroRoadStrideActive ? 2.15 : 1.75) * heroWalkWeight;
-      const heroIdleBob = -Math.max(0, heroBreathWave) * 0.45 * (1 - heroWalkWeight);
-      const heroBob = heroWalkBob + heroIdleBob;
-      const heroWalkStretch = Math.sin(heroWalkPhase * 2) * 0.048 * heroWalkWeight;
-      const heroScaleY =
-        (1 + heroBreathWave * 0.032) * (1 - heroWalkWeight) + (1 + heroWalkStretch) * heroWalkWeight;
-      const heroScaleX =
-        (1 - heroBreathWave * 0.016) * (1 - heroWalkWeight) + (1 - heroWalkStretch) * heroWalkWeight;
-      const heroAscensionId = cachedHeroAscId;
-      const activeHeroFacingDir: FacingDirection =
-        liveDirRef.current === 'left'
-          ? -1
-          : liveDirRef.current === 'right'
-            ? 1
-            : heroHorizontalFacingRef.current;
-      const heroTilt =
-        s.prefersReducedMotion
-          ? 0
-          : Math.cos(heroWalkPhase) * 0.052 * heroWalkWeight * activeHeroFacingDir;
-      const heroLiftRatio = s.prefersReducedMotion ? 0 : Math.min(1, Math.abs(heroBob) / 2.15);
-      const heroShadowPulse = 1 - heroLiftRatio * 0.17;
-      const heroShadowAlphaScale = 1 - heroLiftRatio * 0.22;
-      const shouldFlipHeroSprite = shouldFlipSpriteForFacing(
-        heroVisual,
-        activeHeroFacingDir,
-        heroAscensionId,
-        s.hero.druidForm ?? null
+      const heroMotion = heroMotionRef.current;
+      const heroWalkWeight = s.calmMotion ? 0 : heroMotion.walkWeight;
+      const heroWalkPhase = heroMotion.walkPhase;
+      const activeHeroDir4 = heroMotion.activeDir4;
+      const heroPose = computeDirectionalWalkPose(
+        heroWalkPhase,
+        heroWalkWeight,
+        heroMotion.breathPhase,
+        activeHeroDir4,
+        s.calmMotion,
+        {
+          dirWeights: heroMotion.dirWeights,
+          accelX: heroMotion.accelX,
+          accelY: heroMotion.accelY,
+          turnBlend: heroMotion.turnBlend,
+        }
       );
+      const heroBob = heroPose.bobY * (heroRoadStrideActive ? 1.15 : 1.0);
+      const heroAscensionId = cachedHeroAscId;
+      const heroLiftRatio = s.calmMotion ? 0 : Math.min(1, Math.abs(heroBob) / 2.6);
+      const heroShadowAlphaScale = 1 - heroLiftRatio * 0.22;
 
       actorQueue.push({
         sortY: heroWorld.y,
         draw: () => {
-          const heroShadowX = Math.round(heroWorld.x - camX);
-          const heroFootY = Math.round(hy + heroOffset + heroSpriteSize);
+          const heroShadowX = heroWorld.x - camX + heroPose.swayX;
+          const heroFootY = hy + heroOffset + heroSpriteSize;
           const heroShadowY = heroFootY - 1.5;
 
           // Soft directional cast drop shadow anchored to the 3D tilted floor plane (synced to walk bob)
           drawSoftDropShadow(
             ctx,
-            heroShadowX + 1.4,
+            heroShadowX + 1.2,
             heroShadowY + 1.0,
-            (heroRoadStrideActive ? 8.8 : 8.1) * heroShadowPulse,
-            (heroRoadStrideActive ? 3.3 : 3.0) * heroShadowPulse,
+            (heroRoadStrideActive ? 8.8 : 8.1) * heroPose.shadowScaleX,
+            (heroRoadStrideActive ? 3.3 : 3.0) * heroPose.shadowScaleY,
             (isNight ? 0.64 : 0.58) * heroShadowAlphaScale,
             isNight ? '3, 6, 15' : '5, 8, 14',
             0.08
@@ -8349,36 +8761,39 @@ export function OverworldCanvas({
           ctx.ellipse(
             heroShadowX,
             heroShadowY,
-            (heroRoadStrideActive ? 7.6 : 6.9) * heroShadowPulse,
-            (heroRoadStrideActive ? 2.6 : 2.3) * heroShadowPulse,
+            (heroRoadStrideActive ? 7.6 : 6.9) * heroPose.shadowScaleX,
+            (heroRoadStrideActive ? 2.6 : 2.3) * heroPose.shadowScaleY,
             0,
             0,
             Math.PI * 2
           );
           ctx.fill();
 
-          // Stand the hero upright out of the tilted floor plane with crisp dark contour pop
+          // Stand the hero upright out of the tilted floor plane with crisp 4-directional turn-blended rendering
           ctx.save();
-          ctx.translate(heroShadowX, Math.round(heroFootY + heroBob));
-          if (heroTilt !== 0) {
-            ctx.rotate(heroTilt);
+          ctx.translate(heroShadowX, heroFootY + heroBob);
+          if (heroPose.leanRad !== 0) {
+            ctx.rotate(heroPose.leanRad);
           }
-          ctx.scale(
-            (shouldFlipHeroSprite ? -1 : 1) * heroScaleX,
-            heroScaleY * uprightScaleY
-          );
-          drawPixelSprite(
+          ctx.scale(heroPose.scaleX, heroPose.scaleY * uprightScaleY);
+          drawDirectionalPixelSprite({
             ctx,
-            heroVisual,
-            Math.round(-heroSpriteSize / 2),
-            -heroSpriteSize,
-            heroSpriteSize,
-            s.hero.equippedCrownAccessory,
-            {
+            spriteKey: heroVisual,
+            drawSize: heroSpriteSize,
+            dir: activeHeroDir4,
+            turnFromDir: heroMotion.turnFromDir4,
+            turnBlend: heroMotion.turnBlend,
+            dirWeights: heroMotion.dirWeights,
+            facingAngle: heroMotion.facingAngle,
+            accelLagX: heroMotion.accelX,
+            cloakSwingPx: heroPose.cloakSwingPx,
+            walkWeight: heroWalkWeight,
+            crownAccessory: s.hero.equippedCrownAccessory,
+            spriteOpts: {
               ascensionId: heroAscensionId,
               druidForm: s.hero.druidForm ?? null,
-            }
-          );
+            },
+          });
           ctx.restore();
 
           if (s.showCollisionOverlay) {
@@ -8576,39 +8991,35 @@ export function OverworldCanvas({
           if (rpIsMoving) {
             remoteWalkPhaseRef.current = (remoteWalkPhaseRef.current + dt * 11.5) % (Math.PI * 200);
           }
-          const rpWalkPhase = remoteWalkPhaseRef.current;
-          const rpBreathWave = s.prefersReducedMotion ? 0 : Math.sin(nowMs / 435 + 1.9);
-          const rpBob = s.prefersReducedMotion
-            ? 0
-            : rpIsMoving
-              ? -Math.abs(Math.sin(rpWalkPhase)) * 1.8
-              : -Math.max(0, rpBreathWave) * 0.45;
-          const rpStretch = rpIsMoving && !s.prefersReducedMotion ? Math.sin(rpWalkPhase * 2) * 0.045 : 0;
-          const rpScaleX = s.prefersReducedMotion ? 1 : rpIsMoving ? 1 - rpStretch : 1 - rpBreathWave * 0.015;
-          const rpScaleY = s.prefersReducedMotion ? 1 : rpIsMoving ? 1 + rpStretch : 1 + rpBreathWave * 0.03;
-          const rpDesiredFacing: FacingDirection = rp.dir === 'left' ? -1 : 1;
-          const rpTilt = rpIsMoving && !s.prefersReducedMotion ? Math.cos(rpWalkPhase) * 0.05 * rpDesiredFacing : 0;
-          const rpLiftRatio = s.prefersReducedMotion ? 0 : Math.min(1, Math.abs(rpBob) / 1.8);
-          const rpShadowPulse = 1 - rpLiftRatio * 0.16;
+          const rpDir4 = rp.dir ?? 'down';
+          const rpWalkWeight = s.calmMotion ? 0 : rpIsMoving ? 1 : 0;
+          const rpPose = computeDirectionalWalkPose(
+            remoteWalkPhaseRef.current,
+            rpWalkWeight,
+            nowMs / 435 + 1.9,
+            rpDir4,
+            s.calmMotion
+          );
+          const rpLiftRatio = s.calmMotion ? 0 : Math.min(1, Math.abs(rpPose.bobY) / 2.6);
 
           actorQueue.push({
             sortY: rpWorld.y,
             draw: () => {
               drawSoftDropShadow(
                 ctx,
-                rpWorld.x - camX,
+                rpWorld.x - camX + rpPose.swayX,
                 rpy + rpOffset + rpSpriteSize - 1.2,
-                8.2 * rpShadowPulse,
-                2.9 * rpShadowPulse,
+                8.2 * rpPose.shadowScaleX,
+                2.9 * rpPose.shadowScaleY,
                 0.52 * (1 - rpLiftRatio * 0.22)
               );
               ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
               ctx.beginPath();
               ctx.ellipse(
-                rpWorld.x - camX,
+                rpWorld.x - camX + rpPose.swayX,
                 rpy + rpOffset + rpSpriteSize - 1.5,
-                6.8 * rpShadowPulse,
-                2.3 * rpShadowPulse,
+                6.8 * rpPose.shadowScaleX,
+                2.3 * rpPose.shadowScaleY,
                 0,
                 0,
                 Math.PI * 2
@@ -8618,27 +9029,29 @@ export function OverworldCanvas({
               ctx.lineWidth = 0.85;
               ctx.stroke();
 
-              const flipRpX = shouldFlipSpriteForFacing(rpVisual, rpDesiredFacing, rp.ascensionId);
-              const rpFootX = Math.round(rpWorld.x - camX);
-              const rpFootY = Math.round(rpy + rpOffset + rpSpriteSize + rpBob);
+              const rpFootX = Math.round(rpWorld.x - camX + rpPose.swayX);
+              const rpFootY = Math.round(rpy + rpOffset + rpSpriteSize + rpPose.bobY);
               ctx.save();
               ctx.translate(rpFootX, rpFootY);
-              if (rpTilt !== 0) {
-                ctx.rotate(rpTilt);
+              if (rpPose.leanRad !== 0) {
+                ctx.rotate(rpPose.leanRad);
               }
-              ctx.scale((flipRpX ? -1 : 1) * rpScaleX, rpScaleY * uprightScaleY);
+              ctx.scale(rpPose.scaleX, rpPose.scaleY * uprightScaleY);
               ctx.shadowColor = 'rgba(4, 8, 16, 0.7)';
               ctx.shadowBlur = 2.2;
               ctx.shadowOffsetY = 1;
-              drawPixelSprite(
+              drawDirectionalPixelSprite({
                 ctx,
-                rpVisual,
-                Math.round(-rpSpriteSize / 2),
-                -rpSpriteSize,
-                rpSpriteSize,
-                rp.crownAccessory,
-                { ascensionId: rp.ascensionId ?? null }
-              );
+                spriteKey: rpVisual,
+                drawSize: rpSpriteSize,
+                dir: rpDir4,
+                cloakSwingPx: rpPose.cloakSwingPx,
+                walkWeight: rpWalkWeight,
+                crownAccessory: rp.crownAccessory,
+                spriteOpts: { ascensionId: rp.ascensionId ?? null },
+                cloakPrimaryHex: '#172554',
+                cloakRimHex: '#7DD3FC',
+              });
               ctx.restore();
             },
           });
@@ -8782,10 +9195,19 @@ export function OverworldCanvas({
                     : `Lv.${displayLevel}`;
         const labelText = isMobInBattle ? `${baseLabelText} · IN BATTLE` : baseLabelText;
 
+        const isDynamicLiveEventMob = Boolean(
+          ent.packId?.startsWith('live-event-') || ent.isAmbushSpawn
+        );
         const isEliteBadge = Boolean(
-          (ent.isRaid || ent.isBoss || ent.isWorldEvent || ent.isRoamingChampion || isMobInBattle) &&
+          (ent.isRaid ||
+            ent.isBoss ||
+            ent.isWorldEvent ||
+            ent.isRoamingChampion ||
+            isDynamicLiveEventMob ||
+            isMobInBattle) &&
             inProximity
         );
+        const showBoxFrame = isEliteBadge || entDist <= 2.75;
         ctx.font = isEliteBadge ? ELITE_BADGE_FONT : NORMAL_BADGE_FONT;
         const textW = ctx.measureText(labelText).width;
         const boxW =
@@ -8834,7 +9256,7 @@ export function OverworldCanvas({
         } else if (ent.isRoamingChampion) {
           textColor = '#FDE047';
           borderColor = 'rgba(245, 158, 11, 0.98)';
-        } else if (ent.isWorldEvent) {
+        } else if (ent.isWorldEvent || isDynamicLiveEventMob) {
           textColor = '#FDA4AF';
           borderColor = 'rgba(244, 63, 94, 0.98)';
         } else if (ent.isBloodMoonBossSpawn) {
@@ -8859,16 +9281,24 @@ export function OverworldCanvas({
           borderColor = 'rgba(148, 163, 184, 0.48)';
         }
 
-        ctx.fillStyle = inProximity ? 'rgba(9, 12, 18, 0.88)' : 'rgba(6, 8, 12, 0.72)';
-        ctx.fillRect(boxX, boxY, boxW, boxH);
-        ctx.strokeStyle = '#090708';
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(boxX - 0.2, boxY - 0.2, boxW + 0.4, boxH + 0.4);
-        ctx.strokeStyle = borderColor;
-        ctx.lineWidth = 0.55;
-        ctx.strokeRect(boxX + 0.25, boxY + 0.25, boxW - 0.5, boxH - 0.5);
-        ctx.fillStyle = textColor;
-        ctx.fillText(labelText, cx, boxY + boxH / 2 + 0.15);
+        if (showBoxFrame) {
+          ctx.fillStyle = inProximity ? 'rgba(9, 12, 18, 0.88)' : 'rgba(6, 8, 12, 0.72)';
+          ctx.fillRect(boxX, boxY, boxW, boxH);
+          ctx.strokeStyle = '#090708';
+          ctx.lineWidth = 0.9;
+          ctx.strokeRect(boxX - 0.2, boxY - 0.2, boxW + 0.4, boxH + 0.4);
+          ctx.strokeStyle = borderColor;
+          ctx.lineWidth = 0.55;
+          ctx.strokeRect(boxX + 0.25, boxY + 0.25, boxW - 0.5, boxH - 0.5);
+          ctx.fillStyle = textColor;
+          ctx.fillText(labelText, cx, boxY + boxH / 2 + 0.15);
+        } else if (inProximity) {
+          // Subtle compact floating level text for foreground/mid-pack minions without bulky box clutter
+          ctx.fillStyle = 'rgba(6, 8, 12, 0.82)';
+          ctx.fillText(labelText, cx + 0.4, boxY + boxH / 2 + 0.55);
+          ctx.fillStyle = textColor;
+          ctx.fillText(labelText, cx, boxY + boxH / 2 + 0.15);
+        }
 
         if (rt && inProximity) {
           drawMonsterBehaviorIndicator(ctx, rt, cx, boxY, nowMs, s.prefersReducedMotion);
@@ -8955,13 +9385,17 @@ export function OverworldCanvas({
       }
 
       // Portal Rift Overhead Nameplates (Realm Portal + Realm Leader Name & Title + Damage-Push PB)
+      const renderedPortalBadgeCoords = new Set<string>();
       ctx.font = ELITE_BADGE_FONT;
       for (const st of visibleStructures) {
         if (st.cell.tile !== 'portal') continue;
         if (st.fog === 0) continue;
         if (st.dist > maxViewRadius) continue;
+        if (s.isTownMap || s.isGauntletFloor || s.isThemedZone) continue;
+        const coordKey = `${st.cell.x},${st.cell.y}`;
+        if (renderedPortalBadgeCoords.has(coordKey)) continue;
+        renderedPortalBadgeCoords.add(coordKey);
         const pNode = s.activeNodes.find((n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y);
-        if (s.isTownMap) continue;
         const outerRealm = pNode?.outerRealmId ? OUTER_REALM_BY_ID[pNode.outerRealmId as OuterRealmId] : undefined;
         const inProx = st.dist <= proximityRadius;
         const isHellPortal = pNode?.portalTheme === 'hell' || outerRealm?.id === 'hell';
@@ -9062,35 +9496,64 @@ export function OverworldCanvas({
         });
       }
 
-      // Regional 20-Wave Dungeon Overhead Badges (World/Greece maps only — omitted inside themed zones & Gauntlet)
-      if (!s.isThemedZone && !s.isTownMap && !s.isGauntletFloor && !s.isPaleBastionRealm && !s.isAstralSpireRealm) {
+      // Regional & Themed-Zone 20-Wave Dungeon Overhead Badges
+      if (!s.isTownMap && !s.isGauntletFloor && !s.isPaleBastionRealm && !s.isAstralSpireRealm) {
         ctx.font = NORMAL_BADGE_FONT;
-        for (const st of visibleStructures) {
-          if (!isDungeonEntranceTile(st.cell.tile, st.cell.biome)) continue;
-          if (st.fog === 0) continue;
-          if (st.dist > maxViewRadius) continue;
-          const dungeonDef = findDungeonAt(st.cell.x, st.cell.y, st.cell.biome, st.cell.tile);
-          if (!dungeonDef) continue;
-          const inProx = st.dist <= proximityRadius;
-          const themeMeta = getDungeonThemeMeta(dungeonDef.themeKind);
-          const rawTag =
-            dungeonDef.id === 'dungeon_ur_ziggurat'
-              ? 'Ziggurat'
-              : dungeonDef.id === 'dungeon_avebury_solstice'
-                ? 'Avebury'
-                : themeMeta.mapBadge.replace(/^⚔\s*/, '');
-          drawFloatingPixelBadgeWithIcon(ctx, {
-            cx: Math.round(st.center.x - camX),
-            boxY: Math.round(st.center.y - camY - 23.5),
-            boxH: 5.0,
-            label: rawTag,
-            icon: 'sword',
-            iconPrimaryHex: inProx ? themeMeta.mapTextHex : '#64748B',
-            iconHighlightHex: '#FFFFFF',
-            bgColor: inProx ? 'rgba(9, 12, 18, 0.92)' : 'rgba(6, 8, 12, 0.72)',
-            borderColor: inProx ? themeMeta.strokeRgba : 'rgba(100, 116, 139, 0.35)',
-            textColor: inProx ? themeMeta.mapTextHex : '#64748B',
-          });
+        if (s.isThemedZone) {
+          const completedSet = new Set(s.hero.completedDungeonIds ?? []);
+          for (const dNode of s.activeNodes) {
+            if (dNode.kind !== 'portal' || !dNode.id.startsWith('zone-dungeon-')) continue;
+            if ((s.fogGrid[dNode.y]?.[dNode.x] ?? 0) === 0) continue;
+            const dDist = Math.hypot(dNode.x + 0.5 - heroFloatX, dNode.y + 0.5 - heroFloatY);
+            if (dDist > maxViewRadius) continue;
+            const dDef = dNode.dungeonId ? STONEHENGE_DUNGEONS[dNode.dungeonId] : undefined;
+            if (!dDef) continue;
+            const inProx = dDist <= proximityRadius;
+            const themeMeta = getDungeonThemeMeta(dDef.themeKind);
+            const dCenter = getCellCentroid(dNode.x, dNode.y, TILE_PX);
+            const isCleared = completedSet.has(dDef.id);
+            const label = isCleared ? `${dDef.name} ✓` : dDef.name;
+            drawFloatingPixelBadgeWithIcon(ctx, {
+              cx: Math.round(dCenter.x - camX),
+              boxY: Math.round(dCenter.y - camY - 25),
+              boxH: 5.2,
+              label,
+              icon: isCleared ? 'check' : 'sword',
+              iconPrimaryHex: inProx ? themeMeta.mapTextHex : '#64748B',
+              iconHighlightHex: '#FFFFFF',
+              bgColor: inProx ? 'rgba(9, 12, 18, 0.94)' : 'rgba(6, 8, 12, 0.74)',
+              borderColor: inProx ? themeMeta.strokeRgba : 'rgba(100, 116, 139, 0.35)',
+              textColor: inProx ? themeMeta.mapTextHex : '#94A3B8',
+            });
+          }
+        } else {
+          for (const st of visibleStructures) {
+            if (!isDungeonEntranceTile(st.cell.tile, st.cell.biome)) continue;
+            if (st.fog === 0) continue;
+            if (st.dist > maxViewRadius) continue;
+            const dungeonDef = findDungeonAt(st.cell.x, st.cell.y, st.cell.biome, st.cell.tile);
+            if (!dungeonDef) continue;
+            const inProx = st.dist <= proximityRadius;
+            const themeMeta = getDungeonThemeMeta(dungeonDef.themeKind);
+            const rawTag =
+              dungeonDef.id === 'dungeon_ur_ziggurat'
+                ? 'Ziggurat'
+                : dungeonDef.id === 'dungeon_avebury_solstice'
+                  ? 'Avebury'
+                  : themeMeta.mapBadge.replace(/^⚔\s*/, '');
+            drawFloatingPixelBadgeWithIcon(ctx, {
+              cx: Math.round(st.center.x - camX),
+              boxY: Math.round(st.center.y - camY - 23.5),
+              boxH: 5.0,
+              label: rawTag,
+              icon: 'sword',
+              iconPrimaryHex: inProx ? themeMeta.mapTextHex : '#64748B',
+              iconHighlightHex: '#FFFFFF',
+              bgColor: inProx ? 'rgba(9, 12, 18, 0.92)' : 'rgba(6, 8, 12, 0.72)',
+              borderColor: inProx ? themeMeta.strokeRgba : 'rgba(100, 116, 139, 0.35)',
+              textColor: inProx ? themeMeta.mapTextHex : '#64748B',
+            });
+          }
         }
       }
 
@@ -9197,6 +9660,9 @@ export function OverworldCanvas({
             textColor: '#E9D5FF',
           });
         } else if ((s.isTownMap || s.isGauntletFloor || s.isThemedZone) && st.cell.tile === 'portal') {
+          const coordKey = `${st.cell.x},${st.cell.y}`;
+          if (renderedPortalBadgeCoords.has(coordKey)) continue;
+          renderedPortalBadgeCoords.add(coordKey);
           const portalNode = s.activeNodes.find(
             (n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y
           );
@@ -9351,6 +9817,32 @@ export function OverworldCanvas({
             bgColor: 'rgba(28, 8, 14, 0.94)',
             borderColor: 'rgba(244, 63, 94, 0.92)',
             textColor: '#FDA4AF',
+          });
+        }
+      }
+
+      if (s.activeLiveEvent && (s.activeLiveEvent.kind === 'cursed_shrine' || s.activeLiveEvent.kind === 'vanguard_rescue')) {
+        const ev = s.activeLiveEvent;
+        const ax = ev.anchorPos.x;
+        const ay = ev.anchorPos.y;
+        const aFog = s.fogGrid[ay]?.[ax] ?? 0;
+        const aDist = Math.hypot(ax + 0.5 - heroFloatX, ay + 0.5 - heroFloatY);
+        if (aFog > 0 && aDist <= maxViewRadius) {
+          const aCenter = getCellCentroid(ax, ay, TILE_PX);
+          drawFloatingPixelBadgeWithIcon(ctx, {
+            cx: Math.round(aCenter.x - camX),
+            boxY: Math.round(aCenter.y - camY - 22.5),
+            boxH: 5.4,
+            label:
+              ev.kind === 'cursed_shrine'
+                ? `Cursed Shrine · Wave ${ev.wave}/${ev.totalWaves}`
+                : 'Save Vanguard!',
+            icon: ev.kind === 'cursed_shrine' ? 'diamond' : 'shield',
+            iconPrimaryHex: ev.kind === 'cursed_shrine' ? '#C084FC' : '#34D399',
+            iconHighlightHex: '#F8FAFC',
+            bgColor: ev.kind === 'cursed_shrine' ? 'rgba(22, 10, 36, 0.94)' : 'rgba(6, 24, 18, 0.94)',
+            borderColor: ev.kind === 'cursed_shrine' ? 'rgba(192, 132, 252, 0.92)' : 'rgba(52, 211, 153, 0.92)',
+            textColor: ev.kind === 'cursed_shrine' ? '#E9D5FF' : '#A7F3D0',
           });
         }
       }
@@ -9669,7 +10161,8 @@ export function OverworldCanvas({
           s.viewport.width,
           s.viewport.height,
           nowMs,
-          tiltY
+          tiltY,
+          s.calmMotion
         );
       }
 
@@ -9682,7 +10175,8 @@ export function OverworldCanvas({
           camY * effZoom * tiltY,
           nowMs,
           s.activeWeather,
-          s.prefersReducedMotion
+          s.prefersReducedMotion,
+          s.comfortCamera
         );
         if (s.isMidwinterActive && s.activeWeather?.id !== 'blizzard') {
           renderMidwinterGentleSnowOverlay(
@@ -9692,7 +10186,7 @@ export function OverworldCanvas({
             camX * effZoom,
             camY * effZoom * tiltY,
             nowMs,
-            s.prefersReducedMotion
+            s.calmMotion
           );
         }
         if (s.activeWorldHazard && nowMs < s.activeWorldHazard.expiresAtMs) {
@@ -9702,7 +10196,7 @@ export function OverworldCanvas({
             s.viewport.width,
             s.viewport.height,
             nowMs,
-            s.prefersReducedMotion
+            s.calmMotion
           );
         }
       }
@@ -9755,20 +10249,19 @@ export function OverworldCanvas({
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
           ctx.lineWidth = 0.8;
           ctx.stroke();
-          const rpFogFacing: FacingDirection = rp.dir === 'left' ? -1 : 1;
-          const flipRpFogX = shouldFlipSpriteForFacing(rpVisual, rpFogFacing, rp.ascensionId);
           ctx.save();
           ctx.translate(Math.round(rpWorld.x - camX), Math.round(rpy + rpOffset + rpSpriteSize));
-          ctx.scale(flipRpFogX ? -1 : 1, uprightScaleY);
-          drawPixelSprite(
+          ctx.scale(1, uprightScaleY);
+          drawDirectionalPixelSprite({
             ctx,
-            rpVisual,
-            Math.round(-rpSpriteSize / 2),
-            -rpSpriteSize,
-            rpSpriteSize,
-            rp.crownAccessory,
-            { ascensionId: rp.ascensionId ?? null }
-          );
+            spriteKey: rpVisual,
+            drawSize: rpSpriteSize,
+            dir: rp.dir ?? 'down',
+            crownAccessory: rp.crownAccessory,
+            spriteOpts: { ascensionId: rp.ascensionId ?? null },
+            cloakPrimaryHex: '#172554',
+            cloakRimHex: '#7DD3FC',
+          });
           ctx.restore();
           const rpTag = `${rp.role.toUpperCase()} · ${rp.name}`;
           ctx.font = ELITE_BADGE_FONT;
@@ -9873,10 +10366,10 @@ export function OverworldCanvas({
       // PASS 10: Cached Corner Exploration Minimap in PoE2-Style Themed Zones & Shattered Gauntlet
       if ((s.isThemedZone || s.isGauntletFloor) && s.mapCols > 0 && s.mapRows > 0 && typeof document !== 'undefined') {
         const isSmallScreen = s.viewport.width < 640;
-        const mmW = isSmallScreen ? 88 : 128;
-        const mmH = isSmallScreen ? 64 : 92;
-        const mmX = s.viewport.width - mmW - (isSmallScreen ? 10 : 14);
-        const mmY = s.viewport.height - mmH - (isSmallScreen ? 64 : 76);
+        const mmW = isSmallScreen ? Math.min(88, Math.floor(s.viewport.width * 0.24)) : 128;
+        const mmH = isSmallScreen ? Math.min(64, Math.floor(s.viewport.height * 0.14)) : 92;
+        const mmX = Math.max(8, s.viewport.width - mmW - (isSmallScreen ? 12 : 16));
+        const mmY = Math.max(58, s.viewport.height - mmH - (isSmallScreen ? 70 : 82));
 
         let mmCache = zoneMinimapCacheRef.current;
         if (!mmCache) {
@@ -9974,15 +10467,15 @@ export function OverworldCanvas({
 
         ctx.save();
         ctx.imageSmoothingEnabled = false;
-        // Crisp 16-bit bevelled dark-iron frame around the corner minimap
-        ctx.fillStyle = '#090B10';
+        // Forged-iron & aged-brass bevelled corner minimap frame
+        ctx.fillStyle = '#090B0E';
         ctx.fillRect(mmX - 3, mmY - 3, mmW + 6, mmH + 6);
-        ctx.fillStyle = s.isGauntletFloor ? '#6D28D9' : '#64748B';
+        ctx.fillStyle = s.isGauntletFloor ? '#7C3AED' : '#9E7636';
         ctx.fillRect(mmX - 2, mmY - 2, mmW + 4, mmH + 4);
-        ctx.fillStyle = '#0B0F17';
+        ctx.fillStyle = '#12161D';
         ctx.fillRect(mmX - 1, mmY - 1, mmW + 2, mmH + 2);
         ctx.drawImage(mmCache.canvas, mmX, mmY, mmW, mmH);
-        // 4 corner bevelled iron rivets
+        // 4 aged-brass corner rivets
         const rivetCoords: [number, number][] = [
           [mmX - 2, mmY - 2],
           [mmX + mmW, mmY - 2],
@@ -9990,7 +10483,7 @@ export function OverworldCanvas({
           [mmX + mmW, mmY + mmH],
         ];
         for (const [rx, ry] of rivetCoords) {
-          ctx.fillStyle = '#CBD5E1';
+          ctx.fillStyle = s.isGauntletFloor ? '#DDD6FE' : '#C59B52';
           ctx.fillRect(rx, ry, 2, 2);
         }
 
@@ -10014,6 +10507,19 @@ export function OverworldCanvas({
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(hmx - 1, hmy - 1, 2, 2);
         ctx.restore();
+      }
+
+      if (isMotionDebugEnabled()) {
+        const dbgVx = heroVelRef.current.vx;
+        const dbgVy = heroVelRef.current.vy;
+        drawHeroMotionDebugOverlay(
+          ctx,
+          heroMotionRef.current,
+          Math.hypot(dbgVx, dbgVy),
+          dbgVx,
+          dbgVy,
+          s.viewport.width
+        );
       }
     };
 
@@ -10120,8 +10626,9 @@ export function OverworldCanvas({
     const scaleX = rect.width > 0 ? s.viewport.width / rect.width : 1;
     const scaleY = rect.height > 0 ? s.viewport.height / rect.height : 1;
     const { effZoom, tiltY } = get3DCameraProjection(
-      s.cameraZoom,
+      smoothZoomRef.current,
       s.viewport.width,
+      s.viewport.height,
       Boolean(s.isThemedZone || s.isGauntletFloor)
     );
     // Exact inverse of ctx.scale(effZoom, effZoom * tiltY) so taps/clicks land on the precise visible tile
@@ -10276,7 +10783,7 @@ export function OverworldCanvas({
           }
           continue;
         }
-        if (!s.isTownMap) continue;
+        if (!s.isTownMap && !s.isThemedZone) continue;
         if (n.kind === 'npc' && n.townNpcRole) {
           let bestSc = scoreTileOrSpriteHit(n.x, n.y, 16, 24, 12);
           const tryExtra = (ex: number, ey: number, sw: number, st: number, sb: number) => {
@@ -10509,7 +11016,7 @@ export function OverworldCanvas({
               false
             );
             const audited =
-              s.isGauntletFloor || s.isThemedZone
+              s.isGauntletFloor || s.isThemedZone || ent.isAmbushSpawn || ent.isWorldEvent
                 ? { ...ent, x: liveTx, y: liveTy }
                 : auditEntityAtCoordinate(
                   { ...ent, x: liveTx, y: liveTy },
@@ -10535,15 +11042,32 @@ export function OverworldCanvas({
                 ),
               }
             );
-            s.onTriggerCombat({
+            const primaryCombatEnt: RoamingEntity = {
               ...audited,
               packId: ent.packId,
               combatInitiative,
               combatEngagementSource: 'player_attack',
+              isWorldEvent: ent.isWorldEvent,
+              worldEventId: ent.worldEventId,
               isRoamingChampion: ent.isRoamingChampion,
               isAmbushSpawn: ent.isAmbushSpawn,
               bonusLootMult: ent.bonusLootMult,
+            };
+            const nearbyAdds = collectNearbyOverworldCombatAdds({
+              primaryEntity: primaryCombatEnt,
+              entities: s.entities,
+              mapGrid: s.mapGrid,
+              heroPos: lastCommittedTileRef.current,
+              heroFloatPos: heroFloatRef.current,
+              monsterAiMap: monsterAiMapRef.current,
+              inBattleEntityIds: s.inBattleEntityIds ?? [],
+              aggroRadius: s.proximityAggroRadius,
+              isInstancedZone: Boolean(
+                s.isGauntletFloor || s.isThemedZone || s.isPaleBastionRealm || s.isAstralSpireRealm
+              ),
+              isTownMap: s.isTownMap,
             });
+            s.onTriggerCombat(primaryCombatEnt, nearbyAdds);
           },
           { kind: 'entity', entityId: ent.id, immediateRange: proximityRadius }
         );

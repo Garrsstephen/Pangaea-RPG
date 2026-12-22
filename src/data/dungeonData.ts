@@ -313,6 +313,12 @@ export interface StonehengeDungeonDef {
   guardianEnemyIds: string[];
   championEnemyIds: string[];
   featuredLootIds: string[];
+  act?: number;
+  subZoneId?: string;
+  questTitle?: string;
+  progressionKeyName?: string;
+  unlocksZoneId?: string;
+  unlocksHibernia?: boolean;
 }
 
 export interface DungeonWaveSpec {
@@ -1729,6 +1735,138 @@ export const STONEHENGE_DUNGEONS: Record<string, StonehengeDungeonDef> = {
   },
 };
 
+interface StoryDungeonSeed {
+  id: string;
+  templateId: string;
+  act: number;
+  subZoneId: string;
+  subZoneName: string;
+  name: string;
+  questTitle: string;
+  progressionKeyName: string;
+  unlocksZoneId: string;
+  unlocksHibernia?: boolean;
+  biome?: BiomeId;
+  lore: string;
+}
+
+const STORY_BIBLE_DUNGEON_SEEDS: StoryDungeonSeed[] = [
+  // Act 1: Albion
+  { id: 'dungeon_act1_stonehenge', templateId: 'dungeon_stonehenge_sarsen', act: 1, subZoneId: 'zone_act1_breton', subZoneName: 'Breton', name: 'Stonehenge', questTitle: 'Stones of the Plain', progressionKeyName: 'Solstice Key', unlocksZoneId: 'zone_act1_east_britannia', lore: 'Confront the fractured solstice megaliths on Salisbury Plain to recover the Solstice Key and break the ward east.' },
+  { id: 'dungeon_act1_avebury', templateId: 'dungeon_avebury_solstice', act: 1, subZoneId: 'zone_act1_east_britannia', subZoneName: 'East Britannia', name: 'Avebury', questTitle: 'The Great Circle', progressionKeyName: "Druid's Seal", unlocksZoneId: 'zone_act1_west_britannia', lore: "Cleanse the Great Circle's mist-drenched standing stones to claim the Druid's Seal." },
+  { id: 'dungeon_act1_llanberis', templateId: 'dungeon_stonehenge_sarsen', act: 1, subZoneId: 'zone_act1_west_britannia', subZoneName: 'West Britannia', name: 'Llanberis Mine', questTitle: 'Slate and Shadow', progressionKeyName: 'Welsh Crossing Pass', unlocksZoneId: 'zone_act1_hibernia', lore: 'Descend into the flooded Welsh slate shafts to wrest the Welsh Crossing Pass from lingering barrow wights.' },
+  { id: 'dungeon_act1_giants_causeway', templateId: 'dungeon_avebury_solstice', act: 1, subZoneId: 'zone_act1_hibernia', subZoneName: 'Hibernia', name: 'Giants Causeway', questTitle: 'The Causeway Crossing', progressionKeyName: 'Gaelic Sea-Chart', unlocksZoneId: 'zone_act1_caledonia', unlocksHibernia: true, lore: 'Clear the hexagonal basalt causeway vaults to unlock travel across Hibernia and chart the sea-lane north to Caledonia.' },
+
+  // Act 2: Scandinavia
+  { id: 'dungeon_act2_smuggler_vaults', templateId: 'dungeon_jelling_runestone', act: 2, subZoneId: 'zone_act2_hardangerfjord', subZoneName: 'Hardangerfjord', name: 'Smuggler Vaults', questTitle: 'Echoes in the Fjord', progressionKeyName: 'Runed Longship Pass', unlocksZoneId: 'zone_act2_ribe', lore: 'Raid hidden fjord sea-caves beneath Bergen to reclaim stolen runestones and the Runed Longship Pass.' },
+  { id: 'dungeon_act2_aggersborg', templateId: 'dungeon_jelling_runestone', act: 2, subZoneId: 'zone_act2_ribe', subZoneName: 'Ribe & The Wadden Marshes', name: 'Fortress of Aggersborg', questTitle: 'The Sunken Banner', progressionKeyName: 'Jutland Ring-Key', unlocksZoneId: 'zone_act2_gudbrandsdalen', lore: 'Storm the drowned Danish circular ring-fortress and recover the Jutland Ring-Key.' },
+  { id: 'dungeon_act2_kongsberg', templateId: 'dungeon_jelling_runestone', act: 2, subZoneId: 'zone_act2_gudbrandsdalen', subZoneName: 'Gudbrandsdalen', name: 'Mines of Kongsberg', questTitle: 'Vein of the Mountain', progressionKeyName: 'Silver-Vein Key', unlocksZoneId: 'zone_act2_dalecarlia', lore: 'Fight through frost-crusted Norwegian silver shafts to wrest the Silver-Vein Key from Odin’s thralls.' },
+  { id: 'dungeon_act2_royal_barrow', templateId: 'dungeon_jelling_runestone', act: 2, subZoneId: 'zone_act2_dalecarlia', subZoneName: 'Dalecarlia', name: 'The Great Royal Barrow', questTitle: 'Blood of the Old Kings', progressionKeyName: 'Svea Crown Seal', unlocksZoneId: 'zone_act2_north_cape', lore: 'Enter the gold-lit Svea royal burial mound to open the northern passage to North Cape and Valhalla.' },
+
+  // Act 3: Central Europe
+  { id: 'dungeon_act3_luneburg', templateId: 'dungeon_pantheon_forum', act: 3, subZoneId: 'zone_act3_holstein', subZoneName: 'Holstein & The Elbe Marshes', name: 'Salt-Works of Lüneburg', questTitle: 'Salt and Iron', progressionKeyName: 'Elbe Brine Key', unlocksZoneId: 'zone_act3_harz', biome: 'europe', lore: 'Purge the rusted brine-boilers and salt caverns outside Lübeck to break the blight along the Elbe.' },
+  { id: 'dungeon_act3_rammelsberg', templateId: 'dungeon_pantheon_forum', act: 3, subZoneId: 'zone_act3_harz', subZoneName: 'The Harz Mountains', name: 'Rammelsberg', questTitle: 'The Deep Vein', progressionKeyName: 'Harz Iron-Seal', unlocksZoneId: 'zone_act3_black_forest', biome: 'europe', lore: 'Delve into the thousand-year silver adits of Rammelsberg to seize the Harz Iron-Seal.' },
+  { id: 'dungeon_act3_burg_rheinfels', templateId: 'dungeon_pantheon_forum', act: 3, subZoneId: 'zone_act3_black_forest', subZoneName: 'The Black Forest', name: 'The Catacombs of Burg Rheinfels', questTitle: 'Toll of the River', progressionKeyName: 'Rhine Toll-Key', unlocksZoneId: 'zone_act3_bohemia', biome: 'europe', lore: 'Breach the Rhine bluff casemates of Burg Rheinfels where iron-armored toll knights bar the river valley.' },
+  { id: 'dungeon_act3_sedlec', templateId: 'dungeon_carpathian_megalith', act: 3, subZoneId: 'zone_act3_bohemia', subZoneName: 'The Bohemian Basin', name: 'Crypts of Sedlec', questTitle: 'Bones of the Alchemist', progressionKeyName: 'Alchemical Bone-Key', unlocksZoneId: 'zone_act3_alps', biome: 'europe', lore: 'Descend into bone-lined Bohemian alchemical crypts to unlock the Alpine pass toward The Iron-Wood.' },
+
+  // Act 4: Italy
+  { id: 'dungeon_act4_ravenna', templateId: 'dungeon_pantheon_forum', act: 4, subZoneId: 'zone_act4_po_valley', subZoneName: 'The Po Valley', name: 'Cisterns of Ravenna', questTitle: 'Drowned Mosaics', progressionKeyName: 'Mosaic Sluice-Key', unlocksZoneId: 'zone_act4_tuscany', biome: 'southern_europe', lore: 'Wade through flooded marble cisterns glittering with gilded mosaics beneath the Po Delta.' },
+  { id: 'dungeon_act4_cerveteri', templateId: 'dungeon_pantheon_forum', act: 4, subZoneId: 'zone_act4_tuscany', subZoneName: 'Tuscany & Maremma', name: 'The Necropolis of Cerveteri', questTitle: 'Whispers of the Tuff', progressionKeyName: 'Etruscan Tuff-Seal', unlocksZoneId: 'zone_act4_abruzzo', biome: 'southern_europe', lore: 'Clear circular volcanic-tuff tombs of storm-woken Etruscan augurs to claim the Etruscan Tuff-Seal.' },
+  { id: 'dungeon_act4_rocca_calascio', templateId: 'dungeon_pantheon_forum', act: 4, subZoneId: 'zone_act4_abruzzo', subZoneName: 'Abruzzo', name: 'The Catacombs of Rocca Calascio', questTitle: 'Fortress in the Clouds', progressionKeyName: 'Apennine Watch-Key', unlocksZoneId: 'zone_act4_appian_way', biome: 'southern_europe', lore: 'Scale the sky-piercing limestone keep of Rocca Calascio and purge its high mountain vaults.' },
+  { id: 'dungeon_act4_palatine', templateId: 'dungeon_pantheon_forum', act: 4, subZoneId: 'zone_act4_appian_way', subZoneName: 'Appian Way (Lazio)', name: 'Vaults of the Palatine', questTitle: 'Beneath the Marble', progressionKeyName: 'Imperial Arch Key', unlocksZoneId: 'zone_act4_mount_etna', biome: 'southern_europe', lore: 'Uncover buried imperial substructures beneath the Palatine ruins to unbar Mount Etna and Jupiter’s Pantheon.' },
+
+  // Act 5: Egypt
+  { id: 'dungeon_act5_kom_el_shoqafa', templateId: 'dungeon_giza_pyramid', act: 5, subZoneId: 'zone_act5_nile_delta', subZoneName: 'The Nile Delta', name: 'Catacombs of Kom El Shoqafa', questTitle: 'Sunken Lighthouse', progressionKeyName: 'Pharos Key', unlocksZoneId: 'zone_act5_memphis', lore: 'Descend three spiraling subterranean tiers beneath Alexandria’s sunken harbor to restore the Pharos Key.' },
+  { id: 'dungeon_act5_saqqara', templateId: 'dungeon_giza_pyramid', act: 5, subZoneId: 'zone_act5_memphis', subZoneName: 'The Memphis Necropolis', name: 'Chambers of Saqqara', questTitle: 'Shadow of the Step Pyramid', progressionKeyName: 'Step-Pyramid Seal', unlocksZoneId: 'zone_act5_valley_of_kings', lore: 'Navigate blue-faience corridors beneath Djoser’s Step Pyramid guarded by Duat tomb-wardens.' },
+  { id: 'dungeon_act5_tomb_of_seti', templateId: 'dungeon_giza_pyramid', act: 5, subZoneId: 'zone_act5_valley_of_kings', subZoneName: 'The Valley of the Kings', name: 'The Sealed Tomb of Seti', questTitle: 'Tomb of the Star-Gazer', progressionKeyName: "Star-Gazer's Seal", unlocksZoneId: 'zone_act5_aswan', lore: 'Break the lunar seals inside Seti’s celestial burial chamber to recover the Star-Gazer’s Seal.' },
+  { id: 'dungeon_act5_unfinished_obelisk', templateId: 'dungeon_ur_ziggurat', act: 5, subZoneId: 'zone_act5_aswan', subZoneName: 'Aswan', name: 'The Unfinished Obelisk', questTitle: 'Granite Gate', progressionKeyName: 'Granite Quarry Key', unlocksZoneId: 'zone_act5_western_desert', lore: 'Fight through rose-granite quarry trenches at Aswan to unlock the Sahara eclipse dunes and Overvoid.' },
+
+  // Act 6: Central Africa
+  { id: 'dungeon_act6_ripon_falls', templateId: 'dungeon_zimbabwe_monolith', act: 6, subZoneId: 'zone_act6_the_source', subZoneName: 'The Source (Uganda)', name: 'The Ripon Falls River Caverns', questTitle: 'Behind the Falls', progressionKeyName: 'Cataract Seal', unlocksZoneId: 'zone_act6_serengeti', lore: 'Slip behind roaring Nile cataracts outside Jinja to dispel shadow-beasts clutching the Cataract Seal.' },
+  { id: 'dungeon_act6_olorgesailie', templateId: 'dungeon_zimbabwe_monolith', act: 6, subZoneId: 'zone_act6_serengeti', subZoneName: 'The Serengeti', name: 'Olorgesailie', questTitle: 'Glass of the Rift', progressionKeyName: 'Rift Obsidian Key', unlocksZoneId: 'zone_act6_rwenzori', lore: 'Traverse jagged volcanic-glass strata across the Rift basin to claim the Rift Obsidian Key.' },
+  { id: 'dungeon_act6_margherita', templateId: 'dungeon_zimbabwe_monolith', act: 6, subZoneId: 'zone_act6_rwenzori', subZoneName: 'The Rwenzori Mountains', name: 'Ice & Stone Vaults of Margherita', questTitle: 'Mist of the Moon-Peaks', progressionKeyName: 'Moon-Glacier Key', unlocksZoneId: 'zone_act6_ituri', lore: 'Ascend glacier-crowned peaks of the Mountains of the Moon to claim the Moon-Glacier Key.' },
+  { id: 'dungeon_act6_sunken_foundry', templateId: 'dungeon_zimbabwe_monolith', act: 6, subZoneId: 'zone_act6_ituri', subZoneName: 'Ituri Rainforest', name: 'The Sunken Foundry', questTitle: 'Forged in the Canopy', progressionKeyName: 'Canopy Slag-Key', unlocksZoneId: 'zone_act6_nyiragongo', lore: 'Reclaim ember-glowing iron smelters lost beneath the starless Ituri canopy to reach Nyiragongo and The Crypt.' },
+
+  // Act 7: India
+  { id: 'dungeon_act7_badami_elephanta', templateId: 'dungeon_saraswati_stepwell', act: 7, subZoneId: 'zone_act7_western_ghats', subZoneName: 'Western Ghats (Kerala)', name: 'Caves of Badami & Elephanta', questTitle: 'Carved in Basalt', progressionKeyName: 'Basalt Shrine Key', unlocksZoneId: 'zone_act7_thar_desert', lore: 'Battle monolithic basalt guardians inside cliffside Trimurti sanctuaries near Kochi.' },
+  { id: 'dungeon_act7_chand_baori', templateId: 'dungeon_saraswati_stepwell', act: 7, subZoneId: 'zone_act7_thar_desert', subZoneName: 'The Thar Desert', name: 'Labyrinth of Chand Baori', questTitle: 'Thirteen Steps Down', progressionKeyName: 'Stepwell Key', unlocksZoneId: 'zone_act7_deccan_plateau', lore: 'Descend thirteen geometric sandstone flights beneath the Thar dunes to claim the Stepwell Key.' },
+  { id: 'dungeon_act7_virupaksha', templateId: 'dungeon_saraswati_stepwell', act: 7, subZoneId: 'zone_act7_deccan_plateau', subZoneName: 'The Deccan Plateau', name: 'Virupaksha Vaults', questTitle: 'City of Boulders', progressionKeyName: 'Hampi Boulder Seal', unlocksZoneId: 'zone_act7_ganges_plain', lore: 'Clear subterranean temple halls beneath Hampi’s granite boulder-fields.' },
+  { id: 'dungeon_act7_sunken_ghats', templateId: 'dungeon_saraswati_stepwell', act: 7, subZoneId: 'zone_act7_ganges_plain', subZoneName: 'The Ganges Plain', name: 'The Sunken Ghats', questTitle: 'Ashes on the River', progressionKeyName: 'Sacred Ash Key', unlocksZoneId: 'zone_act7_kedarnath', lore: 'Walk the ash-mantled steps beneath the sacred river to unlock Kedarnath Valley and Shiva’s Sanctum.' },
+
+  // Act 8: China
+  { id: 'dungeon_act8_jiuxiang', templateId: 'dungeon_haojing_pagoda', act: 8, subZoneId: 'zone_act8_stone_forest', subZoneName: 'The Stone Forest', name: 'Karst Grottoes of Jiuxiang', questTitle: 'Echoes in the Karst', progressionKeyName: 'Karst Lantern Key', unlocksZoneId: 'zone_act8_zhangjiajie', lore: 'Traverse subterranean river caverns beneath Dali’s stone pinnacles to seize the Karst Lantern Key.' },
+  { id: 'dungeon_act8_hanging_coffins', templateId: 'dungeon_haojing_pagoda', act: 8, subZoneId: 'zone_act8_zhangjiajie', subZoneName: 'Zhangjiajie', name: 'The Hanging Coffins', questTitle: 'Walkways in the Mist', progressionKeyName: 'Mist-Trestle Seal', unlocksZoneId: 'zone_act8_loess_plateau', lore: 'Fight across swaying cliffside trestles suspended beside ancient Wuling burial vaults.' },
+  { id: 'dungeon_act8_mount_li', templateId: 'dungeon_haojing_pagoda', act: 8, subZoneId: 'zone_act8_loess_plateau', subZoneName: 'The Loess Plateau', name: 'Mount Li', questTitle: 'Rivers of Mercury', progressionKeyName: 'Mercury River Key', unlocksZoneId: 'zone_act8_grand_canal', lore: 'Shatter silent ranks of bronze-armed terracotta sentinels guarding Mount Li’s mercury lakes.' },
+  { id: 'dungeon_act8_hangzhou_locks', templateId: 'dungeon_haojing_pagoda', act: 8, subZoneId: 'zone_act8_grand_canal', subZoneName: 'The Grand Canal', name: 'Water-Locks of Hangzhou', questTitle: 'Gears of the Canal', progressionKeyName: 'Bronze Sluice-Key', unlocksZoneId: 'zone_act8_mount_huaguo', lore: 'Seize the Bronze Sluice-Key atop Hangzhou’s roaring lockworks to reach Mount Huaguo and The Jade.' },
+
+  // Act 9: Japan
+  { id: 'dungeon_act9_takashima', templateId: 'dungeon_kurama_pagoda', act: 9, subZoneId: 'zone_act9_shimabara', subZoneName: 'The Shimabara Coast', name: 'Sea-Vaults of Takashima', questTitle: 'Tide-Carved Shrines', progressionKeyName: 'Tidal Shrine Key', unlocksZoneId: 'zone_act9_kii_peninsula', lore: 'Cleanse sunken tidal sea-vaults outside Nagasaki under falling Hokkaido starlight.' },
+  { id: 'dungeon_act9_mount_koya', templateId: 'dungeon_kurama_pagoda', act: 9, subZoneId: 'zone_act9_kii_peninsula', subZoneName: 'The Kii Peninsula', name: 'Reliquary of Mount Kōya', questTitle: 'Lanterns in the Cedar', progressionKeyName: 'Cedar Lantern Key', unlocksZoneId: 'zone_act9_shirakawa_go', lore: 'Follow glowing stone lanterns through towering cedar groves to earn the Cedar Lantern Key.' },
+  { id: 'dungeon_act9_iwami_ginzan', templateId: 'dungeon_kurama_pagoda', act: 9, subZoneId: 'zone_act9_shirakawa_go', subZoneName: 'Shirakawa-go', name: 'The Iwami Ginzan Silver Shafts', questTitle: 'Frozen Silver', progressionKeyName: 'Star-Silver Key', unlocksZoneId: 'zone_act9_tohoku', lore: 'Mine star-frosted silver veins from Yokai-besieged Honshu galleries.' },
+  { id: 'dungeon_act9_aizu_castle', templateId: 'dungeon_kurama_pagoda', act: 9, subZoneId: 'zone_act9_tohoku', subZoneName: 'The Tohoku Highlands', name: 'Aizu Castle', questTitle: 'Shadows of the Citadel', progressionKeyName: 'Citadel Pass', unlocksZoneId: 'zone_act9_shiretoko', lore: 'Best spectral samurai inside Aizu Castle to open Shiretoko Peninsula and Orin’s Astral Archive.' },
+
+  // Act 10: Eastern European & Russian
+  { id: 'dungeon_act10_russky_island', templateId: 'dungeon_carpathian_megalith', act: 10, subZoneId: 'zone_act10_ussuri_taiga', subZoneName: 'The Ussuri Taiga', name: 'Russky Island', questTitle: 'Bunkers of the Bay', progressionKeyName: 'Bastion Key', unlocksZoneId: 'zone_act10_siberian_steppe', lore: 'Clear frost-encrusted sea batteries on Russky Island outside Vladivostok.' },
+  { id: 'dungeon_act10_olkhon', templateId: 'dungeon_carpathian_megalith', act: 10, subZoneId: 'zone_act10_siberian_steppe', subZoneName: 'The Siberian Steppe', name: 'Catacombs of Olkhon', questTitle: 'Beneath the Blue Ice', progressionKeyName: 'Blue-Ice Key', unlocksZoneId: 'zone_act10_ural_mountains', lore: 'Descend beneath Baikal’s blue lake-ice into Olkhon’s shamanistic burial crypts.' },
+  { id: 'dungeon_act10_demidov', templateId: 'dungeon_carpathian_megalith', act: 10, subZoneId: 'zone_act10_ural_mountains', subZoneName: 'The Ural Mountains', name: 'The Demidov Iron-Works', questTitle: 'Forge of the Divide', progressionKeyName: 'Continental Forge-Seal', unlocksZoneId: 'zone_act10_novgorod', lore: 'Cross the Ural divide through roaring demon-stoked iron foundries.' },
+  { id: 'dungeon_act10_volkhov', templateId: 'dungeon_carpathian_megalith', act: 10, subZoneId: 'zone_act10_novgorod', subZoneName: 'Novgorod', name: 'Volkhov Citadel', questTitle: 'Secrets of the Kremlin', progressionKeyName: 'Kremlin Seal', unlocksZoneId: 'zone_act10_kola_peninsula', lore: 'Claim the Kremlin Seal in Volkhov Citadel to unlock the Kola blizzard frontier and Winter-Dark.' },
+
+  // Act 11: Greenland
+  { id: 'dungeon_act11_hvalsey', templateId: 'dungeon_thule_glacier', act: 11, subZoneId: 'zone_act11_tunulliarfik', subZoneName: 'Tunulliarfik Fjord', name: 'Undercroft of Hvalsey', questTitle: 'Stones of Hvalsey', progressionKeyName: 'Hvalsey Rune-Key', unlocksZoneId: 'zone_act11_western_archipelago', lore: 'Purge frozen draugr beneath the ruined Norse stone church of Hvalsey.' },
+  { id: 'dungeon_act11_soapstone', templateId: 'dungeon_thule_glacier', act: 11, subZoneId: 'zone_act11_western_archipelago', subZoneName: 'The Western Archipelago', name: 'Soapstone Quarries', questTitle: 'Carvers of the Dark Stone', progressionKeyName: 'Carved Lamp-Key', unlocksZoneId: 'zone_act11_disko_bay', lore: 'Reclaim heat-lamps and the Carved Lamp-Key inside dark coastal soapstone cuts.' },
+  { id: 'dungeon_act11_kangia', templateId: 'dungeon_thule_glacier', act: 11, subZoneId: 'zone_act11_disko_bay', subZoneName: 'Disko Bay', name: 'Caverns of Kangia', questTitle: 'Heart of the Glacier', progressionKeyName: 'Glacier Heart-Key', unlocksZoneId: 'zone_act11_melville_bay', lore: 'Tunnel into sapphire glacier caverns beneath calving icebergs to take the Glacier Heart-Key.' },
+  { id: 'dungeon_act11_ahnighito', templateId: 'dungeon_thule_glacier', act: 11, subZoneId: 'zone_act11_melville_bay', subZoneName: 'Melville Bay', name: 'The Ahnighito Vaults', questTitle: 'Stars Fallen to Earth', progressionKeyName: 'Star-Iron Key', unlocksZoneId: 'zone_act11_humboldt', lore: 'Wrest the Star-Iron Key from fallen-star vaults before marching onto the Humboldt Glacier.' },
+
+  // Act 12: North America
+  { id: 'dungeon_act12_cap_diamant', templateId: 'dungeon_xibalba_pyramid', act: 12, subZoneId: 'zone_act12_st_lawrence', subZoneName: 'The St. Lawrence Valley', name: 'The Flooded Casemates of Cap Diamant', questTitle: 'Beneath Cap Diamant', progressionKeyName: 'Citadel Sluice-Key', unlocksZoneId: 'zone_act12_appalachians', lore: 'Clear ice-choked citadel tunnels beneath Quebec City to unlock the Appalachian trail.' },
+  { id: 'dungeon_act12_mammoth_cave', templateId: 'dungeon_xibalba_pyramid', act: 12, subZoneId: 'zone_act12_appalachians', subZoneName: 'The Appalachian Mountains', name: 'Mammoth Cave', questTitle: 'The Endless Dark', progressionKeyName: 'Gypsum Lantern Key', unlocksZoneId: 'zone_act12_badlands', lore: 'Brave the fathomless underground limestone riverways of Mammoth Cave.' },
+  { id: 'dungeon_act12_homestake', templateId: 'dungeon_xibalba_pyramid', act: 12, subZoneId: 'zone_act12_badlands', subZoneName: 'The Badlands', name: 'Homestake Gold Shafts', questTitle: 'Gold in the Granite', progressionKeyName: 'Deep-Vein Key', unlocksZoneId: 'zone_act12_canyonlands', lore: 'Battle hunger-maddened specters inside deep Black Hills gold shafts.' },
+  { id: 'dungeon_act12_sunken_cliff', templateId: 'dungeon_xibalba_pyramid', act: 12, subZoneId: 'zone_act12_canyonlands', subZoneName: 'Canyonlands', name: 'The Sunken Cliff', questTitle: 'Echoes in the Mesa', progressionKeyName: 'Sandstone Pass', unlocksZoneId: 'zone_act12_cascade_woods', lore: 'Ascend sandstone canyon dwellings to reach the Cascade Boreal Woods and The Hunting Grounds.' },
+
+  // Act 13: Central America
+  { id: 'dungeon_act13_san_juan_ulua', templateId: 'dungeon_xibalba_pyramid', act: 13, subZoneId: 'zone_act13_gulf_coast', subZoneName: 'The Gulf Coast (Veracruz)', name: 'San Juan de Ulúa', questTitle: 'Tides of Ulúa', progressionKeyName: 'Coral Prison Key', unlocksZoneId: 'zone_act13_valley_of_mexico', lore: 'Sweep cyclonic sea-wraiths out of the coral-stone prison galleries off Veracruz.' },
+  { id: 'dungeon_act13_feathered_serpent', templateId: 'dungeon_xibalba_pyramid', act: 13, subZoneId: 'zone_act13_valley_of_mexico', subZoneName: 'The Valley of Mexico', name: 'Feathered-Serpent Tunnel', questTitle: 'River of Mercury', progressionKeyName: 'Quicksilver Seal', unlocksZoneId: 'zone_act13_peten', lore: 'Descend into pyrite-studded tunnels glistening beside rivers of quicksilver beneath the Sun Valley.' },
+  { id: 'dungeon_act13_palenque_tikal', templateId: 'dungeon_xibalba_pyramid', act: 13, subZoneId: 'zone_act13_peten', subZoneName: 'Petén Rainforests', name: 'The Catacombs of Palenque & Tikal', questTitle: 'Canopy of Kings', progressionKeyName: 'Jade Sarcophagus Key', unlocksZoneId: 'zone_act13_nicaragua', lore: 'Claim the Jade Sarcophagus Key inside Mayan canopy pyramid crypts.' },
+  { id: 'dungeon_act13_ometepe', templateId: 'dungeon_xibalba_pyramid', act: 13, subZoneId: 'zone_act13_nicaragua', subZoneName: 'The Nicaraguan Volcanic Chain', name: 'Ometepe Lava-Tube Vaults', questTitle: 'Twin Fire Peaks', progressionKeyName: 'Twin-Caldera Key', unlocksZoneId: 'zone_act13_yucatan', lore: 'Fight through glowing magma conduits beneath Ometepe’s twin volcanoes to unlock Yucatán and Xibalba.' },
+
+  // Act 14: Caribbean
+  { id: 'dungeon_act14_cockpit_country', templateId: 'dungeon_xibalba_pyramid', act: 14, subZoneId: 'zone_act14_jamaica', subZoneName: 'Jamaica', name: 'The Sunken Grottoes of Cockpit Country', questTitle: 'Sinkholes of the Cockpit', progressionKeyName: 'Karst Grotto Key', unlocksZoneId: 'zone_act14_cuba', lore: 'Navigate karst sinkhole caverns above Port Royal to recover the Karst Grotto Key.' },
+  { id: 'dungeon_act14_el_morro', templateId: 'dungeon_xibalba_pyramid', act: 14, subZoneId: 'zone_act14_cuba', subZoneName: 'Cuba', name: 'Casemates of El Morro', questTitle: 'Bastion of the Cliffs', progressionKeyName: 'Sea-Bastion Key', unlocksZoneId: 'zone_act14_hispaniola', lore: 'Storm wave-battered coastal cannon galleries guarding the sea-lane to Hispaniola.' },
+  { id: 'dungeon_act14_santo_domingo', templateId: 'dungeon_xibalba_pyramid', act: 14, subZoneId: 'zone_act14_hispaniola', subZoneName: 'Hispaniola', name: 'The Flooded Crypts of Santo Domingo', questTitle: 'Sunken Nave', progressionKeyName: 'Bell-Vault Key', unlocksZoneId: 'zone_act14_st_lucia', lore: 'Dive into hurricane-flooded coral stone crypts beneath the ancient cathedral.' },
+  { id: 'dungeon_act14_soufriere', templateId: 'dungeon_xibalba_pyramid', act: 14, subZoneId: 'zone_act14_st_lucia', subZoneName: 'St. Lucia', name: 'The Soufrière Sulfur Caldera Tunnels', questTitle: 'Sulfur Spires', progressionKeyName: 'Piton Sulfur Seal', unlocksZoneId: 'zone_act14_barbados', lore: 'Brave brimstone vents beneath the Piton peaks to unseal Barbados Reefs and Huracán’s Eye of the Tempest.' },
+
+  // Act 15: South America
+  { id: 'dungeon_act15_castillo_san_felipe', templateId: 'dungeon_inti_pyramid', act: 15, subZoneId: 'zone_act15_sierra_nevada', subZoneName: 'Sierra Nevada', name: 'Castillo San Felipe', questTitle: 'Whispering Tunnels', progressionKeyName: 'Acoustic Bastion Key', unlocksZoneId: 'zone_act15_amazon_tepui', lore: 'Sweep scorched sentinel legions out of Cartagena’s labyrinthine acoustic bastion tunnels.' },
+  { id: 'dungeon_act15_roraima', templateId: 'dungeon_inti_pyramid', act: 15, subZoneId: 'zone_act15_amazon_tepui', subZoneName: 'The Amazon Basin & Tepui Table-Mountains', name: 'Flooded Crystal Caves of Roraima', questTitle: 'Canopy of the Lost Tablelands', progressionKeyName: 'Tepui Quartz Key', unlocksZoneId: 'zone_act15_sacred_valley', lore: 'Descend into iridescent quartz grottos inside Mount Roraima’s sheer flat-topped massif.' },
+  { id: 'dungeon_act15_chavin', templateId: 'dungeon_inti_pyramid', act: 15, subZoneId: 'zone_act15_sacred_valley', subZoneName: 'The Sacred Valley (Peru)', name: 'Labyrinth of Chavín de Huántar', questTitle: 'Roar of the Stone Jaguar', progressionKeyName: 'Stone Jaguar Seal', unlocksZoneId: 'zone_act15_atacama', lore: 'Silence the booming subterranean water conduits around the monolithic Lanzón idol.' },
+  { id: 'dungeon_act15_potosi', templateId: 'dungeon_inti_pyramid', act: 15, subZoneId: 'zone_act15_atacama', subZoneName: 'The Atacama Desert', name: 'Potosí', questTitle: 'The Mountain That Eats Men', progressionKeyName: 'Cerro Rico Silver Key', unlocksZoneId: 'zone_act15_patagonia', lore: 'Fight through haunted high-altitude silver mines inside Cerro Rico to reach Patagonia and Inti.' },
+
+  // Act 16: Australia
+  { id: 'dungeon_act16_glow_worm_tunnels', templateId: 'dungeon_uluru_sun_sanctum', act: 16, subZoneId: 'zone_act16_blue_mountains', subZoneName: 'The Blue Mountains', name: 'The Glow-Worm Tunnels', questTitle: 'Lights in the Shale', progressionKeyName: 'Bioluminescent Key', unlocksZoneId: 'zone_act16_barrier_reef', lore: 'Follow bioluminescent constellations deep inside shale vaults behind Port Jackson.' },
+  { id: 'dungeon_act16_sunken_galleon', templateId: 'dungeon_uluru_sun_sanctum', act: 16, subZoneId: 'zone_act16_barrier_reef', subZoneName: 'The Great Barrier Reef', name: 'The Sunken Galleon', questTitle: 'Graveyard of the Reef', progressionKeyName: "Navigator's Chart", unlocksZoneId: 'zone_act16_bungle_bungle', lore: 'Board coral-sheathed wrecks across the outer reef to claim the Navigator’s Chart.' },
+  { id: 'dungeon_act16_tunnel_creek', templateId: 'dungeon_uluru_sun_sanctum', act: 16, subZoneId: 'zone_act16_bungle_bungle', subZoneName: 'Bungle Bungle Range', name: 'Chasms of Tunnel Creek', questTitle: 'River Under the Mountain', progressionKeyName: 'Devonian Gorge Key', unlocksZoneId: 'zone_act16_nullarbor', lore: 'Wade beneath a mountain river through Devonian limestone caverns beneath beehive domes.' },
+  { id: 'dungeon_act16_opal_labyrinth', templateId: 'dungeon_uluru_sun_sanctum', act: 16, subZoneId: 'zone_act16_nullarbor', subZoneName: 'The Nullarbor Karst Plain', name: 'Opal Labyrinth', questTitle: 'Veins of Black Opal', progressionKeyName: 'Black-Opal Key', unlocksZoneId: 'zone_act16_uluru', lore: 'Crack the Black-Opal Key inside shimmering outback seams to open Uluru / Kata Tjuta.' },
+];
+
+for (const seed of STORY_BIBLE_DUNGEON_SEEDS) {
+  const tpl = STONEHENGE_DUNGEONS[seed.templateId];
+  if (!tpl) continue;
+  STONEHENGE_DUNGEONS[seed.id] = {
+    ...tpl,
+    id: seed.id,
+    name: seed.name,
+    subtitle: `Act ${seed.act} · ${seed.subZoneName} · Quest: ${seed.questTitle}`,
+    biome: seed.biome ?? tpl.biome,
+    lore: seed.lore,
+    act: seed.act,
+    subZoneId: seed.subZoneId,
+    questTitle: seed.questTitle,
+    progressionKeyName: seed.progressionKeyName,
+    unlocksZoneId: seed.unlocksZoneId,
+    unlocksHibernia: seed.unlocksHibernia,
+  };
+}
+
 export const STONEHENGE_DUNGEON_LIST: StonehengeDungeonDef[] = Object.values(STONEHENGE_DUNGEONS);
 
 export function isDungeonEntranceTile(tile: TileType | string, biome: BiomeId): boolean {
@@ -1749,14 +1887,18 @@ export function isDungeonEntranceTile(tile: TileType | string, biome: BiomeId): 
 }
 
 /**
- * Resolves the regional 20-Wave Dungeon anchored on each continent's monument tiles.
+ * Resolves the regional 20-Wave Dungeon anchored on each continent's monument tiles or explicit sub-zone dungeon ID.
  */
 export function findDungeonAt(
   x: number,
   y: number,
   biome: BiomeId,
-  tile?: string
+  tile?: string,
+  explicitDungeonId?: string
 ): StonehengeDungeonDef | null {
+  if (explicitDungeonId && STONEHENGE_DUNGEONS[explicitDungeonId]) {
+    return STONEHENGE_DUNGEONS[explicitDungeonId];
+  }
   if (tile && !isDungeonEntranceTile(tile, biome)) return null;
 
   if (biome === 'uk') {

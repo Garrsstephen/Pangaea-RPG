@@ -273,9 +273,195 @@ export function stripWhiteHaloAndSnapAlpha(
 }
 
 /**
+ * Removes detached 8-connected alpha islands smaller than `minArea` pixels
+ * (JPEG/WebP compression flecks, stray border dots) while keeping weapons/eyes/halos intact.
+ */
+export function pruneSmallAlphaComponents(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  minArea = 5,
+  alphaCut = 28
+): void {
+  const total = w * h;
+  if (total <= 0 || minArea <= 1) return;
+  const visited = new Uint8Array(total);
+  const comp = new Int32Array(total);
+
+  for (let i = 0; i < total; i++) {
+    if (visited[i] || data[i * 4 + 3] < alphaCut) continue;
+    let head = 0;
+    let tail = 0;
+    visited[i] = 1;
+    comp[tail++] = i;
+
+    while (head < tail) {
+      const cur = comp[head++];
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+      const xMin = cx > 0 ? cx - 1 : 0;
+      const xMax = cx < w - 1 ? cx + 1 : w - 1;
+      const yMin = cy > 0 ? cy - 1 : 0;
+      const yMax = cy < h - 1 ? cy + 1 : h - 1;
+      for (let ny = yMin; ny <= yMax; ny++) {
+        const rowOff = ny * w;
+        for (let nx = xMin; nx <= xMax; nx++) {
+          const n = rowOff + nx;
+          if (!visited[n] && data[n * 4 + 3] >= alphaCut) {
+            visited[n] = 1;
+            comp[tail++] = n;
+          }
+        }
+      }
+    }
+
+    if (tail < minArea) {
+      for (let k = 0; k < tail; k++) {
+        const p = comp[k] * 4;
+        data[p] = 0;
+        data[p + 1] = 0;
+        data[p + 2] = 0;
+        data[p + 3] = 0;
+      }
+    }
+  }
+}
+
+/**
+ * Cleans pre-sliced transparent WebP atlas cells:
+ *   1. Trims `trimEdgePx` outer perimeter so grid dividers or neighbor cell pixels never bleed in.
+ *   2. Removes residual light-neutral WebP matte halos and un-premultiplies soft edge pixels.
+ *   3. Prunes detached compression dust specks (< `pruneDustArea` px).
+ *   4. Applies cohesive dark high-fantasy tonal pass without jagged 1-bit pixel crunch.
+ */
+export function cleanTransparentCutoutCanvas(
+  canvas: HTMLCanvasElement,
+  options?: {
+    trimEdgePx?: number;
+    pruneDustArea?: number;
+    applyStylePass?: boolean;
+  }
+): TaggedSpriteCanvas {
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w <= 4 || h <= 4) return canvas as TaggedSpriteCanvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return canvas as TaggedSpriteCanvas;
+
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const total = w * h;
+  const trim = Math.max(0, options?.trimEdgePx ?? 1);
+
+  if (trim > 0) {
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
+      const onEdgeY = y < trim || y >= h - trim;
+      for (let x = 0; x < w; x++) {
+        if (onEdgeY || x < trim || x >= w - trim) {
+          const p = (rowOff + x) * 4;
+          d[p] = 0;
+          d[p + 1] = 0;
+          d[p + 2] = 0;
+          d[p + 3] = 0;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    const a = d[p + 3];
+    if (a < 26) {
+      d[p] = 0;
+      d[p + 1] = 0;
+      d[p + 2] = 0;
+      d[p + 3] = 0;
+      continue;
+    }
+    if (a < 242) {
+      const r = d[p];
+      const g = d[p + 1];
+      const b = d[p + 2];
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      const mean = (r + g + b) / 3;
+      if ((a < 128 && mean >= 156 && sat <= 46) || (a < 204 && mean >= 184 && sat <= 38)) {
+        d[p] = 0;
+        d[p + 1] = 0;
+        d[p + 2] = 0;
+        d[p + 3] = 0;
+        continue;
+      }
+      // Color-decontaminate semi-transparent edges matted against white/light backdrop
+      const alphaNorm = a / 255;
+      if (mean > 118 && alphaNorm > 0.22) {
+        const bgEstimate = 242;
+        const factor = 1 - alphaNorm;
+        d[p] = Math.max(0, Math.min(255, Math.round((r - bgEstimate * factor) / alphaNorm)));
+        d[p + 1] = Math.max(0, Math.min(255, Math.round((g - bgEstimate * factor) / alphaNorm)));
+        d[p + 2] = Math.max(0, Math.min(255, Math.round((b - bgEstimate * factor) / alphaNorm)));
+      }
+    }
+  }
+
+  // Peel 1px bright neutral border fringe touching empty alpha & neighboring dark ink
+  const peel = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    if (d[p + 3] < 200) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    const touchesEmpty =
+      (x > 0 && d[(i - 1) * 4 + 3] < 26) ||
+      (x < w - 1 && d[(i + 1) * 4 + 3] < 26) ||
+      (y > 0 && d[(i - w) * 4 + 3] < 26) ||
+      (y < h - 1 && d[(i + w) * 4 + 3] < 26);
+    if (!touchesEmpty) continue;
+    const r = d[p];
+    const g = d[p + 1];
+    const b = d[p + 2];
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+    const mean = (r + g + b) / 3;
+    if (mean >= 204 && sat <= 30) {
+      let hasDarkAdj = false;
+      const checkDark = (n: number) => {
+        const np = n * 4;
+        if (d[np + 3] < 160) return;
+        const lum = 0.2126 * d[np] + 0.7152 * d[np + 1] + 0.0722 * d[np + 2];
+        if (lum <= 96) hasDarkAdj = true;
+      };
+      if (x > 0) checkDark(i - 1);
+      if (x < w - 1) checkDark(i + 1);
+      if (y > 0) checkDark(i - w);
+      if (y < h - 1) checkDark(i + w);
+      if (hasDarkAdj) peel[i] = 1;
+    }
+  }
+  for (let i = 0; i < total; i++) {
+    if (!peel[i]) continue;
+    const p = i * 4;
+    d[p] = 0;
+    d[p + 1] = 0;
+    d[p + 2] = 0;
+    d[p + 3] = 0;
+  }
+
+  pruneSmallAlphaComponents(d, w, h, options?.pruneDustArea ?? 5, 26);
+  ctx.putImageData(img, 0, 0);
+
+  if (options?.applyStylePass !== false) {
+    applyDarkFantasyStylePass(canvas, { contrast: 1.06, inkPull: 0.12, vibrance: 0.12, sharpen: 0.12 });
+  }
+
+  const tagged = canvas as TaggedSpriteCanvas;
+  tagged.__painterly = true;
+  return tagged;
+}
+
+/**
  * Smooth painterly silhouette cleaner for high-detail dark-fantasy RPG artwork:
- * preserves silky smooth anti-aliased edge gradients while eliminating bright matte fringes
- * and anchoring bright exposed silhouettes with a crisp subtle #090C14 ink rim.
+ * preserves clean anti-aliased edge gradients while eliminating bright matte fringes,
+ * pruning orphan specks, and anchoring bright silhouettes with a crisp #090C14 ink rim.
  */
 function finalizePainterlyInkCutout(
   canvas: HTMLCanvasElement,
@@ -291,18 +477,18 @@ function finalizePainterlyInkCutout(
   const reinforceDarkOutline = options?.reinforceDarkOutline ?? true;
 
   if (options?.applyStylePass !== false) {
-    applyDarkFantasyStylePass(canvas, { contrast: 1.12, inkPull: 0.18, vibrance: 0.16, sharpen: 0.24 });
+    applyDarkFantasyStylePass(canvas, { contrast: 1.1, inkPull: 0.16, vibrance: 0.14, sharpen: 0.18 });
   }
 
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   const total = w * h;
 
-  // Clean pale semi-transparent halo fringe & snap border pixels to crisp 16-bit opacity
+  // Clean pale semi-transparent halo fringe & decontaminate soft border pixels instead of blocky 1-bit snapping
   for (let i = 0; i < total; i++) {
     const p = i * 4;
     const a = d[p + 3];
-    if (a < 84) {
+    if (a < 52) {
       d[p] = 0;
       d[p + 1] = 0;
       d[p + 2] = 0;
@@ -314,54 +500,44 @@ function finalizePainterlyInkCutout(
     const b = d[p + 2];
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     const mean = (r + g + b) / 3;
-    if (a < 210 && mean >= 176 && sat <= 38) {
+    if (a < 210 && mean >= 172 && sat <= 40) {
       d[p] = 0;
       d[p + 1] = 0;
       d[p + 2] = 0;
       d[p + 3] = 0;
-    } else if (a < 240) {
-      d[p + 3] = 255;
-      if (sat <= 32 && mean >= 132) {
+    } else if (a < 238) {
+      if (sat <= 34 && mean >= 126) {
         d[p] = inkR;
         d[p + 1] = inkG;
         d[p + 2] = inkB;
+        d[p + 3] = Math.min(255, Math.round(a * 1.18));
+      } else if (mean > 110) {
+        const alphaNorm = a / 255;
+        const factor = 1 - alphaNorm;
+        d[p] = Math.max(0, Math.min(255, Math.round((r - 240 * factor) / alphaNorm)));
+        d[p + 1] = Math.max(0, Math.min(255, Math.round((g - 240 * factor) / alphaNorm)));
+        d[p + 2] = Math.max(0, Math.min(255, Math.round((b - 240 * factor) / alphaNorm)));
       }
     }
   }
 
-  // Prune isolated 1px orphan specks
-  for (let i = 0; i < total; i++) {
-    if (d[i * 4 + 3] === 0) continue;
-    const x = i % w;
-    const y = (i - x) / w;
-    const nSolid =
-      (x > 0 && d[(i - 1) * 4 + 3] > 28 ? 1 : 0) +
-      (x < w - 1 && d[(i + 1) * 4 + 3] > 28 ? 1 : 0) +
-      (y > 0 && d[(i - w) * 4 + 3] > 28 ? 1 : 0) +
-      (y < h - 1 && d[(i + w) * 4 + 3] > 28 ? 1 : 0);
-    if (nSolid === 0) {
-      const p = i * 4;
-      d[p] = 0;
-      d[p + 1] = 0;
-      d[p + 2] = 0;
-      d[p + 3] = 0;
-    }
-  }
+  // Prune detached compression flecks (< 5px connected components)
+  pruneSmallAlphaComponents(d, w, h, 5, 40);
 
-  // Reinforce exposed silhouette edges with a bold, unbroken 16-bit dark-ink outline rim
+  // Subtle dark-ink rim reinforcement where bright exposed pixels meet empty space
   if (reinforceDarkOutline) {
     const addInk = new Uint8Array(total);
     for (let y = 1; y < h - 1; y++) {
       const rowOff = y * w;
       for (let x = 1; x < w - 1; x++) {
         const idx = rowOff + x;
-        if (d[idx * 4 + 3] > 24) continue;
+        if (d[idx * 4 + 3] > 28) continue;
         let brightAdj = false;
         const check = (n: number) => {
           const np = n * 4;
-          if (d[np + 3] < 180) return;
+          if (d[np + 3] < 205) return;
           const lum = 0.2126 * d[np] + 0.7152 * d[np + 1] + 0.0722 * d[np + 2];
-          if (lum > 48) brightAdj = true;
+          if (lum > 56) brightAdj = true;
         };
         check(idx - 1);
         check(idx + 1);
@@ -376,7 +552,7 @@ function finalizePainterlyInkCutout(
       d[p] = inkR;
       d[p + 1] = inkG;
       d[p + 2] = inkB;
-      d[p + 3] = 255;
+      d[p + 3] = 215;
     }
   }
 

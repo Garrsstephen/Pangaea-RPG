@@ -18,6 +18,7 @@ import {
 } from './hdSpriteQueue';
 import {
   type TaggedSpriteCanvas,
+  cleanTransparentCutoutCanvas,
   cropAndFinalizePixelSprite,
   isEnclosedWhitePocket,
   isSpriteBackdropNeutral,
@@ -28,6 +29,10 @@ import {
   isMidwinterSnowmanSpriteKey,
   subscribeMidwinterSnowmanSprites,
 } from './midwinterSnowmanSprites';
+import {
+  getStoryBossSpriteCanvas,
+  isStoryBossSpriteKey,
+} from './storyBossSprites';
 
 interface SheetSpec {
   url: string;
@@ -158,21 +163,6 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'yurlunggur_boss',
       'cernunnos_boss',
       'balor_boss',
-    ],
-  },
-  {
-    url: '/src/assets/images/boss_sheet_world_1_1795793602964.webp',
-    hasCaptions: true,
-    slots: [
-      'torngarsuk_boss',
-      'fenrir_boss',
-      'jormungandr_boss',
-      'hercynian_boar_boss',
-      'piasa_thunderbird_boss',
-      'camazotz_boss',
-      'inti_sentinel_boss',
-      'amaru_sovereign_boss',
-      'tiamat_abzu_boss',
     ],
   },
   {
@@ -311,21 +301,6 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '/src/assets/images/class_sheet_rogue_tiers_1795794524269.webp',
-    hasCaptions: false,
-    slots: [
-      'rogue_t2_jaguar',
-      'rogue_t3_hashashin',
-      'rogue_t4_runner',
-      'rogue_t5_nightblade',
-      'rogue_t6_shinobi',
-      'rogue_t7_corsair',
-      'rogue_t8_phantom',
-      'rogue_t9_reaper',
-      'rogue_t10_eclipse',
-    ],
-  },
-  {
     url: '/src/assets/images/class_sheet_warden_tiers_1795794527412.webp',
     hasCaptions: true,
     slots: [
@@ -383,21 +358,6 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'vodyanoi_swamp_demon',
       'alkonost_bird_maiden',
       'frost_rusalka_maiden',
-    ],
-  },
-  {
-    url: '/src/assets/images/class_sheet_shadowmancer_tiers_1795874282986.webp',
-    hasCaptions: true,
-    slots: [
-      'shadowmancer_t2_spectral_adept',
-      'shadowmancer_t3_wraithblade',
-      'shadowmancer_t4_umbral_conjurer',
-      'shadowmancer_t5_duskweaver',
-      'shadowmancer_t6_phantom_reaver',
-      'shadowmancer_t7_voidcaller',
-      'shadowmancer_t8_nether_sovereign',
-      'shadowmancer_t9_abyssal_archon',
-      'shadowmancer_t10_astral_shadowlord',
     ],
   },
   {
@@ -473,23 +433,6 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'greek_boss_t10_typhon',
       'chiron_centaur_sage',
       'event_abyssal_morrigan',
-    ],
-  },
-  {
-    url: '/src/assets/images/lineage_redesigned_sheet_1796430642571.webp',
-    hasCaptions: false,
-    cols: 3,
-    rows: 3,
-    slots: [
-      'monk_t10_nirvana_sovereign',
-      'monk_t9_astral_bodhisattva',
-      'warden_t9_primordial_druid',
-      'warrior_t8_paladin',
-      'mage_t8_calamity',
-      'mage_t9_celestial',
-      'mage_t10_pangaean',
-      'sword_dancer_t8_astral',
-      'sword_dancer_t10_ansei',
     ],
   },
   {
@@ -1378,6 +1321,7 @@ const loadingSheetUrls = new Set<string>();
 const loadListeners = new Set<() => void>();
 
 export function isHdMobOrBossKey(key: string): boolean {
+  if (isStoryBossSpriteKey(key)) return true;
   if (isMidwinterSnowmanSpriteKey(key)) return true;
   const lookupKey = CLASS_KEY_ALIASES[key] ?? key;
   if (lookupKey in STANDALONE_HD_SPRITE_URLS) return true;
@@ -2193,12 +2137,16 @@ function slicePreSlicedAtlas(
       const cell = document.createElement('canvas');
       cell.width = cellW;
       cell.height = cellH;
-      const ctx = cell.getContext('2d');
+      const ctx = cell.getContext('2d', { willReadFrequently: true });
       if (ctx) {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(img, c * cellW, r * cellH, cellW, cellH, 0, 0, cellW, cellH);
       }
-      (cell as TaggedSpriteCanvas).__painterly = true;
+      cleanTransparentCutoutCanvas(cell, {
+        trimEdgePx: 1,
+        pruneDustArea: 5,
+        applyStylePass: true,
+      });
       cells.push(cell);
     }
   }
@@ -2476,6 +2424,9 @@ function getStandaloneSpriteCanvas(key: string): HTMLCanvasElement | null {
 }
 
 export function getHdMobOrBossCanvas(rawKey: string): HTMLCanvasElement | null {
+  if (isStoryBossSpriteKey(rawKey)) {
+    return getStoryBossSpriteCanvas(rawKey);
+  }
   if (isMidwinterSnowmanSpriteKey(rawKey)) {
     return getMidwinterSnowmanCanvas(rawKey);
   }

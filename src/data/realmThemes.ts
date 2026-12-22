@@ -410,7 +410,7 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
   hell: {
     realmId: 'hell',
     immortalId: 'raid_beelzebub',
-    realmName: 'Hell — Seventh Pit',
+    realmName: 'Hell (The Pit of Ash & Flies)',
     throneTitle: 'The Brimstone Hive-Throne',
     architectureLabel: 'Jagged Obsidian Spikes & Rivers of Molten Brimstone',
     anchorLabel: 'Australia — Infernal Rift Anchor',
@@ -436,15 +436,15 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
     dialogue: [
       {
         speaker: 'Beelzebub',
-        line: 'A million wings hum your heartbeat across the Seventh Pit, little morsel.',
+        line: 'A million wings hum your heartbeat across the Pit of Ash & Flies, little morsel.',
       },
       {
         speaker: 'Beelzebub',
-        line: 'Brimstone crowns the weak in ash — only gluttony and fire endure down here.',
+        line: 'So the Pale Rider sent his harvest-scythe through Uluru’s sandstone seals at last.',
       },
       {
         speaker: 'Beelzebub',
-        line: 'Kneel before the Lord of the Flies, or feed the swarm with your marrow!',
+        line: 'Kneel before the Fly Demon, or feed the swarm with your marrow!',
       },
     ],
   },
@@ -452,7 +452,7 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
   uluru: {
     realmId: 'uluru',
     immortalId: 'immortal_rainbow_snake',
-    realmName: 'Uluru',
+    realmName: 'The Uluru Dreaming Arena',
     throneTitle: 'The Songline Prism Monolith',
     architectureLabel: 'Crimson Ochre Sandstone Arches & Iridescent Dreamtime Veils',
     anchorLabel: 'Australia — Songline Monolith Anchor',
@@ -477,16 +477,16 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
     ],
     dialogue: [
       {
-        speaker: 'Rainbow Snake',
+        speaker: 'The Rainbow Serpent',
         line: 'The red stone remembers the first rain, when my coils carved every river across the red earth.',
       },
       {
-        speaker: 'Rainbow Snake',
-        line: 'You walk the Dreamtime songline bearing sparks of storm and steel.',
+        speaker: 'The Rainbow Serpent',
+        line: 'Wait—that pale lantern at your hip burns heavy with fourteen stolen god-souls.',
       },
       {
-        speaker: 'Rainbow Snake',
-        line: 'Sing your truest strike against the prism monolith, child of Pangaea!',
+        speaker: 'The Rainbow Serpent',
+        line: 'Strike your truest note against the Dreaming Arena, vessel of the Horseman!',
       },
     ],
   },
@@ -536,10 +536,10 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
   caverns: {
     realmId: 'caverns',
     immortalId: 'immortal_nyx',
-    realmName: 'The Caverns',
+    realmName: 'The Crypt',
     throneTitle: 'The Starless Veil Sanctum',
     architectureLabel: 'Void-Violet Stalactite Vaults & Shadow-Mirror Pools',
-    anchorLabel: 'Sub-Saharan Africa Anchor',
+    anchorLabel: 'Central Africa Anchor',
     hazardLabel: 'Blinding Abyssal Veils & Ethereal Shadow Lashes',
     pillarStyle: 'void_stalactite',
     particlePreset: 'mist',
@@ -566,7 +566,7 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
       },
       {
         speaker: 'Nyx',
-        line: 'Down in the starless caverns, every torch is merely a guest awaiting my permission.',
+        line: 'Down in The Crypt beneath Nyiragongo, every torch is merely a guest awaiting my permission.',
       },
       {
         speaker: 'Nyx',
@@ -578,10 +578,10 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
   xibalba: {
     realmId: 'xibalba',
     immortalId: 'immortal_quetzalcoatl',
-    realmName: "Xibalba's Threshold",
-    throneTitle: 'Apex of the Fifth Sun Pyramid',
+    realmName: 'Xibalba',
+    throneTitle: 'Apex of the Fifth Sun Cenote',
     architectureLabel: 'Carved Jade Stepped Pyramid & Feathered Solar Braziers',
-    anchorLabel: 'South America Anchor',
+    anchorLabel: 'Central America — Yucatán Anchor',
     hazardLabel: 'Emerald Gale Vortices & Obsidian Sun-Flames',
     pillarStyle: 'stepped_pyramid',
     particlePreset: 'jade_petals',
@@ -604,7 +604,7 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
     dialogue: [
       {
         speaker: 'Quetzalcoatl',
-        line: 'Four suns have shattered before this skyway; only the worthy ascend the Fifth.',
+        line: 'Four suns have shattered before this skyway; only the worthy rise from Xibalba.',
       },
       {
         speaker: 'Quetzalcoatl',
@@ -613,6 +613,90 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
       {
         speaker: 'Quetzalcoatl',
         line: 'Spread your courage to the gale, champion — face the Feathered Serpent!',
+      },
+    ],
+  },
+
+  eye_of_the_tempest: {
+    realmId: 'eye_of_the_tempest',
+    immortalId: 'immortal_huracan',
+    realmName: 'The Eye of the Tempest',
+    throneTitle: 'Wreckage of the Cyclone Crown',
+    architectureLabel: 'Shattered Galleon Timbers & Violet-Lightning Eyewall',
+    anchorLabel: 'Caribbean — Barbados Reefs Anchor',
+    hazardLabel: 'Spiral Gale Gusts & Arcing Hurricane Bolts',
+    pillarStyle: 'coral_arch',
+    particlePreset: 'lightning',
+    particleColorA: '#818CF8',
+    particleColorB: '#E879F9',
+    palette: {
+      primaryHex: '#6366F1',
+      secondaryHex: '#E879F9',
+      accentHex: '#38BDF8',
+      deepBgHex: '#07081C',
+      midBgHex: '#14173D',
+      borderHex: '#818CF8',
+      crestGlow: 'rgba(99, 102, 241, 0.48)',
+    },
+    realmModifiers: [
+      'Cyclone Eyewall: High-speed 3× Wind flurries erode 30% active Ward.',
+      'Earth-Grounded: Earth attacks disrupt Huracán’s tempest vortex.',
+      'Storm-Hearth Flame: Guard against alternating Storm + Burn detonations.',
+    ],
+    dialogue: [
+      {
+        speaker: 'Huracán',
+        line: 'A hundred caravels splintered to form this throne at the center of the sea.',
+      },
+      {
+        speaker: 'Huracán',
+        line: 'Think your tiny lantern can calm the breath that drowned the islands?',
+      },
+      {
+        speaker: 'Huracán',
+        line: 'Anchor your heels upon the broken deck — face the Lord of Wind & Fire!',
+      },
+    ],
+  },
+
+  solar_observatory: {
+    realmId: 'solar_observatory',
+    immortalId: 'immortal_inti',
+    realmName: 'The Solar Observatory',
+    throneTitle: 'Armillary Dais of the Andean Zenith',
+    architectureLabel: 'Rotating Bronze Mirror Monoliths & Golden Sun-Beams',
+    anchorLabel: 'South America — Patagonia Anchor',
+    hazardLabel: 'Converging Sun-Mirror Rays & Coronal Solar Flares',
+    pillarStyle: 'fluted_marble',
+    particlePreset: 'gold_dust',
+    particleColorA: '#FACC15',
+    particleColorB: '#F97316',
+    palette: {
+      primaryHex: '#FACC15',
+      secondaryHex: '#F97316',
+      accentHex: '#FEF08A',
+      deepBgHex: '#1C1104',
+      midBgHex: '#382208',
+      borderHex: '#FACC15',
+      crestGlow: 'rgba(250, 204, 21, 0.5)',
+    },
+    realmModifiers: [
+      'Mirror Convergence: Inti’s Zenith Beams pierce 40% DEF.',
+      'Shadow Weakness: Curse & Shadow strikes fracture the sun-mirrors.',
+      'Blazing Corona: Endure Phase II/III solar flares with Ward & Mitigation.',
+    ],
+    dialogue: [
+      {
+        speaker: 'Inti',
+        line: 'Every glacier from the Andes to Patagonia bows when my four mirrors align at noon.',
+      },
+      {
+        speaker: 'Inti',
+        line: 'A chill hangs around your shadow — the pale breath of the Horseman’s lantern.',
+      },
+      {
+        speaker: 'Inti',
+        line: 'Stand beneath the unbroken sun! Let your steel prove colder than the zenith flame!',
       },
     ],
   },
@@ -662,10 +746,10 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
   stonehenge: {
     realmId: 'stonehenge',
     immortalId: 'immortal_dagda',
-    realmName: 'Stonehenge',
+    realmName: 'Ring of Brodgar',
     throneTitle: 'The Emerald Sarsen Ley-Ring',
     architectureLabel: 'Towering Runic Sarsen Trilithons & Living Oak Canopy',
-    anchorLabel: 'United Kingdom Anchor',
+    anchorLabel: 'Albion — Caledonia Anchor',
     hazardLabel: 'Ley-Line Earth Tremors & Cauldron Surge Waves',
     pillarStyle: 'sarsen_megalith',
     particlePreset: 'gold_dust',
@@ -687,15 +771,15 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
     ],
     dialogue: [
       {
-        speaker: 'Dagda',
-        line: 'Welcome to the ancient ring of Albion, traveler. The sarsen stones hum beneath your boots.',
+        speaker: 'The Dagda',
+        line: 'Welcome to the Ring of Brodgar in northern Caledonia, traveler. The sarsen stones hum beneath your boots.',
       },
       {
-        speaker: 'Dagda',
+        speaker: 'The Dagda',
         line: 'One end of my oak club breaks bone; the other calls the fallen back to stand again.',
       },
       {
-        speaker: 'Dagda',
+        speaker: 'The Dagda',
         line: 'Plant your heels in the emerald ley-earth — let us test the weight of your spirit!',
       },
     ],
@@ -842,6 +926,8 @@ export const REALM_THEME_ORDER: ThroneRealmId[] = [
   'overvoid',
   'caverns',
   'xibalba',
+  'eye_of_the_tempest',
+  'solar_observatory',
   'hunting_grounds',
   'stonehenge',
   'iron_wood',

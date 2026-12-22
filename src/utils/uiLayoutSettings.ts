@@ -8,6 +8,7 @@ export interface UiLayoutSettings {
   layoutMode: UiLayoutMode;
   hudDensity: UiHudDensity;
   panelScale: number;
+  comfortCamera: boolean;
 }
 
 export const UI_LAYOUT_STORAGE_KEY = 'pangaea_ui_layout_v1';
@@ -16,6 +17,7 @@ export const DEFAULT_UI_LAYOUT_SETTINGS: UiLayoutSettings = {
   layoutMode: 'auto',
   hudDensity: 'auto',
   panelScale: 1.0,
+  comfortCamera: false,
 };
 
 const VALID_LAYOUT_MODES = new Set<UiLayoutMode>(['auto', 'mobile', 'tablet', 'desktop']);
@@ -47,7 +49,8 @@ function sanitizeUiLayoutSettings(
   const panelScale = Number.isFinite(rawScale)
     ? Math.min(1.12, Math.max(0.8, Math.round(rawScale * 100) / 100))
     : DEFAULT_UI_LAYOUT_SETTINGS.panelScale;
-  return { layoutMode, hudDensity, panelScale };
+  const comfortCamera = Boolean(raw?.comfortCamera);
+  return { layoutMode, hudDensity, panelScale, comfortCamera };
 }
 
 function readStoredUiLayoutSettings(): UiLayoutSettings {
@@ -96,6 +99,7 @@ export function applyUiLayoutDomClasses(
   root.classList.toggle('ui-profile-tablet', activeProfile === 'tablet');
   root.classList.toggle('ui-profile-desktop', activeProfile === 'desktop');
   root.classList.toggle('ui-compact-hud', compact);
+  root.classList.toggle('ui-comfort-camera', settings.comfortCamera);
   root.dataset.uiProfile = activeProfile;
   root.style.setProperty('--ui-panel-scale', String(settings.panelScale));
 }
@@ -115,6 +119,15 @@ export function getUiLayoutSettings(): UiLayoutSettings {
   return cachedSettings;
 }
 
+export function isComfortCameraEnabled(
+  settings: UiLayoutSettings = cachedSettings
+): boolean {
+  const osReduced =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  return osReduced || Boolean(settings.comfortCamera);
+}
+
 export function updateUiLayoutSettings(
   patch: Partial<UiLayoutSettings>
 ): UiLayoutSettings {
@@ -122,7 +135,8 @@ export function updateUiLayoutSettings(
   if (
     next.layoutMode === cachedSettings.layoutMode &&
     next.hudDensity === cachedSettings.hudDensity &&
-    next.panelScale === cachedSettings.panelScale
+    next.panelScale === cachedSettings.panelScale &&
+    next.comfortCamera === cachedSettings.comfortCamera
   ) {
     return cachedSettings;
   }

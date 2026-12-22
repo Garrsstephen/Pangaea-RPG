@@ -1,4 +1,4 @@
-import { SAFE_TOWNS, SafeTownDef } from './explorationGauntletData';
+import { SAFE_TOWNS, SafeTownDef, resolveSafeTownId } from './explorationGauntletData';
 import { BIOME_SPELL_SHOPS } from './shopSkillsData';
 import { BiomeId, MapTileCell, TileType, WorldNode } from './worldData';
 
@@ -240,6 +240,21 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
       townNpcRole: 'guide_taweret',
       townId: town.id,
       npcSprite: 'taweret_hippo_goddess',
+    });
+  }
+
+  // In Thingvellir & The Geyser Forge (Iceland Level 250 Sanctuary), place the Tectonic Rift Ascension Altar
+  if (town.id === 'town_thingvellir') {
+    nodes.push({
+      id: `${town.id}_tectonic_rift`,
+      x: 12,
+      y: 5,
+      kind: 'npc',
+      biome,
+      label: 'Tectonic Rift — Split Class & Unlock Ascension (Lv. 250)',
+      townNpcRole: 'thingvellir_rift',
+      townId: town.id,
+      npcSprite: 'obsidian_pale_altar',
     });
   }
 
@@ -595,6 +610,18 @@ function buildAstralSpireRealmArea(): TownAreaData {
       townId: realmId,
       npcSprite: 'mage_t4_archmage',
     },
+    // 1b. Orin, Keeper of the Star-Bell — Act 9 Friendly NPC unlocking Zodiac Constellation Tree & Act 10
+    {
+      id: `${realmId}_orin`,
+      x: 12,
+      y: 7,
+      kind: 'npc',
+      biome,
+      label: 'Orin, Keeper of the Star-Bell — Zodiac Constellation & Act 10 Envoy',
+      townNpcRole: 'astral_orin',
+      townId: realmId,
+      npcSprite: 'mage_t2_starreader',
+    },
     // 2. West Pavilion — Astral Constellation Web Observatory
     {
       id: `${realmId}_constellation_web`,
@@ -728,16 +755,16 @@ function buildAstralSpireRealmArea(): TownAreaData {
   return {
     town: {
       id: realmId,
-      name: 'The Astral Spire',
-      subtitle: 'Astral Archive',
+      name: 'The Astral Archive',
+      subtitle: 'Celestial Observatory of Orin & Aquarius',
       biomeId: 'japan',
       centerX: ASTRAL_SPIRE_RETURN_POS.x,
       centerY: ASTRAL_SPIRE_RETURN_POS.y,
       safeRadius: 12,
-      tierHint: 10,
+      tierHint: 7,
       loreSummary:
-        'A suspended Nedic observatory floating in amethyst space-magic and starlight nebulae, reached through the Tier 10 Teleport Gate in northern Japan.',
-      innkeeperName: 'Starlight Archive Steward',
+        'A suspended observatory floating in starlight above Hokkaido where Orin, Keeper of the Star-Bell, rings the chimes to awaken the Zodiac Constellation Tree and open Act 10.',
+      innkeeperName: 'Orin, Keeper of the Star-Bell',
       merchantName: 'Astral Archivist',
     },
     mapGrid,
@@ -758,5 +785,6 @@ export function getTownAreaById(townId: string | null | undefined): TownAreaData
   if (!townId) return null;
   if (townId === PALE_BASTION_REALM_ID) return PALE_BASTION_REALM_AREA;
   if (townId === ASTRAL_SPIRE_REALM_ID) return ASTRAL_SPIRE_REALM_AREA;
-  return TOWN_AREAS_BY_ID[townId] ?? null;
+  const resolved = resolveSafeTownId(townId);
+  return TOWN_AREAS_BY_ID[resolved] ?? null;
 }

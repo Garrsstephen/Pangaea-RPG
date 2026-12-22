@@ -635,6 +635,34 @@ export function OptionsModal({
                 </div>
 
                 <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#E6E8EE]">
+                      Reduced Motion / Comfort Camera
+                    </p>
+                    <p className="text-[11px] text-[#8892A0]">
+                      Smooths camera tracking with a soft deadzone and softens flashes &amp; flicker
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={uiLayout.settings.comfortCamera}
+                    onClick={() => {
+                      soundFx.playUiConfirm();
+                      updateUiLayoutSettings({ comfortCamera: !uiLayout.settings.comfortCamera });
+                      onSettingsChanged?.();
+                    }}
+                    className={`min-h-[44px] min-w-[76px] px-3 rounded-lg border text-xs font-mono font-bold cursor-pointer transition-colors shrink-0 ${
+                      uiLayout.settings.comfortCamera
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                        : 'bg-[#181E2B] border-white/10 text-[#9AA4B2] hover:text-white'
+                    }`}
+                  >
+                    {uiLayout.settings.comfortCamera ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
                   <p className="text-[11px] text-[#8892A0]">
                     Restore Auto-Detect layout, 100% HUD scale, and default panel sizing.
                   </p>
@@ -794,6 +822,37 @@ export function OptionsModal({
                     }`}
                   >
                     {perfSettings.reduceAnimations ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                {/* Comfort Camera (Overworld Motion Smoothing & Deadzone) */}
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#E6E8EE]">
+                      Reduced Motion / Comfort Camera
+                    </p>
+                    <p className="text-[11px] text-[#8892A0]">
+                      Adds gentle camera damping with a soft touch deadzone and calms lightning/lantern strobing
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={uiLayout.settings.comfortCamera}
+                    onClick={() => {
+                      soundFx.playUiConfirm();
+                      updateUiLayoutSettings({
+                        comfortCamera: !uiLayout.settings.comfortCamera,
+                      });
+                      onSettingsChanged?.();
+                    }}
+                    className={`min-h-[44px] min-w-[76px] px-3 rounded-lg border text-xs font-mono font-bold cursor-pointer transition-colors shrink-0 ${
+                      uiLayout.settings.comfortCamera
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                        : 'bg-[#181E2B] border-white/10 text-[#9AA4B2] hover:text-white'
+                    }`}
+                  >
+                    {uiLayout.settings.comfortCamera ? 'ON' : 'OFF'}
                   </button>
                 </div>
 

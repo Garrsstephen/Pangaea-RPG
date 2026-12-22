@@ -407,9 +407,10 @@ GROUND_TILE_SLOTS.forEach((key, idx) => {
 const slicedPropSheetCache = new Map<string, HTMLCanvasElement[]>();
 const singlePropUrlCache = new Map<string, HTMLCanvasElement>();
 const slicedGroundTilesCache = new Map<HdTerrainSwatchKey, HTMLCanvasElement>();
+const slicedGroundVariantTilesCache = new Map<HdTerrainSwatchKey, HTMLCanvasElement[]>();
 const terrainPatternWeakCache = new WeakMap<
   CanvasRenderingContext2D,
-  Map<HdTerrainSwatchKey, CanvasPattern | null>
+  Map<string, CanvasPattern | null>
 >();
 const loadingUrls = new Set<string>();
 const loadListeners = new Set<() => void>();
@@ -421,6 +422,10 @@ export function subscribeHdEnvLoad(cb: () => void): () => void {
   return () => {
     loadListeners.delete(cb);
   };
+}
+
+export function getTerrainPatternVersion(): number {
+  return terrainPatternVersion;
 }
 
 // Strict neutral pure-white detector so pale ice-blue snow crystals & white marble roofs stay intact
@@ -830,7 +835,7 @@ function slicePropSheet3x3(
   return cells;
 }
 
-export const HD_TERRAIN_PATTERN_SCALE = 0.45;
+export const HD_TERRAIN_PATTERN_SCALE = 0.58;
 
 const TERRAIN_TEX_SIZE = 256;
 const TAU = Math.PI * 2;
@@ -861,49 +866,55 @@ function gradeDarkFantasyTerrainPixel(
   }
 
   const lum = r * 0.299 + g * 0.587 + b * 0.114;
-  // Crisp 16-bit GBA dark-fantasy palette: muted sage/slate/parchment tones without murky dark muddiness
-  let desat = 0.16;
-  let darkMul = 0.92;
-  let ashShiftR = 0;
-  let ashShiftG = 2;
-  let ashShiftB = 3;
+  // Unified dark-fantasy HD-2D palette: desaturated moss greens, weathered charcoal/slate stone, burnt umber earth
+  let desat = 0.34;
+  let darkMul = 0.78;
+  let ashShiftR = 1;
+  let ashShiftG = 1;
+  let ashShiftB = -2;
 
   if (key === 'terrain_meadow' || key === 'terrain_prairie' || key === 'terrain_jungle_floor') {
-    desat = 0.22;
-    darkMul = 0.93;
-    ashShiftR = -3;
-    ashShiftG = 6;
-    ashShiftB = 7;
+    desat = 0.38;
+    darkMul = 0.76;
+    ashShiftR = 2;
+    ashShiftG = 3;
+    ashShiftB = -5;
   } else if (key === 'terrain_water') {
-    desat = 0.18;
-    darkMul = 0.88;
+    desat = 0.34;
+    darkMul = 0.76;
     ashShiftR = -4;
     ashShiftG = 2;
-    ashShiftB = 8;
-  } else if (key === 'terrain_tundra' || key === 'terrain_dungeon_frost_stone') {
-    desat = 0.16;
-    darkMul = 0.95;
-    ashShiftR = -2;
-    ashShiftG = 1;
     ashShiftB = 6;
+  } else if (key === 'terrain_tundra' || key === 'terrain_dungeon_frost_stone') {
+    desat = 0.34;
+    darkMul = 0.84;
+    ashShiftR = -2;
+    ashShiftG = 0;
+    ashShiftB = 4;
   } else if (key === 'terrain_sand' || key === 'terrain_road_sand' || key === 'terrain_red_outback' || key === 'terrain_savanna') {
-    desat = 0.18;
-    darkMul = 0.94;
+    desat = 0.32;
+    darkMul = 0.8;
     ashShiftR = 4;
+    ashShiftG = 0;
+    ashShiftB = -5;
+  } else if (key === 'terrain_road_dirt' || key === 'terrain_road_cobble' || key === 'terrain_road_weathered_stone' || key === 'terrain_ruin_stone') {
+    desat = 0.32;
+    darkMul = 0.8;
+    ashShiftR = 3;
     ashShiftG = 2;
     ashShiftB = -2;
-  } else if (key === 'terrain_road_dirt' || key === 'terrain_road_cobble' || key === 'terrain_road_weathered_stone') {
-    desat = 0.14;
-    darkMul = 0.96;
-    ashShiftR = 5;
-    ashShiftG = 4;
-    ashShiftB = 1;
   } else if (key === 'terrain_dungeon_crimson_brick') {
-    desat = 0.22;
-    darkMul = 0.84;
-    ashShiftR = -3;
-    ashShiftG = -4;
-    ashShiftB = -2;
+    desat = 0.36;
+    darkMul = 0.74;
+    ashShiftR = 0;
+    ashShiftG = -3;
+    ashShiftB = -3;
+  } else if (key === 'terrain_dungeon_mire_earth' || key === 'terrain_dungeon_moss_stone') {
+    desat = 0.36;
+    darkMul = 0.75;
+    ashShiftR = 2;
+    ashShiftG = 2;
+    ashShiftB = -4;
   }
 
   const dr = r + (lum - r) * desat;
@@ -1070,167 +1081,203 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
 
       switch (key) {
         case 'terrain_meadow': {
-          // Crisp 16-bit GBA dark-fantasy sage-teal turf with soft cel moss bands
-          const mossMix = smoothStep(0.30, 0.74, broad * 0.65 + mid * 0.35);
-          const cloverPatch = smoothStep(0.58, 0.86, mid);
-          r = lerpNum(84, 108, mossMix) + cloverPatch * 10 + grain * 5;
-          g = lerpNum(132, 162, mossMix) + cloverPatch * 12 + grain * 6;
-          b = lerpNum(108, 130, mossMix) + cloverPatch * 6 + grain * 5;
+          // Desaturated mossy dark-fantasy turf blended with damp burnt-umber loam pockets
+          const mossMix = smoothStep(0.28, 0.76, broad * 0.62 + mid * 0.38);
+          const earthHollow = smoothStep(0.62, 0.88, periodicFbm(wu + 0.41, wv + 0.17, 6, 3, 257));
+          r = lerpNum(66, 92, mossMix) + earthHollow * 16 + grain * 5;
+          g = lerpNum(88, 114, mossMix) - earthHollow * 12 + grain * 5;
+          b = lerpNum(56, 70, mossMix) - earthHollow * 10 + grain * 4;
           break;
         }
         case 'terrain_prairie': {
-          // Crisp sage-olive downs with muted golden dry-grass bands
+          // Muted highland olive turf & windswept dry sedge
           const turfMix = smoothStep(0.28, 0.74, broad * 0.7 + mid * 0.3);
-          const goldDrift = smoothStep(0.58, 0.86, periodicFbm(wu + 0.2, wv, 6, 3, 307));
-          r = lerpNum(100, 128, turfMix) + goldDrift * 14 + grain * 5;
-          g = lerpNum(126, 152, turfMix) + goldDrift * 10 + grain * 5;
-          b = lerpNum(84, 102, turfMix) - goldDrift * 2 + grain * 4;
+          const ochreDrift = smoothStep(0.56, 0.86, periodicFbm(wu + 0.2, wv, 6, 3, 307));
+          r = lerpNum(84, 108, turfMix) + ochreDrift * 16 + grain * 5;
+          g = lerpNum(94, 116, turfMix) + ochreDrift * 6 + grain * 5;
+          b = lerpNum(58, 70, turfMix) - ochreDrift * 6 + grain * 4;
           break;
         }
         case 'terrain_jungle_floor': {
-          // Rich shaded woodland moss & soft humus hollows
+          // Deep shaded forest moss, damp humus & decaying leaves
           const canopyShade = smoothStep(0.26, 0.76, broad * 0.6 + mid * 0.4);
-          const fernGlow = smoothStep(0.62, 0.88, mid);
-          r = lerpNum(32, 50, canopyShade) + fernGlow * 7 + grain * 6;
-          g = lerpNum(68, 95, canopyShade) + fernGlow * 10 + grain * 7;
-          b = lerpNum(46, 62, canopyShade) + fernGlow * 4 + grain * 5;
+          const leafLoam = smoothStep(0.60, 0.88, mid);
+          r = lerpNum(38, 56, canopyShade) + leafLoam * 14 + grain * 5;
+          g = lerpNum(58, 80, canopyShade) + leafLoam * 4 + grain * 5;
+          b = lerpNum(36, 48, canopyShade) - leafLoam * 4 + grain * 4;
           break;
         }
         case 'terrain_savanna': {
-          // Warm golden-ochre earth & soft sunlit scrub grass
+          // Dry burnt-ochre earth & weathered scrubland
           const dryWave = smoothStep(0.30, 0.74, broad * 0.65 + mid * 0.35);
           const ochrePatch = smoothStep(0.54, 0.85, periodicFbm(u + warpX, v, 7, 3, 521));
-          r = lerpNum(104, 132, dryWave) + ochrePatch * 11 + grain * 8;
-          g = lerpNum(86, 109, dryWave) + ochrePatch * 7 + grain * 7;
-          b = lerpNum(45, 58, dryWave) + grain * 5;
+          r = lerpNum(98, 126, dryWave) + ochrePatch * 12 + grain * 7;
+          g = lerpNum(78, 100, dryWave) + ochrePatch * 6 + grain * 6;
+          b = lerpNum(46, 58, dryWave) + grain * 5;
           break;
         }
         case 'terrain_sand': {
-          // Smooth wind-rippled desert dunes with soft gradient crests
+          // Desaturated wind-rippled desert dunes & ochre grit
           const ripplePhase = (u * 3 + v * 1.5 + (broad - 0.5) * 0.65) * TAU;
           const duneWave = Math.sin(ripplePhase) * 0.5 + 0.5;
           const fineRipple = Math.sin((u * 9 + v * 4 + (mid - 0.5) * 0.5) * TAU) * 0.5 + 0.5;
           const sandTone = smoothStep(0.18, 0.84, duneWave * 0.56 + broad * 0.3 + fineRipple * 0.14);
-          r = lerpNum(136, 168, sandTone) + grain * 7;
-          g = lerpNum(108, 136, sandTone) + grain * 6;
-          b = lerpNum(75, 98, sandTone) + grain * 5;
+          r = lerpNum(122, 152, sandTone) + grain * 6;
+          g = lerpNum(98, 122, sandTone) + grain * 5;
+          b = lerpNum(68, 86, sandTone) + grain * 4;
           break;
         }
         case 'terrain_red_outback': {
-          // Smooth iron-oxide sandstone & soft wind-swept ochre dust
+          // Muted iron-oxide clay & weathered rust dust
           const strata = Math.sin((u * 2 + v * 3 + (broad - 0.5) * 0.85) * TAU) * 0.5 + 0.5;
           const tone = smoothStep(0.24, 0.80, broad * 0.52 + strata * 0.3 + mid * 0.18);
           const mineral = smoothStep(0.68, 0.90, mid);
-          r = lerpNum(118, 152, tone) + mineral * 9 + grain * 7;
-          g = lerpNum(60, 82, tone) + mineral * 5 + grain * 5;
-          b = lerpNum(44, 59, tone) + grain * 4;
+          r = lerpNum(108, 138, tone) + mineral * 9 + grain * 6;
+          g = lerpNum(58, 76, tone) + mineral * 5 + grain * 5;
+          b = lerpNum(42, 56, tone) + grain * 4;
           break;
         }
         case 'terrain_tundra': {
-          // Soft drifted snowbanks & frosted slate hollows (restrained luminance so badges stay crisp)
+          // Overcast frost-slate stone & wind-packed ash snow
           const driftWave = Math.sin((u * 2 - v * 2 + (broad - 0.5) * 0.9) * TAU) * 0.5 + 0.5;
           const snowMix = smoothStep(0.25, 0.82, broad * 0.45 + driftWave * 0.35 + mid * 0.2);
-          r = lerpNum(104, 148, snowMix) + grain * 5;
-          g = lerpNum(128, 168, snowMix) + grain * 5;
-          b = lerpNum(148, 184, snowMix) + grain * 6;
+          r = lerpNum(96, 134, snowMix) + grain * 5;
+          g = lerpNum(112, 148, snowMix) + grain * 5;
+          b = lerpNum(128, 162, snowMix) + grain * 5;
           break;
         }
         case 'terrain_water': {
-          // Calm layered currents & soft undulating caustic shimmer clouds
+          // Deep slate-teal cold waters with subtle caustic drift
           const flowA = periodicFbm(u + 0.08 * Math.sin(v * TAU), v + 0.04 * Math.cos(u * TAU), 5, 3, 601);
           const flowB = periodicFbm(wu * 1.0, wv * 1.0, 9, 2, 733);
           const caustic = Math.pow(1 - Math.abs(flowB * 2 - 1), 2.4);
           const depth = smoothStep(0.24, 0.78, broad * 0.6 + flowA * 0.4);
-          r = lerpNum(24, 38, depth) + caustic * 18 + grain * 3;
-          g = lerpNum(66, 95, depth) + caustic * 28 + grain * 4;
-          b = lerpNum(98, 134, depth) + caustic * 32 + grain * 5;
+          r = lerpNum(24, 38, depth) + caustic * 14 + grain * 3;
+          g = lerpNum(52, 76, depth) + caustic * 20 + grain * 4;
+          b = lerpNum(72, 102, depth) + caustic * 24 + grain * 4;
           break;
         }
-        case 'terrain_road_cobble': {
-          // Smooth compacted earth roadbed with softly embedded weathered river-cobbles
-          const cell = periodicStoneWorley(u + warpX * 0.42, v + warpY * 0.42, 7, 7, 0.78, 811);
-          const stoneMask = smoothStep(0.055, 0.165, cell.edgeDist);
-          const embedMask = smoothStep(0.32, 0.74, broad) * 0.45 + 0.55;
-          const rockFactor = stoneMask * embedMask;
-          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6;
-          const earthR = 96 + (broad - 0.5) * 16;
-          const earthG = 81 + (broad - 0.5) * 14;
-          const earthB = 62 + (broad - 0.5) * 10;
-          const stoneR = 114 + shade + (mid - 0.5) * 12;
-          const stoneG = 104 + shade + (mid - 0.5) * 10;
-          const stoneB = 89 + shade + (mid - 0.5) * 9;
-          r = lerpNum(earthR, stoneR, rockFactor) + grain * 6;
-          g = lerpNum(earthG, stoneG, rockFactor) + grain * 5;
-          b = lerpNum(earthB, stoneB, rockFactor) + grain * 5;
+        case 'terrain_road_cobble':
+        case 'terrain_dungeon_flagstone': {
+          // Weathered charcoal-slate cobbles & flagstones with damp moss seams
+          const cell = periodicStoneWorley(u + warpX * 0.35, v + warpY * 0.35, 6, 6, 0.68, 811);
+          const stoneMask = smoothStep(0.045, 0.145, cell.edgeDist);
+          const mossSeam = (1 - stoneMask) * smoothStep(0.54, 0.86, mid);
+          const shade = (cell.cellHash - 0.5) * 16 + cell.bevel * 7;
+          const mortarR = 52 - mossSeam * 6 + (broad - 0.5) * 10;
+          const mortarG = 54 + mossSeam * 14 + (broad - 0.5) * 10;
+          const mortarB = 50 - mossSeam * 6 + (broad - 0.5) * 8;
+          const stoneR = 88 + shade + (mid - 0.5) * 10;
+          const stoneG = 92 + shade + (mid - 0.5) * 10;
+          const stoneB = 90 + shade + (mid - 0.5) * 9;
+          r = lerpNum(mortarR, stoneR, stoneMask) + grain * 5;
+          g = lerpNum(mortarG, stoneG, stoneMask) + grain * 5;
+          b = lerpNum(mortarB, stoneB, stoneMask) + grain * 5;
           break;
         }
-        case 'terrain_road_dirt': {
-          // Crisp GBA parchment-tan packed dirt path with subtle fine gravel flecks
+        case 'terrain_road_dirt':
+        case 'terrain_dungeon_mire_earth': {
+          // Packed dark-fantasy burnt-umber earth roadbed with scattered grit & damp ruts
           const pebble = periodicStoneWorley(u + warpX * 0.3, v + warpY * 0.3, 10, 10, 0.85, 823);
           const pebbleDot = smoothStep(0.14, 0.22, pebble.edgeDist) * (pebble.cellHash > 0.68 ? 1 : 0);
           const soilMix = smoothStep(0.2, 0.82, broad * 0.6 + mid * 0.4);
-          r = lerpNum(148, 178, soilMix) + pebbleDot * 14 + grain * 5;
-          g = lerpNum(124, 150, soilMix) + pebbleDot * 12 + grain * 5;
-          b = lerpNum(88, 108, soilMix) + pebbleDot * 9 + grain * 4;
+          r = lerpNum(84, 118, soilMix) + pebbleDot * 16 + grain * 5;
+          g = lerpNum(66, 94, soilMix) + pebbleDot * 12 + grain * 5;
+          b = lerpNum(48, 68, soilMix) + pebbleDot * 8 + grain * 4;
           break;
         }
-        case 'terrain_road_sand': {
-          // Compacted sun-baked desert & outback caravan trail with subtle wind ripples
+        case 'terrain_road_sand':
+        case 'terrain_dungeon_sandstone_floor': {
+          // Worn dusty ochre-sandstone path with subtle mineral variation
           const ripple = Math.sin((u * 3 + v * 2 + (broad - 0.5) * 0.7) * TAU) * 0.5 + 0.5;
           const sandMix = smoothStep(0.22, 0.84, broad * 0.5 + ripple * 0.3 + mid * 0.2);
-          r = lerpNum(146, 178, sandMix) + grain * 7;
-          g = lerpNum(114, 142, sandMix) + grain * 6;
-          b = lerpNum(74, 96, sandMix) + grain * 5;
+          r = lerpNum(118, 148, sandMix) + grain * 6;
+          g = lerpNum(92, 116, sandMix) + grain * 5;
+          b = lerpNum(60, 78, sandMix) + grain * 4;
           break;
         }
-        case 'terrain_road_weathered_stone': {
-          // Highland weathered slate flagstones with cool mineral bevels & sparse moss seams
-          const slab = periodicStoneWorley(u + warpX * 0.22, v + warpY * 0.22, 6, 6, 0.65, 859);
+        case 'terrain_road_weathered_stone':
+        case 'terrain_dungeon_crypt_slate': {
+          // Highland weathered charcoal-slate flagstones with cool mineral bevels & sparse moss
+          const slab = periodicStoneWorley(u + warpX * 0.22, v + warpY * 0.22, 6, 6, 0.62, 859);
           const slabMask = smoothStep(0.04, 0.13, slab.edgeDist);
-          const mossSeam = (1 - slabMask) * smoothStep(0.55, 0.85, mid);
+          const mossSeam = (1 - slabMask) * smoothStep(0.56, 0.86, mid);
           const shade = (slab.cellHash - 0.5) * 16 + slab.bevel * 7;
-          r = lerpNum(68, 106, slabMask) + shade - mossSeam * 14 + grain * 6;
-          g = lerpNum(74, 114, slabMask) + shade + mossSeam * 16 + grain * 6;
-          b = lerpNum(80, 122, slabMask) + shade - mossSeam * 10 + grain * 6;
+          r = lerpNum(56, 88, slabMask) + shade - mossSeam * 10 + grain * 5;
+          g = lerpNum(60, 94, slabMask) + shade + mossSeam * 12 + grain * 5;
+          b = lerpNum(66, 100, slabMask) + shade - mossSeam * 8 + grain * 5;
           break;
         }
-        case 'terrain_ruin_stone': {
-          // Smooth weathered limestone/slate flagstones with soft mortar AO & gentle moss encroachment
-          const cell = periodicStoneWorley(u + warpX * 0.25, v + warpY * 0.25, 6, 6, 0.58, 941);
-          const slabMask = smoothStep(0.035, 0.125, cell.edgeDist);
-          const mossPocket = smoothStep(0.58, 0.85, periodicFbm(wu + 0.15, wv + 0.45, 7, 3, 991)) * (1 - slabMask * 0.72);
-          const slabVar = (cell.cellHash - 0.5) * 18 + cell.bevel * 7 + (mid - 0.5) * 14;
-          const mortarR = 54 + (broad - 0.5) * 10;
-          const mortarG = 60 + (broad - 0.5) * 10;
-          const mortarB = 65 + (broad - 0.5) * 10;
-          const slabR = 94 + slabVar;
-          const slabG = 99 + slabVar;
-          const slabB = 104 + slabVar;
-          r = lerpNum(lerpNum(mortarR, slabR, slabMask), 62, mossPocket * 0.58) + grain * 5;
-          g = lerpNum(lerpNum(mortarG, slabG, slabMask), 88, mossPocket * 0.58) + grain * 5;
-          b = lerpNum(lerpNum(mortarB, slabB, slabMask), 58, mossPocket * 0.58) + grain * 5;
+        case 'terrain_ruin_stone':
+        case 'terrain_dungeon_moss_stone': {
+          // Weathered mossy ruin flagstones matching Concept Art 2 & 3
+          const cell = periodicStoneWorley(u + warpX * 0.25, v + warpY * 0.25, 5, 5, 0.55, 941);
+          const slabMask = smoothStep(0.038, 0.125, cell.edgeDist);
+          const mossPocket = smoothStep(0.55, 0.84, periodicFbm(wu + 0.15, wv + 0.45, 7, 3, 991)) * (1 - slabMask * 0.65);
+          const slabVar = (cell.cellHash - 0.5) * 18 + cell.bevel * 7 + (mid - 0.5) * 12;
+          const mortarR = 46 + (broad - 0.5) * 10;
+          const mortarG = 50 + (broad - 0.5) * 10;
+          const mortarB = 46 + (broad - 0.5) * 8;
+          const slabR = 86 + slabVar;
+          const slabG = 90 + slabVar;
+          const slabB = 84 + slabVar;
+          r = lerpNum(lerpNum(mortarR, slabR, slabMask), 56, mossPocket * 0.68) + grain * 5;
+          g = lerpNum(lerpNum(mortarG, slabG, slabMask), 74, mossPocket * 0.68) + grain * 5;
+          b = lerpNum(lerpNum(mortarB, slabB, slabMask), 44, mossPocket * 0.68) + grain * 4;
+          break;
+        }
+        case 'terrain_dungeon_marble_court': {
+          // Weathered pale limestone-slate tiles with soft shadow veins
+          const cell = periodicStoneWorley(u + warpX * 0.16, v + warpY * 0.16, 6, 6, 0.32, 1021);
+          const slabMask = smoothStep(0.03, 0.105, cell.edgeDist);
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6;
+          r = lerpNum(74, 124, slabMask) + shade + grain * 4;
+          g = lerpNum(78, 128, slabMask) + shade + grain * 4;
+          b = lerpNum(84, 134, slabMask) + shade + grain * 4;
+          break;
+        }
+        case 'terrain_dungeon_frost_stone': {
+          // Frosted slate flagstones with cold mineral joints
+          const cell = periodicStoneWorley(u + warpX * 0.2, v + warpY * 0.2, 6, 6, 0.5, 1051);
+          const slabMask = smoothStep(0.035, 0.115, cell.edgeDist);
+          const frost = smoothStep(0.62, 0.88, mid) * (1 - slabMask * 0.65);
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6;
+          r = lerpNum(64, 102, slabMask) + shade + frost * 26 + grain * 4;
+          g = lerpNum(76, 114, slabMask) + shade + frost * 30 + grain * 4;
+          b = lerpNum(88, 128, slabMask) + shade + frost * 34 + grain * 5;
+          break;
+        }
+        case 'terrain_dungeon_crimson_brick': {
+          // Dark iron-oxide crypt brick with soot mortar
+          const cell = periodicStoneWorley(u + warpX * 0.18, v + warpY * 0.18, 6, 6, 0.38, 1109);
+          const slabMask = smoothStep(0.035, 0.11, cell.edgeDist);
+          const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 5;
+          r = lerpNum(38, 86, slabMask) + shade + grain * 4;
+          g = lerpNum(28, 52, slabMask) + shade * 0.7 + grain * 4;
+          b = lerpNum(30, 50, slabMask) + shade * 0.7 + grain * 4;
           break;
         }
         case 'terrain_mountain_rock': {
-          // Layered highland basalt/granite strata with smooth crag AO
+          // Layered dark charcoal/basalt strata with crag AO
           const cell = periodicStoneWorley(u + warpX * 0.48, v + warpY * 0.28, 5, 7, 0.72, 1087);
           const ridgeMask = smoothStep(0.04, 0.17, cell.edgeDist);
           const strataWave = smoothStep(0.28, 0.76, broad * 0.65 + mid * 0.35);
           const shade = (cell.cellHash - 0.5) * 16 + cell.bevel * 7;
-          r = lerpNum(52, 82, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 6;
-          g = lerpNum(66, 94, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 6;
-          b = lerpNum(76, 106, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 6;
+          r = lerpNum(44, 72, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 5;
+          g = lerpNum(50, 78, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 5;
+          b = lerpNum(56, 86, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 5;
           break;
         }
-        case 'terrain_arcane_slate': {
-          // Calm dark obsidian-indigo flagstones for endgame spires & portals
-          const cell = periodicStoneWorley(u + warpX * 0.2, v + warpY * 0.2, 6, 6, 0.45, 1181);
+        case 'terrain_arcane_slate':
+        case 'terrain_dungeon_astral_tile': {
+          // Calm dark obsidian-indigo flagstones for endgame spires & portals (no giant bullseye repeat)
+          const cell = periodicStoneWorley(u + warpX * 0.2, v + warpY * 0.2, 6, 6, 0.42, 1181);
           const slabMask = smoothStep(0.032, 0.11, cell.edgeDist);
           const shimmer = smoothStep(0.68, 0.92, mid) * (1 - slabMask * 0.8);
           const shade = (cell.cellHash - 0.5) * 12 + cell.bevel * 5;
-          r = lerpNum(34, 58, slabMask) + shade + shimmer * 22 + grain * 4;
+          r = lerpNum(34, 58, slabMask) + shade + shimmer * 20 + grain * 4;
           g = lerpNum(31, 52, slabMask) + shade + shimmer * 12 + grain * 4;
-          b = lerpNum(56, 86, slabMask) + shade + shimmer * 34 + grain * 5;
+          b = lerpNum(56, 86, slabMask) + shade + shimmer * 32 + grain * 5;
           break;
         }
         case 'terrain_savathun_flagstone': {
@@ -1339,11 +1386,11 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         }
       }
 
-      // Apply crisp 16-bit GBA 2px-clustered Bayer 4x4 cel-stepped quantization
+      // Subtle painterly Bayer 4x4 micro-dither without chunky banding
       const bx = (px >> 1) & 3;
       const by = (py >> 1) & 3;
       const bayer = (((bx ^ by) & 1) * 8 + (by & 1) * 4 + (((bx >> 1) ^ (by >> 1)) & 1) * 2 + ((by >> 1) & 1) - 7.5) / 16;
-      const quantStep = 14;
+      const quantStep = 8;
       const qr = Math.round((r + bayer * quantStep) / quantStep) * quantStep;
       const qg = Math.round((g + bayer * quantStep) / quantStep) * quantStep;
       const qb = Math.round((b + bayer * quantStep) / quantStep) * quantStep;
@@ -1414,6 +1461,7 @@ interface TerrainQuadrantEntry {
   key: HdTerrainSwatchKey;
   col: 0 | 1 | 2;
   row: 0 | 1 | 2;
+  insetPct?: number;
   tint?: TerrainQuadrantTint;
 }
 
@@ -1428,49 +1476,39 @@ const TERRAIN_2X2_PACKS: readonly TerrainPack2x2Spec[] = [
     url: '/src/assets/images/terrain_pack_world_64_1797694099675.webp',
     grid: 2,
     entries: [
-      { key: 'terrain_water', col: 0, row: 0 },
-      { key: 'terrain_savanna', col: 1, row: 0 },
-      { key: 'terrain_road_cobble', col: 0, row: 1 },
-      { key: 'terrain_road_dirt', col: 1, row: 1 },
-      {
-        key: 'terrain_road_sand',
-        col: 1,
-        row: 1,
-        tint: { rMul: 1.24, gMul: 1.18, bMul: 0.94, rAdd: 18, gAdd: 14, bAdd: 4 },
-      },
+      // Note: [1,0] savanna clump & [1,1] bordered road strip intentionally excluded so unified seamless shaders render instead
+      { key: 'terrain_water', col: 0, row: 0, insetPct: 0.08 },
+      { key: 'terrain_road_cobble', col: 0, row: 1, insetPct: 0.16 },
     ],
   },
   {
     url: '/src/assets/images/terrain_pack_realm_64_1797694103345.webp',
     grid: 2,
     entries: [
-      { key: 'terrain_ruin_stone', col: 0, row: 0 },
+      // [0,0] has decorative border frame around edge -> crop 20% inset inside flagstones
+      // [1,0] cross-corridor & [1,1] edge bullseye ripples excluded in favor of clean procedural shaders
+      { key: 'terrain_ruin_stone', col: 0, row: 0, insetPct: 0.2 },
       {
         key: 'terrain_road_weathered_stone',
         col: 0,
         row: 0,
-        tint: { rMul: 0.84, gMul: 0.9, bMul: 1.02, rAdd: 2, gAdd: 4, bAdd: 10 },
+        insetPct: 0.2,
+        tint: { rMul: 0.88, gMul: 0.92, bMul: 0.98, rAdd: -2, gAdd: 0, bAdd: 4 },
       },
       {
         key: 'terrain_savathun_flagstone',
         col: 0,
         row: 0,
+        insetPct: 0.2,
         tint: { rMul: 1.38, gMul: 1.36, bMul: 1.06, rAdd: 36, gAdd: 34, bAdd: 18 },
       },
-      { key: 'terrain_arcane_slate', col: 1, row: 0 },
-      { key: 'terrain_astral_void', col: 0, row: 1 },
+      { key: 'terrain_astral_void', col: 0, row: 1, insetPct: 0.12 },
       {
         key: 'terrain_bastion_storm_sky',
         col: 0,
         row: 1,
+        insetPct: 0.12,
         tint: { rMul: 0.42, gMul: 0.82, bMul: 0.92, rAdd: 2, gAdd: 10, bAdd: 16 },
-      },
-      { key: 'terrain_savathun_water', col: 1, row: 1 },
-      {
-        key: 'terrain_throne_mist',
-        col: 1,
-        row: 1,
-        tint: { rMul: 0.46, gMul: 0.56, bMul: 0.54, rAdd: 2, gAdd: 6, bAdd: 6 },
       },
     ],
   },
@@ -1478,15 +1516,15 @@ const TERRAIN_2X2_PACKS: readonly TerrainPack2x2Spec[] = [
     url: '/src/assets/images/dungeon_floor_overlays_sheet_1797698869918.webp',
     grid: 3,
     entries: [
-      { key: 'terrain_dungeon_flagstone', col: 0, row: 0 },
-      { key: 'terrain_dungeon_moss_stone', col: 1, row: 0 },
-      { key: 'terrain_dungeon_crypt_slate', col: 2, row: 0 },
-      { key: 'terrain_dungeon_marble_court', col: 0, row: 1 },
-      { key: 'terrain_dungeon_sandstone_floor', col: 1, row: 1 },
-      { key: 'terrain_dungeon_frost_stone', col: 2, row: 1 },
-      { key: 'terrain_dungeon_astral_tile', col: 0, row: 2 },
-      { key: 'terrain_dungeon_crimson_brick', col: 1, row: 2 },
-      { key: 'terrain_dungeon_mire_earth', col: 2, row: 2 },
+      // [0,2] giant centered circle arc excluded to avoid bullseye grid repeats; heavy framed cells cropped 18-22%
+      { key: 'terrain_dungeon_flagstone', col: 0, row: 0, insetPct: 0.16 },
+      { key: 'terrain_dungeon_moss_stone', col: 1, row: 0, insetPct: 0.16 },
+      { key: 'terrain_dungeon_crypt_slate', col: 2, row: 0, insetPct: 0.21 },
+      { key: 'terrain_dungeon_marble_court', col: 0, row: 1, insetPct: 0.16 },
+      { key: 'terrain_dungeon_sandstone_floor', col: 1, row: 1, insetPct: 0.16 },
+      { key: 'terrain_dungeon_frost_stone', col: 2, row: 1, insetPct: 0.22 },
+      { key: 'terrain_dungeon_crimson_brick', col: 1, row: 2, insetPct: 0.17 },
+      { key: 'terrain_dungeon_mire_earth', col: 2, row: 2, insetPct: 0.18 },
     ],
   },
 ];
@@ -1498,51 +1536,24 @@ for (const pack of TERRAIN_2X2_PACKS) {
   }
 }
 
-function makeSeamlessTileFromQuadrant(
-  img: HTMLImageElement,
-  col: 0 | 1 | 2,
-  row: 0 | 1 | 2,
+function makeSeamlessToroidalTile(
+  srcData: Uint8ClampedArray,
   size: number,
   key: HdTerrainSwatchKey,
   tint?: TerrainQuadrantTint,
-  grid: 2 | 3 = 2
+  quantStep = 8
 ): HTMLCanvasElement {
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
-  const qw = Math.floor(w / grid);
-  const qh = Math.floor(h / grid);
-  // Inset slightly so cell border pixels never bleed across splits
-  const insetX = Math.max(4, Math.floor(qw * 0.03));
-  const insetY = Math.max(4, Math.floor(qh * 0.03));
-  const sx = col * qw + insetX;
-  const sy = row * qh + insetY;
-  const sw = Math.max(16, qw - insetX * 2);
-  const sh = Math.max(16, qh - insetY * 2);
-
-  const raw = document.createElement('canvas');
-  raw.width = size;
-  raw.height = size;
-  const rctx = raw.getContext('2d', { willReadFrequently: true });
-  if (!rctx) return raw;
-  rctx.imageSmoothingEnabled = false;
-  rctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
-
-  const srcData = rctx.getImageData(0, 0, size, size).data;
   const out = document.createElement('canvas');
   out.width = size;
   out.height = size;
   const octx = out.getContext('2d');
-  if (!octx) {
-    disposeCanvas(raw);
-    return raw;
-  }
+  if (!octx) return out;
 
   const outImg = octx.createImageData(size, size);
   const dst = outImg.data;
   const half = size >> 1;
-  const band = Math.max(12, Math.floor(size * 0.14));
+  const band = Math.max(16, Math.floor(size * 0.18));
 
-  // Toroidal crossfade along the tile wrap seam so atlas cells repeat seamlessly across the overworld
   for (let y = 0; y < size; y++) {
     const dyEdge = Math.min(y, size - 1 - y);
     const wy = dyEdge < band ? 0.5 * (1 - Math.cos((Math.PI * dyEdge) / band)) : 1;
@@ -1565,12 +1576,12 @@ function makeSeamlessTileFromQuadrant(
         b = b * tint.bMul + (tint.bAdd ?? 0);
       }
 
-      // Apply subtle 16-bit cel-stepped quantization on packed atlas tiles
-      const qStep = 10;
-      const qr = Math.round(r / qStep) * qStep;
-      const qg = Math.round(g / qStep) * qStep;
-      const qb = Math.round(b / qStep) * qStep;
-      const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(qr, qg, qb, key);
+      if (quantStep > 1) {
+        r = Math.round(r / quantStep) * quantStep;
+        g = Math.round(g / quantStep) * quantStep;
+        b = Math.round(b / quantStep) * quantStep;
+      }
+      const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(r, g, b, key);
       dst[p1] = gr;
       dst[p1 + 1] = gg;
       dst[p1 + 2] = gb;
@@ -1579,8 +1590,113 @@ function makeSeamlessTileFromQuadrant(
   }
 
   octx.putImageData(outImg, 0, 0);
+  return out;
+}
+
+function makeSeamlessTileFromQuadrant(
+  img: HTMLImageElement,
+  col: 0 | 1 | 2,
+  row: 0 | 1 | 2,
+  size: number,
+  key: HdTerrainSwatchKey,
+  tint?: TerrainQuadrantTint,
+  grid: 2 | 3 = 2,
+  insetPct = 0.12
+): HTMLCanvasElement {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const qw = Math.floor(w / grid);
+  const qh = Math.floor(h / grid);
+  const insetX = Math.max(4, Math.floor(qw * insetPct));
+  const insetY = Math.max(4, Math.floor(qh * insetPct));
+  const sx = col * qw + insetX;
+  const sy = row * qh + insetY;
+  const sw = Math.max(16, qw - insetX * 2);
+  const sh = Math.max(16, qh - insetY * 2);
+
+  const raw = document.createElement('canvas');
+  raw.width = size;
+  raw.height = size;
+  const rctx = raw.getContext('2d', { willReadFrequently: true });
+  if (!rctx) return raw;
+  rctx.imageSmoothingEnabled = false;
+  rctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
+
+  const srcData = rctx.getImageData(0, 0, size, size).data;
+  const out = makeSeamlessToroidalTile(srcData, size, key, tint, 8);
   disposeCanvas(raw);
   return out;
+}
+
+function buildTerrainVariantsFromBase(
+  baseCanvas: HTMLCanvasElement,
+  key: HdTerrainSwatchKey
+): HTMLCanvasElement[] {
+  const size = baseCanvas.width || TERRAIN_TEX_SIZE;
+  const isSpecialSignature =
+    key === 'terrain_astral_flagstone' ||
+    key === 'terrain_astral_void' ||
+    key === 'terrain_dungeon_astral_tile' ||
+    key === 'terrain_bastion_obsidian_court' ||
+    key === 'terrain_bastion_storm_sky' ||
+    key === 'terrain_throne_ivory_court' ||
+    key === 'terrain_throne_mist' ||
+    key === 'terrain_savathun_flagstone' ||
+    key === 'terrain_savathun_water';
+
+  // 4 distinct seamless transforms + subtle organic moisture/moss/earth shade shifts
+  const shifts: readonly [number, number, number][] = isSpecialSignature
+    ? [
+        [0, 0, 0],
+        [-2, -2, 2],
+        [2, 2, -2],
+        [-3, 0, 3],
+      ]
+    : [
+        [0, 0, 0],
+        [-4, 3, -2],   // Variant 1: slightly mossy/cool damp pocket
+        [5, 2, -4],    // Variant 2: slightly warmer burnt-umber earth tone
+        [-5, -4, -3],  // Variant 3: deeper shaded hollow
+      ];
+
+  const variants: HTMLCanvasElement[] = [baseCanvas];
+  for (let v = 1; v < 4; v++) {
+    const vc = document.createElement('canvas');
+    vc.width = size;
+    vc.height = size;
+    const vctx = vc.getContext('2d', { willReadFrequently: true });
+    if (!vctx) {
+      variants.push(baseCanvas);
+      continue;
+    }
+    vctx.save();
+    if (v === 1) {
+      vctx.translate(size, 0);
+      vctx.rotate(Math.PI / 2);
+    } else if (v === 2) {
+      vctx.translate(size, 0);
+      vctx.scale(-1, 1);
+    } else {
+      vctx.translate(0, size);
+      vctx.rotate(-Math.PI / 2);
+    }
+    vctx.drawImage(baseCanvas, 0, 0);
+    vctx.restore();
+
+    const [dr, dg, db] = shifts[v];
+    if (dr !== 0 || dg !== 0 || db !== 0) {
+      const imgData = vctx.getImageData(0, 0, size, size);
+      const px = imgData.data;
+      for (let i = 0; i < px.length; i += 4) {
+        px[i] = clampByte(px[i] + dr);
+        px[i + 1] = clampByte(px[i + 1] + dg);
+        px[i + 2] = clampByte(px[i + 2] + db);
+      }
+      vctx.putImageData(imgData, 0, 0);
+    }
+    variants.push(vc);
+  }
+  return variants;
 }
 
 const loadedStandaloneTerrain = new Set<HdTerrainSwatchKey>();
@@ -1603,14 +1719,19 @@ function ensureTerrainPackLoaded(pack: TerrainPack2x2Spec): void {
             TERRAIN_TEX_SIZE,
             entry.key,
             entry.tint,
-            pack.grid ?? 2
+            pack.grid ?? 2,
+            entry.insetPct ?? 0.12
           );
           slicedGroundTilesCache.set(entry.key, tileCanvas);
+          slicedGroundVariantTilesCache.set(
+            entry.key,
+            buildTerrainVariantsFromBase(tileCanvas, entry.key)
+          );
           loadedStandaloneTerrain.add(entry.key);
         }
         terrainPatternVersion += 1;
       } catch {
-        // keep 64-bit dithered fallback if decode fails
+        // keep procedural fallback if decode fails
       } finally {
         loadingUrls.delete(pack.url);
         notifyLoadListeners();
@@ -1648,30 +1769,24 @@ function ensureStandaloneTerrainLoaded(key: HdTerrainSwatchKey): void {
           bctx.imageSmoothingQuality = 'high';
           const w = img.naturalWidth || img.width;
           const h = img.naturalHeight || img.height;
-          bctx.drawImage(img, 0, 0, w, h, 0, 0, size, size);
+          // Crop 8% interior to remove edge vignette & border artifacts before toroidal seamless blending
+          const cropX = Math.floor(w * 0.08);
+          const cropY = Math.floor(h * 0.08);
+          const cropW = Math.max(16, w - cropX * 2);
+          const cropH = Math.max(16, h - cropY * 2);
+          bctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, size, size);
           const rawImg = bctx.getImageData(0, 0, size, size);
 
-          // Bake per-swatch dark-fantasy color grading once into shared tile cache
+          // Bake per-swatch toroidal seamless blending + unified dark-fantasy color grading
           (Object.entries(STANDALONE_TERRAIN_URLS) as Array<[HdTerrainSwatchKey, string]>).forEach(
             ([swatchKey, swatchUrl]) => {
               if (swatchUrl !== url) return;
-              const gradedCanvas = document.createElement('canvas');
-              gradedCanvas.width = size;
-              gradedCanvas.height = size;
-              const gctx = gradedCanvas.getContext('2d');
-              if (!gctx) return;
-              const gradedData = gctx.createImageData(size, size);
-              const src = rawImg.data;
-              const dst = gradedData.data;
-              for (let i = 0; i < src.length; i += 4) {
-                const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(src[i], src[i + 1], src[i + 2], swatchKey);
-                dst[i] = gr;
-                dst[i + 1] = gg;
-                dst[i + 2] = gb;
-                dst[i + 3] = src[i + 3];
-              }
-              gctx.putImageData(gradedData, 0, 0);
-              slicedGroundTilesCache.set(swatchKey, gradedCanvas);
+              const seamlessCanvas = makeSeamlessToroidalTile(rawImg.data, size, swatchKey, undefined, 0);
+              slicedGroundTilesCache.set(swatchKey, seamlessCanvas);
+              slicedGroundVariantTilesCache.set(
+                swatchKey,
+                buildTerrainVariantsFromBase(seamlessCanvas, swatchKey)
+              );
               loadedStandaloneTerrain.add(swatchKey);
             }
           );
@@ -1698,7 +1813,25 @@ function ensureSeamlessTerrainBaked(key: HdTerrainSwatchKey): HTMLCanvasElement 
   if (cached) return cached;
   const canvas = buildSeamlessTerrainCanvas(key);
   slicedGroundTilesCache.set(key, canvas);
+  slicedGroundVariantTilesCache.set(key, buildTerrainVariantsFromBase(canvas, key));
   return canvas;
+}
+
+function ensureSeamlessTerrainVariantBaked(
+  key: HdTerrainSwatchKey,
+  variantIdx: number
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const safeVariant = ((variantIdx % 4) + 4) % 4;
+  ensureSeamlessTerrainBaked(key);
+  let variants = slicedGroundVariantTilesCache.get(key);
+  if (!variants) {
+    const base = slicedGroundTilesCache.get(key);
+    if (!base) return null;
+    variants = buildTerrainVariantsFromBase(base, key);
+    slicedGroundVariantTilesCache.set(key, variants);
+  }
+  return variants[safeVariant] ?? variants[0] ?? null;
 }
 
 function ensureSinglePropLoaded(url: string): void {
@@ -1830,11 +1963,14 @@ export function mapTileTypeToTerrainSwatch(tile: TileType): HdTerrainSwatchKey {
 
 const terrainPatternVersionMap = new WeakMap<CanvasRenderingContext2D, number>();
 
-export function getHdTerrainPatternByKey(
+export function getHdTerrainVariantPatternByKey(
   key: HdTerrainSwatchKey,
+  variantIdx: number,
   ctx: CanvasRenderingContext2D
 ): CanvasPattern | null {
   if (!TERRAIN_KEY_TO_SLOT.has(key)) return null;
+  const safeVariant = ((variantIdx % 4) + 4) % 4;
+  const cacheKey = `${key}:${safeVariant}`;
 
   const cachedVer = terrainPatternVersionMap.get(ctx) ?? 0;
   let ctxMap = terrainPatternWeakCache.get(ctx);
@@ -1844,11 +1980,14 @@ export function getHdTerrainPatternByKey(
     terrainPatternVersionMap.set(ctx, terrainPatternVersion);
   }
 
-  if (ctxMap && ctxMap.has(key)) {
-    return ctxMap.get(key) ?? null;
+  if (ctxMap && ctxMap.has(cacheKey)) {
+    return ctxMap.get(cacheKey) ?? null;
   }
 
-  const tileCanvas = ensureSeamlessTerrainBaked(key);
+  const tileCanvas =
+    safeVariant === 0
+      ? ensureSeamlessTerrainBaked(key)
+      : ensureSeamlessTerrainVariantBaked(key, safeVariant);
   if (!tileCanvas) {
     return null;
   }
@@ -1858,15 +1997,30 @@ export function getHdTerrainPatternByKey(
     ctxMap = new Map();
     terrainPatternWeakCache.set(ctx, ctxMap);
   }
-  ctxMap.set(key, pat);
+  ctxMap.set(cacheKey, pat);
   return pat;
+}
+
+export function getHdTerrainVariantPattern(
+  tile: TileType,
+  variantIdx: number,
+  ctx: CanvasRenderingContext2D
+): CanvasPattern | null {
+  return getHdTerrainVariantPatternByKey(mapTileTypeToTerrainSwatch(tile), variantIdx, ctx);
+}
+
+export function getHdTerrainPatternByKey(
+  key: HdTerrainSwatchKey,
+  ctx: CanvasRenderingContext2D
+): CanvasPattern | null {
+  return getHdTerrainVariantPatternByKey(key, 0, ctx);
 }
 
 export function getHdTerrainPattern(
   tile: TileType,
   ctx: CanvasRenderingContext2D
 ): CanvasPattern | null {
-  return getHdTerrainPatternByKey(mapTileTypeToTerrainSwatch(tile), ctx);
+  return getHdTerrainVariantPatternByKey(mapTileTypeToTerrainSwatch(tile), 0, ctx);
 }
 
 /**

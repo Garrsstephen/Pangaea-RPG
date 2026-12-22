@@ -299,6 +299,39 @@ export const OUTER_REALM_LANDSCAPES: Record<RealmLandscapeKey, RealmLandscapeSpe
     hasMagmaGlow: true,
     isStarry: true,
   },
+  eye_of_the_tempest: {
+    skyStops: ['#050614', '#16143D', '#3B1E6E', '#7C3AED'],
+    floorStops: ['#182638', '#0E1926', '#060B12'],
+    orbCoreHex: '#FEF08A',
+    orbMidHex: '#C084FC',
+    orbEdgeHex: '#4F46E5',
+    haloRgba: 'rgba(168, 85, 247, 0.34)',
+    particleColor: '#C084FC',
+    accentHex: '#A855F7',
+    horizonProps: [
+      { id: 'eot-reed-l', spriteKey: 'prop_reeds_marsh', leftPct: 12, sizePx: 62, animKind: 'reed', delaySec: -0.3 },
+      { id: 'eot-reed-r', spriteKey: 'prop_reeds_marsh', leftPct: 88, sizePx: 62, animKind: 'reed', delaySec: -1.4, flipX: true },
+    ],
+    hasAstralRings: true,
+    isStarry: true,
+  },
+  solar_observatory: {
+    skyStops: ['#1A0B03', '#522509', '#B45309', '#F59E0B'],
+    floorStops: ['#47311B', '#2E1F10', '#170E06'],
+    orbCoreHex: '#FEFCE8',
+    orbMidHex: '#FDE047',
+    orbEdgeHex: '#EA580C',
+    haloRgba: 'rgba(250, 204, 21, 0.36)',
+    particleColor: '#FDE047',
+    accentHex: '#FACC15',
+    landmarkKey: 'struct_ziggurat',
+    horizonProps: [
+      { id: 'sol-pk-l', spriteKey: 'prop_mountain_peak', leftPct: 14, sizePx: 92, animKind: 'reed', delaySec: 0, speedMult: 4, opacity: 0.9 },
+      { id: 'sol-mesa-r', spriteKey: 'prop_mesa_cliff', leftPct: 86, sizePx: 84, animKind: 'reed', delaySec: -1.2, speedMult: 4, opacity: 0.9 },
+    ],
+    hasAstralRings: true,
+    isStarry: false,
+  },
 };
 
 interface CombatArenaDynamicBackdropProps {

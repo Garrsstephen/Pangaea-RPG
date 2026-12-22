@@ -265,6 +265,30 @@ const REALM_THRONE_SPECS: Record<ThroneRealmId, RealmThronePaletteSpec> = {
     runeKind: 'futhark',
     throneCrownStyle: 'spikes',
   },
+  eye_of_the_tempest: {
+    skyStops: ['#050612', '#121336', '#261D59', '#4B2A85', '#7C3AED'],
+    stoneRamp: makeRamp('#0C0807', '#261712', '#472C22', '#6E4636', '#966552', '#C79B88'),
+    accentRamp: makeRamp('#070817', '#17193B', '#2B2E66', '#464A9E', '#7C80D6', '#D8B4FE'),
+    floorRamp: makeRamp('#05141C', '#0A2938', '#114259', '#195E7D', '#2D85AB', '#67E8F9'),
+    carpetHex: '#3B0764',
+    carpetTrimHex: '#C084FC',
+    flameColors: { outer: '#7C3AED', mid: '#F97316', core: '#FEF9C3' },
+    runeKind: 'trident',
+    flutedPillars: true,
+    throneCrownStyle: 'spikes',
+  },
+  solar_observatory: {
+    skyStops: ['#170B03', '#3D1D07', '#783B0C', '#B45D0E', '#EA8C15'],
+    stoneRamp: makeRamp('#14110D', '#2E271E', '#4F4435', '#786852', '#A89476', '#E5D8C1'),
+    accentRamp: makeRamp('#1C1004', '#4A280A', '#854D0E', '#CA8A04', '#FACC15', '#FEFCE8'),
+    floorRamp: makeRamp('#17110B', '#2E2216', '#4A3724', '#6E5338', '#9C7852', '#D4A877'),
+    carpetHex: '#92400E',
+    carpetTrimHex: '#FEF08A',
+    flameColors: { outer: '#EA580C', mid: '#FACC15', core: '#FEFCE8' },
+    runeKind: 'sun',
+    brickPillars: true,
+    throneCrownStyle: 'astrolabe',
+  },
 };
 
 interface CachedThroneLayers {
@@ -624,6 +648,24 @@ function paintBackdropStory(buf: PixelBuffer, realmId: ThroneRealmId, spec: Real
     buf.fillEllipse(CX, 32, 15, 15, (_x, _y, _nx, _ny, d) =>
       parseHex(d < 0.65 ? '#FB7185' : '#BE123C')
     );
+  } else if (realmId === 'eye_of_the_tempest') {
+    // Churning hurricane eye rings & forked violet-gold storm lightning
+    buf.drawGlowDisc(CX, 44, 62, 34, '#7C3AED', 0.36);
+    buf.fillEllipse(CX, 44, 54, 24, (_x, _y, _nx, _ny, d) =>
+      d > 0.88 && d < 0.96 ? parseHex('#C084FC', 180) : null
+    );
+    buf.drawLine(88, 6, 114, 34, '#E879F9', 220, 1);
+    buf.drawLine(114, 34, 104, 58, '#FEF08A', 235, 1);
+    buf.drawLine(296, 6, 270, 34, '#E879F9', 220, 1);
+    buf.drawLine(270, 34, 280, 58, '#FEF08A', 235, 1);
+  } else if (realmId === 'solar_observatory') {
+    // Blazing Inca armillary sun-halo + converging reflecting mirror beams
+    buf.drawGlowDisc(CX, 40, 52, 52, '#FACC15', 0.42);
+    buf.fillEllipse(CX, 40, 20, 20, (_x, _y, _nx, _ny, d) =>
+      d > 0.85 ? parseHex('#F97316') : parseHex(d < 0.5 ? '#FEFCE8' : '#FDE047')
+    );
+    buf.drawLine(46, 36, CX, 78, '#FEF08A', 95, 2);
+    buf.drawLine(338, 36, CX, 78, '#FEF08A', 95, 2);
   } else {
     buf.drawGlowDisc(CX, 60, 66, 52, theme.palette.primaryHex, 0.34);
     buf.fillEllipse(CX, 62, 52, 52, (_x, _y, _nx, _ny, d) =>

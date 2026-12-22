@@ -85,6 +85,7 @@ interface GameHudProps {
   onOpenDevMode?: () => void;
   onOpenLeaderboards?: () => void;
   onOpenRealmShrines?: () => void;
+  onOpenSoulReliquary?: () => void;
   onOpenEncyclopaedia?: () => void;
   multiplayerHudSlot?: React.ReactNode;
   gauntletFloorHud?: {
@@ -147,6 +148,7 @@ export function GameHud({
   onHoldItemsRefill,
   activeTownName,
   themedZoneHud,
+  onOpenSoulReliquary,
   isMovementDisabled = false,
 }: GameHudProps) {
   const uiLayout = useResolvedUiLayout();
@@ -189,6 +191,8 @@ export function GameHud({
             locationLabel={locationLabel}
             timeOfDay={timeOfDay}
             dayNightRemainingSec={dayNightRemainingSec}
+            hero={hero}
+            onOpenSoulReliquary={onOpenSoulReliquary}
           />
         </div>
 

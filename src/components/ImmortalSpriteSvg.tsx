@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { ImmortalId } from '../data/realmImmortalData';
 import { getHdHeroSpriteCanvas, subscribeHdHeroSpriteLoad } from '../utils/sprites/hdHeroSprites';
 import { getHdMobOrBossCanvas, subscribeHdMobSpriteLoad } from '../utils/sprites/hdMobSprites';
+import { getStoryBossSpriteCanvas } from '../utils/sprites/storyBossSprites';
 
 interface ImmortalSpriteSvgProps {
   immortalId: ImmortalId;
@@ -21,7 +22,9 @@ export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
 
   useEffect(() => {
     const resolveCanvas = () =>
-      getHdHeroSpriteCanvas(immortalId) ?? getHdMobOrBossCanvas(immortalId);
+      getStoryBossSpriteCanvas(immortalId) ??
+      getHdHeroSpriteCanvas(immortalId) ??
+      getHdMobOrBossCanvas(immortalId);
     if (resolveCanvas()) return;
     const onLoad = () => {
       if (resolveCanvas()) setHdRev((r) => r + 1);
@@ -55,7 +58,9 @@ export const ImmortalSpriteSvg: React.FC<ImmortalSpriteSvgProps> = ({
     ctx.clearRect(0, 0, renderSize, renderSize);
 
     const spriteCanvas =
-      getHdHeroSpriteCanvas(immortalId) ?? getHdMobOrBossCanvas(immortalId);
+      getStoryBossSpriteCanvas(immortalId) ??
+      getHdHeroSpriteCanvas(immortalId) ??
+      getHdMobOrBossCanvas(immortalId);
     if (spriteCanvas) {
       if (flipX) {
         ctx.setTransform(-1, 0, 0, 1, renderSize, 0);

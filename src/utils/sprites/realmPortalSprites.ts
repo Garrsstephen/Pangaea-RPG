@@ -36,6 +36,8 @@ export const CUSTOM_REALM_PORTAL_IDS = new Set<string>([
   'iron_wood',
   'marble_pantheon',
   'iceland',
+  'eye_of_the_tempest',
+  'solar_observatory',
 ]);
 
 export function hasCustomRealmPortalSprite(
@@ -1000,6 +1002,134 @@ function paintIcelandPortal(buf: PixelBuffer, frame: number) {
   buf.drawPixelFlame(108, 96, 3, 7, { outer: '#DC2626', mid: '#F97316', core: '#FEF08A' }, frame, 11, true);
 }
 
+function paintEyeOfTempestPortal(buf: PixelBuffer, frame: number) {
+  const timber = makeRamp('#0C0807', '#261712', '#472C22', '#6E4636', '#966552', '#C79B88');
+  const stormStone = makeRamp('#070817', '#17193B', '#2B2E66', '#464A9E', '#7C80D6', '#D8B4FE');
+  const seaFoam = makeRamp('#041620', '#0C364D', '#165D82', '#268EB8', '#67E8F9', '#ECFEFF');
+
+  // Shattered galleon timber & churning maelstrom reef base
+  drawPixelBaseMound(buf, 107, 54, 14, seaFoam, 2001, '#A855F7');
+  drawSteppedStonePlinth(buf, 97, 94, timber, 2002, '#C084FC');
+
+  // Swirling violet-indigo super-hurricane vortex
+  buf.drawGlowDisc(64, 68, 38, 38, '#7C3AED', 0.48, true);
+  buf.drawPixelVortex(
+    64,
+    69,
+    22,
+    29,
+    {
+      voidHex: '#0A061C',
+      outerHex: '#3B0764',
+      midHex: '#7C3AED',
+      brightHex: '#C084FC',
+      coreHex: '#FEF9C3',
+      sparkHex: '#38BDF8',
+    },
+    frame
+  );
+
+  // Shattered Taíno storm-totem & galleon rib pillars
+  buf.drawMaterialPoly(
+    [[19, 100], [16, 48], [26, 26], [41, 35], [43, 100]],
+    stormStone,
+    { seed: 2003, cracks: true, rimHex: '#C084FC', rimSide: 'right' }
+  );
+  buf.drawMaterialPoly(
+    [[85, 100], [87, 35], [102, 26], [112, 48], [109, 100]],
+    stormStone,
+    { seed: 2004, cracks: true, rimHex: '#C084FC', rimSide: 'left' }
+  );
+
+  // Sweeping cyclone wing-ribs & storm arch lintel
+  buf.drawMaterialPoly([[24, 38], [64, 17], [104, 38], [93, 44], [64, 31], [35, 44]], timber, {
+    seed: 2005,
+    cracks: true,
+    bevelTop: true,
+  });
+  buf.drawPixelRune(31, 60, 'trident', '#A855F7', '#E0E7FF');
+  buf.drawPixelRune(97, 60, 'trident', '#A855F7', '#E0E7FF');
+
+  // Crackling purple lightning arcs & hurricane eye crest
+  const boltCol = frame % 2 === 0 ? '#FEF08A' : '#E879F9';
+  buf.drawLine(36, 24, 52, 13, boltCol, 255, 2);
+  buf.drawLine(92, 24, 76, 13, boltCol, 255, 2);
+  buf.drawPixelFlame(20, 92, 3, 7, { outer: '#7C3AED', mid: '#F97316', core: '#FEF9C3' }, frame, 12, true);
+  buf.drawPixelFlame(108, 92, 3, 7, { outer: '#7C3AED', mid: '#F97316', core: '#FEF9C3' }, frame, 13, true);
+}
+
+function paintSolarObservatoryPortal(buf: PixelBuffer, frame: number) {
+  const incaGold = makeRamp('#1C1004', '#4A280A', '#854D0E', '#CA8A04', '#FACC15', '#FEFCE8');
+  const andeanStone = makeRamp('#14110D', '#2E271E', '#4F4435', '#786852', '#A89476', '#E5D8C1');
+
+  drawSteppedStonePlinth(buf, 97, 102, andeanStone, 2101, '#FACC15');
+
+  // Rotating golden armillary ring framing the observatory portal
+  buf.fillEllipse(64, 62, 42, 42, (x, y, nx, ny, dist) => {
+    if (dist > 0.89 && dist <= 0.98) {
+      const ang = Math.atan2(ny, nx) + frame * 0.4;
+      const tone = Math.sin(ang * 8) > 0.55 ? 0.92 : 0.62;
+      return pickRampColor(incaGold, tone, x, y);
+    }
+    return null;
+  });
+
+  // Blinding solar zenith vortex
+  buf.drawGlowDisc(64, 68, 37, 37, '#F59E0B', 0.48, true);
+  buf.drawPixelVortex(
+    64,
+    69,
+    22,
+    28,
+    {
+      voidHex: '#260B02',
+      outerHex: '#B45309',
+      midHex: '#F59E0B',
+      brightHex: '#FDE047',
+      coreHex: '#FFFFFF',
+      sparkHex: '#FB923C',
+    },
+    frame
+  );
+
+  // Carved Andean golden masonry jambs
+  buf.drawMaterialPoly([[23, 100], [26, 36], [43, 36], [43, 100]], andeanStone, {
+    seed: 2102,
+    brickRows: 6,
+    cracks: true,
+    rimHex: '#FACC15',
+    rimSide: 'right',
+  });
+  buf.drawMaterialPoly([[85, 100], [85, 36], [102, 36], [105, 100]], andeanStone, {
+    seed: 2103,
+    brickRows: 6,
+    cracks: true,
+    rimHex: '#FACC15',
+    rimSide: 'left',
+  });
+
+  // Golden Inti sun-arch & flanking reflecting mirror discs
+  buf.drawMaterialPoly([[20, 39], [36, 22], [92, 22], [108, 39], [96, 44], [32, 44]], incaGold, {
+    seed: 2104,
+    bevelTop: true,
+    cracks: true,
+  });
+  buf.fillEllipse(64, 24, 11, 11, (x, y, _nx, _ny, d) =>
+    d > 0.84 ? parseHex('#4A280A') : pickRampColor(incaGold, 1 - d * 0.4, x, y)
+  );
+  buf.drawPixelRune(64, 24, 'sun', '#F97316', '#FEFCE8');
+
+  // Floating angled bronze-gold solar mirror lenses on left and right
+  buf.fillEllipse(15, 62, 6, 10, (x, y, _nx, _ny, d) =>
+    d > 0.78 ? parseHex('#78350F') : pickRampColor(incaGold, 0.95 - d * 0.35, x, y)
+  );
+  buf.fillEllipse(113, 62, 6, 10, (x, y, _nx, _ny, d) =>
+    d > 0.78 ? parseHex('#78350F') : pickRampColor(incaGold, 0.95 - d * 0.35, x, y)
+  );
+  buf.drawLine(21, 62, 44, 68, frame % 2 === 0 ? '#FEF08A' : '#FDE047', 190, 1);
+  buf.drawLine(107, 62, 84, 68, frame % 2 === 0 ? '#FEF08A' : '#FDE047', 190, 1);
+}
+
 function paintRealmPortalBuffer(realmId: CustomRealmPortalId, frame: number): PixelBuffer {
   const buf = new PixelBuffer(PORTAL_SPRITE_PX, PORTAL_SPRITE_PX);
 
@@ -1057,6 +1187,12 @@ function paintRealmPortalBuffer(realmId: CustomRealmPortalId, frame: number): Pi
       break;
     case 'iceland':
       paintIcelandPortal(buf, frame);
+      break;
+    case 'eye_of_the_tempest':
+      paintEyeOfTempestPortal(buf, frame);
+      break;
+    case 'solar_observatory':
+      paintSolarObservatoryPortal(buf, frame);
       break;
   }
 

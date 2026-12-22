@@ -52,13 +52,13 @@ export interface CombatAddUnitState {
   lastHitKey?: number;
 }
 
-/** Tightened pull / defensive rally radius around BOTH the hero AND the engaged enemy */
-export const PROXIMITY_PULL_RADIUS = 3.6;
-/** Tightened rally radius for mobs sharing the exact same packId as the engaged enemy */
-export const PACK_RALLY_RADIUS = 4.6;
-/** Tightened range cap for enemies actively in alert/chase/intercept aggro state */
-export const AGGRO_PULL_MAX_RADIUS = 7.0;
-/** Max total enemies in a single encounter (1 Lead + up to 19 Adds = 20 at Tier 10) */
+/** Configurable proximity pull radius (tiles) around BOTH the hero AND the engaged enemy on combat entry */
+export const PROXIMITY_PULL_RADIUS = 6.5;
+/** Generous rally radius so all members sharing the same packId stay linked even after patrolling or sprinting */
+export const PACK_RALLY_RADIUS = 16.0;
+/** Range cap for enemies actively in alert/chase/intercept aggro state */
+export const AGGRO_PULL_MAX_RADIUS = 8.5;
+/** Max total enemies in a single encounter (1 Lead + up to 19 Adds = 20) */
 export const MAX_TOTAL_COMBAT_ENEMIES = 20;
 /** Max additional adds alongside the lead enemy (up to 20 total enemies cleanly laid out across the enemy half) */
 export const MAX_COMBAT_ADDS = MAX_TOTAL_COMBAT_ENEMIES - 1;
@@ -90,8 +90,130 @@ export interface ScanProximityReinforcementsParams {
   isGauntletFloor?: boolean;
   /** True when combat starts inside an instanced PoE2-style themed dungeon zone */
   isThemedZone?: boolean;
+  /** Optional override for proximity pull radius in tiles (defaults to PROXIMITY_PULL_RADIUS) */
+  proximityRadius?: number;
   /** Optional custom template resolver for procedural floor mobs (e.g. celestial Spire roster) */
   resolveAddTemplate?: (ent: RoamingEntity) => EnemyTemplate | undefined;
+}
+
+export interface CollectNearbyOverworldAddsParams {
+  primaryEntity: RoamingEntity;
+  entities: RoamingEntity[];
+  mapGrid: MapTileCell[][];
+  heroPos: { x: number; y: number };
+  heroFloatPos?: { x: number; y: number };
+  monsterAiMap?: Map<string, MonsterRuntimeState>;
+  inBattleEntityIds?: string[];
+  aggroRadius?: number;
+  isInstancedZone?: boolean;
+  isTownMap?: boolean;
+  maxAdds?: number;
+}
+
+/**
+ * Collects ALL living overworld monsters within `aggroRadius` of either the player or the
+ * collided/targeted primary monster—regardless of monster type (`isBoss`, elites, minions) or `packId`.
+ * Returns a cleanly sorted, clamped RoamingEntity[] (with live tile coordinates synced) up to `maxAdds`.
+ */
+export function collectNearbyOverworldCombatAdds(
+  params: CollectNearbyOverworldAddsParams
+): RoamingEntity[] {
+  const {
+    primaryEntity,
+    entities,
+    mapGrid,
+    heroPos,
+    heroFloatPos,
+    monsterAiMap,
+    inBattleEntityIds = [],
+    aggroRadius = PROXIMITY_PULL_RADIUS,
+    isInstancedZone = false,
+    isTownMap = false,
+    maxAdds = MAX_COMBAT_ADDS,
+  } = params;
+
+  if (
+    isTownMap ||
+    primaryEntity.isRaid ||
+    primaryEntity.isDungeonEncounter ||
+    primaryEntity.id.startsWith('bastion-training-') ||
+    primaryEntity.id.startsWith('colosseum-') ||
+    primaryEntity.id.startsWith('duelist-')
+  ) {
+    return [];
+  }
+
+  const heroFx = heroFloatPos ? heroFloatPos.x : heroPos.x + 0.5;
+  const heroFy = heroFloatPos ? heroFloatPos.y : heroPos.y + 0.5;
+  const primaryAi = monsterAiMap?.get(primaryEntity.id);
+  const primaryFx = primaryAi ? primaryAi.fx : primaryEntity.x + 0.5;
+  const primaryFy = primaryAi ? primaryAi.fy : primaryEntity.y + 0.5;
+
+  const effectiveRadius = Math.max(0.5, aggroRadius);
+  const cap = Math.max(0, Math.min(MAX_COMBAT_ADDS, maxAdds));
+  if (cap === 0) return [];
+
+  const inBattleSet = new Set(inBattleEntityIds);
+  const seen = new Set<string>([primaryEntity.id]);
+  const matches: Array<{ entity: RoamingEntity; dist: number; priority: number }> = [];
+
+  for (const cand of entities) {
+    if (!cand || !cand.id || seen.has(cand.id)) continue;
+    seen.add(cand.id);
+    if (cand.defeated || inBattleSet.has(cand.id)) continue;
+    if (cand.isRaid || cand.isDungeonEncounter) continue;
+
+    const ai = monsterAiMap?.get(cand.id);
+    const candFx = ai ? ai.fx : cand.x + 0.5;
+    const candFy = ai ? ai.fy : cand.y + 0.5;
+    const candTx = Math.floor(candFx);
+    const candTy = Math.floor(candFy);
+
+    const candCell = mapGrid[candTy]?.[candTx] ?? mapGrid[cand.y]?.[cand.x];
+    if (
+      !candCell ||
+      (!isInstancedZone && (candCell.tile === 'town' || isCoordInSafeTown(candTx, candTy, candCell.biome)))
+    ) {
+      continue;
+    }
+
+    const distToHero = Math.hypot(candFx - heroFx, candFy - heroFy);
+    const distToPrimary = Math.hypot(candFx - primaryFx, candFy - primaryFy);
+    const effectiveDist = Math.min(distToHero, distToPrimary);
+
+    const samePack = Boolean(
+      primaryEntity.packId && cand.packId && cand.packId === primaryEntity.packId
+    );
+    const isAggroed = Boolean(
+      ai &&
+        (ai.behavior === 'alert' || ai.behavior === 'chase' || ai.behavior === 'intercept') &&
+        distToHero <= Math.max(AGGRO_PULL_MAX_RADIUS, effectiveRadius)
+    );
+
+    if (
+      effectiveDist <= effectiveRadius ||
+      isAggroed ||
+      (samePack && effectiveDist <= PACK_RALLY_RADIUS)
+    ) {
+      const priority = samePack ? 0 : isAggroed ? 1 : 2;
+      matches.push({
+        entity: {
+          ...cand,
+          x: candTx,
+          y: candTy,
+        },
+        dist: effectiveDist,
+        priority,
+      });
+    }
+  }
+
+  matches.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    return a.dist - b.dist;
+  });
+
+  return matches.slice(0, cap).map((m) => m.entity);
 }
 
 /**
@@ -105,18 +227,24 @@ function scaleAddTemplateForPackSize(baseTpl: EnemyTemplate, _totalGroupSize: nu
 }
 
 /**
- * Converts forced ambush horde / warband escort RoamingEntities into deduplicated CombatAddEnemySpec[],
- * scaling stats cleanly and preserving exact instance IDs.
+ * Converts forced ambush horde / warband escort / proximity-gathered RoamingEntities into deduplicated
+ * CombatAddEnemySpec[], scaling stats cleanly and preserving exact instance IDs and live coordinates.
  */
 export function buildForcedCombatAddSpecs(params: {
   primaryEntity: RoamingEntity;
   forcedAdds: RoamingEntity[];
   mapGrid: MapTileCell[][];
   heroPos: { x: number; y: number };
+  heroFloatPos?: { x: number; y: number };
+  monsterAiMap?: Map<string, MonsterRuntimeState>;
   heroLevel: number;
   heroTier: number;
   timeOfDay: 'day' | 'night';
   isAscended: boolean;
+  isThemedZone?: boolean;
+  isGauntletFloor?: boolean;
+  engagementSource?: 'player_attack' | 'enemy_rush';
+  resolveAddTemplate?: (ent: RoamingEntity) => EnemyTemplate | undefined;
   pullReason?: CombatAddPullReason;
 }): CombatAddEnemySpec[] {
   const {
@@ -124,18 +252,30 @@ export function buildForcedCombatAddSpecs(params: {
     forcedAdds,
     mapGrid,
     heroPos,
+    heroFloatPos,
+    monsterAiMap,
     heroLevel,
     heroTier,
     timeOfDay,
     isAscended,
-    pullReason = 'charging',
+    isThemedZone = false,
+    isGauntletFloor = false,
+    engagementSource = 'player_attack',
+    resolveAddTemplate,
+    pullReason,
   } = params;
   if (!forcedAdds || forcedAdds.length === 0) return [];
+
+  const heroFx = heroFloatPos ? heroFloatPos.x : heroPos.x + 0.5;
+  const heroFy = heroFloatPos ? heroFloatPos.y : heroPos.y + 0.5;
+  const primaryAi = monsterAiMap?.get(primaryEntity.id);
+  const primaryFx = primaryAi ? primaryAi.fx : primaryEntity.x + 0.5;
+  const primaryFy = primaryAi ? primaryAi.fy : primaryEntity.y + 0.5;
 
   const seen = new Set<string>([primaryEntity.id]);
   const deduped: RoamingEntity[] = [];
   for (const ent of forcedAdds) {
-    if (!ent || !ent.id || seen.has(ent.id)) continue;
+    if (!ent || !ent.id || ent.defeated || seen.has(ent.id)) continue;
     seen.add(ent.id);
     deduped.push(ent);
     if (deduped.length >= MAX_COMBAT_ADDS) break;
@@ -145,26 +285,80 @@ export function buildForcedCombatAddSpecs(params: {
   const specs: CombatAddEnemySpec[] = [];
   for (let i = 0; i < deduped.length; i++) {
     const raw = deduped[i];
-    const audited = auditEntityAtCoordinate(
-      raw,
-      mapGrid,
-      heroTier,
-      heroPos,
-      heroLevel,
-      timeOfDay,
-      { isAscended }
+    const ai = monsterAiMap?.get(raw.id);
+    const candFx = ai ? ai.fx : raw.x + 0.5;
+    const candFy = ai ? ai.fy : raw.y + 0.5;
+    const liveTx = Math.floor(candFx);
+    const liveTy = Math.floor(candFy);
+    const effectiveDist = Math.min(
+      Math.hypot(candFx - heroFx, candFy - heroFy),
+      Math.hypot(candFx - primaryFx, candFy - primaryFy)
     );
-    const scaled = scaleRoamingEntity(audited, heroTier, { isAscended });
-    const baseTpl = scaled ?? ENEMY_BESTIARY[audited.enemyId];
+    const isAggroed = Boolean(
+      ai && (ai.behavior === 'alert' || ai.behavior === 'chase' || ai.behavior === 'intercept')
+    );
+    const resolvedPullReason: CombatAddPullReason =
+      pullReason ??
+      (isAggroed
+        ? 'charging'
+        : engagementSource === 'player_attack'
+          ? 'rally'
+          : 'nearby');
+
+    const customTpl = resolveAddTemplate?.(raw);
+    let resolvedEntity: RoamingEntity;
+    let baseTpl: EnemyTemplate | undefined;
+    if (customTpl) {
+      resolvedEntity = {
+        ...raw,
+        x: liveTx,
+        y: liveTy,
+      };
+      baseTpl = customTpl;
+    } else {
+      const livePositioned: RoamingEntity = {
+        ...raw,
+        x: liveTx,
+        y: liveTy,
+      };
+      const audited =
+        isThemedZone || isGauntletFloor || raw.isAmbushSpawn || raw.isWorldEvent
+          ? livePositioned
+          : auditEntityAtCoordinate(
+              livePositioned,
+              mapGrid,
+              heroTier,
+              heroPos,
+              heroLevel,
+              timeOfDay,
+              { isAscended }
+            );
+      const scaled = scaleRoamingEntity(audited, heroTier, { isAscended });
+      resolvedEntity = {
+        ...audited,
+        id: raw.id,
+        packId: raw.packId ?? audited.packId,
+        isWorldEvent: raw.isWorldEvent ?? audited.isWorldEvent,
+        worldEventId: raw.worldEventId ?? audited.worldEventId,
+        isRoamingChampion: raw.isRoamingChampion ?? audited.isRoamingChampion,
+        isAmbushSpawn: raw.isAmbushSpawn ?? audited.isAmbushSpawn,
+        bonusLootMult: raw.bonusLootMult ?? audited.bonusLootMult,
+      };
+      baseTpl = scaled ?? ENEMY_BESTIARY[audited.enemyId];
+    }
     if (!baseTpl) continue;
     specs.push({
-      entity: { ...audited, id: raw.id, level: baseTpl.level, tier: baseTpl.tier },
+      entity: {
+        ...resolvedEntity,
+        level: baseTpl.level,
+        tier: baseTpl.tier,
+      },
       template: scaleAddTemplateForPackSize(baseTpl, totalGroupSize),
       level: baseTpl.level,
-      isElite: Boolean(audited.isRoamingChampion),
+      isElite: Boolean(resolvedEntity.isRoamingChampion),
       arrivalTurn: 0,
-      distanceTiles: 1.5,
-      pullReason,
+      distanceTiles: Number(effectiveDist.toFixed(1)),
+      pullReason: resolvedPullReason,
       slotIndex: specs.length + 1,
     });
   }
@@ -202,8 +396,10 @@ export function scanProximityReinforcements(
     maxAddsOverride,
     isGauntletFloor = false,
     isThemedZone = false,
+    proximityRadius,
     resolveAddTemplate,
   } = params;
+  const pullRadius = Math.max(0.5, proximityRadius ?? PROXIMITY_PULL_RADIUS);
 
   // Never pull overworld adds into towns, raids, dungeons, flat non-floor gauntlets, colosseums, training, or co-op guest views
   if (
@@ -259,6 +455,7 @@ export function scanProximityReinforcements(
     liveTx: number;
     liveTy: number;
     dist: number;
+    samePack: boolean;
     pullReason: CombatAddPullReason;
   }
 
@@ -271,17 +468,12 @@ export function scanProximityReinforcements(
 
     if (cand.defeated) continue;
     if (inBattleSet.has(cand.id)) continue;
-    // Never pull separate Raids or World Event Bosses as side adds.
-    // Allow Champions (isRoamingChampion) to join their pack; keep separate standalone World Bosses out unless sharing packId.
+    // Never pull separate Raids or Dungeon Encounters as side adds; all overworld mobs, elites,
+    // champions, ambush waves, world-event foes, and mini-bosses within proximity combine cleanly regardless of type or packId.
     const samePackAsPrimary = Boolean(
       primaryEntity.packId && cand.packId && cand.packId === primaryEntity.packId
     );
-    if (
-      cand.isRaid ||
-      cand.isWorldEvent ||
-      cand.isBloodMoonBossSpawn ||
-      (cand.isBoss && !cand.isRoamingChampion && !isGauntletFloor && !samePackAsPrimary)
-    ) {
+    if (cand.isRaid || cand.isDungeonEncounter) {
       continue;
     }
 
@@ -309,19 +501,19 @@ export function scanProximityReinforcements(
         (ai.behavior === 'alert' ||
           ai.behavior === 'chase' ||
           ai.behavior === 'intercept') &&
-        distToHero <= AGGRO_PULL_MAX_RADIUS
+        distToHero <= Math.max(AGGRO_PULL_MAX_RADIUS, pullRadius)
     );
 
     const isSamePackNearby = Boolean(
       samePackAsPrimary && effectiveDist <= PACK_RALLY_RADIUS
     );
 
-    const isWithinPullRadius = effectiveDist <= PROXIMITY_PULL_RADIUS;
+    const isWithinPullRadius = effectiveDist <= pullRadius;
 
     if (isActivelyChargingOrAggroed || isWithinPullRadius || isSamePackNearby) {
       const pullReason: CombatAddPullReason =
         engagementSource === 'player_attack'
-          ? isActivelyChargingOrAggroed && effectiveDist > PROXIMITY_PULL_RADIUS
+          ? isActivelyChargingOrAggroed && effectiveDist > pullRadius
             ? 'charging'
             : 'rally'
           : isActivelyChargingOrAggroed || isSamePackNearby
@@ -332,6 +524,7 @@ export function scanProximityReinforcements(
         liveTx: candTx,
         liveTy: candTy,
         dist: effectiveDist,
+        samePack: samePackAsPrimary,
         pullReason,
       });
     }
@@ -339,8 +532,12 @@ export function scanProximityReinforcements(
 
   if (candidates.length === 0) return [];
 
-  // Prioritize actively charging/rushing enemies first, then closest rallying/nearby defenders
+  // Prioritize same-pack allies first so pack members are never displaced by nearby stragglers,
+  // then actively charging/rushing enemies, then closest rallying/nearby defenders.
   candidates.sort((a, b) => {
+    if (a.samePack !== b.samePack) {
+      return a.samePack ? -1 : 1;
+    }
     if (a.pullReason !== b.pullReason) {
       if (a.pullReason === 'charging') return -1;
       if (b.pullReason === 'charging') return 1;
@@ -378,17 +575,31 @@ export function scanProximityReinforcements(
         x: liveTx,
         y: liveTy,
       };
-      const audited = auditEntityAtCoordinate(
-        livePositionedCand,
-        mapGrid,
-        heroTier,
-        heroPos,
-        heroLevel,
-        timeOfDay,
-        { isAscended }
+      const skipAudit = Boolean(
+        isThemedZone || isGauntletFloor || livePositionedCand.isAmbushSpawn || livePositionedCand.isWorldEvent
       );
+      const audited = skipAudit
+        ? livePositionedCand
+        : auditEntityAtCoordinate(
+            livePositionedCand,
+            mapGrid,
+            heroTier,
+            heroPos,
+            heroLevel,
+            timeOfDay,
+            { isAscended }
+          );
       const scaled = scaleRoamingEntity(audited, heroTier, { isAscended });
-      resolvedEntity = { ...audited, id: rawCand.id };
+      resolvedEntity = {
+        ...audited,
+        id: rawCand.id,
+        packId: rawCand.packId ?? audited.packId,
+        isWorldEvent: rawCand.isWorldEvent ?? audited.isWorldEvent,
+        worldEventId: rawCand.worldEventId ?? audited.worldEventId,
+        isRoamingChampion: rawCand.isRoamingChampion ?? audited.isRoamingChampion,
+        isAmbushSpawn: rawCand.isAmbushSpawn ?? audited.isAmbushSpawn,
+        bonusLootMult: rawCand.bonusLootMult ?? audited.bonusLootMult,
+      };
       baseTpl = scaled ?? ENEMY_BESTIARY[audited.enemyId];
     }
     if (!baseTpl) continue;

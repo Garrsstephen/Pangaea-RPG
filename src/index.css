@@ -2322,18 +2322,38 @@ html.perf-reduce-shake .animate-bloodlust-quake,
 html.perf-reduce-shake .animate-hit-shake,
 html.perf-reduce-shake .animate-sprite-hit-hero,
 html.perf-reduce-shake .animate-sprite-hit-enemy,
-html.perf-reduce-shake .vfx-tcg-hit {
+html.perf-reduce-shake .vfx-tcg-hit,
+html.ui-comfort-camera .animate-crit-shake-heavy,
+html.ui-comfort-camera .animate-crit-shake-massive,
+html.ui-comfort-camera .animate-combat-hitstop,
+html.ui-comfort-camera .animate-arena-synergy-recoil,
+html.ui-comfort-camera .animate-bloodlust-quake,
+html.ui-comfort-camera .animate-hit-shake {
   animation: none !important;
   transform: none !important;
 }
 
 html.perf-reduce-shake .animate-crit-impact-flash,
 html.perf-reduce-shake .animate-synergy-impact-flash,
-html.perf-reduce-shake .animate-bloodlust-surge-flash {
+html.perf-reduce-shake .animate-bloodlust-surge-flash,
+html.ui-comfort-camera .animate-crit-impact-flash,
+html.ui-comfort-camera .animate-synergy-impact-flash,
+html.ui-comfort-camera .animate-bloodlust-surge-flash {
   display: none !important;
   animation: none !important;
 }
 
+html.ui-comfort-camera .screen-edge-weather-rain,
+html.ui-comfort-camera .screen-edge-weather-thunderstorm,
+html.ui-comfort-camera .screen-edge-weather-sandstorm,
+html.ui-comfort-camera .screen-edge-weather-blizzard,
+html.ui-comfort-camera .screen-edge-weather-mist,
+html.ui-comfort-camera .screen-edge-weather-heatwave,
+html.ui-comfort-camera .screen-edge-weather-blood_eclipse,
+html.ui-comfort-camera .screen-edge-weather-blood_moon,
+html.ui-comfort-camera .blood-moon-edge-overlay,
+html.ui-comfort-camera .screen-edge-weather-astral_tempest,
+html.ui-comfort-camera .screen-edge-weather-solar_zenith,
 html.perf-reduce-motion .animate-float-slow,
 html.perf-reduce-motion .animate-float-subtle,
 html.perf-reduce-motion .animate-sprite-defeat,
@@ -2521,15 +2541,15 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 }
 
 .rpg-frame-stone {
-  background: linear-gradient(180deg, #343C4A 0%, #232934 52%, #171B24 100%);
+  background: linear-gradient(180deg, #272D38 0%, #1B2029 54%, #12151C 100%);
   border: 2px solid #090B10;
-  outline: 1px solid rgba(148, 163, 184, 0.62);
+  outline: 1px solid rgba(158, 118, 54, 0.56);
   outline-offset: -3px;
   box-shadow:
-    inset 1px 1px 0 rgba(226, 232, 240, 0.28),
-    inset -1px -2px 0 rgba(7, 9, 14, 0.92),
+    inset 1px 1px 0 rgba(246, 224, 179, 0.16),
+    inset -1px -2px 0 rgba(6, 8, 12, 0.94),
     0 2px 0 rgba(6, 8, 13, 0.95),
-    0 6px 14px rgba(0, 0, 0, 0.65);
+    0 6px 14px rgba(0, 0, 0, 0.68);
 }
 
 .rpg-iron-plaque {
@@ -2545,33 +2565,35 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 }
 
 .rpg-frame-bronze {
-  background: linear-gradient(180deg, #2B313F 0%, #1D222D 52%, #12161E 100%);
+  background: linear-gradient(180deg, #252B36 0%, #191D26 52%, #11141B 100%);
   border: 2px solid #090B10;
-  outline: 1.5px solid rgba(212, 162, 76, 0.85);
+  outline: 1.5px solid rgba(197, 155, 82, 0.84);
   outline-offset: -3px;
   box-shadow:
-    inset 1px 1px 0 rgba(254, 240, 205, 0.28),
+    inset 1px 1px 0 rgba(246, 224, 179, 0.24),
     inset -1px -2px 0 rgba(6, 7, 12, 0.95),
     0 2px 0 #090B10,
-    0 8px 18px rgba(0, 0, 0, 0.72);
+    0 8px 18px rgba(0, 0, 0, 0.74);
 }
 
 .rpg-panel-recessed {
-  background: linear-gradient(180deg, #0D1119 0%, #151B26 100%);
+  background: linear-gradient(180deg, #0D1016 0%, #141922 100%);
   border: 2px solid #090B10;
-  outline: 1px solid rgba(100, 116, 139, 0.4);
+  outline: 1px solid rgba(158, 118, 54, 0.34);
   outline-offset: -2px;
   box-shadow:
     inset 0 2px 4px rgba(0, 0, 0, 0.88),
-    inset 0 -1px 0 rgba(226, 232, 240, 0.12);
+    inset 0 -1px 0 rgba(246, 224, 179, 0.1);
 }
 
 .rpg-chip-stone {
-  background: linear-gradient(180deg, #2D3544 0%, #1B202B 100%);
-  border: 2px solid #090B10;
+  background: linear-gradient(180deg, #232833 0%, #151921 100%);
+  border: 1.5px solid #090B10;
+  outline: 1px solid rgba(158, 118, 54, 0.38);
+  outline-offset: -2px;
   box-shadow:
-    inset 1px 1px 0 rgba(226, 232, 240, 0.22),
-    inset -1px -1px 0 rgba(0, 0, 0, 0.8),
+    inset 1px 1px 0 rgba(246, 224, 179, 0.16),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.82),
     0 1px 0 #090B10;
   border-radius: 3px;
 }
@@ -2579,76 +2601,76 @@ html.perf-vfx-minimal .arena-bg-astral-shard {
 .rpg-chip-bronze {
   background: linear-gradient(180deg, #3A2C1B 0%, #20180F 100%);
   border: 2px solid #090B10;
-  outline: 1px solid rgba(212, 162, 76, 0.75);
+  outline: 1px solid rgba(197, 155, 82, 0.78);
   outline-offset: -2px;
   box-shadow:
-    inset 1px 1px 0 rgba(254, 240, 205, 0.3),
+    inset 1px 1px 0 rgba(246, 224, 179, 0.28),
     inset -1px -1px 0 rgba(0, 0, 0, 0.85),
     0 2px 0 #090B10;
   border-radius: 3px;
 }
 
 .rpg-btn-stone {
-  background: linear-gradient(180deg, #394354 0%, #252C38 54%, #181D26 100%);
+  background: linear-gradient(180deg, #2B323F 0%, #1D222C 54%, #13171F 100%);
   border: 2px solid #090B10;
-  outline: 1px solid rgba(148, 163, 184, 0.58);
+  outline: 1px solid rgba(158, 118, 54, 0.56);
   outline-offset: -3px;
   box-shadow:
-    inset 1px 1px 0 rgba(241, 245, 249, 0.24),
-    inset -1px -2px 0 rgba(5, 7, 12, 0.9),
+    inset 1px 1px 0 rgba(246, 224, 179, 0.2),
+    inset -1px -2px 0 rgba(5, 7, 12, 0.92),
     0 2px 0 #090B10;
 }
 
 .rpg-btn-stone:hover {
-  background: linear-gradient(180deg, #475368 0%, #2E3645 54%, #1F2632 100%);
-  outline-color: rgba(212, 162, 76, 0.88);
+  background: linear-gradient(180deg, #363F4F 0%, #252C39 54%, #191E28 100%);
+  outline-color: rgba(197, 155, 82, 0.92);
 }
 
 .rpg-btn-bronze {
-  background: linear-gradient(180deg, #E8BD67 0%, #C48F3E 54%, #8F6120 100%);
+  background: linear-gradient(180deg, #DFB35E 0%, #B88638 54%, #875B1E 100%);
   border: 2px solid #090B10;
-  outline: 1px solid rgba(254, 243, 199, 0.84);
+  outline: 1px solid rgba(246, 224, 179, 0.8);
   outline-offset: -3px;
   color: #120C04;
   box-shadow:
-    inset 1px 1px 0 rgba(255, 250, 232, 0.58),
+    inset 1px 1px 0 rgba(255, 250, 232, 0.54),
     inset -1px -2px 0 rgba(78, 48, 14, 0.9),
     0 2px 0 #090B10;
 }
 
 .rpg-btn-bronze:hover {
-  background: linear-gradient(180deg, #F2C974 0%, #D19B46 54%, #9E6D28 100%);
+  background: linear-gradient(180deg, #EBC06D 0%, #C69341 54%, #966624 100%);
 }
 
 .rpg-btn-sage {
-  background: linear-gradient(180deg, #4E7A58 0%, #3A6043 56%, #284630 100%);
+  background: linear-gradient(180deg, #436443 0%, #314B33 56%, #223624 100%);
   border: 2px solid #090B10;
-  outline: 1px solid rgba(134, 239, 172, 0.58);
+  outline: 1px solid rgba(158, 184, 126, 0.58);
   outline-offset: -3px;
   color: #F2FBF4;
   box-shadow:
-    inset 1px 1px 0 rgba(220, 252, 231, 0.3),
+    inset 1px 1px 0 rgba(220, 252, 231, 0.24),
     inset -1px -2px 0 rgba(12, 24, 16, 0.88),
     0 2px 0 #090B10;
 }
 
 .rpg-btn-sage:hover {
-  background: linear-gradient(180deg, #5A8C65 0%, #446E4E 56%, #31543A 100%);
+  background: linear-gradient(180deg, #4E744E 0%, #3A583D 56%, #2A432C 100%);
 }
 
 .rpg-close-circle {
-  background: linear-gradient(180deg, #2D3546 0%, #171C27 100%);
+  background: linear-gradient(180deg, #272E3B 0%, #141821 100%);
   border: 2px solid #090B10;
-  outline: 1.5px solid rgba(212, 162, 76, 0.82);
+  outline: 1.5px solid rgba(197, 155, 82, 0.84);
   outline-offset: -3px;
   color: #F6E2B3;
   box-shadow:
     0 2px 0 #090B10,
-    inset 1px 1px 0 rgba(226, 232, 240, 0.24);
+    inset 1px 1px 0 rgba(246, 224, 179, 0.22);
 }
 
 .rpg-close-circle:hover {
-  background: linear-gradient(180deg, #3B465C 0%, #202736 100%);
+  background: linear-gradient(180deg, #343E4F 0%, #1D222E 100%);
   outline-color: #FEF08A;
   color: #FFFFFF;
 }

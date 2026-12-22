@@ -711,7 +711,45 @@ export interface HeroBuildState {
   equippedTitle?: string | null;
   unlockedBonusCards?: Record<string, number>;
   trackedQuestId?: string | null;
+  // --- Master Game Design & Story Bible: The Pale Rider's Harvest ---
+  unlockedAct?: number;
+  unlockedSubZoneIds?: string[];
+  completedDungeonIds?: string[];
+  acquiredProgressionKeys?: string[];
+  hiberniaTravelUnlocked?: boolean;
+  orinZodiacUnlocked?: boolean;
+  icelandThingvellirUnlocked?: boolean;
+  soulReliquary?: StoryReliquaryState;
+  paleRidersHarvestQuest?: PaleRidersHarvestState;
+  seenStorySceneIds?: string[];
+  newGamePlusCycle?: number;
   grind: GrindStats;
+}
+
+export interface HarvestedSoulRecord {
+  act: number;
+  realmId: string;
+  bossId: string;
+  bossName: string;
+  soulName: string;
+  harvestedAt: number;
+}
+
+export interface StoryReliquaryState {
+  /** Total harvested divine/primordial souls inside The Pale Lantern (15 standard acts -> critical mass) */
+  harvestedSouls: HarvestedSoulRecord[];
+  /** Whether Beelzebub's ultimate fallen soul has been reaped */
+  beelzebubSoulReaped?: boolean;
+}
+
+export interface PaleRidersHarvestState {
+  /** Activated upon defeating The Rainbow Serpent at The Uluru Dreaming Arena in Act 16 */
+  active: boolean;
+  deathManifestedAtUluru?: boolean;
+  hellUnsealed?: boolean;
+  empoweredForBeelzebub?: boolean;
+  beelzebubSlain?: boolean;
+  completedAt?: number;
 }
 
 export type ActivityLoadoutId =

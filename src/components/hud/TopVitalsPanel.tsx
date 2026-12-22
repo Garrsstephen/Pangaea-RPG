@@ -30,6 +30,7 @@ interface TopVitalsPanelProps {
   heroPos?: { x: number; y: number };
   exploredPct?: number;
   hero?: HeroBuildState;
+  onOpenSoulReliquary?: () => void;
 }
 
 export function formatBuffCountdown(totalSec: number): string {
@@ -43,10 +44,16 @@ export function TopVitalsPanel({
   locationLabel,
   timeOfDay = 'day',
   dayNightRemainingSec,
+  hero,
+  onOpenSoulReliquary,
 }: TopVitalsPanelProps) {
   const uiLayout = useResolvedUiLayout();
   const compact = uiLayout.compactHud || uiLayout.isMobile;
   const isNight = timeOfDay === 'night';
+  const soulsHarvested = hero?.soulReliquary?.harvestedSouls.length ?? 0;
+  const beelzebubReaped = Boolean(
+    hero?.soulReliquary?.beelzebubSoulReaped || hero?.paleRidersHarvestQuest?.beelzebubSlain
+  );
 
   return (
     <section
@@ -95,6 +102,37 @@ export function TopVitalsPanel({
           <span className="text-[#CBD5E1]">· {formatBuffCountdown(dayNightRemainingSec)}</span>
         )}
       </div>
+
+      {onOpenSoulReliquary && hero && (
+        <button
+          type="button"
+          onClick={onOpenSoulReliquary}
+          title={`Open The Pale Lantern (${soulsHarvested}/15 Souls${beelzebubReaped ? ' + Final Harvest' : ''})`}
+          aria-label={`Open The Pale Lantern: ${soulsHarvested} of 15 souls sealed`}
+          className="mt-1 pt-1 border-t border-white/10 flex items-center justify-between gap-2 text-left hover:brightness-125 cursor-pointer"
+        >
+          <span className="text-[9px] font-mono uppercase tracking-wider text-teal-200 font-semibold">
+            Pale Lantern
+          </span>
+          <span className="flex items-center gap-[2px]" aria-hidden="true">
+            {Array.from({ length: 15 }, (_, idx) => (
+              <span
+                key={idx}
+                className={`w-[3px] h-[6px] rounded-[1px] ${
+                  idx < soulsHarvested
+                    ? beelzebubReaped
+                      ? 'bg-amber-300'
+                      : 'bg-teal-300'
+                    : 'bg-white/15'
+                }`}
+              />
+            ))}
+          </span>
+          <span className="text-[9px] font-mono tabular-nums text-amber-200">
+            {soulsHarvested}/15
+          </span>
+        </button>
+      )}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { ENEMY_BESTIARY, EnemyTemplate } from '../data/combatData';
 import { IMMORTAL_ENCOUNTERS } from '../data/realmImmortalData';
+import { DUNGEON_THEME_META, STONEHENGE_DUNGEONS } from '../data/dungeonData';
 import {
   CampaignZoneDef,
   ZoneExitLink,
@@ -895,19 +896,19 @@ function expandBlueprintToZoneGrid(
 
   let addedPacks = 0;
   for (const pt of openFloorCandidates) {
-    if (addedPacks >= 22) break;
-    // Deliberate ~8.2-tile breather pockets around spawns, waypoints, gates, shrines, and treasure alcoves
-    if (protectedPts.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 8.2)) continue;
-    // Keep ~10.8-15 tile intervals between packs along travel corridors for 5-7s active travel pacing
-    if (existingPacks.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 10.8)) continue;
-    // Require >= 6 walkable tiles in 3x3 neighborhood so pack has room to maneuver
+    if (addedPacks >= 36) break;
+    // Keep safe breathing pockets around spawns, waypoints, gates, shrines, and treasure alcoves
+    if (protectedPts.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 5.8)) continue;
+    // Keep natural skirmish intervals (~6.4+ tiles) between packs across rooms, crossroads & clearings
+    if (existingPacks.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 6.4)) continue;
+    // Require >= 5 walkable tiles in 3x3 neighborhood so packs have room to maneuver
     let walkNeighbors = 0;
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         if (isWalkChar(out[pt.y + dy][pt.x + dx])) walkNeighbors++;
       }
     }
-    if (walkNeighbors < 6) continue;
+    if (walkNeighbors < 5) continue;
     out[pt.y][pt.x] = 'P';
     existingPacks.push(pt);
     addedPacks++;
@@ -1161,15 +1162,64 @@ export function generateThemedZone(
     return null;
   };
 
-  // 3) Routed WORLD_NODES / GREECE_NODES (Van Helsing, Obelisks, Shrines, Chests, Shops, Quests, Duelists, Realms, Pinnacles)
-  // Place important NPCs (Van Helsing, Taweret) near the southern/accessible alcoves first so they're immediately discoverable!
+  // 3) Named Sub-Zone Dungeon Portal (Sub-Zones 1–4) OR Climax Sanctum Portal (Sub-Zone 5)
+  if (def.dungeonId && STONEHENGE_DUNGEONS[def.dungeonId]) {
+    const dDef = STONEHENGE_DUNGEONS[def.dungeonId];
+    const dMeta = DUNGEON_THEME_META[dDef.themeKind];
+    const dPos = findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 3, 4);
+    if (dPos) {
+      occupiedNodeTiles.add(`${dPos.x},${dPos.y}`);
+      mapGrid[dPos.y][dPos.x].tile = dMeta.fallbackTerrainTile;
+      mapGrid[dPos.y][dPos.x].walkable = true;
+      mapGrid[dPos.y][dPos.x].obstacle = undefined;
+      nodes.push({
+        id: `zone-dungeon-${dDef.id}`,
+        kind: 'portal',
+        biome: def.biomeId,
+        x: dPos.x,
+        y: dPos.y,
+        dungeonId: dDef.id,
+        label: `${dDef.name} — ${dDef.questTitle ? `Quest: ${dDef.questTitle}` : '20-Wave Dungeon'}`,
+        portalTheme: 'aether',
+      });
+    }
+  }
+
+  // Special Milestone Iceland Sanctuary Tectonic Rift Node
+  if (def.id === 'zone_iceland_thingvellir') {
+    const rPos = findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 3, 3);
+    if (rPos) {
+      occupiedNodeTiles.add(`${rPos.x},${rPos.y}`);
+      mapGrid[rPos.y][rPos.x].tile = 'pale_bastion';
+      mapGrid[rPos.y][rPos.x].walkable = true;
+      nodes.push({
+        id: 'node-thingvellir-tectonic-rift',
+        kind: 'npc',
+        biome: def.biomeId,
+        x: rPos.x,
+        y: rPos.y,
+        label: 'Tectonic Rift — Split Class & Unlock Ascension (Lv. 250)',
+        townNpcRole: 'thingvellir_rift',
+        npcSprite: 'obsidian_pale_altar',
+      });
+    }
+  }
+
+  // 3b) Routed WORLD_NODES / GREECE_NODES (Van Helsing, Obelisks, Shrines, Chests, Shops, Quests, Duelists, Realms, Pinnacles)
+  // Place Climax Realm Portals prominently near bossSanctumPos first, and NPCs near accessible alcoves!
   const sortedAlcoves = [...alcoveAnchors].sort((a, b) => b.y - a.y);
   let alcoveIdx = 0;
   for (const sourceNodeId of def.nodeIds) {
     const src = ALL_SOURCE_NODES_BY_ID[sourceNodeId];
     if (!src) continue;
     let targetPos: { x: number; y: number } | null = null;
-    while (alcoveIdx < sortedAlcoves.length) {
+    if (
+      sourceNodeId === def.climaxPortalNodeId ||
+      sourceNodeId === 'portal-beelzebub-hell'
+    ) {
+      targetPos = findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 5, 4);
+    }
+    while (!targetPos && alcoveIdx < sortedAlcoves.length) {
       const cand = sortedAlcoves[alcoveIdx++];
       const key = `${cand.x},${cand.y}`;
       if (!occupiedNodeTiles.has(key) && mapGrid[cand.y][cand.x].walkable) {
@@ -1263,10 +1313,84 @@ export function generateThemedZone(
       });
     }
 
-    // 4b) Regional Elite Champion + 1-2 Escort Packmates patrolling the central courtyard
+    // Helper for organic, non-grid pack member scatter around an anchor
+    const findOrganicPackTile = (
+      cx: number,
+      cy: number,
+      maxRadius = 3,
+      minDistFromSpawn = 4.8
+    ): { x: number; y: number } | null => {
+      const candidates: Array<{ x: number; y: number; dist: number }> = [];
+      for (let dy = -maxRadius; dy <= maxRadius; dy++) {
+        for (let dx = -maxRadius; dx <= maxRadius; dx++) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (!isInsideInnerBounds(nx, ny)) continue;
+          const key = `${nx},${ny}`;
+          if (occupiedMobTiles.has(key)) continue;
+          if (!mapGrid[ny][nx].walkable) continue;
+          if (Math.hypot(nx - spawnPos.x, ny - spawnPos.y) < minDistFromSpawn) continue;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= maxRadius + 0.45) {
+            candidates.push({ x: nx, y: ny, dist });
+          }
+        }
+      }
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => a.dist - b.dist + (rng() - 0.5) * 1.15);
+      const topSlice = candidates.slice(0, Math.min(4, candidates.length));
+      const chosen = topSlice[Math.floor(rng() * topSlice.length)] ?? candidates[0];
+      return { x: chosen.x, y: chosen.y };
+    };
+
+    const countOpenNeighborhood = (cx: number, cy: number): number => {
+      let open = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (mapGrid[cy + dy]?.[cx + dx]?.walkable) open++;
+        }
+      }
+      return open;
+    };
+
+    const makeJitter = () => ({
+      jitterX: Number(((rng() - 0.5) * 0.24).toFixed(3)),
+      jitterY: Number(((rng() - 0.5) * 0.22).toFixed(3)),
+      bobPhase: Number((rng() * Math.PI * 2).toFixed(2)),
+      bobSpeed: Number((0.88 + rng() * 0.34).toFixed(2)),
+      idleDelayMs: Math.round(rng() * 1400),
+    });
+
+    const isDenOrFortressZone = (
+      arch: ZoneLayoutArchetypeId
+    ): boolean =>
+      arch === 'gothic_citadel' ||
+      arch === 'cenote_catacombs' ||
+      arch === 'obelisk_vaults' ||
+      arch === 'volcanic_caldera' ||
+      arch === 'delta_sanctuary' ||
+      arch === 'stepwell_pass' ||
+      arch === 'ruined_courtyard' ||
+      arch === 'alpine_switchbacks';
+
+    const highDensityZone = isDenOrFortressZone(def.layoutArchetype);
+    const minTargetMonsters = highDensityZone ? 50 : 35;
+    const maxTargetMonsters = highDensityZone ? 70 : 55;
+    const tierDensityFrac = Math.max(0, Math.min(1, (tierMid - 1) / 9));
+    const targetTotalMonsters = Math.round(
+      minTargetMonsters +
+        (maxTargetMonsters - minTargetMonsters) * (0.35 + tierDensityFrac * 0.45) +
+        (rng() - 0.5) * 4
+    );
+    const clampedTargetMonsters = Math.max(
+      minTargetMonsters,
+      Math.min(maxTargetMonsters, targetTotalMonsters)
+    );
+
+    // 4b) Regional Elite Champion + 4-5 Escort Packmates patrolling the central courtyard
     if (monsterPool.length > 0) {
       const champTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
-      const champTile = findFreeTile(championPos.x, championPos.y, occupiedMobTiles, 3, 5.0);
+      const champTile = findOrganicPackTile(championPos.x, championPos.y, 3, 5.0);
       if (champTile) {
         occupiedMobTiles.add(`${champTile.x},${champTile.y}`);
         const champPackId = `zone-champ-pack-${def.id}`;
@@ -1285,16 +1409,19 @@ export function generateThemedZone(
           isBoss: false,
           isRoamingChampion: true,
           packId: champPackId,
+          aiStance: 'patrol',
           defeated: false,
           bonusLootMult: 1.75,
+          ...makeJitter(),
         });
 
-        const escortCount = def.minTier <= 2 ? 1 : 2;
+        const escortCount = highDensityZone ? 5 : 4;
         for (let e = 0; e < escortCount; e++) {
-          const escortTile = findFreeTile(champTile.x, champTile.y, occupiedMobTiles, 2, 4.5);
+          const escortTile = findOrganicPackTile(champTile.x, champTile.y, 3, 4.5);
           if (!escortTile) break;
           occupiedMobTiles.add(`${escortTile.x},${escortTile.y}`);
           const escortTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? champTpl;
+          const clampedLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, escortTpl.level));
           entities.push({
             id: `zone-mob-${def.id}-champ-escort-${e}-${seed % 9973}`,
             enemyId: escortTpl.id,
@@ -1304,31 +1431,34 @@ export function generateThemedZone(
             y: escortTile.y,
             biome: def.biomeId,
             tier: escortTpl.tier,
-            level: escortTpl.level,
+            level: clampedLvl,
             isBoss: false,
             isRoamingChampion: false,
             packId: champPackId,
+            aiStance: 'patrol',
             defeated: false,
+            ...makeJitter(),
           });
         }
       }
     }
 
-    // 4c) Wing Warden Elite in a distant outer wing on Tier 2+ non-peaceful zones
+    // 4c) Wing Warden Elite + 3-4 Raiders in a distant outer wing
     const validPackAnchors = packAnchors
-      .filter((pt) => Math.hypot(pt.x - spawnPos.x, pt.y - spawnPos.y) >= 8.2)
+      .filter((pt) => Math.hypot(pt.x - spawnPos.x, pt.y - spawnPos.y) >= 6.2)
       .sort(() => rng() - 0.5);
 
-    if (def.maxTier >= 2 && monsterPool.length > 0) {
+    if (monsterPool.length > 0) {
       const wingAnchor = validPackAnchors.find(
         (pt) =>
-          Math.hypot(pt.x - spawnPos.x, pt.y - spawnPos.y) >= 18 &&
-          Math.hypot(pt.x - championPos.x, pt.y - championPos.y) >= 14
+          Math.hypot(pt.x - spawnPos.x, pt.y - spawnPos.y) >= 15 &&
+          Math.hypot(pt.x - championPos.x, pt.y - championPos.y) >= 12
       );
       if (wingAnchor) {
-        const wingTile = findFreeTile(wingAnchor.x, wingAnchor.y, occupiedMobTiles, 2, 12);
+        const wingTile = findOrganicPackTile(wingAnchor.x, wingAnchor.y, 2, 10);
         if (wingTile) {
           occupiedMobTiles.add(`${wingTile.x},${wingTile.y}`);
+          const wingPackId = `zone-wing-champ-pack-${def.id}`;
           const wingTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
           const wingTier = Math.max(def.minTier, Math.min(10, def.maxTier));
           const wingLevel = Math.max(wingTpl.level + 1, getTierLevelBounds(wingTier).minLevel + 2);
@@ -1344,49 +1474,171 @@ export function generateThemedZone(
             level: wingLevel,
             isBoss: false,
             isRoamingChampion: true,
-            packId: `zone-wing-champ-pack-${def.id}`,
+            packId: wingPackId,
+            aiStance: 'patrol',
             defeated: false,
             bonusLootMult: 1.5,
+            ...makeJitter(),
           });
+
+          const wingEscortCount = highDensityZone ? 4 : 3;
+          for (let we = 0; we < wingEscortCount; we++) {
+            const wTile = findOrganicPackTile(wingTile.x, wingTile.y, 2, 8);
+            if (!wTile) break;
+            occupiedMobTiles.add(`${wTile.x},${wTile.y}`);
+            const eTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? wingTpl;
+            const clampedLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, eTpl.level));
+            entities.push({
+              id: `zone-wing-mob-${def.id}-${we}-${seed % 9973}`,
+              enemyId: eTpl.id,
+              sprite: eTpl.id as SpriteKey,
+              name: eTpl.name,
+              x: wTile.x,
+              y: wTile.y,
+              biome: def.biomeId,
+              tier: eTpl.tier,
+              level: clampedLvl,
+              isBoss: false,
+              isRoamingChampion: false,
+              packId: wingPackId,
+              aiStance: 'patrol',
+              defeated: false,
+              ...makeJitter(),
+            });
+          }
         }
       }
     }
 
-    // 4d) Scaled Regional Monster Packs staged across corridors, clearings & outer wings (~5-7s cadence)
-    const desiredPacks = Math.min(
-      validPackAnchors.length,
-      Math.max(def.packCount * 3, Math.round(def.packCount * 3.2))
-    );
-    const basePackSize = def.minTier <= 2 ? 2 : def.minTier <= 5 ? 3 : def.minTier <= 7 ? 3 : 4;
+    // 4d) Roving Warband Patrols marching along primary road corridors & choke points
+    const roadAnchors: Array<{ x: number; y: number }> = [];
+    for (let ry = 4; ry < THEMED_ZONE_HEIGHT - 4; ry += 3) {
+      for (let rx = 4; rx < THEMED_ZONE_WIDTH - 4; rx += 3) {
+        const cell = mapGrid[ry]?.[rx];
+        if (!cell?.walkable || cell.tile !== def.roadTile) continue;
+        if (Math.hypot(rx - spawnPos.x, ry - spawnPos.y) < 9.5) continue;
+        if (Math.hypot(rx - bossSanctumPos.x, ry - bossSanctumPos.y) < 6) continue;
+        if (roadAnchors.some((p) => Math.hypot(p.x - rx, p.y - ry) < 12)) continue;
+        roadAnchors.push({ x: rx, y: ry });
+      }
+    }
+    roadAnchors.sort(() => rng() - 0.5);
+    const warbandTarget = highDensityZone ? 2 : 1;
+    for (let wi = 0; wi < Math.min(warbandTarget, roadAnchors.length); wi++) {
+      if (entities.length >= clampedTargetMonsters - 4 || monsterPool.length === 0) break;
+      const wAnchor = roadAnchors[wi];
+      const warbandPackId = `zone-warband-${def.id}-w${wi}`;
+      const leaderTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
+      const flankTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? leaderTpl;
+      const warbandLeaderTile = findOrganicPackTile(wAnchor.x, wAnchor.y, 2, 7.5);
+      if (!warbandLeaderTile) continue;
+      occupiedMobTiles.add(`${warbandLeaderTile.x},${warbandLeaderTile.y}`);
+      const leaderTier = Math.max(def.minTier, Math.min(10, leaderTpl.tier));
+      const leaderLevel = Math.max(tierBounds.minLevel + 1, Math.min(tierBounds.maxLevel, leaderTpl.level + 1));
+      entities.push({
+        id: `zone-warband-lead-${def.id}-w${wi}-${seed % 9973}`,
+        enemyId: leaderTpl.id,
+        sprite: leaderTpl.id as SpriteKey,
+        name: `Warband Captain (${leaderTpl.name})`,
+        x: warbandLeaderTile.x,
+        y: warbandLeaderTile.y,
+        biome: def.biomeId,
+        tier: leaderTier,
+        level: leaderLevel,
+        isBoss: false,
+        isRoamingChampion: true,
+        packId: warbandPackId,
+        aiStance: 'patrol',
+        defeated: false,
+        bonusLootMult: 1.45,
+        ...makeJitter(),
+      });
 
-    for (let pi = 0; pi < desiredPacks; pi++) {
-      const anchor = validPackAnchors[pi];
-      if (!anchor || monsterPool.length === 0) break;
-      const packId = `zone-pack-${def.id}-p${pi}`;
-      const leadTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
-      const flankTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? leadTpl;
-      const packSize = basePackSize + (def.maxTier >= 6 && rng() < 0.45 ? 1 : 0);
-
-      for (let m = 0; m < packSize; m++) {
-        const mobTile = findFreeTile(anchor.x, anchor.y, occupiedMobTiles, 2, 7.5);
-        if (!mobTile) break;
-        occupiedMobTiles.add(`${mobTile.x},${mobTile.y}`);
-        const tpl = m === 0 || rng() < 0.55 ? leadTpl : flankTpl;
+      const raiderCount = 3 + Math.floor(rng() * 3); // 4-6 total in warband
+      for (let m = 0; m < raiderCount; m++) {
+        if (entities.length >= clampedTargetMonsters) break;
+        const rTile = findOrganicPackTile(warbandLeaderTile.x, warbandLeaderTile.y, 2, 6.5);
+        if (!rTile) break;
+        occupiedMobTiles.add(`${rTile.x},${rTile.y}`);
+        const tpl = m % 2 === 0 ? leaderTpl : flankTpl;
         const clampedLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, tpl.level));
         entities.push({
-          id: `zone-mob-${def.id}-p${pi}-m${m}-${seed % 9973}`,
+          id: `zone-warband-mob-${def.id}-w${wi}-m${m}-${seed % 9973}`,
           enemyId: tpl.id,
           sprite: tpl.id as SpriteKey,
           name: tpl.name,
-          x: mobTile.x,
-          y: mobTile.y,
+          x: rTile.x,
+          y: rTile.y,
           biome: def.biomeId,
           tier: tpl.tier,
           level: clampedLvl,
           isBoss: false,
           isRoamingChampion: false,
-          packId,
+          packId: warbandPackId,
+          aiStance: 'patrol',
           defeated: false,
+          ...makeJitter(),
+        });
+      }
+    }
+
+    // 4e) Cohesive Elite Packs & Open-Clearing Swarms filling out target zone density
+    // Supplement validPackAnchors with extra open-floor spots if needed to guarantee 35-55 / 50-70 range
+    const packCandidates = [...validPackAnchors];
+    if (packCandidates.length < 24) {
+      const extraSpots: Array<{ x: number; y: number }> = [];
+      for (let sy = 4; sy < THEMED_ZONE_HEIGHT - 4; sy += 3) {
+        for (let sx = 4; sx < THEMED_ZONE_WIDTH - 4; sx += 3) {
+          if (!mapGrid[sy]?.[sx]?.walkable) continue;
+          if (Math.hypot(sx - spawnPos.x, sy - spawnPos.y) < 6.5) continue;
+          if (packCandidates.some((p) => Math.hypot(p.x - sx, p.y - sy) < 5.4)) continue;
+          if (countOpenNeighborhood(sx, sy) < 10) continue;
+          extraSpots.push({ x: sx, y: sy });
+        }
+      }
+      extraSpots.sort(() => rng() - 0.5);
+      packCandidates.push(...extraSpots);
+    }
+
+    let pi = 0;
+    for (const anchor of packCandidates) {
+      if (entities.length >= clampedTargetMonsters || monsterPool.length === 0) break;
+      const remainingNeeded = clampedTargetMonsters - entities.length;
+      const openScore = countOpenNeighborhood(anchor.x, anchor.y);
+      const isSwarmClearing = openScore >= 16 && rng() < 0.44;
+      const desiredSize = isSwarmClearing
+        ? 6 + Math.floor(rng() * 4) // 6-9 foe swarm in open clearings
+        : 4 + Math.floor(rng() * 3); // 1 Champion/Elite + 3-5 minions
+      const packSize = Math.min(remainingNeeded, Math.max(3, desiredSize));
+      const packId = `zone-pack-${def.id}-p${pi++}`;
+      const leadTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
+      const flankTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? leadTpl;
+      const hasPackElite = !isSwarmClearing && (pi % 2 === 1 || def.minTier >= 3);
+
+      for (let m = 0; m < packSize; m++) {
+        const mobTile = findOrganicPackTile(anchor.x, anchor.y, isSwarmClearing ? 4 : 3, 5.2);
+        if (!mobTile) break;
+        occupiedMobTiles.add(`${mobTile.x},${mobTile.y}`);
+        const isEliteLeader = m === 0 && hasPackElite;
+        const tpl = m === 0 || rng() < 0.55 ? leadTpl : flankTpl;
+        const baseLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, tpl.level));
+        entities.push({
+          id: `zone-mob-${def.id}-p${pi}-m${m}-${seed % 9973}`,
+          enemyId: tpl.id,
+          sprite: tpl.id as SpriteKey,
+          name: isEliteLeader ? `Pack Alpha (${tpl.name})` : tpl.name,
+          x: mobTile.x,
+          y: mobTile.y,
+          biome: def.biomeId,
+          tier: isEliteLeader ? Math.min(10, Math.max(def.minTier, tpl.tier)) : tpl.tier,
+          level: isEliteLeader ? Math.min(tierBounds.maxLevel + 2, baseLvl + 1) : baseLvl,
+          isBoss: false,
+          isRoamingChampion: isEliteLeader,
+          packId,
+          aiStance: isSwarmClearing ? 'prowl' : 'patrol',
+          defeated: false,
+          ...(isEliteLeader ? { bonusLootMult: 1.4 } : {}),
+          ...makeJitter(),
         });
       }
     }

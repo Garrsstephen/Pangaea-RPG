@@ -18,7 +18,7 @@ import {
   getStrongholdUpgradeCost,
   scaleCustomEndgameTemplateForAscension,
 } from '../data/forgeEndgameData';
-import { ARCHETYPE_TREES, SKILL_CATALOG } from '../data/classData';
+import { ARCHETYPE_TREES, SKILL_CATALOG, getArchetypeDisplayName } from '../data/classData';
 import { ELEMENT_VISUALS } from '../utils/elementVisuals';
 import {
   BastionTrainingEncounterModal,
@@ -62,6 +62,8 @@ import {
   OuterRealmProgressState,
 } from '../data/realmImmortalData';
 import { getImmortalLootBundle } from '../data/immortalLootData';
+import { ACT_SOUL_MANIFEST, CAMPAIGN_ACTS } from '../data/campaignZonesData';
+import { STORY_SCENES, type StorySceneId } from '../data/storyBibleData';
 import { ActivityLoadoutId, ClassAscensionId, DruidFormId, HeroBuildState } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
 import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
@@ -2092,4 +2094,789 @@ export function OuterRealmSanctuaryModal({
     </div>
   );
 }
+
+// =============================================================================
+// MASTER STORY BIBLE MODALS:
+// 1. SoulReliquaryModal ("The Pale Lantern")
+// 2. OrinStarBellModal (Act 9 Friendly Climax -> Zodiac & Act 10)
+// 3. ThingvellirRiftModal (Iceland Lv. 250 Sanctuary -> Ascension Classes)
+// 4. PaleRidersHarvestModal (Uluru Twist -> Hell / Beelzebub -> New Game+)
+// =============================================================================
+
+export function SoulReliquaryModal({
+  hero,
+  onClose,
+  onBeginNewGamePlus,
+  onTravelToHellPortal,
+  onReplayStoryScene,
+}: {
+  hero: HeroBuildState;
+  onClose: () => void;
+  onBeginNewGamePlus?: () => void;
+  onTravelToHellPortal?: () => void;
+  onReplayStoryScene?: (sceneId: StorySceneId) => void;
+}) {
+  const [activeTab, setActiveTab] = useState<'vessel' | 'chronicle'>('vessel');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const harvested = hero.soulReliquary?.harvestedSouls ?? [];
+  const harvestedByAct = new Map(harvested.map((s) => [s.act, s]));
+  const totalHarvested = harvested.length;
+  const harvestState = hero.paleRidersHarvestQuest;
+  const truthRevealed = Boolean(harvestState?.deathManifestedAtUluru || harvestState?.hellUnsealed || harvestState?.beelzebubSlain);
+  const beelzebubReaped = Boolean(hero.soulReliquary?.beelzebubSoulReaped || harvestState?.beelzebubSlain);
+  const ngCycle = hero.newGamePlusCycle ?? 0;
+  const seenScenes = new Set(hero.seenStorySceneIds ?? []);
+
+  const isSceneUnlocked = (sceneId: StorySceneId): boolean => {
+    if (seenScenes.has(sceneId)) return true;
+    if (sceneId === 'act_1_awakening') return true;
+    if (sceneId === 'act_9_orin_star_bell') return Boolean(hero.orinZodiacUnlocked);
+    if (sceneId === 'iceland_lv250_rift') {
+      return Boolean(hero.icelandThingvellirUnlocked || hero.level >= ASCENSION_UNLOCK_LEVEL);
+    }
+    if (sceneId === 'act_16_uluru_betrayal') return Boolean(harvestedByAct.has(16) || truthRevealed);
+    if (sceneId === 'finale_beelzebub_reaped') return beelzebubReaped;
+    const match = STORY_SCENES.find((s) => s.id === sceneId);
+    if (match?.milestoneKind === 'soul_harvest') {
+      return harvestedByAct.has(match.actNumber);
+    }
+    return false;
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="The Pale Lantern Soul Reliquary"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rpg-frame-bronze rounded-xl shadow-2xl overflow-hidden bg-[#090C12]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 px-4 py-3 border-b border-teal-400/25 bg-gradient-to-r from-[#091518] via-[#0B0E17] to-[#1A0C12] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-mono uppercase tracking-widest text-teal-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Death&apos;s Binding Vessel · Act {hero.unlockedAct ?? 1}/16{ngCycle > 0 ? ` · NG+ Cycle ${ngCycle}` : ''}</span>
+            </p>
+            <h2 className="text-base sm:text-lg font-display font-bold text-[#F5F3DF] truncate">
+              The Pale Lantern — Soul Reliquary
+            </h2>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-[11px] font-mono font-bold text-teal-200 tabular-nums">
+              {totalHarvested} / {ACT_SOUL_MANIFEST.length} Souls
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Soul Reliquary"
+              className="min-h-[44px] min-w-[44px] rounded-lg rpg-btn-stone text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Tab Strip & 15-Notch Pale Lantern Bar */}
+        <div className="shrink-0 px-4 py-2.5 border-b border-white/10 bg-[#0C1018] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('vessel')}
+              className={`min-h-[38px] px-3.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                activeTab === 'vessel'
+                  ? 'border-teal-400/70 bg-teal-950/65 text-teal-100'
+                  : 'border-white/15 bg-[#121722] text-slate-300 hover:text-white'
+              }`}
+            >
+              Soul Vessel ({totalHarvested}/15)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('chronicle')}
+              className={`min-h-[38px] px-3.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5 ${
+                activeTab === 'chronicle'
+                  ? 'border-amber-400/70 bg-amber-950/55 text-amber-100'
+                  : 'border-white/15 bg-[#121722] text-slate-300 hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Story Chronicle ({STORY_SCENES.filter((s) => isSceneUnlocked(s.id)).length}/{STORY_SCENES.length})</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1" title="15 Pantheon Notches + Hell Seal">
+            {Array.from({ length: 15 }, (_, idx) => (
+              <span
+                key={idx}
+                className={`w-2.5 h-2 rounded-sm ${
+                  idx < totalHarvested
+                    ? truthRevealed
+                      ? 'bg-rose-400'
+                      : 'bg-teal-300'
+                    : 'bg-white/10'
+                }`}
+              />
+            ))}
+            <span
+              className={`ml-1 w-3 h-2 rounded-sm ${
+                beelzebubReaped
+                  ? 'bg-amber-400'
+                  : truthRevealed
+                    ? 'bg-rose-500/70'
+                    : 'bg-white/10'
+              }`}
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3.5">
+          {activeTab === 'vessel' ? (
+            <>
+              {/* Narrative Premise Card */}
+              <div
+                className={`rounded-xl border p-3.5 space-y-2 ${
+                  truthRevealed
+                    ? 'bg-gradient-to-r from-rose-950/45 via-[#130C12] to-amber-950/35 border-rose-400/45'
+                    : 'bg-[#0F141D] border-teal-400/30'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider font-bold">
+                  <span
+                    className={
+                      beelzebubReaped
+                        ? 'text-amber-200'
+                        : truthRevealed
+                          ? 'text-rose-200'
+                          : 'text-teal-200'
+                    }
+                  >
+                    {beelzebubReaped
+                      ? "The Pale Rider's Harvest — Fulfilled"
+                      : truthRevealed
+                        ? "Endgame Quest: The Pale Rider's Harvest"
+                        : 'Bound to Death (The Fourth Horseman)'}
+                  </span>
+                  {harvestState?.empoweredForBeelzebub && !beelzebubReaped && (
+                    <span className="text-emerald-300">
+                      Soul-Reaper Empowerment Active (+35% DMG · -25% DMG Taken vs Beelzebub)
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-200 leading-relaxed">
+                  {beelzebubReaped
+                    ? 'All fifteen primordial souls shattered the gates of Hell, and Beelzebub—the Fly Demon—now burns inside The Pale Lantern. Death awaits your decision to carry your Ascension Class and Zodiac Constellation power into New Game+.'
+                    : truthRevealed
+                      ? 'The truth stands bare atop Uluru: Death never sought mortal balance. Every god and titan felled across all 16 Acts was kindling forged inside this lantern to crack open Hell and claim Beelzebub, The Devil.'
+                      : 'Death whispers that the ancient pantheons bleed calamities across Pangaea, and only by sealing their fallen essence inside The Pale Lantern can cosmic order endure.'}
+                </p>
+              </div>
+
+              {/* 15 Divine Souls Manifest Grid */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-300">
+                  <span>Harvested Pantheon &amp; Primordial Souls</span>
+                  <span className="text-amber-200 tabular-nums">
+                    {beelzebubReaped ? '15/15 + Devil Reaped' : `${totalHarvested}/15 Critical Mass`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {ACT_SOUL_MANIFEST.map((entry) => {
+                    const rec = harvestedByAct.get(entry.act);
+                    const actDef = CAMPAIGN_ACTS.find((a) => a.act === entry.act);
+                    const isDone = Boolean(rec);
+                    return (
+                      <div
+                        key={entry.act}
+                        className={`rounded-lg border p-2.5 transition-colors ${
+                          isDone
+                            ? 'bg-gradient-to-br from-teal-950/55 to-[#0D131C] border-teal-400/60'
+                            : 'bg-[#0C1018] border-white/10 opacity-80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300">
+                            Act {entry.act} · {actDef?.title.split('·')[1]?.trim() ?? entry.realmName}
+                          </span>
+                          {isDone ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                          ) : (
+                            <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                          )}
+                        </div>
+                        <p className={`text-xs font-bold mt-1 ${isDone ? 'text-[#F5F3DF]' : 'text-slate-300'}`}>
+                          {entry.soulName}
+                        </p>
+                        <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          {entry.bossName} · {entry.realmName}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* True Final Target: Beelzebub */}
+              <div
+                className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  beelzebubReaped
+                    ? 'bg-gradient-to-r from-amber-950/55 to-[#140C10] border-amber-400/70'
+                    : truthRevealed
+                      ? 'bg-gradient-to-r from-rose-950/55 to-[#140A0D] border-rose-500/65'
+                      : 'bg-[#0D1017] border-white/10 opacity-75'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-rose-300">
+                    True Final Soul · Hell (The Pit of Ash &amp; Flies)
+                  </p>
+                  <p className="text-sm font-display font-bold text-[#F5F3DF] mt-0.5">
+                    Beelzebub, The Fly Demon (The Devil)
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    {beelzebubReaped
+                      ? "The oldest fallen soul rests sealed inside Death's Reliquary."
+                      : truthRevealed
+                        ? 'The chasm beneath Uluru lies torn open. Confront Beelzebub in Hell!'
+                        : 'Sealed beneath the Pit of Ash & Flies until all 15 divine souls reach critical mass at Uluru.'}
+                  </p>
+                </div>
+                <div className="shrink-0 flex flex-wrap gap-2">
+                  {truthRevealed && !beelzebubReaped && onTravelToHellPortal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onTravelToHellPortal();
+                      }}
+                      className="min-h-[44px] px-4 rounded-lg bg-gradient-to-r from-rose-600 to-orange-600 hover:brightness-110 text-white font-bold text-xs cursor-pointer"
+                    >
+                      Enter Hell (Challenge Beelzebub)
+                    </button>
+                  )}
+                  {beelzebubReaped && onBeginNewGamePlus && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onBeginNewGamePlus();
+                      }}
+                      className="min-h-[44px] px-4 rounded-lg bg-gradient-to-r from-amber-500 to-emerald-500 hover:brightness-110 text-[#070B12] font-bold text-xs cursor-pointer"
+                    >
+                      Begin New Game+ (Cycle {ngCycle + 1})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5">
+              <p className="text-xs text-slate-300">
+                Chronicle of Death&apos;s Pale Harvest across all 16 Acts. Replay any unlocked threshold scene below.
+              </p>
+              <div className="space-y-2">
+                {STORY_SCENES.map((scene) => {
+                  const unlocked = isSceneUnlocked(scene.id);
+                  return (
+                    <div
+                      key={scene.id}
+                      className={`rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        unlocked
+                          ? 'bg-[#0F141D] border-teal-400/35'
+                          : 'bg-[#0B0E15] border-white/10 opacity-65'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-amber-300">
+                          {scene.order}. {scene.locationLabel} · {scene.realmOrBossLabel}
+                        </p>
+                        <p className="text-xs sm:text-sm font-bold text-[#F5F3DF]">
+                          {scene.title}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {unlocked ? scene.unlockSummary : 'Locked — progress further along the 16-Act harvest.'}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        {unlocked && onReplayStoryScene ? (
+                          <button
+                            type="button"
+                            onClick={() => onReplayStoryScene(scene.id)}
+                            className="min-h-[40px] px-3.5 rounded-lg border border-teal-400/50 bg-teal-950/50 hover:bg-teal-900/60 text-teal-100 text-xs font-semibold cursor-pointer"
+                          >
+                            Replay Scene
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 px-2">
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Locked</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OrinStarBellModal({
+  hero,
+  onClose,
+  onOpenZodiacLoom,
+  onSailToAct10,
+}: {
+  hero: HeroBuildState;
+  onClose: () => void;
+  onOpenZodiacLoom: () => void;
+  onSailToAct10?: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-3"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Orin Keeper of the Star-Bell"
+        className="w-full max-w-xl rpg-frame-bronze rounded-xl shadow-2xl overflow-hidden bg-[#0A0D16]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 py-3 border-b border-purple-400/30 bg-gradient-to-r from-[#160F2A] via-[#0E1324] to-[#1A1328] flex items-center justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
+              Act 9 Climax · The Astral Archive
+            </p>
+            <h2 className="text-base sm:text-lg font-display font-bold text-[#F5F3DF]">
+              Orin, Keeper of the Star-Bell
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Orin Dialogue"
+            className="min-h-[44px] min-w-[44px] rounded-lg rpg-btn-stone text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3.5">
+          <div className="rounded-xl border border-purple-400/35 bg-[#111526] p-3.5 space-y-2">
+            <p className="text-xs text-purple-100 leading-relaxed italic">
+              &ldquo;Not every realm demands steel, traveler. The shooting stars above Hokkaido guided you past Death&apos;s battlefields into my quiet observatory. Strike the Star-Bell, and I shall attune your spirit to the Zodiac Constellation Tree—and chart your voyage north across the Ussuri sea.&rdquo;
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="rounded-lg border border-amber-400/40 bg-amber-950/25 p-3">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-amber-300">
+                System Milestone Unlocked
+              </p>
+              <p className="text-xs font-bold text-[#F5F3DF] mt-0.5">
+                Zodiac Constellation Tree
+              </p>
+              <p className="text-[11px] text-slate-300 mt-1">
+                Socket Horoscopes and weave Physical, Magic, and Summon stars across the celestial loom.
+              </p>
+            </div>
+            <div className="rounded-lg border border-sky-400/40 bg-sky-950/25 p-3">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                Sea Passage Opened
+              </p>
+              <p className="text-xs font-bold text-[#F5F3DF] mt-0.5">
+                Act 10 · Eurasia (Vladivostok)
+              </p>
+              <p className="text-[11px] text-slate-300 mt-1">
+                Travel to The Ussuri Taiga to confront the spreading polar night and Krampus in Winter-Dark.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-3.5 rounded-lg bg-white/5 hover:bg-white/12 border border-white/12 text-slate-300 font-semibold text-xs cursor-pointer"
+            >
+              Stay Here
+            </button>
+            {onSailToAct10 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSailToAct10();
+                }}
+                className="min-h-[44px] px-3.5 rounded-lg bg-sky-900/60 hover:bg-sky-800/70 border border-sky-400/50 text-sky-100 font-bold text-xs cursor-pointer"
+              >
+                Sail to Act 10 · Vladivostok
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenZodiacLoom();
+              }}
+              className="min-h-[44px] px-4 rounded-lg bg-gradient-to-r from-purple-600 to-amber-500 hover:brightness-110 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Open Zodiac Constellation Tree</span>
+            </button>
+          </div>
+          {hero.orinZodiacUnlocked && (
+            <p className="text-[10px] font-mono text-emerald-300/90 text-right">
+              Star-Bell Attuned · Zodiac Tree &amp; Act 10 Travel Permanent
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ThingvellirRiftModal({
+  hero,
+  onClose,
+  onSelectAscension,
+  onTravelToAct11,
+}: {
+  hero: HeroBuildState;
+  onClose: () => void;
+  onSelectAscension: (ascensionId: ClassAscensionId) => void;
+  onTravelToAct11?: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const levelReady = isEndgameAscensionUnlocked(hero);
+  const archName = getArchetypeDisplayName(hero.archetype);
+  const pair = getAscensionsForArchetype(hero.archetype);
+  const currentAscId = getEffectiveAscensionId(hero);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thingvellir Tectonic Rift Ascension Sanctuary"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rpg-frame-bronze rounded-xl shadow-2xl overflow-hidden bg-[#080F14]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 px-4 py-3 border-b border-teal-400/30 bg-gradient-to-r from-[#0A1E24] via-[#0C141E] to-[#11192A] flex items-center justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-widest text-teal-300">
+              Special Milestone Sanctuary · Iceland (Level {ASCENSION_UNLOCK_LEVEL} Automatic Unlock)
+            </p>
+            <h2 className="text-base sm:text-lg font-display font-bold text-[#F5F3DF]">
+              Thingvellir &amp; The Geyser Forge — Tectonic Rift
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Thingvellir Tectonic Rift"
+            className="min-h-[44px] min-w-[44px] rounded-lg rpg-btn-stone text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3.5">
+          <div className="rounded-xl border border-teal-400/35 bg-[#0D1A22] p-3.5 space-y-1.5">
+            <p className="text-xs text-slate-200 leading-relaxed">
+              Where the Old World and the New World tear apart across volcanic basalt, the{' '}
+              <strong className="text-teal-200">Tectonic Rift</strong> splits your{' '}
+              <strong className="text-amber-200">{archName}</strong> path into an awakened{' '}
+              <strong className="text-emerald-200">Ascension Class</strong> before your crossing into Greenland and the Americas.
+            </p>
+            {!levelReady && (
+              <p className="text-[11px] font-mono text-amber-300">
+                Requires Level {ASCENSION_UNLOCK_LEVEL} to forge your Ascension Class (currently Level {hero.level}).
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pair.map((asc) => {
+              const isSelected = currentAscId === asc.id;
+              return (
+                <div
+                  key={asc.id}
+                  style={{
+                    borderColor: isSelected ? asc.accentHex : 'rgba(255,255,255,0.14)',
+                  }}
+                  className="rounded-xl border bg-[#0C131C] p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-12 h-12 rounded-lg bg-black/50 border border-white/15 flex items-center justify-center shrink-0">
+                          <AscensionSpriteSvg ascensionId={asc.id} size={42} />
+                        </div>
+                        <div className="min-w-0">
+                          <p
+                            style={{ color: asc.accentHex }}
+                            className="text-[10px] font-mono uppercase tracking-wider font-bold"
+                          >
+                            {asc.title}
+                          </p>
+                          <h3 className="text-sm font-display font-bold text-[#F5F3DF] truncate">
+                            {asc.name}
+                          </h3>
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-400/60 text-[10px] font-mono font-bold text-emerald-200 shrink-0">
+                          Awakened ✓
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-snug">{asc.lore}</p>
+                    <p className="text-[11px] text-teal-200/90 leading-snug border-t border-white/10 pt-2">
+                      {asc.tagline}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!levelReady || isSelected}
+                    onClick={() => {
+                      soundFx.playObelisk();
+                      onSelectAscension(asc.id);
+                    }}
+                    className={`min-h-[44px] w-full rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 border transition-all ${
+                      isSelected
+                        ? 'bg-emerald-950/70 border-emerald-400/60 text-emerald-200 cursor-default'
+                        : levelReady
+                          ? 'bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-110 border-teal-300/60 text-white cursor-pointer'
+                          : 'bg-slate-900 border-white/10 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {isSelected ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Active Ascension</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        <span>
+                          {currentAscId
+                            ? `Re-Attune (${ASCENSION_RESPEC_COST.reapedSouls} Souls · ${ASCENSION_RESPEC_COST.astralDust} Dust)`
+                            : `Awaken as ${asc.name}`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            {onTravelToAct11 && (hero.unlockedAct ?? 1) >= 11 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onTravelToAct11();
+                }}
+                className="min-h-[44px] px-4 rounded-lg bg-sky-900/60 hover:bg-sky-800/75 border border-sky-400/50 text-sky-100 font-bold text-xs cursor-pointer"
+              >
+                Cross to Act 11 · Greenland (Brattahlíð)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-4 rounded-lg bg-white/5 hover:bg-white/12 border border-white/15 text-slate-200 font-semibold text-xs cursor-pointer"
+            >
+              Depart Rift
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PaleRidersHarvestModal({
+  mode,
+  hero,
+  onClose,
+  onEnterHellBattle,
+  onBeginNewGamePlus,
+}: {
+  mode: 'hell_unsealed' | 'beelzebub_reaped';
+  hero: HeroBuildState;
+  onClose: () => void;
+  onEnterHellBattle?: () => void;
+  onBeginNewGamePlus?: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const isFinale = mode === 'beelzebub_reaped';
+  const soulsCount = hero.soulReliquary?.harvestedSouls.length ?? 15;
+  const ngCycle = hero.newGamePlusCycle ?? 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/88 backdrop-blur-md flex items-center justify-center p-3"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="The Pale Rider's Harvest"
+        className="w-full max-w-2xl rpg-frame-bronze rounded-xl shadow-2xl overflow-hidden bg-[#0A080C]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className={`px-4 py-3.5 border-b flex items-center justify-between gap-2 ${
+            isFinale
+              ? 'border-amber-400/45 bg-gradient-to-r from-[#241708] via-[#150E16] to-[#0D1A18]'
+              : 'border-rose-500/45 bg-gradient-to-r from-[#2A090B] via-[#140A12] to-[#0C1518]'
+          }`}
+        >
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
+              {isFinale
+                ? 'True Finale · Death’s Grand Design Complete'
+                : 'Endgame Twist · Post-Rainbow Serpent (Uluru)'}
+            </p>
+            <h2 className="text-base sm:text-xl font-display font-bold text-[#F5F3DF]">
+              {isFinale
+                ? 'The Devil Reaped — A New Cycle Awaits'
+                : "Quest: The Pale Rider's Harvest"}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Harvest Story Modal"
+            className="min-h-[44px] min-w-[44px] rounded-lg rpg-btn-stone text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-4">
+          {!isFinale ? (
+            <>
+              <div className="rounded-xl border border-rose-500/40 bg-[#140B0E] p-4 space-y-2.5">
+                <p className="text-xs sm:text-sm text-rose-100 leading-relaxed">
+                  As the Rainbow Serpent collapses inside The Uluru Dreaming Arena, your Soul Reliquary erupts in pale emerald fire.{' '}
+                  <strong className="text-teal-200">Death, the Fourth Horseman</strong>, manifests atop the red sandstone summit—his scythe poised over the plateau.
+                </p>
+                <p className="text-xs text-slate-200 leading-relaxed italic rounded-lg border border-teal-400/25 bg-[#0D1418]/70 px-3 py-2">
+                  &ldquo;Balance was never my purpose, vessel. Every god and titan you broke across sixteen lands was kindling for a single strike. Now the {soulsCount} souls shatter Earth&apos;s oldest seal—descend into Hell and reap Beelzebub for me.&rdquo;
+                </p>
+              </div>
+              <div className="rounded-lg border border-emerald-400/45 bg-emerald-950/35 p-3">
+                <p className="text-[11px] font-mono font-bold text-emerald-200">
+                  Temporary Blessing Granted: Soul-Reaper Empowerment
+                </p>
+                <p className="text-xs text-slate-200 mt-0.5">
+                  +35% Damage Output and 25% Damage Reduction against{' '}
+                  <strong>Beelzebub, The Fly Demon</strong> in <strong>Hell (The Pit of Ash &amp; Flies)</strong>.
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="rounded-xl border border-amber-400/45 bg-[#16110B] p-4 space-y-2.5">
+                <p className="text-xs sm:text-sm text-amber-100 leading-relaxed">
+                  Armed with your awakened <strong className="text-teal-200">Ascension Class</strong>, the{' '}
+                  <strong className="text-purple-200">Zodiac Constellation Tree</strong>, and Death&apos;s{' '}
+                  <strong className="text-emerald-200">Soul-Reaper Empowerment</strong>, you strike down{' '}
+                  <strong>Beelzebub, The Fly Demon</strong>. The oldest fallen soul spirals into The Pale Lantern, completing Death&apos;s harvest.
+                </p>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  You may keep exploring the outer realms or enter{' '}
+                  <strong className="text-amber-200">New Game+ Cycle {ngCycle + 1}</strong>—preserving your level, gear, Ascension Class, and Zodiac Constellation Tree while resetting all 16 Acts for another harvest.
+                </p>
+              </div>
+            </>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-4 rounded-lg bg-white/5 hover:bg-white/12 border border-white/15 text-slate-200 font-semibold text-xs cursor-pointer"
+            >
+              {isFinale ? 'Keep Exploring' : 'Prepare First'}
+            </button>
+            {!isFinale && onEnterHellBattle && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEnterHellBattle();
+                }}
+                className="min-h-[44px] px-5 rounded-lg bg-gradient-to-r from-rose-600 via-orange-600 to-amber-600 hover:brightness-110 text-white font-bold text-xs shadow-lg cursor-pointer"
+              >
+                Descend Into Hell (Fight Beelzebub)
+              </button>
+            )}
+            {isFinale && onBeginNewGamePlus && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onBeginNewGamePlus();
+                }}
+                className="min-h-[44px] px-5 rounded-lg bg-gradient-to-r from-amber-500 to-emerald-500 hover:brightness-110 text-[#070B12] font-bold text-xs shadow-lg cursor-pointer"
+              >
+                Begin New Game+ (Cycle {ngCycle + 1})
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 

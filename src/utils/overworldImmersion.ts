@@ -1,5 +1,6 @@
 import type { BiomeId, MapTileCell, TileType } from '../data/worldData';
 import type { VfxQuality } from './performanceSettings';
+import type { Direction4 } from './sprites/directionalSprite';
 import { getHdEnvCanvas } from './sprites/hdEnvironmentSprites';
 
 export type AmbientParticleKind =
@@ -608,25 +609,25 @@ export function drawSwayingGrassTuft(
   const sway = reducedMotion ? 0 : Math.round(Math.sin(nowMs / 480 + tileX * 0.72 + tileY * 0.41));
   const baseCol =
     tile === 'savanna'
-      ? '#7C6834'
+      ? '#665432'
       : tile === 'prairie' || tile === 'reed'
-        ? '#558758'
-        : '#4B8E60';
+        ? '#485636'
+        : '#3B4C32';
   const tipCol =
     tile === 'savanna'
-      ? '#A8904C'
+      ? '#8B7446'
       : tile === 'prairie' || tile === 'reed'
-        ? '#7FC47E'
-        : '#7AD08E';
+        ? '#68774C'
+        : '#5B6E47';
 
   const bx = Math.round(cx);
   const by = Math.round(cy);
-  // Crisp 1px GBA dark outline around 3-blade encounter tuft
-  ctx.fillStyle = '#14151B';
+  // Crisp dark-ink outline around 3-blade mossy grass tuft
+  ctx.fillStyle = '#111310';
   ctx.fillRect(bx - 3, by - 3, 2, 4);
   ctx.fillRect(bx - 1, by - 4, 3, 5);
   ctx.fillRect(bx + 2, by - 3, 2, 4);
-  // 3 emerald-sage blades swaying cleanly
+  // 3 desaturated dark-fantasy moss blades swaying gently
   ctx.fillStyle = baseCol;
   ctx.fillRect(bx - 2, by - 2, 1, 2);
   ctx.fillRect(bx, by - 3, 1, 3);
@@ -655,12 +656,12 @@ export function drawTownOrShrineLantern(
   const x = Math.round(screenX);
   const y = Math.round(screenY);
   const flicker = reducedMotion
-    ? 0.92
-    : 0.84 + 0.16 * Math.sin(nowMs / 95 + seed * 19.3) * Math.cos(nowMs / 155 + seed * 7.1);
+    ? 0.93
+    : 0.9 + 0.06 * Math.sin(nowMs / 360 + seed * 19.3) * Math.cos(nowMs / 540 + seed * 7.1);
 
   // Warm torch / cool shrine pool of light on the tilted ground plane (visible in dungeons & dramatically richer at night)
   const lightIntensity = isNight ? 1.0 : 0.48;
-  const glowR = (isShrine ? 18 : 20) * (0.94 + (flicker - 0.84) * 0.5);
+  const glowR = (isShrine ? 18 : 20) * (0.96 + (flicker - 0.9) * 0.4);
   ctx.fillStyle = isShrine
     ? `rgba(56, 189, 248, ${(0.14 * flicker * lightIntensity).toFixed(3)})`
     : `rgba(249, 115, 22, ${(0.16 * flicker * lightIntensity).toFixed(3)})`;
@@ -717,7 +718,7 @@ export function drawTownOrShrineLantern(
   ctx.fillRect(-2, -7, 4, 2);
 
   if (isNight) {
-    const sway = reducedMotion ? 0 : Math.round(Math.sin(nowMs / 110 + seed * 11));
+    const sway = reducedMotion ? 0 : Math.round(Math.sin(nowMs / 280 + seed * 11));
     ctx.fillStyle = isShrine ? '#38BDF8' : '#F97316';
     ctx.fillRect(-1, -9, 2, 2);
     ctx.fillStyle = isShrine ? '#E0F2FE' : '#FEF08A';
@@ -743,7 +744,8 @@ export function renderOverworldImmersionOverlay(
   viewW: number,
   viewH: number,
   nowMs: number,
-  tiltY = 1
+  tiltY = 1,
+  reducedMotion = false
 ): void {
   if (state.particles.length === 0 && state.critters.length === 0) return;
 
@@ -764,7 +766,7 @@ export function renderOverworldImmersionOverlay(
     if (sx < -16 || sx > effW + 16 || sy < -24 || sy > effH + 16) continue;
 
     if (c.kind === 'butterfly') {
-      const wingOpen = Math.floor(nowMs / 115 + c.phase * 3) % 2 === 0;
+      const wingOpen = reducedMotion ? true : Math.floor(nowMs / 160 + c.phase * 3) % 2 === 0;
       const by = Math.round(sy - c.alt);
       const bx = Math.round(sx);
       ctx.fillStyle = 'rgba(10, 15, 22, 0.22)';
@@ -836,7 +838,9 @@ export function renderOverworldImmersionOverlay(
     let alpha = fadeIn * fadeOut;
 
     if (p.kind === 'firefly' || p.kind === 'astral_spark') {
-      const pulse = 0.35 + 0.65 * ((Math.sin(nowMs / 290 + p.phase) + 1) * 0.5);
+      const pulse = reducedMotion
+        ? 0.72
+        : 0.56 + 0.36 * ((Math.sin(nowMs / 560 + p.phase) + 1) * 0.5);
       alpha *= pulse;
       if (p.glowColor) {
         const haloR = p.size * 2.4;
@@ -844,12 +848,12 @@ export function renderOverworldImmersionOverlay(
         grad.addColorStop(0, p.glowColor);
         grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = grad;
-        ctx.globalAlpha = alpha * 0.85;
+        ctx.globalAlpha = alpha * (reducedMotion ? 0.65 : 0.78);
         ctx.beginPath();
         ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.globalAlpha = Math.max(0, Math.min(0.92, alpha * 0.85));
+      ctx.globalAlpha = Math.max(0, Math.min(0.88, alpha * 0.8));
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(0.65, p.size * 0.5), 0, Math.PI * 2);
@@ -1046,8 +1050,8 @@ export function drawBiomeMicroLandmark(
   const x = Math.round(screenCx + ox);
   const y = Math.round(screenCy + oy);
   const flicker = reducedMotion
-    ? 0.92
-    : 0.82 + 0.18 * Math.sin(nowMs / 105 + gx * 3.7 + gy * 5.3);
+    ? 0.93
+    : 0.89 + 0.08 * Math.sin(nowMs / 380 + gx * 3.7 + gy * 5.3);
 
   switch (kind) {
     case 'wayside_signpost': {
@@ -1141,7 +1145,7 @@ export function drawBiomeMicroLandmark(
         ctx.fillStyle = '#EA580C';
         ctx.fillRect(x - 2, y - 4, 4, 2);
         ctx.fillStyle = '#FACC15';
-        const flameOffset = reducedMotion ? 0 : Math.round(Math.sin(nowMs / 130 + gx));
+        const flameOffset = reducedMotion ? 0 : Math.round(Math.sin(nowMs / 290 + gx));
         ctx.fillRect(x - 1 + flameOffset, y - 5, 2, 1);
       } else {
         ctx.fillStyle = '#9A3412';
@@ -1408,4 +1412,364 @@ export function drawBiomeMicroLandmark(
     }
   }
 }
+
+// ============================================================================
+// SMOOTH HERO MOTION, CONTINUOUS FACING & VELOCITY-COUPLED ANIMATION MACHINE
+// ============================================================================
+
+export interface Dir4Weights {
+  up: number;
+  down: number;
+  left: number;
+  right: number;
+}
+
+export interface HeroMotionState {
+  facingAngle: number;
+  targetAngle: number;
+  activeDir4: Direction4;
+  turnFromDir4: Direction4;
+  turnBlend: number;
+  dirWeights: Dir4Weights;
+  walkWeight: number;
+  walkPhase: number;
+  breathPhase: number;
+  activeFrameIdx: number;
+  smoothVx: number;
+  smoothVy: number;
+  accelX: number;
+  accelY: number;
+  prevSpeed: number;
+  decelSlideActive: boolean;
+  sharpStopDustTrigger: boolean;
+}
+
+export interface StepHeroMotionOptions {
+  inputX: number;
+  inputY: number;
+  inputMag: number;
+  vx: number;
+  vy: number;
+  dt: number;
+  strideRate: number;
+  refSpeed: number;
+  reducedMotion: boolean;
+}
+
+const DIR4_CENTER_ANGLE: Record<Direction4, number> = {
+  right: 0,
+  down: Math.PI * 0.5,
+  left: Math.PI,
+  up: -Math.PI * 0.5,
+};
+
+const DIR4_LIST: readonly Direction4[] = ['up', 'down', 'left', 'right'];
+
+// Hysteresis threshold around 45-deg diagonals: stay in current sector until >57 deg off-axis
+const TURN_HYSTERESIS_RAD = (57 * Math.PI) / 180;
+const INPUT_DEADZONE_MAG = 0.12;
+const TURN_BLEND_DURATION_SEC = 0.115; // ~115ms turn cross-fade (within 90-140ms)
+
+export function wrapAnglePi(angle: number): number {
+  let a = (angle + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
+export function expLerpFactor(ratePerSec: number, dt: number): number {
+  if (dt <= 0) return 0;
+  return 1 - Math.exp(-Math.max(0, ratePerSec) * Math.min(dt, 0.05));
+}
+
+function makePureDirWeights(dir: Direction4): Dir4Weights {
+  return {
+    up: dir === 'up' ? 1 : 0,
+    down: dir === 'down' ? 1 : 0,
+    left: dir === 'left' ? 1 : 0,
+    right: dir === 'right' ? 1 : 0,
+  };
+}
+
+function computeTargetWeightsFromAngle(angle: number): Dir4Weights {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const u = Math.pow(Math.max(0, -sin), 1.35);
+  const d = Math.pow(Math.max(0, sin), 1.35);
+  const l = Math.pow(Math.max(0, -cos), 1.35);
+  const r = Math.pow(Math.max(0, cos), 1.35);
+  const sum = u + d + l + r;
+  if (sum <= 1e-5) {
+    return { up: 0, down: 1, left: 0, right: 0 };
+  }
+  return { up: u / sum, down: d / sum, left: l / sum, right: r / sum };
+}
+
+function resolveDir4WithHysteresis(angle: number, currentDir: Direction4): Direction4 {
+  const distFromCurrent = Math.abs(wrapAnglePi(angle - DIR4_CENTER_ANGLE[currentDir]));
+  if (distFromCurrent <= TURN_HYSTERESIS_RAD) {
+    return currentDir;
+  }
+  let bestDir: Direction4 = currentDir;
+  let bestDist = Infinity;
+  for (const dir of DIR4_LIST) {
+    const d = Math.abs(wrapAnglePi(angle - DIR4_CENTER_ANGLE[dir]));
+    if (d < bestDist) {
+      bestDist = d;
+      bestDir = dir;
+    }
+  }
+  return bestDir;
+}
+
+export function createHeroMotionState(initialDir: Direction4 = 'down'): HeroMotionState {
+  const angle = DIR4_CENTER_ANGLE[initialDir] ?? DIR4_CENTER_ANGLE.down;
+  return {
+    facingAngle: angle,
+    targetAngle: angle,
+    activeDir4: initialDir,
+    turnFromDir4: initialDir,
+    turnBlend: 1,
+    dirWeights: makePureDirWeights(initialDir),
+    walkWeight: 0,
+    walkPhase: 0,
+    breathPhase: 0,
+    activeFrameIdx: 0,
+    smoothVx: 0,
+    smoothVy: 0,
+    accelX: 0,
+    accelY: 0,
+    prevSpeed: 0,
+    decelSlideActive: false,
+    sharpStopDustTrigger: false,
+  };
+}
+
+export function resetHeroMotionState(
+  state: HeroMotionState,
+  dir: Direction4 = 'down'
+): void {
+  const angle = DIR4_CENTER_ANGLE[dir] ?? DIR4_CENTER_ANGLE.down;
+  state.facingAngle = angle;
+  state.targetAngle = angle;
+  state.activeDir4 = dir;
+  state.turnFromDir4 = dir;
+  state.turnBlend = 1;
+  state.dirWeights = makePureDirWeights(dir);
+  state.walkWeight = 0;
+  state.walkPhase = 0;
+  state.activeFrameIdx = 0;
+  state.smoothVx = 0;
+  state.smoothVy = 0;
+  state.accelX = 0;
+  state.accelY = 0;
+  state.prevSpeed = 0;
+  state.decelSlideActive = false;
+  state.sharpStopDustTrigger = false;
+}
+
+export function stepHeroMotionState(
+  state: HeroMotionState,
+  opts: StepHeroMotionOptions
+): HeroMotionState {
+  const dt = Math.min(0.05, Math.max(0.001, opts.dt));
+  const speed = Math.hypot(opts.vx, opts.vy);
+
+  // 1. Input debounce / deadzone before steering facingAngle
+  const hasIntent = opts.inputMag >= INPUT_DEADZONE_MAG;
+  if (hasIntent) {
+    state.targetAngle = Math.atan2(opts.inputY, opts.inputX);
+  } else if (speed > 0.35 && state.walkWeight > 0.25) {
+    // Allow residual slide momentum to gently guide facing if moving without active stick
+    state.targetAngle = Math.atan2(opts.vy, opts.vx);
+  }
+
+  // 2. Smooth continuous facingAngle via shortest arc (front-facing bias on 180-deg reversal)
+  let angleDelta = wrapAnglePi(state.targetAngle - state.facingAngle);
+  if (Math.abs(angleDelta) > 2.75 && state.facingAngle !== 0) {
+    // Nudge 180-deg flips slightly toward camera-front (+PI/2) so turns pivot forward cleanly
+    const downBias = Math.sin(state.facingAngle + 0.15) >= 0 ? 1 : -1;
+    angleDelta = Math.abs(angleDelta) * downBias;
+  }
+  const turnAlpha = opts.reducedMotion ? 1 : expLerpFactor(17.5, dt);
+  state.facingAngle = wrapAnglePi(state.facingAngle + angleDelta * turnAlpha);
+
+  // 3. Damped 4-way directional weights normalized to sum = 1
+  const targetWeights = computeTargetWeightsFromAngle(state.facingAngle);
+  const weightAlpha = opts.reducedMotion ? 1 : expLerpFactor(18, dt);
+  state.dirWeights.up += (targetWeights.up - state.dirWeights.up) * weightAlpha;
+  state.dirWeights.down += (targetWeights.down - state.dirWeights.down) * weightAlpha;
+  state.dirWeights.left += (targetWeights.left - state.dirWeights.left) * weightAlpha;
+  state.dirWeights.right += (targetWeights.right - state.dirWeights.right) * weightAlpha;
+  const wSum =
+    state.dirWeights.up +
+    state.dirWeights.down +
+    state.dirWeights.left +
+    state.dirWeights.right;
+  if (wSum > 1e-5) {
+    state.dirWeights.up /= wSum;
+    state.dirWeights.down /= wSum;
+    state.dirWeights.left /= wSum;
+    state.dirWeights.right /= wSum;
+  }
+
+  // 4. Turn cross-fade with diagonal hysteresis (eliminates 45-deg stick wobble)
+  const candidateDir = resolveDir4WithHysteresis(
+    hasIntent ? state.facingAngle : DIR4_CENTER_ANGLE[state.activeDir4],
+    state.activeDir4
+  );
+  if (hasIntent && candidateDir !== state.activeDir4) {
+    state.turnFromDir4 = state.activeDir4;
+    state.activeDir4 = candidateDir;
+    state.turnBlend = opts.reducedMotion ? 1 : 0;
+  }
+  if (state.turnBlend < 1) {
+    state.turnBlend = opts.reducedMotion
+      ? 1
+      : Math.min(1, state.turnBlend + dt / TURN_BLEND_DURATION_SEC);
+  }
+
+  // 5. Velocity-coupled walk cycle & smooth start/stop walkWeight blending
+  if (speed > 0.03) {
+    state.walkPhase = (state.walkPhase + speed * dt * opts.strideRate) % (Math.PI * 200);
+  }
+  state.breathPhase = (state.breathPhase + dt * 2.4) % (Math.PI * 200);
+
+  const twoPi = Math.PI * 2;
+  const normPhase = ((state.walkPhase % twoPi) + twoPi) % twoPi;
+  state.activeFrameIdx = Math.floor((normPhase / twoPi) * 4) % 4;
+
+  const targetWalkWeight = opts.reducedMotion
+    ? 0
+    : Math.max(0, Math.min(1, speed / Math.max(0.5, opts.refSpeed)));
+  const walkRate = targetWalkWeight >= state.walkWeight ? 15 : 9.5;
+  state.walkWeight += (targetWalkWeight - state.walkWeight) * expLerpFactor(walkRate, dt);
+  if (speed < 0.03 && state.walkWeight < 0.015) {
+    state.walkWeight = 0;
+  }
+
+  // 6. Acceleration follow-through lag vector (for cape/robe/weapon inertia)
+  const velAlpha = expLerpFactor(24, dt);
+  const rawAx = (opts.vx - state.smoothVx) / dt;
+  const rawAy = (opts.vy - state.smoothVy) / dt;
+  state.smoothVx += (opts.vx - state.smoothVx) * velAlpha;
+  state.smoothVy += (opts.vy - state.smoothVy) * velAlpha;
+  const rawAMag = Math.hypot(rawAx, rawAy);
+  const clampedScale = rawAMag > 24 ? 24 / rawAMag : 1;
+  const accelAlpha = opts.reducedMotion ? 1 : expLerpFactor(10.5, dt);
+  state.accelX += (rawAx * clampedScale - state.accelX) * accelAlpha;
+  state.accelY += (rawAy * clampedScale - state.accelY) * accelAlpha;
+
+  // 7. Sharp stop detection for footstep dust puffs & deceleration slide
+  state.sharpStopDustTrigger = false;
+  if (!hasIntent && state.prevSpeed > 1.5 && speed < state.prevSpeed - 0.12 && !state.decelSlideActive) {
+    state.sharpStopDustTrigger = true;
+    state.decelSlideActive = true;
+  } else if (hasIntent || speed < 0.22) {
+    state.decelSlideActive = false;
+  }
+  state.prevSpeed = speed;
+
+  return state;
+}
+
+const MOTION_DEBUG_STORAGE_KEY = 'pangaea_motion_debug';
+let motionDebugFlag = false;
+let motionDebugInitialized = false;
+
+export function installMotionDebugGlobal(): void {
+  if (typeof window === 'undefined' || motionDebugInitialized) return;
+  motionDebugInitialized = true;
+  try {
+    motionDebugFlag = window.localStorage?.getItem(MOTION_DEBUG_STORAGE_KEY) === '1';
+  } catch {
+    motionDebugFlag = false;
+  }
+  const win = window as unknown as {
+    __PANGAEA_MOTION_DEBUG?: boolean;
+    togglePangaeaMotionDebug?: (force?: boolean) => boolean;
+  };
+  try {
+    Object.defineProperty(win, '__PANGAEA_MOTION_DEBUG', {
+      configurable: true,
+      get: () => motionDebugFlag,
+      set: (val: unknown) => {
+        setMotionDebugEnabled(Boolean(val));
+      },
+    });
+  } catch {
+    win.__PANGAEA_MOTION_DEBUG = motionDebugFlag;
+  }
+  win.togglePangaeaMotionDebug = (force?: boolean) => {
+    const next = typeof force === 'boolean' ? force : !motionDebugFlag;
+    setMotionDebugEnabled(next);
+    return next;
+  };
+}
+
+export function setMotionDebugEnabled(enabled: boolean): void {
+  motionDebugFlag = Boolean(enabled);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.setItem(MOTION_DEBUG_STORAGE_KEY, motionDebugFlag ? '1' : '0');
+    } catch {
+      // Ignore storage failures
+    }
+  }
+}
+
+export function isMotionDebugEnabled(): boolean {
+  if (!motionDebugInitialized && typeof window !== 'undefined') {
+    installMotionDebugGlobal();
+  }
+  if (typeof window !== 'undefined') {
+    const win = window as unknown as { __PANGAEA_MOTION_DEBUG?: boolean };
+    if (typeof win.__PANGAEA_MOTION_DEBUG === 'boolean' && win.__PANGAEA_MOTION_DEBUG !== motionDebugFlag) {
+      motionDebugFlag = win.__PANGAEA_MOTION_DEBUG;
+    }
+  }
+  return motionDebugFlag;
+}
+
+export function drawHeroMotionDebugOverlay(
+  ctx: CanvasRenderingContext2D,
+  motion: HeroMotionState,
+  speed: number,
+  vx: number,
+  vy: number,
+  viewportWidth: number
+): void {
+  const deg = Math.round((motion.facingAngle * 180) / Math.PI);
+  const w = motion.dirWeights;
+  const lines = [
+    `VEL: (${vx.toFixed(2)}, ${vy.toFixed(2)}) spd=${speed.toFixed(2)} t/s`,
+    `DIR: ${motion.activeDir4.toUpperCase()} <- ${motion.turnFromDir4.toUpperCase()} (${Math.round(motion.turnBlend * 100)}%) ang=${deg}°`,
+    `WGT: U:${w.up.toFixed(2)} D:${w.down.toFixed(2)} L:${w.left.toFixed(2)} R:${w.right.toFixed(2)}`,
+    `CYC: walk=${motion.walkWeight.toFixed(2)} ph=${(motion.walkPhase % (Math.PI * 2)).toFixed(2)} frm=${motion.activeFrameIdx}/3`,
+  ];
+
+  ctx.save();
+  ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  let maxTw = 0;
+  for (const line of lines) {
+    maxTw = Math.max(maxTw, ctx.measureText(line).width);
+  }
+  const boxW = Math.ceil(maxTw) + 18;
+  const boxH = lines.length * 15 + 12;
+  const bx = Math.max(10, Math.min(viewportWidth - boxW - 10, 12));
+  const by = 56;
+  ctx.fillStyle = 'rgba(7, 11, 18, 0.86)';
+  ctx.fillRect(bx, by, boxW, boxH);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(bx, by, boxW, boxH);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#E0F2FE';
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], bx + 9, by + 7 + i * 15);
+  }
+  ctx.restore();
+}
+
 

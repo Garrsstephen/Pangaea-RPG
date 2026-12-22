@@ -19,7 +19,9 @@ export type OuterRealmId =
   | 'winter_dark'
   | 'xibalba'
   | 'sanctum'
-  | 'the_jade';
+  | 'the_jade'
+  | 'eye_of_the_tempest'
+  | 'solar_observatory';
 
 export type ImmortalId =
   | 'immortal_poseidon'
@@ -39,7 +41,9 @@ export type ImmortalId =
   | 'immortal_quetzalcoatl'
   | 'immortal_shiva'
   | 'immortal_sun_wukong'
-  | 'immortal_thor';
+  | 'immortal_thor'
+  | 'immortal_huracan'
+  | 'immortal_inti';
 
 export interface OuterRealmDef {
   id: OuterRealmId;
@@ -72,7 +76,9 @@ export interface OuterRealmDef {
     | 'black_ice_ember'
     | 'feathered_jade'
     | 'cosmic_ash'
-    | 'cloud_jade';
+    | 'cloud_jade'
+    | 'tempest_hurricane'
+    | 'solar_zenith';
   immortalId: ImmortalId;
   isPinnacle?: boolean;
   linkedTownRealmId?: string;
@@ -443,7 +449,7 @@ export interface ImmortalEncounterDef {
 export const OUTER_REALM_DEFS: OuterRealmDef[] = [
   {
     id: 'niflheim',
-    name: "Niflheim's",
+    name: "Niflheim's Abyss",
     subtitle: 'Glacial Frost-Blue Rime Vortex',
     anchorLabel: 'Greenland Anchor',
     anchorBiome: 'greenland',
@@ -572,7 +578,7 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
   },
   {
     id: 'hell',
-    name: 'Hell',
+    name: 'Hell (The Pit of Ash & Flies)',
     subtitle: 'Molten Crimson-Obsidian Infernal Rift',
     anchorLabel: 'Australia — Infernal Rift Anchor',
     anchorBiome: 'australia',
@@ -586,11 +592,11 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
     immortalId: 'raid_beelzebub',
     portalNodeId: 'portal-beelzebub-hell',
     summary:
-      'Seventh Pit of Brimstone beneath the red Australian outback. Houses Beelzebub, Lord of the Flies.',
+      'Seventh Pit of Brimstone beneath the red Australian outback. Houses Beelzebub, The Fly Demon.',
   },
   {
     id: 'uluru',
-    name: 'Uluru',
+    name: 'The Uluru Dreaming Arena',
     subtitle: 'Ochre & Iridescent Prism Dreamtime Vortex',
     anchorLabel: 'Australia — Songline Monolith Anchor',
     anchorBiome: 'australia',
@@ -604,7 +610,7 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
     immortalId: 'immortal_rainbow_snake',
     portalNodeId: 'portal-realm-uluru',
     summary:
-      'Dreamtime prism sanctuary carved into Australia’s crimson monolith. Houses the Rainbow Snake.',
+      'Dreamtime prism sanctuary carved into Australia’s crimson monolith. Houses The Rainbow Serpent.',
   },
   {
     id: 'overvoid',
@@ -626,9 +632,9 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
   },
   {
     id: 'caverns',
-    name: 'The Caverns',
+    name: 'The Crypt',
     subtitle: 'Deep Void-Violet Shadow Rift',
-    anchorLabel: 'Sub-Saharan Africa Anchor',
+    anchorLabel: 'Central Africa Anchor',
     anchorBiome: 'africa',
     anchorX: 245,
     anchorY: 144,
@@ -640,13 +646,13 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
     immortalId: 'immortal_nyx',
     portalNodeId: 'portal-realm-caverns',
     summary:
-      'Subterranean starless caverns beneath Sub-Saharan Africa. Houses Nyx, Primordial Goddess of Night.',
+      'Subterranean starless caverns beneath Central Africa. Houses Nyx, Primordial Goddess of Night.',
   },
   {
     id: 'xibalba',
-    name: "Xibalba's Threshold",
+    name: 'Xibalba',
     subtitle: 'Jade & Solar-Gold Feathered Serpent Vortex',
-    anchorLabel: 'South America Anchor',
+    anchorLabel: 'Central America Anchor',
     anchorBiome: 'south_america',
     anchorX: 120,
     anchorY: 174,
@@ -658,7 +664,43 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
     immortalId: 'immortal_quetzalcoatl',
     portalNodeId: 'portal-realm-xibalba',
     summary:
-      'Solar-pyramid skyway linking the Andes to the Fifth Sun. Houses Quetzalcoatl, the Feathered Serpent.',
+      'Solar-pyramid underworld gateway anchored to Yucatán. Houses Quetzalcoatl, the Feathered Serpent.',
+  },
+  {
+    id: 'eye_of_the_tempest',
+    name: 'The Eye of the Tempest',
+    subtitle: 'Violet-Lightning Super-Hurricane Vortex',
+    anchorLabel: 'Caribbean — Barbados Reefs Anchor',
+    anchorBiome: 'north_america',
+    anchorX: 102,
+    anchorY: 122,
+    ringAngleDeg: 157.5,
+    primaryHex: '#818CF8',
+    secondaryHex: '#E879F9',
+    glowHex: '#4F46E5',
+    vfxStyle: 'tempest_hurricane',
+    immortalId: 'immortal_huracan',
+    portalNodeId: 'portal-realm-eye-of-the-tempest',
+    summary:
+      'Caldera of howling gale-winds & purple lightning hovering above the sunken Caribbean shipwrecks. Houses Huracán, Lord of Wind & Fire.',
+  },
+  {
+    id: 'solar_observatory',
+    name: 'The Solar Observatory',
+    subtitle: 'Blazing Golden Armillary Sun-Beam Vortex',
+    anchorLabel: 'South America — Patagonia Anchor',
+    anchorBiome: 'south_america',
+    anchorX: 122,
+    anchorY: 186,
+    ringAngleDeg: 135,
+    primaryHex: '#FACC15',
+    secondaryHex: '#F97316',
+    glowHex: '#FEF08A',
+    vfxStyle: 'solar_zenith',
+    immortalId: 'immortal_inti',
+    portalNodeId: 'portal-realm-solar-observatory',
+    summary:
+      'High-altitude Andean sky sanctuary ringed by rotating golden sun-mirrors. Houses Inti, Sovereign of the Blazing Sun.',
   },
   {
     id: 'hunting_grounds',
@@ -680,9 +722,9 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
   },
   {
     id: 'stonehenge',
-    name: 'Stonehenge',
+    name: 'Ring of Brodgar',
     subtitle: 'Emerald & Gold Megalithic Ley Vortex',
-    anchorLabel: 'United Kingdom Anchor',
+    anchorLabel: 'Albion — Caledonia Anchor',
     anchorBiome: 'uk',
     anchorX: 202,
     anchorY: 59,
@@ -694,13 +736,13 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
     immortalId: 'immortal_dagda',
     portalNodeId: 'portal-realm-stonehenge',
     summary:
-      'Ancient megalithic ley-nexus anchored in Albion. Houses Dagda, Earth-Father of the Tuatha Dé Danann.',
+      'Ancient megalithic ley-nexus anchored in Caledonia. Houses The Dagda, Earth-Father of the Tuatha Dé Danann.',
   },
   {
     id: 'iron_wood',
     name: 'The Iron-Wood',
     subtitle: 'Bronze & Crimson Martial Iron Portal',
-    anchorLabel: 'Continental Europe Anchor',
+    anchorLabel: 'Central Europe Anchor',
     anchorBiome: 'europe',
     anchorX: 244,
     anchorY: 62,
@@ -712,13 +754,13 @@ export const OUTER_REALM_DEFS: OuterRealmDef[] = [
     immortalId: 'immortal_mars',
     portalNodeId: 'portal-realm-iron-wood',
     summary:
-      'Forged oak-and-iron warfield anchored in Continental Europe. Houses Mars, War-God of the Iron Legions.',
+      'Forged oak-and-iron warfield anchored in Central Europe. Houses Mars, War-God of the Iron Legions.',
   },
   {
     id: 'marble_pantheon',
     name: 'The Marble Pantheon',
     subtitle: 'Imperial Gold & Azure Lightning Vortex',
-    anchorLabel: 'Southern Europe - Italy Anchor',
+    anchorLabel: 'Southern Europe — Italy Anchor',
     anchorBiome: 'southern_europe',
     anchorX: 259,
     anchorY: 75,
@@ -852,9 +894,9 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
   raid_beelzebub: {
     id: 'raid_beelzebub',
     realmKey: 'hell',
-    realmName: 'Hell',
+    realmName: 'Hell (The Pit of Ash & Flies)',
     name: 'Beelzebub',
-    title: 'Lord of the Flies · Seventh Pit',
+    title: 'The Fly Demon · Pit of Ash & Flies',
     biome: 'australia',
     element: 'curse',
     weakness: 'astral',
@@ -869,7 +911,7 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
     def: 225,
     spd: 128,
     accentHex: '#EF4444',
-    lore: 'Towering chitinous-winged Lord of the Flies wreathed in crimson-black miasma and buzzing abyssal locusts.',
+    lore: 'Towering chitinous-winged Fly Demon wreathed in crimson-black miasma and buzzing abyssal locusts beneath Uluru.',
     skills: [
       {
         id: 'beelzebub_plague_swarm',
@@ -903,9 +945,9 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
   immortal_rainbow_snake: {
     id: 'immortal_rainbow_snake',
     realmKey: 'uluru',
-    realmName: 'Uluru',
-    name: 'Rainbow Snake',
-    title: 'Serpent of the Dreamtime Monolith',
+    realmName: 'The Uluru Dreaming Arena',
+    name: 'The Rainbow Serpent',
+    title: 'Primordial Serpent of the Uluru Dreaming Arena',
     biome: 'australia',
     element: 'earth',
     weakness: 'wind',
@@ -1052,9 +1094,9 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
   immortal_nyx: {
     id: 'immortal_nyx',
     realmKey: 'caverns',
-    realmName: 'The Caverns',
+    realmName: 'The Crypt',
     name: 'Nyx',
-    title: 'Primordial Night of the Deep Void',
+    title: 'Primordial Night of the Crypt',
     biome: 'africa',
     element: 'curse',
     weakness: 'astral',
@@ -1153,9 +1195,9 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
   immortal_dagda: {
     id: 'immortal_dagda',
     realmKey: 'stonehenge',
-    realmName: 'Stonehenge',
-    name: 'Dagda',
-    title: 'All-Father Druid of the Sarsen Ring',
+    realmName: 'Ring of Brodgar',
+    name: 'The Dagda',
+    title: 'All-Father Druid of the Ring of Brodgar',
     biome: 'uk',
     element: 'earth',
     weakness: 'curse',
@@ -1195,7 +1237,7 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
         element: 'earth',
         multiplier: 999,
         isEnrageWipe: true,
-        description: 'Turn 9 Lethal Enrage: Megalithic stonehenge collapse annihilating all challengers.',
+        description: 'Turn 9 Lethal Enrage: Megalithic stone-ring collapse annihilating all challengers.',
       },
     ],
   },
@@ -1252,7 +1294,7 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
   immortal_ymir: {
     id: 'immortal_ymir',
     realmKey: 'niflheim',
-    realmName: "Niflheim's",
+    realmName: "Niflheim's Abyss",
     name: 'Ymir',
     title: 'Primordial Frost-Titan of Niflheim',
     biome: 'greenland',
@@ -1650,6 +1692,107 @@ export const IMMORTAL_ENCOUNTERS: Record<ImmortalId, ImmortalEncounterDef> = {
         multiplier: 999,
         isEnrageWipe: true,
         description: 'Realm Ultimate: Mjölnir splits the glacier and caldera sky in a blinding lightning cataclysm.',
+      },
+    ],
+  },
+  immortal_huracan: {
+    id: 'immortal_huracan',
+    realmKey: 'eye_of_the_tempest',
+    realmName: 'The Eye of the Tempest',
+    name: 'Huracán',
+    title: 'Sovereign of the Caribbean Gale & Flame',
+    biome: 'north_america',
+    element: 'wind',
+    weakness: 'earth',
+    resistantElements: ['wind', 'storm', 'fire'],
+    statusImmunities: ['slowed', 'drenched'],
+    enrageTurn: 8,
+    sealDamageThreshold: 385_000,
+    tier: 10,
+    level: 267,
+    atk: 465,
+    mag: 485,
+    def: 215,
+    spd: 146,
+    accentHex: '#818CF8',
+    lore: 'One-legged feathered tempest god spinning atop shattered caravel timbers inside an apocalyptic Caribbean cyclone ringed by violet lightning and fire.',
+    skills: [
+      {
+        id: 'huracan_cyclone_vortex',
+        name: 'Gale Strike',
+        element: 'wind',
+        multiplier: 0.7,
+        hitCount: 3,
+        shredWardPct: 30,
+        appliesStatus: 'drenched',
+        description: 'Spins 3 lacerating gale currents around the shipwreck, stripping 30% Ward and Drenching targets.',
+      },
+      {
+        id: 'huracan_storm_hearth_flare',
+        name: 'Storm Burst',
+        element: 'storm',
+        multiplier: 2.05,
+        appliesStatus: 'burning',
+        extraStatus: 'stunned',
+        description: 'Unleashes violet storm-lightning fused with hearth-fire for Burning and Stun pressure.',
+      },
+      {
+        id: 'huracan_cataclysm_eyewall',
+        name: 'Tempest Eyewall',
+        element: 'wind',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: Collapses the super-hurricane eyewall across the entire sea.',
+      },
+    ],
+  },
+  immortal_inti: {
+    id: 'immortal_inti',
+    realmKey: 'solar_observatory',
+    realmName: 'The Solar Observatory',
+    name: 'Inti',
+    title: 'Emperor of the Blazing Andean Zenith',
+    biome: 'south_america',
+    element: 'fire',
+    weakness: 'curse',
+    resistantElements: ['fire', 'astral'],
+    statusImmunities: ['burning', 'armor_break'],
+    enrageTurn: 8,
+    sealDamageThreshold: 395_000,
+    tier: 10,
+    level: 272,
+    atk: 475,
+    mag: 505,
+    def: 225,
+    spd: 142,
+    accentHex: '#FACC15',
+    lore: 'Golden solar-crowned deity standing amidst four colossal bronze mirror monoliths high above the Patagonian glaciers, focusing lethal zenith rays.',
+    skills: [
+      {
+        id: 'inti_zenith_refraction',
+        name: 'Solar Beam',
+        element: 'fire',
+        multiplier: 2.15,
+        ignoreDefPct: 40,
+        appliesStatus: 'burning',
+        description: 'Focuses a concentrated beam of Andean noon sunlight through golden mirrors, bypassing 40% DEF.',
+      },
+      {
+        id: 'inti_golden_halberd_flare',
+        name: 'Flame Nova',
+        element: 'astral',
+        multiplier: 1.95,
+        selfAtkScalePct: 18,
+        shredWardPct: 25,
+        description: 'Sweeps the Solar Halberd in a blazing ring (+18% ATK/MAG stack) eroding 25% Ward.',
+      },
+      {
+        id: 'inti_coronal_incineration',
+        name: 'Zenith Incineration',
+        element: 'fire',
+        multiplier: 999,
+        isEnrageWipe: true,
+        description: 'Turn 8 Lethal Enrage: All four observatory mirrors converge to vaporize the peak.',
       },
     ],
   },
