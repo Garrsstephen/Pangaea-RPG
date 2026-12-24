@@ -52,6 +52,7 @@ interface RealmThroneRoomModalProps {
   realmId: ThroneRealmId | null;
   hero?: HeroBuildState;
   heroTier: number;
+  heroLevel?: number;
   currentUid: string | null;
   outerRealmProgress: OuterRealmProgressState;
   defeatedStandardRealms?: string[];
@@ -179,6 +180,7 @@ export function RealmThroneRoomModal({
   realmId,
   hero,
   heroTier,
+  heroLevel,
   currentUid,
   outerRealmProgress,
   defeatedStandardRealms = [],
@@ -241,8 +243,9 @@ export function RealmThroneRoomModal({
     100,
     Math.round((bestDmg / Math.max(1, imm.sealDamageThreshold)) * 100)
   );
+  const resolvedHeroLevel = heroLevel ?? hero?.level ?? 1;
   const canEnterStandard = true;
-  const canEnterDamagePush = isDevRealmsUnlocked || heroTier >= 10;
+  const canEnterDamagePush = isDevRealmsUnlocked || (heroTier >= 10 && resolvedHeroLevel >= 250);
   const currentLine = theme.dialogue[Math.min(dialogueIdx, theme.dialogue.length - 1)];
   const isOuterCitadel = realmId === 'pale_bastion' || realmId === 'astral_archive';
   const outerDef =
@@ -713,7 +716,7 @@ export function RealmThroneRoomModal({
               title={
                 canEnterDamagePush
                   ? 'Enter uncapped Damage-Push Trial for Mythological Artifact drops & global leaderboard ranking'
-                  : `Requires Hero Tier 10 (currently Tier ${heroTier}) to unlock Damage-Push Trials & Mythological Artifacts`
+                  : `Requires Hero Tier 10 & Level 250 (currently Tier ${heroTier}, Lv.${resolvedHeroLevel}) to unlock Damage-Push Trials & Mythological Artifacts`
               }
               onClick={() => triggerBattle('damage_push')}
               className={`min-h-[44px] px-4 py-2 rounded-lg font-bold text-xs flex items-center justify-center gap-2 border transition-all ${
@@ -734,14 +737,14 @@ export function RealmThroneRoomModal({
                   <span>Damage-Push Trial</span>
                   {!canEnterDamagePush && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-950/75 border border-amber-400/50 text-[9px] font-mono text-amber-300">
-                      Tier 10 Required
+                      T10 &amp; Lv.250
                     </span>
                   )}
                 </div>
                 <div className="text-[10px] font-mono font-normal text-amber-100/85">
                   {canEnterDamagePush
                     ? 'Uncapped · Mythic Artifact & 50–100% HP Ults'
-                    : `Reach Tier 10 (Now T${heroTier}) · Mythic Artifacts`}
+                    : `Requires T10 & Lv.250 (Now T${heroTier} · Lv.${resolvedHeroLevel})`}
                 </div>
               </div>
             </button>

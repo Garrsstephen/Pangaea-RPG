@@ -203,6 +203,31 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
     },
   ];
 
+const SECONDARY_TOWN_QUEST_NPCS_BY_TOWN_ID: Record<
+  string,
+  Array<{ zoneQuestId?: string; duelistId?: string; label: string }>
+> = {
+  town_bergen: [{ zoneQuestId: 'zq_scand_sigrid', label: 'Shieldmaiden Sigrid — Uppsala Vanguard' }],
+  town_lubeck: [{ zoneQuestId: 'zq_europe_hildegard', label: 'Magistra Sabina — Alpine Road Archivist' }],
+  town_verona: [
+    { zoneQuestId: 'zq_seurope_sibyl', label: 'Sibyl Octavia — Aegean Rift Seer' },
+    { zoneQuestId: 'zq_greece_eurycleia', label: 'Eurycleia — Ithacan Elder (Atlantis)' },
+    { zoneQuestId: 'zq_greece_chiron', label: 'Chiron the Centaur — Trainer of Heroes (Atlantis)' },
+    { duelistId: 'duelist-greece', label: 'Nikias of Atlantis — Tidal Card Duelist' },
+  ],
+  town_alexandria: [{ zoneQuestId: 'zq_med_enheduanna', label: 'Enheduanna — Eridu Poet-Priestess' }],
+  town_jinja: [{ zoneQuestId: 'zq_africa_makhado', label: 'Warden Makhado — Great Zimbabwe Mason' }],
+  town_vladivostok: [{ zoneQuestId: 'zq_eeurope_ivan', label: 'Boyar Dobrynya — Carpathian Bastion' }],
+  town_port_jackson: [{ zoneQuestId: 'zq_aus_waramurungundi', label: 'Custodian Mirri — Rainbow Basin Guardian' }],
+};
+
+const SECONDARY_TOWN_PLAZA_SLOTS: Array<{ x: number; y: number }> = [
+  { x: 14, y: 7 },
+  { x: 10, y: 7 },
+  { x: 14, y: 11 },
+  { x: 10, y: 11 },
+];
+
   // 9. Town Quest Giver NPC (North Civic Plaza)
   if (town.questNpcId === 'van_helsing') {
     nodes.push({
@@ -227,6 +252,37 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
       townId: town.id,
     });
   }
+
+  // 9b. Secondary Regional & Bonus Quest Givers / Duelists (Town Central Square)
+  const secondaryNpcs = SECONDARY_TOWN_QUEST_NPCS_BY_TOWN_ID[town.id] ?? [];
+  secondaryNpcs.forEach((npc, idx) => {
+    const slot = SECONDARY_TOWN_PLAZA_SLOTS[idx];
+    if (!slot) return;
+    nodes.push({
+      id: `${town.id}_sec_npc_${idx}`,
+      x: slot.x,
+      y: slot.y,
+      kind: 'npc',
+      biome,
+      label: npc.label,
+      ...(npc.zoneQuestId ? { zoneQuestId: npc.zoneQuestId } : {}),
+      ...(npc.duelistId ? { duelistId: npc.duelistId } : {}),
+      townId: town.id,
+    });
+  });
+
+  // 9c. Death — 4th Horseman Envoy (Always easy to locate inside Towns)
+  nodes.push({
+    id: `${town.id}_horseman_envoy`,
+    x: 10,
+    y: 8,
+    kind: 'npc',
+    biome,
+    label: 'Death · 4th Horseman',
+    townNpcRole: 'horseman_envoy',
+    townId: town.id,
+    npcSprite: 'death_fourth_horseman',
+  });
 
   // In Londinium (starter sanctuary), also place Taweret Guide near North Plaza
   if (town.id === 'town_londinium') {
@@ -275,6 +331,27 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
     '19,13', // Southeast Sanctuary Residence
   ]);
 
+  const roadStyleForBiome: MapTileCell['roadStyle'] =
+    biome === 'uk' || biome === 'europe' || biome === 'southern_europe' || biome === 'ancient_greece'
+      ? 'cobblestone'
+      : biome === 'scandinavia' || biome === 'greenland' || biome === 'eastern_europe' || biome === 'iceland'
+        ? 'weathered_stone'
+        : biome === 'mediterranean' || biome === 'africa' || biome === 'australia'
+          ? 'sand_trail'
+          : 'dirt';
+  const outerBorderTile: TileType =
+    biome === 'mediterranean'
+      ? 'sand'
+      : biome === 'australia'
+        ? 'red_outback'
+        : biome === 'south_america'
+          ? 'jungle'
+          : biome === 'japan'
+            ? 'cherry_grove'
+            : biome === 'scandinavia' || biome === 'greenland' || biome === 'eastern_europe'
+              ? 'pine'
+              : 'dense_forest';
+
   const mapGrid: MapTileCell[][] = Array.from({ length: TOWN_MAP_HEIGHT }, (_, y) =>
     Array.from({ length: TOWN_MAP_WIDTH }, (_, x) => {
       const isOuterBorder = x === 0 || y === 0 || x === TOWN_MAP_WIDTH - 1 || y === TOWN_MAP_HEIGHT - 1;
@@ -284,13 +361,13 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
 
       if (isOuterBorder) {
         if (isSouthRoadOutside) {
-          return { x, y, biome, tile: 'road', walkable: true };
+          return { x, y, biome, tile: 'road', roadStyle: roadStyleForBiome, walkable: true };
         }
         return {
           x,
           y,
           biome,
-          tile: biome === 'mediterranean' ? 'sand' : biome === 'scandinavia' || biome === 'greenland' ? 'pine' : 'dense_forest',
+          tile: outerBorderTile,
           walkable: false,
         };
       }
@@ -304,7 +381,7 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
       }
 
       if (isSouthGateOpening) {
-        return { x, y, biome, tile: 'road', walkable: true };
+        return { x, y, biome, tile: 'road', roadStyle: roadStyleForBiome, walkable: true };
       }
 
       if (x === 6 && y === 6) {
@@ -328,6 +405,7 @@ function buildTownArea(town: SafeTownDef): TownAreaData {
           y,
           biome,
           tile: isCentralSquare ? 'forum' : 'road',
+          roadStyle: isCentralSquare ? undefined : roadStyleForBiome,
           walkable: true,
         };
       }

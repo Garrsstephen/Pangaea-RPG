@@ -7,7 +7,6 @@ import {
   EncyclopediaCatalogTabRef,
   EncyclopediaChapterId,
   EncyclopediaGlossaryEntry,
-  QUICK_CROSSLINK_KEYWORDS,
   TAWERET_TUTORIAL_PHASES,
   computeTaweretTutorialProgress,
   fuzzyScoreFields,
@@ -342,25 +341,6 @@ export function UniversalEncyclopediaSearchBar({
           </button>
         )}
       </div>
-
-      {/* Quick Keyword Pills */}
-      {query.trim().length < 2 && (
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-[#7C8798] mr-1">
-            Quick Jump:
-          </span>
-          {QUICK_CROSSLINK_KEYWORDS.map((kw) => (
-            <button
-              key={kw.articleId}
-              type="button"
-              onClick={() => onOpenArticle(kw.articleId)}
-              className="max-w-full truncate px-2 py-0.5 rounded-md bg-[#0B101B] hover:bg-[#162238] border border-white/10 hover:border-sky-400/55 text-[10.5px] font-mono text-[#BAE6FD] cursor-pointer transition-colors"
-            >
-              {kw.label}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Live Grouped Fuzzy Search Results */}
       {query.trim().length >= 2 && (

@@ -1,4 +1,6 @@
-import type { BiomeId, TileType, OverworldObstacleKind } from './worldData';
+import { BIOMES, type BiomeId, type TileType, type OverworldObstacleKind } from './worldData';
+import { ASCENSION_UNLOCK_LEVEL } from './ascensionData';
+import type { HeroBuildState } from '../types/game';
 
 export type CampaignActId =
   | 1
@@ -138,9 +140,9 @@ export const CAMPAIGN_ACTS: CampaignActDef[] = [
   {
     act: 1,
     title: 'Act 1 · Albion',
-    subtitle: 'Londinum, Britannia, Hibernia & Caledonia',
+    subtitle: 'Londinium, Britannia, Hibernia & Caledonia',
     tierRange: 'Tier 1 – 2',
-    narrativeArc: 'Death awakens the player in Londinum as ancient megalithic wards across Britain and Ireland begin fracturing. Traverse Britannia and Hibernia before sailing north to Caledonia.',
+    narrativeArc: 'Death awakens the player in Londinium as ancient megalithic wards across Britain and Ireland begin fracturing. Traverse Britannia and Hibernia before sailing north to Caledonia.',
     mainHubId: 'town_londinium',
     mainHubName: 'Londinium',
     secondaryHubId: 'town_kirkwall',
@@ -3064,4 +3066,214 @@ export function getZoneHostingBossEnemyId(enemyId: string): CampaignZoneDef | un
   return CAMPAIGN_ZONES.find(
     (z) => z.bossEnemyIds.includes(enemyId) || (z.nightBossEnemyIds ?? []).includes(enemyId)
   );
+}
+
+export interface TierTravelGateResult {
+  allowed: boolean;
+  requiredTier: number;
+  requiredAct: number;
+  requiredQuestLabel?: string;
+  blockedReason?: string;
+}
+
+const ACT_PREREQUISITE_QUESTS: Record<
+  number,
+  { questIds: string[]; questLabel: string; minHeroTier: number; townHint: string }
+> = {
+  2: {
+    questIds: ['zq_uk_boudica', 'zq_uk_merlin'],
+    questLabel: "Queen Boudica's or Taliesin's Town Quest",
+    minHeroTier: 2,
+    townHint: 'Londinium / Kirkwall',
+  },
+  3: {
+    questIds: ['zq_scand_eyvind', 'zq_scand_sigrid'],
+    questLabel: "Skald Eyvind's or Shieldmaiden Sigrid's Town Quest",
+    minHeroTier: 3,
+    townHint: 'Bergen',
+  },
+  4: {
+    questIds: ['zq_europe_vercingetorix', 'zq_europe_hildegard'],
+    questLabel: "Vercingetorix's or Magistra Sabina's Town Quest",
+    minHeroTier: 4,
+    townHint: 'Lübeck',
+  },
+  5: {
+    questIds: ['zq_seurope_praetor', 'zq_seurope_sibyl'],
+    questLabel: "Praetor Marcus's or Sibyl Octavia's Town Quest",
+    minHeroTier: 5,
+    townHint: 'Verona',
+  },
+  6: {
+    questIds: ['zq_med_imhotep', 'zq_med_enheduanna'],
+    questLabel: "Imhotep's or Enheduanna's Town Quest",
+    minHeroTier: 5,
+    townHint: 'Alexandria',
+  },
+  7: {
+    questIds: ['zq_africa_sundiata', 'zq_africa_makhado'],
+    questLabel: "Griot Balla's or Warden Makhado's Town Quest",
+    minHeroTier: 6,
+    townHint: 'Jinja',
+  },
+  8: {
+    questIds: ['zq_asia_chanakya'],
+    questLabel: "Sage Chanakya's Town Quest",
+    minHeroTier: 7,
+    townHint: 'Kochi',
+  },
+  9: {
+    questIds: ['zq_asia_fuhao'],
+    questLabel: "General Fu Hao's Town Quest",
+    minHeroTier: 7,
+    townHint: 'Dali',
+  },
+  10: {
+    questIds: ['zq_japan_himiko'],
+    questLabel: "Queen Himiko's Town Quest (or Orin's Star-Bell)",
+    minHeroTier: 8,
+    townHint: 'Nagasaki',
+  },
+  11: {
+    questIds: ['zq_eeurope_ivan'],
+    questLabel: "Boyar Dobrynya's Town Quest (or Van Helsing's Hunt)",
+    minHeroTier: 8,
+    townHint: 'Vladivostok',
+  },
+  12: {
+    questIds: ['zq_greenland_tornaq'],
+    questLabel: "Elder Tornaq's Town Quest",
+    minHeroTier: 8,
+    townHint: 'Brattahlíð',
+  },
+  13: {
+    questIds: ['zq_na_hiawatha'],
+    questLabel: "Hiawatha's Town Quest",
+    minHeroTier: 9,
+    townHint: 'Quebec City',
+  },
+  14: {
+    questIds: ['zq_na_itzamna'],
+    questLabel: "Scribe Itzamna's Town Quest",
+    minHeroTier: 9,
+    townHint: 'Veracruz',
+  },
+  15: {
+    questIds: ['zq_na_itzamna'],
+    questLabel: "Scribe Itzamna's Town Quest & Act 14 Clearance",
+    minHeroTier: 9,
+    townHint: 'Veracruz / Port Royal',
+  },
+  16: {
+    questIds: ['zq_sa_pachacuti', 'zq_sa_yacana'],
+    questLabel: "Pachacuti's or Chaski Yacana's Town Quest",
+    minHeroTier: 10,
+    townHint: 'Cartagena',
+  },
+};
+
+export function checkTierTravelGate(
+  hero: HeroBuildState,
+  opts: {
+    targetZoneId?: string;
+    targetBiomeId?: BiomeId;
+    targetTownId?: string;
+    devModeActive?: boolean;
+  }
+): TierTravelGateResult {
+  const zone = opts.targetZoneId
+    ? resolveCampaignZone(opts.targetZoneId)
+    : opts.targetTownId
+      ? CAMPAIGN_ZONES.find((z) => z.townHubId === opts.targetTownId)
+      : opts.targetBiomeId
+        ? CAMPAIGN_ZONES.find((z) => z.biomeId === opts.targetBiomeId)
+        : undefined;
+
+  if (opts.devModeActive) {
+    return {
+      allowed: true,
+      requiredTier: zone?.minTier ?? 1,
+      requiredAct: zone?.act ?? 1,
+    };
+  }
+
+  const targetBiome = zone?.biomeId ?? opts.targetBiomeId ?? 'uk';
+  if (targetBiome === 'iceland' || zone?.isMilestoneSanctuary || opts.targetTownId === 'town_thingvellir') {
+    const unlocked = Boolean(hero.icelandThingvellirUnlocked) || hero.level >= ASCENSION_UNLOCK_LEVEL;
+    return {
+      allowed: unlocked,
+      requiredTier: 10,
+      requiredAct: 10,
+      requiredQuestLabel: `Reach Level ${ASCENSION_UNLOCK_LEVEL}`,
+      blockedReason: unlocked
+        ? undefined
+        : `Iceland Sanctuary unlocks automatically at Level ${ASCENSION_UNLOCK_LEVEL} (currently Lv.${hero.level}).`,
+    };
+  }
+
+  const targetAct = zone?.act ?? 1;
+  const requiredTier = zone?.minTier ?? Math.max(1, BIOMES[targetBiome]?.minTier ?? 1);
+  if (targetAct <= 1 && targetBiome === 'uk') {
+    if (requiredTier > hero.tier + 1) {
+      return {
+        allowed: false,
+        requiredTier,
+        requiredAct: 1,
+        blockedReason: `Reach Tier ${requiredTier} to enter ${zone?.name ?? 'this area'}.`,
+      };
+    }
+    return { allowed: true, requiredTier, requiredAct: 1 };
+  }
+
+  if (targetBiome === 'ancient_greece') {
+    const act1Done =
+      Boolean(hero.zoneQuests?.zq_uk_boudica?.completed) ||
+      Boolean(hero.zoneQuests?.zq_uk_merlin?.completed) ||
+      (hero.unlockedAct ?? 1) >= 4;
+    if (!act1Done && hero.tier < 4) {
+      return {
+        allowed: false,
+        requiredTier: 4,
+        requiredAct: 4,
+        requiredQuestLabel: "Complete Albion's Town Quest & reach Tier 4",
+        blockedReason:
+          "Complete Albion's Town Quest in Londinium (or reach Act 4 · Tier 4) before entering Sunken Atlantis.",
+      };
+    }
+  }
+
+  const prereq = ACT_PREREQUISITE_QUESTS[targetAct];
+  const zoneQuests = hero.zoneQuests ?? {};
+  const hasPrereqQuest = prereq
+    ? prereq.questIds.some((qid) => Boolean(zoneQuests[qid]?.completed)) ||
+      (targetAct === 10 && Boolean(hero.orinZodiacUnlocked)) ||
+      (targetAct === 11 && Boolean(hero.vanHelsingQuest?.completed))
+    : true;
+  const hasActProgress = (hero.unlockedAct ?? 1) >= targetAct;
+  const effectiveRequiredTier = Math.max(
+    1,
+    prereq ? Math.min(prereq.minHeroTier, requiredTier) : requiredTier
+  );
+
+  if (!hasActProgress && !hasPrereqQuest) {
+    return {
+      allowed: false,
+      requiredTier: effectiveRequiredTier,
+      requiredAct: targetAct,
+      requiredQuestLabel: prereq?.questLabel,
+      blockedReason: `Area Locked (Tier ${effectiveRequiredTier}+): Complete ${prereq?.questLabel ?? 'the prior area quest'} in ${prereq?.townHint ?? 'Town'} first.`,
+    };
+  }
+
+  if (hero.tier < effectiveRequiredTier) {
+    return {
+      allowed: false,
+      requiredTier: effectiveRequiredTier,
+      requiredAct: targetAct,
+      requiredQuestLabel: prereq?.questLabel,
+      blockedReason: `Tier ${effectiveRequiredTier} Required (currently Tier ${hero.tier}) to enter ${zone?.name ?? BIOMES[targetBiome]?.countryLabel ?? 'this region'}.`,
+    };
+  }
+
+  return { allowed: true, requiredTier: effectiveRequiredTier, requiredAct: targetAct };
 }

@@ -752,7 +752,7 @@ export function drawBakedTownStructure(
       for (let bx = tx - 1; bx <= tx + 21; bx += 7) {
         px(g, bx, 45, 5, 6, pal.wallLight);
       }
-      drawPixelSteppedRoof(g, tx + 13, 47, 16, 22, pal, '#065F46', '#10B981', '#064E3B');
+      drawPixelSteppedRoof(g, tx + 13, 47, 16, 22, pal);
       drawPixelWindow(g, tx + 8, 63, 10, 12, isNight, flamePhase, '#FEF08A', '#FBBF24');
       // Fluttering regional pennant
       px(g, tx + 12, 16, 2, 10, pal.trim);
@@ -762,11 +762,11 @@ export function drawBakedTownStructure(
 
     // Central Sanctuary Keep & Dormer Belfry
     drawHalfTimberWall(g, 39, 44, 50, 56, pal);
-    drawPixelSteppedRoof(g, 64, 44, 28, 25, pal, '#065F46', '#34D399', '#064E3B');
-    // Emerald sanctuary medallion crest
-    px(g, 58, 28, 12, 12, '#064E3B');
-    px(g, 60, 30, 8, 8, '#34D399');
-    px(g, 62, 32, 4, 4, '#FEF08A');
+    drawPixelSteppedRoof(g, 64, 44, 28, 25, pal);
+    // Regional sanctuary medallion crest
+    px(g, 58, 28, 12, 12, pal.roofDark);
+    px(g, 60, 30, 8, 8, pal.banner);
+    px(g, 62, 32, 4, 4, pal.trim);
     // Twin gate lanterns & grand oak portal gate
     drawPixelDoorway(g, 64, 100, 20, 22, pal.trim, true, flamePhase);
     drawPixelWindow(g, 43, 52, 9, 10, isNight, flamePhase);

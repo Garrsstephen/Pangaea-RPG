@@ -41,10 +41,13 @@ import {
   isPaleBastionPinnacleUnsealed,
 } from '../data/realmImmortalData';
 import {
+  HeroBuildState,
   PaleRidersHarvestState,
   RoamingEntity,
   StoryReliquaryState,
 } from '../types/game';
+import { checkTierTravelGate } from '../data/campaignZonesData';
+import { getHorsemanTrackingInfo } from '../data/questData';
 import { ActiveWorldMapId } from '../utils/saveSystem';
 import { getRealmPortalCanvas, type CustomRealmPortalId } from '../utils/sprites/realmPortalSprites';
 import { getLocalRealmPersonalBest } from '../leaderboardService';
@@ -88,6 +91,7 @@ function RealmPortalThumbCanvas({
 }
 
 interface WorldAtlasViewProps {
+  hero?: HeroBuildState;
   heroTier: number;
   heroLevel?: number;
   unlockedAct?: number;
@@ -267,6 +271,7 @@ function CartographyTooltipIcon({
 }
 
 export function WorldAtlasView({
+  hero,
   heroTier,
   heroLevel = 1,
   unlockedAct = 1,
@@ -390,7 +395,21 @@ export function WorldAtlasView({
   const biome = BIOMES[selectedBiome];
   const selectedPort = getBiomePort(selectedBiome);
   const localPort = getBiomePort(currentTileBiome);
-  const selectedGate = checkMaritimeTierGate(heroTier, selectedBiome);
+  const maritimeGate = checkMaritimeTierGate(heroTier, selectedBiome);
+  const campaignGate = hero
+    ? checkTierTravelGate(hero, { targetBiomeId: selectedBiome, devModeActive: isDevRealmsUnlocked })
+    : null;
+  const selectedGate = campaignGate
+    ? {
+        ...maritimeGate,
+        allowed: maritimeGate.allowed && campaignGate.allowed,
+        requiredMinTier: Math.max(maritimeGate.requiredMinTier, campaignGate.requiredTier),
+        requiredHeroTierToUnlock: Math.max(
+          maritimeGate.requiredHeroTierToUnlock,
+          campaignGate.requiredTier
+        ),
+      }
+    : maritimeGate;
 
   const clampPan = (cx: number, cy: number, z: number) => {
     if (z <= 1.001) {
@@ -461,7 +480,15 @@ export function WorldAtlasView({
     const list: AtlasPin[] = [];
 
     for (const port of viewPorts) {
-      const gate = checkMaritimeTierGate(heroTier, port.biome);
+      const mGate = checkMaritimeTierGate(heroTier, port.biome);
+      const cGate = hero
+        ? checkTierTravelGate(hero, { targetBiomeId: port.biome, devModeActive: isDevRealmsUnlocked })
+        : null;
+      const gateAllowed = mGate.allowed && (cGate ? cGate.allowed : true);
+      const gateMinTier = Math.max(
+        mGate.requiredHeroTierToUnlock,
+        cGate?.requiredTier ?? mGate.requiredHeroTierToUnlock
+      );
       const fog = viewFogGrid[port.y]?.[port.x] ?? 0;
       list.push({
         id: `port:${port.id}`,
@@ -471,10 +498,14 @@ export function WorldAtlasView({
         biome: port.biome,
         title: port.name,
         subtitle: `${port.countryLabel} Harbor · ${port.seaLabel}${
-          !gate.allowed ? ` · Locked (Hero T${gate.requiredHeroTierToUnlock}+)` : fog === 0 ? ' · Uncharted' : ''
+          !gateAllowed
+            ? ` · Locked (${cGate?.requiredQuestLabel ? `${cGate.requiredQuestLabel}, ` : ''}Hero T${gateMinTier}+)`
+            : fog === 0
+              ? ' · Uncharted'
+              : ''
         }`,
         port,
-        isLocked: !gate.allowed,
+        isLocked: !gateAllowed,
       });
     }
 
@@ -614,8 +645,24 @@ export function WorldAtlasView({
       }
     }
 
+    if (!isViewingGreece && hero) {
+      const horsemanTrack = getHorsemanTrackingInfo(hero);
+      const horsemanBiome = viewMapGrid[horsemanTrack.worldY]?.[horsemanTrack.worldX]?.biome ?? 'uk';
+      list.push({
+        id: 'quest:fourth_horseman',
+        kind: 'npc',
+        x: horsemanTrack.worldX,
+        y: horsemanTrack.worldY,
+        biome: horsemanBiome,
+        title: `Death · 4th Horseman (${horsemanTrack.townName})`,
+        subtitle: `${horsemanTrack.questTitle} — ${horsemanTrack.objectiveText} (${horsemanTrack.regionName})`,
+        townId: horsemanTrack.townId,
+      });
+    }
+
     return list;
   }, [
+    hero,
     viewPorts,
     viewNodes,
     viewFogGrid,
@@ -1394,6 +1441,22 @@ export function WorldAtlasView({
         ctx.fillStyle = '#190B0C';
         ctx.fillRect(cx - 2, cy - 1.2, 1.4, 1.4);
         ctx.fillRect(cx + 0.6, cy - 1.2, 1.4, 1.4);
+      } else if (pin.id === 'quest:fourth_horseman') {
+        // Highlighted 4th Horseman (Death) Tracking Pin
+        ctx.fillStyle = '#2A1D08';
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FBBF24';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR + 2.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#FDE68A';
+        ctx.font = `700 ${Math.max(8, Math.round(innerR * 1.6))}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('IV', cx, cy + 0.5);
       } else {
         // Quest NPC / Spell Shop: dark bronze core with bone-gold emblem
         ctx.fillStyle = pin.kind === 'shop' ? '#241B2D' : '#262018';

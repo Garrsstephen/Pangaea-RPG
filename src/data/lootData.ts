@@ -10,7 +10,11 @@ import {
   RaidIntensity,
   WeaponHandedness,
 } from '../types/game';
-import { ARCHETYPE_TREES, ArchetypeId } from './classData';
+import {
+  ARCHETYPE_TREES,
+  ArchetypeId,
+  computeArchetypeBaseStatsAtProgression,
+} from './classData';
 import { computeGuardDefenseScaling } from './combatTaxonomy';
 import { applyLineageStatBoosts, LINEAGE_PROFICIENCIES } from './lineageData';
 import { canHeroUsePets, getPetById, isShadowmancerGhostSynergy, SHADOWMANCER_GHOST_PET_BUFF_PCT } from './petData';
@@ -5639,16 +5643,19 @@ export function computeHeroStatBreakdown(
   hero: HeroBuildState,
   forgeExtras?: LocalForgeEndgameSave | null
 ): HeroStatBreakdownResult {
-  const base = ARCHETYPE_TREES[hero.archetype].baseStats;
-  const levelScale = 1 + Math.max(0, hero.level - 1) * 0.022 + (hero.tier - 1) * 0.14;
-  const spdScale = 1 + Math.max(0, hero.level - 1) * 0.005 + (hero.tier - 1) * 0.04;
+  const lvBase = ARCHETYPE_TREES[hero.archetype].baseStats;
+  const scaledBase = computeArchetypeBaseStatsAtProgression(
+    hero.archetype,
+    hero.level,
+    hero.tier
+  );
 
-  const baseHpCore = Math.round(base.hp * levelScale);
-  const baseAtkCore = Math.round(base.atk * levelScale);
-  const baseMagCore = Math.round(base.mag * levelScale);
-  const baseDefCore = Math.round(base.def * levelScale);
-  const baseSpdCore = Math.round(base.spd * spdScale);
-  const baseCritCore = base.crit;
+  const baseHpCore = scaledBase.hp;
+  const baseAtkCore = scaledBase.atk;
+  const baseMagCore = scaledBase.mag;
+  const baseDefCore = scaledBase.def;
+  const baseSpdCore = scaledBase.spd;
+  const baseCritCore = scaledBase.crit;
 
   let maxHp = baseHpCore;
   let atk = baseAtkCore;
@@ -6478,6 +6485,10 @@ export function computeHeroStatBreakdown(
       (wardBaselineState.owner === 'shrines_buffs' ? wardBaselineAdded : 0) + wardPctBuckets.shrines_buffs;
   }
 
+  const archTitle = ARCHETYPE_TREES[hero.archetype].title;
+  const formatGrowthDetail = (lv1Val: number, perLv: number, tierMult: number, unit = '') =>
+    `${archTitle} Lv.${hero.level} (${lv1Val}${unit} Lv.1 + ${perLv}${unit}/lv · Tier ×${tierMult.toFixed(2)})`;
+
   const rows: Record<HeroStatLedgerKey, HeroStatLedgerEntry> = {
     hp: buildLedgerEntry(
       boosted.maxHp,
@@ -6492,7 +6503,9 @@ export function computeHeroStatBreakdown(
         pet: hpPctBuckets.pet,
         shrines_buffs: hpPctBuckets.shrines_buffs,
       },
-      undefined,
+      {
+        base: formatGrowthDetail(lvBase.hp, scaledBase.growth.hp, scaledBase.tierMult),
+      },
       constellationBonuses.hasGlassAstralCannon
         ? 'Glass Astral Cannon locks Max HP at 1 and converts 35% of sacrificed HP into Max Ward.'
         : preLineageHp === 0
@@ -6509,37 +6522,58 @@ export function computeHeroStatBreakdown(
         ? 'Berserker Warrior Ascension forbids protective Ward in exchange for +18% ATK and Frenzy Cleaves.'
         : undefined
     ),
-    atk: buildLedgerEntry(boosted.atk, baseAtkCore, {
-      base: baseAtkCore,
-      gear: gearAtkFlat + atkPctBuckets.gear,
-      zodiac: zodiacFlat.atk,
-      class_lineage:
-        specAtkFlat + lineageAtkGain + atkPctBuckets.class_lineage + dreadnoughtDefToAtkBonus,
-      astral_web: atkPctBuckets.astral_web,
-      stronghold: atkPctBuckets.stronghold,
-      pet: atkPctBuckets.pet,
-      shrines_buffs: atkPctBuckets.shrines_buffs,
-    }),
-    def: buildLedgerEntry(boosted.def, baseDefCore, {
-      base: baseDefCore,
-      gear: gearDefFlat + defPctBuckets.gear,
-      zodiac: zodiacFlat.def,
-      class_lineage: specDefFlat + lineageDefGain + defPctBuckets.class_lineage,
-      astral_web: defPctBuckets.astral_web + ironcladDefBonus,
-      stronghold: defPctBuckets.stronghold,
-      pet: defPctBuckets.pet,
-      shrines_buffs: defPctBuckets.shrines_buffs,
-    }),
-    mag: buildLedgerEntry(boosted.mag, baseMagCore, {
-      base: baseMagCore,
-      gear: gearMagFlat + magPctBuckets.gear,
-      zodiac: zodiacFlat.mag,
-      class_lineage: specMagFlat + lineageMagGain + magPctBuckets.class_lineage,
-      astral_web: magPctBuckets.astral_web + aquariusMagBonus,
-      stronghold: magPctBuckets.stronghold,
-      pet: magPctBuckets.pet,
-      shrines_buffs: magPctBuckets.shrines_buffs,
-    }),
+    atk: buildLedgerEntry(
+      boosted.atk,
+      baseAtkCore,
+      {
+        base: baseAtkCore,
+        gear: gearAtkFlat + atkPctBuckets.gear,
+        zodiac: zodiacFlat.atk,
+        class_lineage:
+          specAtkFlat + lineageAtkGain + atkPctBuckets.class_lineage + dreadnoughtDefToAtkBonus,
+        astral_web: atkPctBuckets.astral_web,
+        stronghold: atkPctBuckets.stronghold,
+        pet: atkPctBuckets.pet,
+        shrines_buffs: atkPctBuckets.shrines_buffs,
+      },
+      {
+        base: formatGrowthDetail(lvBase.atk, scaledBase.growth.atk, scaledBase.tierMult),
+      }
+    ),
+    def: buildLedgerEntry(
+      boosted.def,
+      baseDefCore,
+      {
+        base: baseDefCore,
+        gear: gearDefFlat + defPctBuckets.gear,
+        zodiac: zodiacFlat.def,
+        class_lineage: specDefFlat + lineageDefGain + defPctBuckets.class_lineage,
+        astral_web: defPctBuckets.astral_web + ironcladDefBonus,
+        stronghold: defPctBuckets.stronghold,
+        pet: defPctBuckets.pet,
+        shrines_buffs: defPctBuckets.shrines_buffs,
+      },
+      {
+        base: formatGrowthDetail(lvBase.def, scaledBase.growth.def, scaledBase.tierMult),
+      }
+    ),
+    mag: buildLedgerEntry(
+      boosted.mag,
+      baseMagCore,
+      {
+        base: baseMagCore,
+        gear: gearMagFlat + magPctBuckets.gear,
+        zodiac: zodiacFlat.mag,
+        class_lineage: specMagFlat + lineageMagGain + magPctBuckets.class_lineage,
+        astral_web: magPctBuckets.astral_web + aquariusMagBonus,
+        stronghold: magPctBuckets.stronghold,
+        pet: magPctBuckets.pet,
+        shrines_buffs: magPctBuckets.shrines_buffs,
+      },
+      {
+        base: formatGrowthDetail(lvBase.mag, scaledBase.growth.mag, scaledBase.tierMult),
+      }
+    ),
     res: buildLedgerEntry(
       finalRes,
       0,
@@ -6558,16 +6592,23 @@ export function computeHeroStatBreakdown(
           ? `Dreadnought Shield Posture grants +${dreadnoughtResBonus}% RES and converts 25% of Shield RES into +${dreadnoughtShieldResToWardPct}% Ward strength.`
           : undefined
     ),
-    spd: buildLedgerEntry(boosted.spd, baseSpdCore, {
-      base: baseSpdCore,
-      gear: gearSpdFlat + spdPctBuckets.gear,
-      zodiac: zodiacFlat.spd,
-      class_lineage: specSpdFlat + lineageSpdGain + spdPctBuckets.class_lineage,
-      astral_web: spdPctBuckets.astral_web,
-      stronghold: spdPctBuckets.stronghold,
-      pet: spdPctBuckets.pet,
-      shrines_buffs: spdPctBuckets.shrines_buffs,
-    }),
+    spd: buildLedgerEntry(
+      boosted.spd,
+      baseSpdCore,
+      {
+        base: baseSpdCore,
+        gear: gearSpdFlat + spdPctBuckets.gear,
+        zodiac: zodiacFlat.spd,
+        class_lineage: specSpdFlat + lineageSpdGain + spdPctBuckets.class_lineage,
+        astral_web: spdPctBuckets.astral_web,
+        stronghold: spdPctBuckets.stronghold,
+        pet: spdPctBuckets.pet,
+        shrines_buffs: spdPctBuckets.shrines_buffs,
+      },
+      {
+        base: formatGrowthDetail(lvBase.spd, scaledBase.growth.spd, scaledBase.spdTierMult),
+      }
+    ),
     stancePoise: buildLedgerEntry(stancePoise, 100, {
       base: 100,
       gear: poiseGear,
@@ -6587,7 +6628,11 @@ export function computeHeroStatBreakdown(
         pet: critAdds.pet,
         shrines_buffs: critAdds.shrines_buffs,
       },
-      undefined,
+      {
+        base: `${archTitle} Lv.${hero.level} (${lvBase.crit}% Lv.1 + ${(
+          scaledBase.growth.critPerLevel * 100
+        ).toFixed(0)}% per 100 lv, cap 30%)`,
+      },
       ascId === 'rogue_crimson_duelist'
         ? 'Crimson Duelist allows Crit Chance above 100% (up to 145%) so excess Crit triggers guaranteed 75% Double-Strikes.'
         : preLineageCrit + critAddTotal > 95
@@ -6696,7 +6741,6 @@ function computeHeroMaxResourceFromComputed(
       const xbowCharges = hasXbow ? (hero.tier >= 5 ? 2 : 1) : 0;
       const specCharges = specResBonus >= 4 ? 1 : 0;
       return Math.min(18, 5 + tierCharges + gearCharges + quiverCharges + xbowCharges + specCharges);
-  return Math.max(20, 40 + tierDelta * 12 + lvlDelta * 2 + gearResourceBonus + specResBonus + bowQuiverFlatBonus);
     }
     case 'mage':
       return Math.round(

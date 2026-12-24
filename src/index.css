@@ -265,8 +265,7 @@ svg.pixelated,
   animation: weatherDrift 3.6s linear infinite;
 }
 
-.weather-overlay-blood_eclipse,
-.weather-overlay-blood_moon {
+.weather-overlay-blood_eclipse {
   background:
     radial-gradient(circle at 50% 18%, rgba(220, 38, 38, 0.16) 0%, rgba(153, 27, 27, 0.12) 48%, rgba(69, 10, 10, 0.28) 100%);
   animation: bloodlustVignettePulse 3.2s ease-in-out infinite;
@@ -1193,8 +1192,7 @@ svg.pixelated,
   animation: bloodMoonEdgePulse 3.4s ease-in-out infinite;
 }
 
-.screen-edge-weather-blood_eclipse,
-.screen-edge-weather-blood_moon {
+.screen-edge-weather-blood_eclipse {
   background:
     radial-gradient(circle at 50% 50%, transparent 50%, rgba(185, 28, 28, 0.42) 82%, rgba(69, 10, 10, 0.82) 100%);
   animation: bloodMoonEdgePulse 3.2s ease-in-out infinite;
@@ -2156,7 +2154,6 @@ svg.pixelated,
   .weather-overlay-blizzard,
   .weather-overlay-mist,
   .weather-overlay-blood_eclipse,
-  .weather-overlay-blood_moon,
   .weather-overlay-astral_tempest,
   .weather-overlay-solar_zenith,
   .screen-edge-weather-rain,
@@ -2166,7 +2163,6 @@ svg.pixelated,
   .screen-edge-weather-mist,
   .screen-edge-weather-heatwave,
   .screen-edge-weather-blood_eclipse,
-  .screen-edge-weather-blood_moon,
   .blood-moon-edge-overlay,
   .screen-edge-weather-astral_tempest,
   .screen-edge-weather-solar_zenith,
@@ -2350,7 +2346,6 @@ html.ui-comfort-camera .screen-edge-weather-blizzard,
 html.ui-comfort-camera .screen-edge-weather-mist,
 html.ui-comfort-camera .screen-edge-weather-heatwave,
 html.ui-comfort-camera .screen-edge-weather-blood_eclipse,
-html.ui-comfort-camera .screen-edge-weather-blood_moon,
 html.ui-comfort-camera .blood-moon-edge-overlay,
 html.ui-comfort-camera .screen-edge-weather-astral_tempest,
 html.ui-comfort-camera .screen-edge-weather-solar_zenith,
@@ -2370,7 +2365,6 @@ html.perf-reduce-motion .weather-overlay-sandstorm,
 html.perf-reduce-motion .weather-overlay-blizzard,
 html.perf-reduce-motion .weather-overlay-mist,
 html.perf-reduce-motion .weather-overlay-blood_eclipse,
-html.perf-reduce-motion .weather-overlay-blood_moon,
 html.perf-reduce-motion .weather-overlay-astral_tempest,
 html.perf-reduce-motion .weather-overlay-solar_zenith,
 html.perf-reduce-motion .screen-edge-weather-rain,
@@ -2380,7 +2374,6 @@ html.perf-reduce-motion .screen-edge-weather-blizzard,
 html.perf-reduce-motion .screen-edge-weather-mist,
 html.perf-reduce-motion .screen-edge-weather-heatwave,
 html.perf-reduce-motion .screen-edge-weather-blood_eclipse,
-html.perf-reduce-motion .screen-edge-weather-blood_moon,
 html.perf-reduce-motion .blood-moon-edge-overlay,
 html.perf-reduce-motion .screen-edge-weather-astral_tempest,
 html.perf-reduce-motion .screen-edge-weather-solar_zenith,

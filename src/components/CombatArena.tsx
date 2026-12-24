@@ -106,7 +106,6 @@ import {
   getClassManaPotionConfig,
   getLineageElementDamageMultiplier,
   getMaxActiveSummons,
-  getSkillCooldownTurns,
   getSkillHpCost,
   getSkillTacticalRole,
   getSkillTravelArchetype,
@@ -1398,21 +1397,23 @@ function useBiomeCanvasBackground(
         const harborSz = Math.round(Math.max(76, height * 0.22));
         drawEnvProp('struct_port_house', width * 0.14 - harborSz * 0.5, horizonY - quayH - harborSz * 0.72, harborSz, harborSz, 0.96);
       } else if (terrainTile === 'town') {
+        const useEuropeanTownHd = biome === 'uk' || biome === 'europe';
         const flankSz = Math.round(bakedSize * 0.78);
         const flankY = horizonY - Math.round(flankSz * 0.18);
-        if (!drawEnvProp('bldg_watchtower', width * 0.2 - flankSz * 0.5, horizonY - flankSz * 0.9, flankSz, flankSz, 0.94)) {
+        if (!useEuropeanTownHd || !drawEnvProp('bldg_watchtower', width * 0.2 - flankSz * 0.5, horizonY - flankSz * 0.9, flankSz, flankSz, 0.94)) {
           drawBakedWorldBuilding(ctx, 'watchtower', width * 0.2, flankY, flankSz, biome, isNightFlag, flamePhase);
         }
-        if (!drawEnvProp('bldg_cottage', width * 0.8 - flankSz * 0.5, horizonY - flankSz * 0.88, flankSz, flankSz, 0.94)) {
+        if (!useEuropeanTownHd || !drawEnvProp('bldg_cottage', width * 0.8 - flankSz * 0.5, horizonY - flankSz * 0.88, flankSz, flankSz, 0.94)) {
           drawBakedWorldBuilding(ctx, 'cottage', width * 0.8, flankY, flankSz, biome, isNightFlag, flamePhase);
         }
         const townHdSz = Math.round(Math.max(92, Math.min(132, height * 0.26)));
-        if (!drawEnvProp('struct_town_citadel', landmarkCenterX - townHdSz * 0.5, horizonY - townHdSz * 0.9, townHdSz, townHdSz, 0.98)) {
+        if (!useEuropeanTownHd || !drawEnvProp('struct_town_citadel', landmarkCenterX - townHdSz * 0.5, horizonY - townHdSz * 0.9, townHdSz, townHdSz, 0.98)) {
           drawBakedTownStructure(ctx, landmarkCenterX, bakedAnchorY, bakedSize, biome, isNightFlag, flamePhase);
         }
       } else if (terrainTile === 'building') {
+        const useEuropeanKeepHd = biome === 'uk' || biome === 'europe';
         const keepHdSz = Math.round(Math.max(88, Math.min(126, height * 0.25)));
-        if (!drawEnvProp('bldg_civic_keep', landmarkCenterX - keepHdSz * 0.5, horizonY - keepHdSz * 0.9, keepHdSz, keepHdSz, 0.96)) {
+        if (!useEuropeanKeepHd || !drawEnvProp('bldg_civic_keep', landmarkCenterX - keepHdSz * 0.5, horizonY - keepHdSz * 0.9, keepHdSz, keepHdSz, 0.96)) {
           drawBakedWorldBuilding(ctx, 'citadel_keep', landmarkCenterX, bakedAnchorY, bakedSize, biome, isNightFlag, flamePhase);
         }
       } else if (
@@ -1619,7 +1620,8 @@ function useBiomeCanvasBackground(
         );
         if (arenaFloorPat) {
           ctx.save();
-          ctx.imageSmoothingEnabled = false;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           if (!realmSpec) {
             ctx.filter = 'saturate(0.88) brightness(0.96) contrast(1.10)';
           }
@@ -2378,7 +2380,7 @@ export function CombatArena({
     isRaidEncounter && raidDef && activeWeather.id === raidDef.weatherSynergy.weatherId
   );
   const dungeonThemeMeta = entity.isDungeonEncounter
-    ? getDungeonThemeMeta(entity.dungeonTheme)
+    ? getDungeonThemeMeta(entity.dungeonTheme, entity.dungeonId)
     : null;
   const biomeCanvasRef = useBiomeCanvasBackground(
     enemyTemplate.biome,
@@ -3346,19 +3348,6 @@ export function CombatArena({
     const clamped = Math.max(0, n);
     heroDoomHexTurnsRef.current = clamped;
     setHeroDoomHexTurns(clamped);
-  };
-  const [eightLimbMeditateCooldown, setEightLimbMeditateCooldown] = useState<number>(0);
-  const eightLimbMeditateCooldownRef = useRef<number>(0);
-  const syncEightLimbMeditateCooldown = (n: number) => {
-    const clamped = Math.max(0, n);
-    eightLimbMeditateCooldownRef.current = clamped;
-    setEightLimbMeditateCooldown(clamped);
-  };
-  const [skillCooldowns, setSkillCooldowns] = useState<Record<string, number>>({});
-  const skillCooldownsRef = useRef<Record<string, number>>({});
-  const syncSkillCooldowns = (next: Record<string, number>) => {
-    skillCooldownsRef.current = next;
-    setSkillCooldowns(next);
   };
   const [berserkerFrenzyStacks, setBerserkerFrenzyStacks] = useState<number>(0);
   const berserkerFrenzyStacksRef = useRef<number>(0);
@@ -7138,16 +7127,6 @@ export function CombatArena({
         tooltip: `Exposed (${heroExposedTurns}T): Post-burst recovery or Arcane Overheat leaves you vulnerable (+20% incoming damage). Cleanse or raise Active Guard / Ward.`,
       });
     }
-    if (ascensionId === 'monk_eight_limb' && eightLimbMeditateCooldown > 0) {
-      debuffs.push({
-        id: 'eight_limb_med_cd',
-        polarity: 'debuff',
-        isPermanent: false,
-        symbolText: `HYP CD ${eightLimbMeditateCooldown}T`,
-        badgeText: `HYPER-BURST CD · ${eightLimbMeditateCooldown}T`,
-        tooltip: `Eight-Limb Hyper-Burst is on cooldown for ${eightLimbMeditateCooldown} more turn(s).`,
-      });
-    }
 
     if (hero.archetype === 'sword_dancer') {
       if (spiritBlades > 0) {
@@ -7269,7 +7248,6 @@ export function CombatArena({
     heroArmorFractureStacks,
     heroDoomHexTurns,
     heroExposedTurns,
-    eightLimbMeditateCooldown,
     earthenBastionActive,
     druidWolfHowlSpdTurns,
     druidEagleTempestTurns,
@@ -8128,10 +8106,18 @@ export function CombatArena({
     rawDamage: number,
     opts?: {
       element?: ElementType;
+      secondaryElement?: ElementType;
       isCrit?: boolean;
       statusId?: StatusEffectId;
       statusChance?: number;
+      secondaryStatusId?: StatusEffectId;
+      secondaryStatusChance?: number;
       bypassWard?: boolean;
+      alreadyMitigated?: boolean;
+      evaluateSynergy?: boolean;
+      conditionalDebuffBonus?: SkillDefinition['conditionalDebuffBonus'];
+      keepSynergyPrimer?: boolean;
+      synergyBonusAdditive?: number;
       label?: string;
       calloutDelayMs?: number;
       /** When true, caller invokes dispatchTargetSpellHitVfx directly for full per-archetype VFX */
@@ -8143,6 +8129,7 @@ export function CombatArena({
     dodged: boolean;
     remainingHp: number;
     appliedStatusId?: StatusEffectId;
+    reactionTriggered?: SynergyReaction | null;
   } => {
     const idx = packAddsRef.current.findIndex((a) => a.id === addId);
     if (idx === -1) return { dealt: 0, killed: false, dodged: false, remainingHp: 0 };
@@ -8151,8 +8138,8 @@ export function CombatArena({
       return { dealt: 0, killed: false, dodged: false, remainingHp: 0 };
     }
 
-    // Light dodge/parry check on non-true hits
-    const dodgeChance = opts?.bypassWard ? 0 : 0.04;
+    // Light dodge/parry check on non-true hits when not already evaluated by caller
+    const dodgeChance = opts?.bypassWard || opts?.alreadyMitigated ? 0 : 0.04;
     if (Math.random() < dodgeChance) {
       if (!opts?.suppressDefaultCallout) {
         dispatchTargetSpellHitVfx({
@@ -8168,16 +8155,76 @@ export function CombatArena({
       return { dealt: 0, killed: false, dodged: true, remainingHp: target.hp };
     }
 
-    const elemMult = opts?.element
-      ? target.template.weakness === opts.element
-        ? 1.25
-        : target.template.resistantElements?.includes(opts.element)
-          ? 0.78
-          : 1
-      : 1;
-    const defStat = target.template.def;
-    const mitFactor = opts?.bypassWard ? 1 : 100 / (100 + Math.max(0, defStat * 0.72));
-    const dmgVal = Math.max(1, Math.round(rawDamage * elemMult * mitFactor));
+    const elem = opts?.element ?? 'physical';
+    const targetStatusIds = target.statuses.map((s) => s.id);
+    let nextStatuses = [...target.statuses];
+    let reactionTriggered: SynergyReaction | null = null;
+    let synergyMult = 1;
+    let conditionalBonusMult = 1;
+
+    if (opts?.evaluateSynergy) {
+      const rPrimary = checkSynergyReaction(targetStatusIds, elem);
+      const rSecondary = opts.secondaryElement
+        ? checkSynergyReaction(
+            rPrimary && rPrimary.consumesStatus !== false
+              ? targetStatusIds.filter((s) => s !== rPrimary.requiredStatus)
+              : targetStatusIds,
+            opts.secondaryElement
+          )
+        : null;
+      reactionTriggered = rPrimary ?? rSecondary;
+      const allReactions = [rPrimary, rSecondary].filter((r): r is SynergyReaction => Boolean(r));
+      if (reactionTriggered) {
+        synergyMult = reactionTriggered.bonusMultiplier + (opts.synergyBonusAdditive ?? 0);
+        if (allReactions.length > 1) {
+          synergyMult += (allReactions[1].bonusMultiplier - 1) * 0.65;
+        }
+        if (!opts.keepSynergyPrimer) {
+          for (const rItem of allReactions) {
+            if (rItem.consumesStatus !== false) {
+              nextStatuses = nextStatuses.filter((s) => s.id !== rItem.requiredStatus);
+            }
+          }
+        }
+        setSynergiesTriggered((c) => c + allReactions.length);
+        soundFx.playSynergy();
+        spawnTargetPopup(addId, `${reactionTriggered.name.toUpperCase()}!`, reactionTriggered.accentHex, {
+          kind: 'synergy',
+        });
+      }
+      if (
+        opts.conditionalDebuffBonus &&
+        opts.conditionalDebuffBonus.statuses.some((st) => targetStatusIds.includes(st))
+      ) {
+        conditionalBonusMult = 1 + opts.conditionalDebuffBonus.bonusPct / 100;
+        spawnTargetPopup(
+          addId,
+          `${opts.conditionalDebuffBonus.label.toUpperCase()} +${opts.conditionalDebuffBonus.bonusPct}%!`,
+          '#FDE047',
+          { kind: 'synergy' }
+        );
+      }
+    }
+
+    let dmgVal: number;
+    if (opts?.alreadyMitigated) {
+      dmgVal = Math.max(1, Math.round(rawDamage * synergyMult * conditionalBonusMult));
+    } else {
+      const elemMult = opts?.element
+        ? target.template.weakness === opts.element
+          ? 1.25
+          : target.template.resistantElements?.includes(opts.element)
+            ? 0.78
+            : 1
+        : 1;
+      const statusElMod = computeStatusElementDamageModifier(targetStatusIds, elem).multiplier;
+      const defStat = target.template.def;
+      const mitFactor = opts?.bypassWard ? 1 : 100 / (100 + Math.max(0, defStat * 0.72));
+      dmgVal = Math.max(
+        1,
+        Math.round(rawDamage * elemMult * statusElMod * mitFactor * synergyMult * conditionalBonusMult)
+      );
+    }
 
     let nextWard = target.ward;
     let hpDmg = dmgVal;
@@ -8189,27 +8236,24 @@ export function CombatArena({
     const nextHp = Math.max(0, target.hp - hpDmg);
     const killed = nextHp <= 0;
 
-    let nextStatuses = [...target.statuses];
     let appliedStatusId: StatusEffectId | undefined;
     if (!killed && opts?.statusId && (opts.statusChance ?? 0) > 0 && Math.random() < (opts.statusChance ?? 0)) {
       appliedStatusId = opts.statusId;
-      const statusMeta = STATUS_EFFECT_CATALOG[opts.statusId];
-      const baseTurns = statusMeta?.defaultDuration ?? 2;
-      const existingIdx = nextStatuses.findIndex((s) => s.id === opts.statusId);
-      if (existingIdx >= 0) {
-        nextStatuses[existingIdx] = {
-          ...nextStatuses[existingIdx],
-          turnsLeft: Math.max(nextStatuses[existingIdx].turnsLeft, baseTurns),
-          stacks: Math.min(3, (nextStatuses[existingIdx].stacks ?? 1) + 1),
-        };
-      } else {
-        nextStatuses.push({
-          id: opts.statusId,
-          turnsLeft: baseTurns,
-          potencyLevel: hero.level,
-          stacks: 1,
-        });
-      }
+      nextStatuses = upsertActiveStatus(nextStatuses, opts.statusId, hero.level, STATUS_EFFECT_CATALOG[opts.statusId]?.defaultDuration ?? 2);
+    }
+    if (
+      !killed &&
+      opts?.secondaryStatusId &&
+      (opts.secondaryStatusChance ?? 0) > 0 &&
+      Math.random() < (opts.secondaryStatusChance ?? 0)
+    ) {
+      if (!appliedStatusId) appliedStatusId = opts.secondaryStatusId;
+      nextStatuses = upsertActiveStatus(
+        nextStatuses,
+        opts.secondaryStatusId,
+        hero.level,
+        STATUS_EFFECT_CATALOG[opts.secondaryStatusId]?.defaultDuration ?? 2
+      );
     }
 
     if (killed) {
@@ -8231,20 +8275,19 @@ export function CombatArena({
     setDamageDealt((d) => d + dmgVal);
 
     if (!opts?.suppressDefaultCallout) {
-      const elem = opts?.element ?? 'physical';
-      const elColor = ELEMENT_VISUALS[elem]?.accentHex ?? '#FBBF24';
+      const elColor = reactionTriggered?.accentHex ?? ELEMENT_VISUALS[elem]?.accentHex ?? '#FBBF24';
       const tagPrefix = opts?.label ? `${opts.label} ` : '';
       dispatchTargetSpellHitVfx({
         targetId: addId,
         element: elem,
         color: elColor,
-        kind: elem === 'physical' ? 'physical' : 'magic',
+        kind: reactionTriggered ? 'synergy' : elem === 'physical' ? 'physical' : 'magic',
         mode: 'single',
         delayMs: opts?.calloutDelayMs ?? 0,
         isCrit: Boolean(opts?.isCrit),
         popupText: `${tagPrefix}-${dmgVal}${opts?.isCrit ? ' CRIT!' : ''}`,
         popupColor: opts?.isCrit ? '#FDE047' : elColor,
-        popupKind: opts?.isCrit ? 'crit' : 'damage',
+        popupKind: reactionTriggered ? 'synergy' : opts?.isCrit ? 'crit' : 'damage',
         appliedStatusId,
         killed,
       });
@@ -8255,7 +8298,7 @@ export function CombatArena({
         kind: 'hero',
         action: `${target.template.name} Defeated`,
         damage: dmgVal,
-        damageType: opts?.element ?? 'physical',
+        damageType: elem,
         detail: `${hero.name} felled ${target.template.name} (Lv.${target.level}) for ${dmgVal} damage!`,
       });
       // Siphon on kill triggers cleanly on add kills
@@ -8274,12 +8317,12 @@ export function CombatArena({
       ensureValidSelectedTarget(updatedAdds, enemyHpRef.current);
     }
 
-    return { dealt: dmgVal, killed, dodged: false, remainingHp: nextHp, appliedStatusId };
+    return { dealt: dmgVal, killed, dodged: false, remainingHp: nextHp, appliedStatusId, reactionTriggered };
   };
 
   const applyMultiTargetFollowupToAdds = (
     skill: SkillDefinition,
-    primaryBaseDamage: number,
+    unreactedBaseDamage: number,
     primaryElement: ElementType,
     primaryStatusId?: StatusEffectId,
     primaryStatusChance = 0,
@@ -8290,11 +8333,27 @@ export function CombatArena({
       secondaryElement?: ElementType;
       reactionColor?: string;
       baseDelayMs?: number;
+      excludeTargetId?: string;
+      keepSynergyPrimer?: boolean;
+      synergyBonusAdditive?: number;
+      secondaryStatusId?: StatusEffectId;
+      secondaryStatusChance?: number;
     }
-  ): number => {
-    if (primaryBaseDamage <= 0) return 0;
+  ): { maxDelayMs: number; totalSplashedDmg: number } => {
+    if (unreactedBaseDamage <= 0) return { maxDelayMs: 0, totalSplashedDmg: 0 };
     const profile = resolveSkillTargetingProfile(skill);
-    const livingAdds = packAddsRef.current.filter((a) => a.arrived && !a.defeated && a.hp > 0);
+    const excludeId = vfxOpts?.excludeTargetId ?? 'lead';
+    const livingAdds = packAddsRef.current.filter(
+      (a) => a.id !== excludeId && a.arrived && !a.defeated && a.hp > 0
+    );
+    const secondaryPool: Array<{ id: string; isLead: boolean; name: string }> = [];
+    if (excludeId !== 'lead' && enemyHpRef.current > 0) {
+      secondaryPool.push({ id: 'lead', isLead: true, name: enemyTemplate.name });
+    }
+    for (const add of livingAdds) {
+      secondaryPool.push({ id: add.id, isLead: false, name: add.template.name });
+    }
+
     const fxKind: 'physical' | 'magic' | 'synergy' = vfxOpts?.reactionColor
       ? 'synergy'
       : vfxOpts?.isMagicSkill || primaryElement !== 'physical'
@@ -8303,16 +8362,111 @@ export function CombatArena({
     const resolvedColor = vfxOpts?.reactionColor ?? hitColor;
     const baseDelay = vfxOpts?.baseDelayMs ?? (vfxOpts?.isMagicSkill ? 170 : 110);
     let maxDelayMs = 0;
+    let totalSplashedDmg = 0;
+
+    // Helper to strike Lead as a secondary target (when player targeted an Add with AoE/Cleave/Chain/Barrage)
+    const strikeLeadAsSecondary = (
+      baseRaw: number,
+      modeTag: string,
+      vfxMode: 'aoe' | 'cleave' | 'chain' | 'barrage',
+      delay: number,
+      hopIndex: number,
+      isCritRoll: boolean,
+      statusScale: number,
+      fromTargetId?: string,
+      intensityScale = 0.85,
+      fireProjectile = false
+    ): number => {
+      const leadStatuses = enemyStatusListRef.current.map((s) => s.id);
+      const rPrimary = checkSynergyReaction(leadStatuses, primaryElement);
+      const rSecondary = vfxOpts?.secondaryElement
+        ? checkSynergyReaction(
+            rPrimary && rPrimary.consumesStatus !== false
+              ? leadStatuses.filter((s) => s !== rPrimary.requiredStatus)
+              : leadStatuses,
+            vfxOpts.secondaryElement
+          )
+        : null;
+      const leadReaction = rPrimary ?? rSecondary;
+      let synMult = leadReaction ? leadReaction.bonusMultiplier + (vfxOpts?.synergyBonusAdditive ?? 0) : 1;
+      if (rPrimary && rSecondary) synMult += (rSecondary.bonusMultiplier - 1) * 0.65;
+      let condMult = 1;
+      if (
+        skill.conditionalDebuffBonus &&
+        skill.conditionalDebuffBonus.statuses.some((st) => leadStatuses.includes(st))
+      ) {
+        condMult = 1 + skill.conditionalDebuffBonus.bonusPct / 100;
+      }
+      const scaledRaw = Math.max(1, Math.round(baseRaw * synMult * condMult));
+      const prevHp = enemyHpRef.current;
+      const leadRes = applyIncomingDamageToEnemy(scaledRaw, prevHp, Boolean(skill.isTrueDamage));
+      enemyHpRef.current = leadRes.nextEnemyHp;
+      setEnemyHp(leadRes.nextEnemyHp);
+      setDamageDealt((d) => d + scaledRaw);
+
+      let nextLeadSt = [...enemyStatusListRef.current];
+      if (leadReaction && !vfxOpts?.keepSynergyPrimer) {
+        for (const rItem of [rPrimary, rSecondary]) {
+          if (rItem && rItem.consumesStatus !== false) {
+            nextLeadSt = nextLeadSt.filter((s) => s.id !== rItem.requiredStatus);
+          }
+        }
+        setSynergiesTriggered((c) => c + (rPrimary && rSecondary ? 2 : 1));
+        soundFx.playSynergy();
+      }
+      let appliedSt: StatusEffectId | undefined;
+      if (leadRes.nextEnemyHp > 0 && primaryStatusId && primaryStatusChance * statusScale > 0 && Math.random() < primaryStatusChance * statusScale) {
+        appliedSt = primaryStatusId;
+        nextLeadSt = applyEnemyStatus(nextLeadSt, primaryStatusId);
+      }
+      if (
+        leadRes.nextEnemyHp > 0 &&
+        vfxOpts?.secondaryStatusId &&
+        (vfxOpts.secondaryStatusChance ?? 0) * statusScale > 0 &&
+        Math.random() < (vfxOpts.secondaryStatusChance ?? 0) * statusScale
+      ) {
+        if (!appliedSt) appliedSt = vfxOpts.secondaryStatusId;
+        nextLeadSt = applyEnemyStatus(nextLeadSt, vfxOpts.secondaryStatusId);
+      }
+      enemyStatusListRef.current = nextLeadSt;
+      setEnemyStatusList(nextLeadSt);
+
+      const targetColor = leadReaction?.accentHex ?? resolvedColor;
+      dispatchTargetSpellHitVfx({
+        targetId: 'lead',
+        fromTargetId,
+        element: primaryElement,
+        color: targetColor,
+        kind: leadReaction ? 'synergy' : fxKind,
+        mode: vfxMode,
+        intensityScale,
+        delayMs: delay,
+        hopIndex,
+        fireProjectile,
+        variant: vfxOpts?.variant,
+        secondaryElement: vfxOpts?.secondaryElement,
+        isCrit: isCritRoll,
+        popupText: `${leadReaction ? `${leadReaction.name.toUpperCase()} ` : `${modeTag} `}-${scaledRaw}${isCritRoll ? ' CRIT!' : ''}`,
+        popupColor: isCritRoll ? '#FDE047' : targetColor,
+        popupKind: leadReaction ? 'synergy' : isCritRoll ? 'crit' : 'damage',
+        appliedStatusId: appliedSt,
+        killed: prevHp > 0 && leadRes.nextEnemyHp <= 0,
+      });
+      if (leadRes.nextEnemyHp <= 0 && prevHp > 0) {
+        markTargetDyingHold('lead', delay + (perfSettings.reduceAnimations ? 240 : 540));
+      }
+      return scaledRaw;
+    };
 
     // Multi-Hit / Barrage on a single target (including 1v1): trigger impact VFX + shake + flash + popup per hit
     if (profile.mode === 'multi_hit' && profile.hitCount >= 2 && !profile.randomMultiTarget) {
-      const perHitDisplay = Math.max(1, Math.round(primaryBaseDamage / profile.hitCount));
+      const perHitDisplay = Math.max(1, Math.round(unreactedBaseDamage / profile.hitCount));
       for (let h = 2; h <= profile.hitCount; h++) {
         const hitCrit = Math.random() * 100 < effectiveHeroStats.crit + (skill.critChanceBonus ?? 0);
         const strikeDelay = baseDelay + (h - 1) * 115;
         maxDelayMs = Math.max(maxDelayMs, strikeDelay);
         dispatchTargetSpellHitVfx({
-          targetId: 'lead',
+          targetId: excludeId,
           element: primaryElement,
           color: resolvedColor,
           kind: fxKind,
@@ -8329,32 +8483,54 @@ export function CombatArena({
           popupKind: hitCrit ? 'crit' : 'damage',
         });
       }
-      return maxDelayMs;
+      return { maxDelayMs, totalSplashedDmg: 0 };
     }
 
-    if (livingAdds.length === 0) return 0;
+    if (secondaryPool.length === 0) return { maxDelayMs: 0, totalSplashedDmg: 0 };
 
-    // Cleave / Splash: primary gets full intensity; EVERY other living enemy in the fight takes cleave splash VFX + damage
+    // Cleave / Splash: primary gets full intensity; EVERY other living enemy in the fight takes cleave splash + synergy eval
     if (profile.mode === 'cleave') {
-      const cleaveTargets = livingAdds;
-      const splashDmg = Math.max(1, Math.round(primaryBaseDamage * profile.splashPct));
-      cleaveTargets.forEach((add, i) => {
+      const splashDmg = Math.max(1, Math.round(unreactedBaseDamage * profile.splashPct));
+      secondaryPool.forEach((sec, i) => {
         const splashDelay = baseDelay + 65 + i * 55;
         maxDelayMs = Math.max(maxDelayMs, splashDelay);
-        const res = applyHitToPackAdd(add.id, splashDmg, {
+        if (sec.isLead) {
+          const dealt = strikeLeadAsSecondary(splashDmg, 'CLEAVE', 'cleave', splashDelay, i, false, 0.65, undefined, 0.72);
+          totalSplashedDmg += dealt;
+          if (dealt > 0) {
+            appendLog({
+              kind: 'hero',
+              action: `${skill.name} (Cleave)`,
+              damage: dealt,
+              damageType: primaryElement,
+              detail: `Cleave splashes ${sec.name} for ${dealt} damage!`,
+            });
+          }
+          return;
+        }
+        const res = applyHitToPackAdd(sec.id, splashDmg, {
           element: primaryElement,
+          secondaryElement: vfxOpts?.secondaryElement,
           statusId: primaryStatusId,
           statusChance: primaryStatusChance * 0.65,
+          secondaryStatusId: vfxOpts?.secondaryStatusId,
+          secondaryStatusChance: (vfxOpts?.secondaryStatusChance ?? 0) * 0.65,
           bypassWard: Boolean(skill.isTrueDamage),
+          evaluateSynergy: true,
+          conditionalDebuffBonus: skill.conditionalDebuffBonus,
+          keepSynergyPrimer: vfxOpts?.keepSynergyPrimer,
+          synergyBonusAdditive: vfxOpts?.synergyBonusAdditive,
           label: 'CLEAVE',
           calloutDelayMs: splashDelay,
           suppressDefaultCallout: true,
         });
+        totalSplashedDmg += res.dealt;
+        const tColor = res.reactionTriggered?.accentHex ?? resolvedColor;
         dispatchTargetSpellHitVfx({
-          targetId: add.id,
+          targetId: sec.id,
           element: primaryElement,
-          color: resolvedColor,
-          kind: fxKind,
+          color: tColor,
+          kind: res.reactionTriggered ? 'synergy' : fxKind,
           mode: 'cleave',
           intensityScale: 0.72,
           delayMs: splashDelay,
@@ -8362,50 +8538,77 @@ export function CombatArena({
           variant: vfxOpts?.variant,
           secondaryElement: vfxOpts?.secondaryElement,
           dodged: res.dodged,
-          popupText: res.dodged ? 'DODGED' : `CLEAVE -${res.dealt}`,
-          popupColor: resolvedColor,
-          popupKind: 'damage',
+          popupText: res.dodged
+            ? 'DODGED'
+            : res.reactionTriggered
+              ? `${res.reactionTriggered.name.toUpperCase()} -${res.dealt}`
+              : `CLEAVE -${res.dealt}`,
+          popupColor: tColor,
+          popupKind: res.reactionTriggered ? 'synergy' : 'damage',
           appliedStatusId: res.appliedStatusId,
           killed: res.killed,
         });
         if (res.dealt > 0) {
           appendLog({
-            kind: 'hero',
+            kind: res.reactionTriggered ? 'synergy' : 'hero',
             action: `${skill.name} (Cleave)`,
             damage: res.dealt,
             damageType: primaryElement,
-            detail: `Cleave splashes ${add.template.name} for ${res.dealt} damage!`,
+            detail: `Cleave splashes ${sec.name} for ${res.dealt} damage${res.reactionTriggered ? ` (${res.reactionTriggered.name})` : ''}!`,
           });
         }
       });
-      return maxDelayMs;
+      return { maxDelayMs, totalSplashedDmg };
     }
 
-    // True AoE: trigger full spell VFX across all living enemies simultaneously (punchy 45ms wave micro-stagger)
+    // True AoE: trigger full spell VFX & per-target synergy evaluation across all living enemies simultaneously
     if (profile.mode === 'aoe') {
-      livingAdds.forEach((add, i) => {
-        const isCritRoll = Math.random() * 100 < effectiveHeroStats.crit;
+      secondaryPool.forEach((sec, i) => {
+        const isCritRoll = Math.random() * 100 < effectiveHeroStats.crit + (skill.critChanceBonus ?? 0);
         const aoeRaw = Math.max(
           1,
-          Math.round(primaryBaseDamage * profile.aoeScale * (isCritRoll ? 1.45 : 1))
+          Math.round(unreactedBaseDamage * profile.aoeScale * (isCritRoll ? 1.45 : 1))
         );
         const waveDelay = baseDelay + (i + 1) * 45;
         maxDelayMs = Math.max(maxDelayMs, waveDelay);
-        const res = applyHitToPackAdd(add.id, aoeRaw, {
+        if (sec.isLead) {
+          const dealt = strikeLeadAsSecondary(aoeRaw, 'AoE', 'aoe', waveDelay, i + 1, isCritRoll, 0.85, undefined, isCritRoll ? 1.08 : 0.96);
+          totalSplashedDmg += dealt;
+          if (dealt > 0) {
+            appendLog({
+              kind: 'hero',
+              action: `${skill.name} (AoE)`,
+              damage: dealt,
+              damageType: primaryElement,
+              detail: `${skill.name} sweeps ${sec.name} for ${dealt}${isCritRoll ? ' CRIT' : ''} damage!`,
+            });
+          }
+          return;
+        }
+        const res = applyHitToPackAdd(sec.id, aoeRaw, {
           element: primaryElement,
+          secondaryElement: vfxOpts?.secondaryElement,
           isCrit: isCritRoll,
           statusId: primaryStatusId,
           statusChance: primaryStatusChance * 0.85,
+          secondaryStatusId: vfxOpts?.secondaryStatusId,
+          secondaryStatusChance: (vfxOpts?.secondaryStatusChance ?? 0) * 0.85,
           bypassWard: Boolean(skill.isTrueDamage),
+          evaluateSynergy: true,
+          conditionalDebuffBonus: skill.conditionalDebuffBonus,
+          keepSynergyPrimer: vfxOpts?.keepSynergyPrimer,
+          synergyBonusAdditive: vfxOpts?.synergyBonusAdditive,
           label: 'AoE',
           calloutDelayMs: waveDelay,
           suppressDefaultCallout: true,
         });
+        totalSplashedDmg += res.dealt;
+        const tColor = res.reactionTriggered?.accentHex ?? resolvedColor;
         dispatchTargetSpellHitVfx({
-          targetId: add.id,
+          targetId: sec.id,
           element: primaryElement,
-          color: resolvedColor,
-          kind: fxKind,
+          color: tColor,
+          kind: res.reactionTriggered ? 'synergy' : fxKind,
           mode: 'aoe',
           intensityScale: isCritRoll ? 1.08 : 0.96,
           delayMs: waveDelay,
@@ -8414,50 +8617,79 @@ export function CombatArena({
           secondaryElement: vfxOpts?.secondaryElement,
           isCrit: isCritRoll,
           dodged: res.dodged,
-          popupText: res.dodged ? 'DODGED' : `AoE -${res.dealt}${isCritRoll ? ' CRIT!' : ''}`,
-          popupColor: isCritRoll ? '#FDE047' : resolvedColor,
-          popupKind: isCritRoll ? 'crit' : 'damage',
+          popupText: res.dodged
+            ? 'DODGED'
+            : res.reactionTriggered
+              ? `${res.reactionTriggered.name.toUpperCase()} -${res.dealt}${isCritRoll ? ' CRIT!' : ''}`
+              : `AoE -${res.dealt}${isCritRoll ? ' CRIT!' : ''}`,
+          popupColor: isCritRoll ? '#FDE047' : tColor,
+          popupKind: res.reactionTriggered ? 'synergy' : isCritRoll ? 'crit' : 'damage',
           appliedStatusId: res.appliedStatusId,
           killed: res.killed,
         });
         if (res.dealt > 0) {
           appendLog({
-            kind: 'hero',
+            kind: res.reactionTriggered ? 'synergy' : 'hero',
             action: `${skill.name} (AoE)`,
             damage: res.dealt,
             damageType: primaryElement,
-            detail: `${skill.name} sweeps ${add.template.name} for ${res.dealt}${isCritRoll ? ' CRIT' : ''} damage!`,
+            detail: `${skill.name} sweeps ${sec.name} for ${res.dealt}${isCritRoll ? ' CRIT' : ''} damage${res.reactionTriggered ? ` (${res.reactionTriggered.name})` : ''}!`,
           });
         }
       });
-      return maxDelayMs;
+      return { maxDelayMs, totalSplashedDmg };
     }
 
     // Chain: draw sequential bounce arcs & impact VFX from target to target along the chain order
     if (profile.mode === 'chain') {
-      const bounceCount = Math.min(livingAdds.length, Math.max(1, profile.chainTargets - 1));
-      let prevTargetId = 'lead';
+      const bounceCount = Math.min(secondaryPool.length, Math.max(1, profile.chainTargets - 1));
+      let prevTargetId = excludeId;
       for (let b = 0; b < bounceCount; b++) {
-        const add = livingAdds[b];
+        const sec = secondaryPool[b];
         const decayMult = Math.pow(profile.chainDecayPct, b + 1);
-        const bounceRaw = Math.max(1, Math.round(primaryBaseDamage * decayMult));
+        const bounceRaw = Math.max(1, Math.round(unreactedBaseDamage * decayMult));
         const hopDelay = baseDelay + (b + 1) * 145;
         maxDelayMs = Math.max(maxDelayMs, hopDelay);
-        const res = applyHitToPackAdd(add.id, bounceRaw, {
+        const statusScale = Math.max(0.45, decayMult);
+        if (sec.isLead) {
+          const dealt = strikeLeadAsSecondary(bounceRaw, `CHAIN ${b + 2}`, 'chain', hopDelay, b + 1, false, statusScale, prevTargetId, Math.max(0.68, 0.92 - b * 0.08));
+          totalSplashedDmg += dealt;
+          prevTargetId = sec.id;
+          if (dealt > 0) {
+            appendLog({
+              kind: 'hero',
+              action: `${skill.name} (Chain #${b + 2})`,
+              damage: dealt,
+              damageType: primaryElement,
+              detail: `Arcs to ${sec.name} for ${dealt} damage!`,
+            });
+          }
+          continue;
+        }
+        const res = applyHitToPackAdd(sec.id, bounceRaw, {
           element: primaryElement,
+          secondaryElement: vfxOpts?.secondaryElement,
           statusId: primaryStatusId,
-          statusChance: primaryStatusChance * Math.max(0.45, decayMult),
+          statusChance: primaryStatusChance * statusScale,
+          secondaryStatusId: vfxOpts?.secondaryStatusId,
+          secondaryStatusChance: (vfxOpts?.secondaryStatusChance ?? 0) * statusScale,
           bypassWard: Boolean(skill.isTrueDamage),
+          evaluateSynergy: true,
+          conditionalDebuffBonus: skill.conditionalDebuffBonus,
+          keepSynergyPrimer: vfxOpts?.keepSynergyPrimer,
+          synergyBonusAdditive: vfxOpts?.synergyBonusAdditive,
           label: `CHAIN ${b + 2}`,
           calloutDelayMs: hopDelay,
           suppressDefaultCallout: true,
         });
+        totalSplashedDmg += res.dealt;
+        const tColor = res.reactionTriggered?.accentHex ?? resolvedColor;
         dispatchTargetSpellHitVfx({
-          targetId: add.id,
+          targetId: sec.id,
           fromTargetId: prevTargetId,
           element: primaryElement,
-          color: resolvedColor,
-          kind: fxKind,
+          color: tColor,
+          kind: res.reactionTriggered ? 'synergy' : fxKind,
           mode: 'chain',
           intensityScale: Math.max(0.68, 0.92 - b * 0.08),
           delayMs: hopDelay,
@@ -8465,24 +8697,28 @@ export function CombatArena({
           variant: vfxOpts?.variant,
           secondaryElement: vfxOpts?.secondaryElement,
           dodged: res.dodged,
-          popupText: res.dodged ? 'DODGED' : `CHAIN ${b + 2} -${res.dealt}`,
-          popupColor: resolvedColor,
-          popupKind: 'damage',
+          popupText: res.dodged
+            ? 'DODGED'
+            : res.reactionTriggered
+              ? `${res.reactionTriggered.name.toUpperCase()} -${res.dealt}`
+              : `CHAIN ${b + 2} -${res.dealt}`,
+          popupColor: tColor,
+          popupKind: res.reactionTriggered ? 'synergy' : 'damage',
           appliedStatusId: res.appliedStatusId,
           killed: res.killed,
         });
-        prevTargetId = add.id;
+        prevTargetId = sec.id;
         if (res.dealt > 0) {
           appendLog({
-            kind: 'hero',
+            kind: res.reactionTriggered ? 'synergy' : 'hero',
             action: `${skill.name} (Chain #${b + 2})`,
             damage: res.dealt,
             damageType: primaryElement,
-            detail: `Arcs to ${add.template.name} for ${res.dealt} damage!`,
+            detail: `Arcs to ${sec.name} for ${res.dealt} damage${res.reactionTriggered ? ` (${res.reactionTriggered.name})` : ''}!`,
           });
         }
       }
-      return maxDelayMs;
+      return { maxDelayMs, totalSplashedDmg };
     }
 
     // Multi-Hit / Barrage across multiple targets: projectile + impact VFX + popup per strike on each struck target
@@ -8490,32 +8726,62 @@ export function CombatArena({
       const extraStrikes = profile.hitCount - 1;
       const perHitRaw = Math.max(
         1,
-        Math.round(primaryBaseDamage * getPerHitDamageScalar(skill, profile))
+        Math.round(unreactedBaseDamage * getPerHitDamageScalar(skill, profile))
       );
       for (let h = 0; h < extraStrikes; h++) {
-        const stillAlive = packAddsRef.current.filter(
-          (a) => a.arrived && !a.defeated && a.hp > 0
-        );
-        if (stillAlive.length === 0) break;
-        const pick = stillAlive[Math.floor(Math.random() * stillAlive.length)];
-        const isCritRoll = Math.random() * 100 < effectiveHeroStats.crit;
+        const alivePool: Array<{ id: string; isLead: boolean; name: string }> = [];
+        if (enemyHpRef.current > 0) {
+          alivePool.push({ id: 'lead', isLead: true, name: enemyTemplate.name });
+        }
+        for (const a of packAddsRef.current) {
+          if (a.arrived && !a.defeated && a.hp > 0) {
+            alivePool.push({ id: a.id, isLead: false, name: a.template.name });
+          }
+        }
+        if (alivePool.length === 0) break;
+        const pick = alivePool[Math.floor(Math.random() * alivePool.length)];
+        const isCritRoll = Math.random() * 100 < effectiveHeroStats.crit + (skill.critChanceBonus ?? 0);
         const strikeDelay = baseDelay + (h + 1) * 125;
         maxDelayMs = Math.max(maxDelayMs, strikeDelay);
-        const res = applyHitToPackAdd(pick.id, Math.round(perHitRaw * (isCritRoll ? 1.45 : 1)), {
+        const rawStrike = Math.round(perHitRaw * (isCritRoll ? 1.45 : 1));
+        if (pick.isLead) {
+          const dealt = strikeLeadAsSecondary(rawStrike, `HIT ${h + 2}`, 'barrage', strikeDelay, h + 1, isCritRoll, 0.65, undefined, isCritRoll ? 0.96 : 0.8, true);
+          totalSplashedDmg += dealt;
+          if (dealt > 0) {
+            appendLog({
+              kind: 'hero',
+              action: `${skill.name} (Hit ${h + 2}/${profile.hitCount})`,
+              damage: dealt,
+              damageType: primaryElement,
+              detail: `Barrage strikes ${pick.name} for ${dealt}${isCritRoll ? ' CRIT' : ''} damage!`,
+            });
+          }
+          continue;
+        }
+        const res = applyHitToPackAdd(pick.id, rawStrike, {
           element: primaryElement,
+          secondaryElement: vfxOpts?.secondaryElement,
           isCrit: isCritRoll,
           statusId: primaryStatusId,
           statusChance: primaryStatusChance * 0.65,
+          secondaryStatusId: vfxOpts?.secondaryStatusId,
+          secondaryStatusChance: (vfxOpts?.secondaryStatusChance ?? 0) * 0.65,
           bypassWard: Boolean(skill.isTrueDamage),
+          evaluateSynergy: true,
+          conditionalDebuffBonus: skill.conditionalDebuffBonus,
+          keepSynergyPrimer: vfxOpts?.keepSynergyPrimer,
+          synergyBonusAdditive: vfxOpts?.synergyBonusAdditive,
           label: `HIT ${h + 2}`,
           calloutDelayMs: strikeDelay,
           suppressDefaultCallout: true,
         });
+        totalSplashedDmg += res.dealt;
+        const tColor = res.reactionTriggered?.accentHex ?? resolvedColor;
         dispatchTargetSpellHitVfx({
           targetId: pick.id,
           element: primaryElement,
-          color: resolvedColor,
-          kind: fxKind,
+          color: tColor,
+          kind: res.reactionTriggered ? 'synergy' : fxKind,
           mode: 'barrage',
           intensityScale: isCritRoll ? 0.96 : 0.8,
           delayMs: strikeDelay,
@@ -8529,23 +8795,23 @@ export function CombatArena({
           popupText: res.dodged
             ? 'DODGED'
             : `HIT ${h + 2} -${res.dealt}${isCritRoll ? ' CRIT!' : ''}`,
-          popupColor: isCritRoll ? '#FDE047' : resolvedColor,
-          popupKind: isCritRoll ? 'crit' : 'damage',
+          popupColor: isCritRoll ? '#FDE047' : tColor,
+          popupKind: res.reactionTriggered ? 'synergy' : isCritRoll ? 'crit' : 'damage',
           appliedStatusId: res.appliedStatusId,
           killed: res.killed,
         });
         if (res.dealt > 0) {
           appendLog({
-            kind: 'hero',
+            kind: res.reactionTriggered ? 'synergy' : 'hero',
             action: `${skill.name} (Hit ${h + 2}/${profile.hitCount})`,
             damage: res.dealt,
             damageType: primaryElement,
-            detail: `Barrage strikes ${pick.template.name} for ${res.dealt}${isCritRoll ? ' CRIT' : ''} damage!`,
+            detail: `Barrage strikes ${pick.name} for ${res.dealt}${isCritRoll ? ' CRIT' : ''} damage!`,
           });
         }
       }
     }
-    return maxDelayMs;
+    return { maxDelayMs, totalSplashedDmg };
   };
 
   const runLivingPackAddsTurn = (
@@ -8845,10 +9111,11 @@ export function CombatArena({
           addIncomingAmp *= 1.2;
         }
 
+        const tierAddPostMitFloor = hero.tier <= 1 ? 1 : hero.tier === 2 ? 2 : hero.tier === 3 ? 4 : 6;
         const addPostMitFloor =
           activeWardSkillAbsorb >= 100
             ? 0
-            : Math.max(6, Math.round(rawAddDamage * 0.22));
+            : Math.max(tierAddPostMitFloor, Math.round(rawAddDamage * (hero.tier <= 1 ? 0.12 : 0.22)));
         const mitRes = computeAuthoritativeIncomingMitigation({
           rawIncomingDamage: rawAddDamage,
           element: addElement,
@@ -8870,10 +9137,11 @@ export function CombatArena({
         });
 
         const addWardRemainingAfterHit = mitRes.nextWard;
+        const tierAddHpFloor = hero.tier <= 1 ? 1 : hero.tier === 2 ? 2 : hero.tier === 3 ? 3 : 5;
         const addMinHpThreatFloor =
           activeWardSkillAbsorb >= 100 || (addWardRemainingAfterHit > 0 && mitRes.totalWardAbsorbed > 0)
             ? 0
-            : Math.max(5, Math.round(Math.min(effectiveHeroMaxHp * 0.022, rawAddDamage * 0.09)));
+            : Math.max(tierAddHpFloor, Math.round(Math.min(effectiveHeroMaxHp * 0.022, rawAddDamage * 0.09)));
         const hpDmg =
           addMinHpThreatFloor > 0 ? Math.max(addMinHpThreatFloor, mitRes.hpDamage) : mitRes.hpDamage;
         const wardAbs = mitRes.totalWardAbsorbed;
@@ -9012,7 +9280,7 @@ export function CombatArena({
     defendedThisTurnRef.current = false;
     setIsBusy(true);
 
-    // Spend costs & apply cooldown for skills
+    // Spend costs for skills (cooldowns removed)
     let activeCost = 0;
     let activeHpCost = 0;
     if (kind === 'skill' && skill) {
@@ -9027,10 +9295,6 @@ export function CombatArena({
         const nextHp = Math.max(1, heroHpRef.current - activeHpCost);
         heroHpRef.current = nextHp;
         setHeroHp(nextHp);
-      }
-      const cdBase = getSkillCooldownTurns(skill);
-      if (cdBase > 0) {
-        syncSkillCooldowns({ ...skillCooldownsRef.current, [skill.id]: cdBase + 1 });
       }
     }
 
@@ -9769,9 +10033,6 @@ export function CombatArena({
     currentResource = heroResource,
     currentHp = heroHp
   ) => {
-    if ((skillCooldownsRef.current[skill.id] ?? 0) > 0) {
-      return false;
-    }
     const resCost = getSkillCostInHeroResource(skill);
     const hpCost = getSkillHpCostAmount(skill);
     if (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) {
@@ -10210,7 +10471,7 @@ export function CombatArena({
       action: `Reactive Trigger · ${reactiveSkill.name}`,
       damage: rDmg,
       damageType: reactiveSkill.element,
-      detail: `${triggerSource} triggers free ${reactiveSkill.name} auto-cast for ${rDmg} damage (1T CD)!`,
+      detail: `${triggerSource} triggers free ${reactiveSkill.name} auto-cast for ${rDmg} damage!`,
     });
     return { nextEnemyHp: nextHp, nextEnemyStatuses: nextStatuses, dmgDealtNow: rDmg };
   };
@@ -10538,6 +10799,7 @@ export function CombatArena({
 
     // Guard: if the Lead Enemy fell while proximity adds are still alive or incoming, keep fighting!
     if (hasLivingOrPendingAdds(packAddsRef.current)) {
+      const leadJustFell = enemyHpRef.current > 0;
       enemyHpRef.current = 0;
       setEnemyHp(0);
       enemyStatusListRef.current = [];
@@ -10547,11 +10809,13 @@ export function CombatArena({
         nextAdds = summonReinforcementsForTurn(turnNumberRef.current, true);
       }
       ensureValidSelectedTarget(nextAdds, 0);
-      appendLog({
-        kind: 'system',
-        action: `${enemyTemplate.name} Vanquished`,
-        detail: `${enemyTemplate.name} fell, but nearby pack enemies still stand!`,
-      });
+      if (leadJustFell) {
+        appendLog({
+          kind: 'system',
+          action: `${enemyTemplate.name} Vanquished`,
+          detail: `${enemyTemplate.name} fell, but nearby pack enemies still stand!`,
+        });
+      }
       scheduleTurnStep(() => {
         if (!defeatResolvedRef.current && !victoryResolvedRef.current) {
           runLivingPackAddsTurn(true, { incrementTurnAfter: true });
@@ -12273,13 +12537,6 @@ export function CombatArena({
       if (nextEnemyHp <= 0 && hasLivingOrPendingAdds(packAddsRef.current)) {
         const { next: nextHeroMods } = decrementTempStatModifiers(currentHeroStatMods);
         setHeroStatMods(nextHeroMods);
-        if (Object.keys(skillCooldownsRef.current).length > 0) {
-          const nextCds: Record<string, number> = {};
-          for (const [sid, rem] of Object.entries(skillCooldownsRef.current)) {
-            if (rem > 1) nextCds[sid] = rem - 1;
-          }
-          syncSkillCooldowns(nextCds);
-        }
         runLivingPackAddsTurn(true, { incrementTurnAfter: true });
         return;
       }
@@ -12363,19 +12620,7 @@ export function CombatArena({
           }
         }
         defendedThisTurnRef.current = false;
-        // Decrement Eight-Limb Hyper-Burst cooldown, Skill Cooldowns, Hero Exposed vulnerability, & Boss Reactive Stance
-        if (eightLimbMeditateCooldownRef.current > 0) {
-          syncEightLimbMeditateCooldown(eightLimbMeditateCooldownRef.current - 1);
-        }
-        if (Object.keys(skillCooldownsRef.current).length > 0) {
-          const decrementedCooldowns: Record<string, number> = {};
-          for (const [sid, rem] of Object.entries(skillCooldownsRef.current)) {
-            if (rem > 1) {
-              decrementedCooldowns[sid] = rem - 1;
-            }
-          }
-          syncSkillCooldowns(decrementedCooldowns);
-        }
+        // Decrement Hero Exposed vulnerability & Boss Reactive Stance
         if (heroExposedTurnsRef.current > 0) {
           syncHeroExposedTurns(heroExposedTurnsRef.current - 1);
         }
@@ -14846,10 +15091,11 @@ export function CombatArena({
         ? Math.min(70, rawScaledWardSpellAbsorb)
         : Math.min(100, rawScaledWardSpellAbsorb);
 
+      const tierLeadPostMitFloor = hero.tier <= 1 ? 2 : hero.tier === 2 ? 3 : hero.tier === 3 ? 4 : 6;
       const leadPostMitFloor =
         effectiveEnemyWardSpellAbsorbPct >= 100
           ? 0
-          : Math.max(6, Math.round(preMitigationEnemyDmg * 0.22));
+          : Math.max(tierLeadPostMitFloor, Math.round(preMitigationEnemyDmg * (hero.tier <= 1 ? 0.14 : 0.22)));
       const enemyHitMitPreview = computeAuthoritativeIncomingMitigation({
         rawIncomingDamage: preMitigationEnemyDmg,
         element: incomingEl,
@@ -14877,7 +15123,7 @@ export function CombatArena({
         postWardSpellDmg = Math.max(postWardSpellDmg, preMitigationEnemyDmg * 0.22);
       }
       const leadPostWardFloor = Math.max(
-        6,
+        tierLeadPostMitFloor,
         Math.round(Math.min(effectiveHeroMaxHp * 0.025, preMitigationEnemyDmg * 0.1))
       );
       const rawFinalDmg =
@@ -18740,7 +18986,6 @@ export function CombatArena({
       executeMeditate();
       return;
     }
-    if ((skillCooldownsRef.current[skill.id] ?? 0) > 0) return;
     if (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) return;
     if (skill.minSpiritBladesRequired && hero.archetype === 'sword_dancer' && spiritBladesRef.current < skill.minSpiritBladesRequired) return;
     const cost = getSkillCostInHeroResource(skill);
@@ -18782,17 +19027,31 @@ export function CombatArena({
       return;
     }
 
+    // Unified single-target & multi-target resolution across Lead AND Pack Adds
+    let primaryTargetId: 'lead' | string = 'lead';
     if (
       packAddsRef.current.length > 0 &&
-      skill.powerMultiplier > 0 &&
       (selectedTargetIdRef.current !== 'lead' || enemyHpRef.current <= 0)
     ) {
-      const targetId = ensureValidSelectedTarget(packAddsRef.current, enemyHpRef.current);
-      if (targetId !== 'lead') {
-        executeHeroActionOnAdd(targetId, 'skill', skill);
-        return;
-      }
+      primaryTargetId = ensureValidSelectedTarget(packAddsRef.current, enemyHpRef.current);
     }
+    const primaryAddTarget =
+      primaryTargetId !== 'lead'
+        ? packAddsRef.current.find((a) => a.id === primaryTargetId && a.arrived && !a.defeated && a.hp > 0) ?? null
+        : null;
+    if (primaryTargetId !== 'lead' && !primaryAddTarget) {
+      primaryTargetId = 'lead';
+    }
+    const isTargetingLead = primaryTargetId === 'lead' || !primaryAddTarget;
+    const targetTemplate = isTargetingLead ? enemyTemplate : primaryAddTarget.template;
+    const targetCurrentHp = isTargetingLead ? enemyHp : primaryAddTarget.hp;
+    const targetCurrentWard = isTargetingLead ? enemyWardRef.current : primaryAddTarget.ward;
+    const targetInitialStatusList = isTargetingLead ? enemyStatusList : primaryAddTarget.statuses;
+    const targetStatuses = targetInitialStatusList.map((s) => s.id);
+    const primaryVfxTargetId = isTargetingLead ? 'lead' : primaryAddTarget.id;
+
+    lastHeroAttackElementRef.current = skill.element;
+    lastHeroAttackNameRef.current = skill.name;
 
     defendedThisTurnRef.current = false;
     setIsBusy(true);
@@ -18954,36 +19213,15 @@ export function CombatArena({
     setRecentCastIds(nextRecentCasts);
     onRecentCastsChange?.(nextRecentCasts);
 
-    const skillCdTurns = getSkillCooldownTurns(skill);
-    let nextSkillCooldowns = { ...skillCooldownsRef.current };
-    if (skillCdTurns > 0) {
-      // +1 offsets the end-of-round decrement on the turn this skill is cast
-      nextSkillCooldowns[skill.id] = skillCdTurns + 1;
-    }
     if (astralBonuses.hasGeminiChronoSpark) {
       geminiSkillCastCountRef.current += 1;
       if (geminiSkillCastCountRef.current % 3 === 0) {
-        const reducedCds: Record<string, number> = {};
-        let anyReduced = false;
-        for (const [sid, rem] of Object.entries(nextSkillCooldowns)) {
-          if (rem > 1) {
-            reducedCds[sid] = rem - 1;
-          }
-          anyReduced = true;
-        }
-        nextSkillCooldowns = reducedCds;
-        if (anyReduced) {
-          spawnPopup('hero', 'CHRONO-TWIN SPARK · -1T CD!', '#38BDF8');
-          appendLog({
-            kind: 'synergy',
-            action: 'Gemini Chrono-Twin Spark',
-            detail: `Every 3rd Skill cast echoes through twin starlight, reducing all active Skill Cooldowns by 1 turn!`,
-          });
-        }
+        const twinResource = Math.max(2, Math.round(maxHeroResource * 0.1));
+        workingResource = Math.min(maxHeroResource, workingResource + twinResource);
+        heroResourceRef.current = workingResource;
+        setHeroResource(workingResource);
+        spawnPopup('hero', `CHRONO-TWIN SPARK · +${twinResource}`, '#38BDF8');
       }
-    }
-    if (skillCdTurns > 0 || astralBonuses.hasGeminiChronoSpark) {
-      syncSkillCooldowns(nextSkillCooldowns);
     }
 
     const isSwordDancerHero = hero.archetype === 'sword_dancer';
@@ -19441,7 +19679,7 @@ export function CombatArena({
       setEnemyStatMods(nextEnemyMods);
 
       // Apply status afflictions if present on non-damaging spells/skills
-      let nextEnemyStatuses = [...enemyStatusList];
+      let nextEnemyStatuses = [...targetInitialStatusList];
       const appliedStatuses: string[] = [];
       const appliedUtilityStatusIds: StatusEffectId[] = [];
       const resistFactor = 1 - levelGapMods.statusResistPenalty;
@@ -19508,7 +19746,15 @@ export function CombatArena({
           }
         }
       }
-      setEnemyStatusList(nextEnemyStatuses);
+      if (isTargetingLead) {
+        setEnemyStatusList(nextEnemyStatuses);
+      } else if (primaryAddTarget) {
+        syncPackAdds(
+          packAddsRef.current.map((a) =>
+            a.id === primaryAddTarget.id ? { ...a, statuses: nextEnemyStatuses } : a
+          )
+        );
+      }
 
       soundFx.playObelisk();
       const hasSelfFocus =
@@ -19577,28 +19823,49 @@ export function CombatArena({
       }
 
       if (hasEnemyFocus) {
-        scheduleTurnStep(() => {
-          spawnProjectileFx('to-enemy', skill.element, enemyFxColor, skillCastVfxMeta);
-        }, 95);
-        scheduleTurnStep(() => {
-          triggerEnemyAnim('status-tick', enemyFxColor, 500);
-          const utilityPopups: FloatingPopupFeedback[] = [];
-          for (const note of enemyModNotes) {
-            utilityPopups.push({ text: note, color: enemyFxColor, popupKind: 'status' });
-          }
-          for (const stId of appliedUtilityStatusIds) {
-            utilityPopups.push({
-              text: STATUS_EFFECT_CATALOG[stId].label.toUpperCase(),
-              color: STATUS_EFFECT_CATALOG[stId].colorHex,
-              popupKind: 'status',
-              statusIds: [stId],
-            });
-          }
-          if (utilityPopups.length === 0) {
-            utilityPopups.push({ text: 'WEAKENED', color: enemyFxColor, popupKind: 'status' });
-          }
-          spawnCombatFx('enemy', 'status', enemyFxColor, skill.element, utilityPopups, 0, skillCastVfxMeta);
-        }, hasSelfFocus ? 280 : 220);
+        if (isTargetingLead) {
+          scheduleTurnStep(() => {
+            spawnProjectileFx('to-enemy', skill.element, enemyFxColor, skillCastVfxMeta);
+          }, 95);
+          scheduleTurnStep(() => {
+            triggerEnemyAnim('status-tick', enemyFxColor, 500);
+            const utilityPopups: FloatingPopupFeedback[] = [];
+            for (const note of enemyModNotes) {
+              utilityPopups.push({ text: note, color: enemyFxColor, popupKind: 'status' });
+            }
+            for (const stId of appliedUtilityStatusIds) {
+              utilityPopups.push({
+                text: STATUS_EFFECT_CATALOG[stId].label.toUpperCase(),
+                color: STATUS_EFFECT_CATALOG[stId].colorHex,
+                popupKind: 'status',
+                statusIds: [stId],
+              });
+            }
+            if (utilityPopups.length === 0) {
+              utilityPopups.push({ text: 'WEAKENED', color: enemyFxColor, popupKind: 'status' });
+            }
+            spawnCombatFx('enemy', 'status', enemyFxColor, skill.element, utilityPopups, 0, skillCastVfxMeta);
+          }, hasSelfFocus ? 280 : 220);
+        } else {
+          dispatchTargetSpellHitVfx({
+            targetId: primaryVfxTargetId,
+            element: skill.element ?? 'curse',
+            color: enemyFxColor,
+            kind: 'status',
+            mode: 'status',
+            delayMs: hasSelfFocus ? 280 : 220,
+            fireProjectile: true,
+            variant: skillCastVfxMeta.variant,
+            secondaryElement: skillCastVfxMeta.secondaryElement,
+            popupText:
+              appliedUtilityStatusIds.length > 0
+                ? STATUS_EFFECT_CATALOG[appliedUtilityStatusIds[0]].label.toUpperCase()
+                : enemyModNotes[0] ?? 'WEAKENED',
+            popupColor: enemyFxColor,
+            popupKind: 'status',
+            appliedStatusId: appliedUtilityStatusIds[0],
+          });
+        }
       }
 
       if (hero.archetype === 'shadowmancer') {
@@ -19623,7 +19890,7 @@ export function CombatArena({
       if (nextGuard > heroGuardTurns) detailParts.push(`activates Guard (-${wardPctDisplay}% DMG, 65% MIT cap, 2T)`);
       if (nextEvade > heroEvadeTurns) detailParts.push(skill.selfBuff === 'wind_veil' ? 'gains Wind Veil (+Dodge 2T)' : 'gains Shadow Evade (2T)');
       if (selfModNotes.length > 0) detailParts.push(`Hero gains ${selfModNotes.join(', ')}`);
-      if (enemyModNotes.length > 0) detailParts.push(`inflicts ${enemyModNotes.join(', ')} on ${enemyTemplate.name}`);
+      if (enemyModNotes.length > 0) detailParts.push(`inflicts ${enemyModNotes.join(', ')} on ${targetTemplate.name}`);
       if (appliedStatuses.length > 0) detailParts.push(`applies ${appliedStatuses.join(' & ')}`);
 
       appendLog({
@@ -19654,7 +19921,7 @@ export function CombatArena({
       resolveEnemyTurn(
         nextHp,
         utilEnemyHp,
-        nextEnemyStatuses,
+        isTargetingLead ? nextEnemyStatuses : enemyStatusListRef.current,
         resolvedHeroStatusList,
         nextGuard,
         nextEvade,
@@ -19709,10 +19976,10 @@ export function CombatArena({
     );
 
     // Weather, Blind & Hades Phase 2 accuracy check for offensive skills
-    const skillStunnedTarget = enemyStatuses.includes('stunned');
+    const skillStunnedTarget = targetStatuses.includes('stunned');
     const heroSkillBlinded = heroStatuses.includes('blind');
     const hadesPhase2SkillEvade =
-      enemyTemplate.id === 'hades_underworld_boss' &&
+      targetTemplate.id === 'hades_underworld_boss' &&
       activeBossPhase?.phase === 2 &&
       !skillStunnedTarget &&
       skill.id !== 'mirror_execution' &&
@@ -19754,7 +20021,7 @@ export function CombatArena({
         kind: 'status',
         action: hadesPhase2SkillEvade ? 'Helm of Darkness' : `${skill.name} Missed`,
         detail: hadesPhase2SkillEvade
-          ? `${enemyTemplate.name} shifts inside the Helm of Darkness and evades ${skill.name}!`
+          ? `${targetTemplate.name} shifts inside the Helm of Darkness and evades ${skill.name}!`
           : `${hero.name}'s ${skill.name} misses${heroSkillBlinded ? ' due to Blind' : ` in the ${activeWeather.name}`}!`,
       });
       addTurnResonanceCharge({});
@@ -19880,12 +20147,12 @@ export function CombatArena({
         ? [...baseSkillElements, 'astral']
         : baseSkillElements;
 
-    const previewReactionPrimary = checkSynergyReaction(enemyStatuses, skill.element);
+    const previewReactionPrimary = checkSynergyReaction(targetStatuses, skill.element);
     const previewReactionSecondary = skill.secondaryElement
       ? checkSynergyReaction(
           previewReactionPrimary && previewReactionPrimary.consumesStatus !== false
-            ? enemyStatuses.filter((s) => s !== previewReactionPrimary.requiredStatus)
-            : enemyStatuses,
+            ? targetStatuses.filter((s) => s !== previewReactionPrimary.requiredStatus)
+            : targetStatuses,
           skill.secondaryElement
         )
       : null;
@@ -19913,7 +20180,7 @@ export function CombatArena({
     }
     const combosUsed = shadowComboStacks;
     const enemyIsDebuffed =
-      enemyStatuses.includes('cursed') || enemyStatMods.some((m) => m.direction === 'down');
+      targetStatuses.includes('cursed') || (isTargetingLead && enemyStatMods.some((m) => m.direction === 'down'));
 
     let activeBladesForSlashSkill = bladesBeforeSkill;
     if (skill.triggersSpiritBladeSlashCount && skill.spiritBladeGain && hero.archetype === 'sword_dancer') {
@@ -19962,7 +20229,7 @@ export function CombatArena({
         skill.id === 'rogue_viper_injector')
         ? 20
         : 0;
-    const bleedCritBonus = enemyStatuses.includes('bleeding') ? 10 : 0;
+    const bleedCritBonus = targetStatuses.includes('bleeding') ? 10 : 0;
     const stormWeatherCritBonus = skillElements.some((el) => el === 'storm' || el === 'astral')
       ? activeWeather.critStormBonusPct
       : 0;
@@ -19979,7 +20246,7 @@ export function CombatArena({
         ? regionalMythicBonuses.warriorPoiseOverflowCritBonus
         : 0;
 
-    const crimsonDuelistSkillBleedInst = enemyStatusList.find((s) => s.id === 'bleeding');
+    const crimsonDuelistSkillBleedInst = targetInitialStatusList.find((s) => s.id === 'bleeding');
     const crimsonDuelistBleedCrit =
       ascensionId === 'rogue_crimson_duelist'
         ? Math.min(75, (crimsonDuelistSkillBleedInst ? (crimsonDuelistSkillBleedInst.stacks ?? 1) : 0) * 25)
@@ -20040,7 +20307,7 @@ export function CombatArena({
       if (starEdgeTurnsRef.current > 0 && !skill.triggersSpiritBladeSlashCount) skillBonusPct += 20;
       if (soulAwakeningTurnsRef.current > 0 && !skill.triggersSpiritBladeSlashCount) skillBonusPct += 25;
       if (ascensionId === 'sword_dancer_master_ansei') skillBonusPct += 18;
-      if (sdMastery === 'shatter_edge_ascendant' && skill.id === 'sd_atom_split' && enemyTemplate.isBoss) {
+      if (sdMastery === 'shatter_edge_ascendant' && skill.id === 'sd_atom_split' && targetTemplate.isBoss) {
         skillBonusPct += 30;
         skillBurstCapOverride = true;
       }
@@ -20050,26 +20317,26 @@ export function CombatArena({
     if (activeHazardCombatBonusPct > 0) skillBonusPct += activeHazardCombatBonusPct;
     if (
       skill.bonusDmgVsCursedOrDarkPct &&
-      (enemyStatuses.includes('cursed') ||
-        enemyTemplate.signatureSkill.element === 'curse' ||
-        enemyTemplate.signatureSkill.element === 'blood')
+      (targetStatuses.includes('cursed') ||
+        targetTemplate.signatureSkill.element === 'curse' ||
+        targetTemplate.signatureSkill.element === 'blood')
     ) {
       skillBonusPct += skill.bonusDmgVsCursedOrDarkPct;
     }
     if (skill.bonusDmgIfWardedPct && heroWard > 0) skillBonusPct += skill.bonusDmgIfWardedPct;
     if (
       skill.executeBelowHpPct &&
-      enemyHp <= enemyTemplate.hp * (skill.executeBelowHpPct.thresholdPct / 100)
+      targetCurrentHp <= targetTemplate.hp * (skill.executeBelowHpPct.thresholdPct / 100)
     ) {
       skillBonusPct += skill.executeBelowHpPct.bonusPct;
     }
     if (
       skill.conditionalDebuffBonus &&
-      skill.conditionalDebuffBonus.statuses.some((st) => enemyStatuses.includes(st))
+      skill.conditionalDebuffBonus.statuses.some((st) => targetStatuses.includes(st))
     ) {
       skillBonusPct += skill.conditionalDebuffBonus.bonusPct;
-      spawnPopup(
-        'enemy',
+      spawnTargetPopup(
+        primaryVfxTargetId,
         `${skill.conditionalDebuffBonus.label.toUpperCase()} +${skill.conditionalDebuffBonus.bonusPct}%!`,
         '#FDE047',
         { kind: 'synergy' }
@@ -20125,7 +20392,7 @@ export function CombatArena({
     if (hasFirstStrikeHaste && turnNumber === 1) skillBonusPct += 15;
     if (
       hasDebuffExploit &&
-      (enemyStatuses.length > 0 || enemyStatMods.some((m) => m.direction === 'down') || enemyDefShred)
+      (targetStatuses.length > 0 || (isTargetingLead && (enemyStatMods.some((m) => m.direction === 'down') || enemyDefShred)))
     ) {
       skillBonusPct += 14;
     }
@@ -20136,17 +20403,18 @@ export function CombatArena({
     lastCombatActionRef.current = 'skill';
     if (
       hasArmorPierce &&
-      (enemyWardRef.current > 0 ||
-        enemyElemResistRef.current > 0 ||
-        enemyStatMods.some((m) => m.stat === 'def' && m.direction === 'up'))
+      (targetCurrentWard > 0 ||
+        (isTargetingLead &&
+          (enemyElemResistRef.current > 0 ||
+            enemyStatMods.some((m) => m.stat === 'def' && m.direction === 'up'))))
     ) {
       skillBonusPct += 15;
     }
-    if (hasExecuteThreshold && enemyHp <= enemyTemplate.hp * 0.4) skillBonusPct += 20;
-    skillBonusPct += computeConditionalAffixBonusPct(enemyHp, enemyStatuses, heroWardRef.current);
+    if (hasExecuteThreshold && targetCurrentHp <= targetTemplate.hp * 0.4) skillBonusPct += 20;
+    skillBonusPct += computeConditionalAffixBonusPct(targetCurrentHp, targetStatuses, heroWardRef.current);
 
     const statusElMods = skillElements.map((el) =>
-      computeStatusElementDamageModifier(enemyStatuses, el)
+      computeStatusElementDamageModifier(targetStatuses, el)
     );
     const statusElMod = statusElMods.reduce((best, cur) =>
       cur.multiplier > best.multiplier ? cur : best
@@ -20189,7 +20457,7 @@ export function CombatArena({
       (astralBonuses.hasSovereignHeart ? 15 : 0) +
       (hasBossBane ? 18 : 0) +
       runeBonuses.bossDmgPct;
-    if (skillBossBonusPct > 0 && (enemyTemplate.isBoss || isRaidEncounter)) {
+    if (skillBossBonusPct > 0 && (targetTemplate.isBoss || (isTargetingLead && isRaidEncounter))) {
       skillBonusPct += skillBossBonusPct;
     }
 
@@ -20200,8 +20468,8 @@ export function CombatArena({
       (skillElements.includes('storm') ? runeBonuses.stormDmgPct : 0) +
       (skillElements.some((el) => el === 'fire' || el === 'astral') ? setBonuses.fireAstralDmgPct : 0) +
       (skillElements.some((el) => el === 'water' || el === 'storm') ? setBonuses.waterStormDmgPct : 0) +
-      (enemyStatuses.includes('drenched') ? runeBonuses.dmgVsDrenchedPct : 0) +
-      (enemyStatuses.includes('drenched') || enemyStatuses.includes('blind')
+      (targetStatuses.includes('drenched') ? runeBonuses.dmgVsDrenchedPct : 0) +
+      (targetStatuses.includes('drenched') || targetStatuses.includes('blind')
         ? setBonuses.dmgVsDrenchedOrBlindPct
         : 0) +
       (isStygianRiftEncounter && (forgeEndgame?.reapedSouls ?? 0) >= 1200 ? 15 : 0);
@@ -20233,30 +20501,30 @@ export function CombatArena({
     if (
       ascensionId === 'mage_shadow_weaver' &&
       (ascensionMasteryBonuses.mechanicPctByOrder[3] ?? 0) > 0 &&
-      (skillElements.includes('curse') || enemyStatuses.length > 0)
+      (skillElements.includes('curse') || targetStatuses.length > 0)
     ) {
       skillBonusPct += ascensionMasteryBonuses.mechanicPctByOrder[3] ?? 0;
     }
     if (isAstralMonk) {
-      const astralEnemyDebuffedSkill = enemyStatuses.length > 0;
+      const astralEnemyDebuffedSkill = targetStatuses.length > 0;
       skillBonusPct += (astralEnemyDebuffedSkill ? 22 : 10) + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
     }
     if (ascensionId === 'warden_druid') {
       skillBonusPct += 25;
       if (combatDruidFormRef.current === 'dire_wolf') {
-        skillBonusPct += enemyStatuses.includes('bleeding') ? 25 : 12;
+        skillBonusPct += targetStatuses.includes('bleeding') ? 25 : 12;
       } else if (hasUltraWardenDruid) {
-        skillBonusPct += enemyStatuses.includes('bleeding') ? 10 : 5;
+        skillBonusPct += targetStatuses.includes('bleeding') ? 10 : 5;
       }
       if (combatDruidFormRef.current === 'storm_eagle') {
         skillBonusPct += 22;
       } else if (hasUltraWardenDruid) {
         skillBonusPct += 8;
       }
-      if (skill.id === 'druid_bear_tectonic_slam' && enemyStatuses.includes('stunned')) {
+      if (skill.id === 'druid_bear_tectonic_slam' && targetStatuses.includes('stunned')) {
         skillBonusPct += 45;
       }
-      if (skill.id === 'druid_wolf_crimson_rend' && enemyStatuses.includes('bleeding')) {
+      if (skill.id === 'druid_wolf_crimson_rend' && targetStatuses.includes('bleeding')) {
         skillBonusPct += 45;
       }
     }
@@ -20266,7 +20534,7 @@ export function CombatArena({
     ) {
       const missingSteps = Math.min(3, Math.floor(((hero.maxHp - hpAfterCost) / Math.max(1, hero.maxHp)) * 4));
       if (missingSteps > 0) skillBonusPct += missingSteps * 20;
-      if (enemyStatuses.includes('bleeding') || enemyStatuses.includes('maimed')) {
+      if (targetStatuses.includes('bleeding') || targetStatuses.includes('maimed')) {
         skillBonusPct += 20;
       }
     }
@@ -20304,7 +20572,7 @@ export function CombatArena({
 
     // Elemental affinity, weather, enemy elem resist, and Synergy Reaction multipliers (Step 6)
     const skillElAff = resolveEnemyElementMultiplier(
-      enemyTemplate,
+      targetTemplate,
       skillElements,
       1.25,
       isAstralMonk
@@ -20313,6 +20581,7 @@ export function CombatArena({
       Math.max(...skillElements.map((el) => applyWeatherElementMultiplier(100, el, activeWeather))) / 100;
     const skillElemResistMult =
       !skill.isTrueDamage &&
+      isTargetingLead &&
       enemyElemResistRef.current > 0 &&
       skillElements.some((el) => el !== 'physical')
         ? isAstralMonk || isAstralSd || hasRiftPiercingRune
@@ -20320,14 +20589,14 @@ export function CombatArena({
           : 0.65
         : 1;
     const skillAnathemaMult = getAnathemaMultiplier(hero.archetype === 'exorcist', {
-      id: enemyTemplate.id,
-      archetype: enemyTemplate.faction,
-      category: enemyTemplate.category,
+      id: targetTemplate.id,
+      archetype: targetTemplate.faction,
+      category: targetTemplate.category,
       tags: [
-        enemyTemplate.name,
-        ...(enemyTemplate.isHellThemed ? ['hell', 'fiend'] : []),
+        targetTemplate.name,
+        ...(targetTemplate.isHellThemed ? ['hell', 'fiend'] : []),
       ],
-      statuses: enemyStatuses,
+      statuses: targetStatuses,
     });
     const skillExtraFinalMult =
       levelGapMods.heroOutgoingMult *
@@ -20336,13 +20605,14 @@ export function CombatArena({
       skillAnathemaMult;
 
     const reaction = previewReaction;
-    let nextEnemyStatusList = [...enemyStatusList];
+    let nextEnemyStatusList = [...targetInitialStatusList];
     let reactionHealAmt = 0;
     let reactionWardGainPct = 0;
     let reactionGrantsGuard = false;
     const triggeredReactions = [previewReactionPrimary, previewReactionSecondary].filter(
       (r): r is SynergyReaction => Boolean(r)
     );
+    let synergyReactionAdditiveBonus = 0;
     let synergyReactionMult = 1;
     if (reaction) {
       synergyReactionMult = reaction.bonusMultiplier;
@@ -20350,7 +20620,9 @@ export function CombatArena({
         synergyReactionMult += (triggeredReactions[1].bonusMultiplier - 1) * 0.65;
       }
       if (hasSynergyAmp) {
-        synergyReactionMult += hasParagonMastery ? 0.2 : 0.25;
+        const ampAdd = hasParagonMastery ? 0.2 : 0.25;
+        synergyReactionMult += ampAdd;
+        synergyReactionAdditiveBonus += ampAdd;
         if (!hasParagonMastery) {
           if (hero.archetype === 'blood_mage') {
             reactionWardGainPct += 0.08;
@@ -20365,13 +20637,16 @@ export function CombatArena({
           }
         }
       }
-      if (hasMirrorOfRa) synergyReactionMult += 0.35;
-      if (hasDuatShroud) synergyReactionMult += 0.25;
-      if (hasIchorKris && reaction.id === 'miasmic_rupture') synergyReactionMult += 0.4;
-      if (hasAnkleSeal && reaction.id === 'greek_fire_detonation') synergyReactionMult += 0.45;
-      if (regionalMythicBonuses.synergyBonus > 0) synergyReactionMult += regionalMythicBonuses.synergyBonus;
-      if (ascensionId === 'mage_astral_omnimancer') synergyReactionMult += 0.2;
-      if (astralBonuses.hasPrismConduit) synergyReactionMult += 0.22;
+      if (hasMirrorOfRa) { synergyReactionMult += 0.35; synergyReactionAdditiveBonus += 0.35; }
+      if (hasDuatShroud) { synergyReactionMult += 0.25; synergyReactionAdditiveBonus += 0.25; }
+      if (hasIchorKris && reaction.id === 'miasmic_rupture') { synergyReactionMult += 0.4; }
+      if (hasAnkleSeal && reaction.id === 'greek_fire_detonation') { synergyReactionMult += 0.45; }
+      if (regionalMythicBonuses.synergyBonus > 0) {
+        synergyReactionMult += regionalMythicBonuses.synergyBonus;
+        synergyReactionAdditiveBonus += regionalMythicBonuses.synergyBonus;
+      }
+      if (ascensionId === 'mage_astral_omnimancer') { synergyReactionMult += 0.2; synergyReactionAdditiveBonus += 0.2; }
+      if (astralBonuses.hasPrismConduit) { synergyReactionMult += 0.22; synergyReactionAdditiveBonus += 0.22; }
     }
 
     // Multi-hit / Single-hit execution loop through computeAuthoritativeOutgoingDamage
@@ -20415,7 +20690,7 @@ export function CombatArena({
       const berserkerSkillAfflictedCrit =
         ascensionId === 'warrior_berserker' &&
         ['bleeding', 'maimed', 'slowed', 'suspended'].some((id) =>
-          enemyStatuses.includes(id as StatusEffectId)
+          targetStatuses.includes(id as StatusEffectId)
         );
       const hitCrit: boolean =
         trainingConfig?.allowCrits === false
@@ -20438,7 +20713,7 @@ export function CombatArena({
         shredFrac > 0 ? Math.min(0.85, (hitIdx + 1) * shredFrac) : 0;
       if (cumulativeShredFraction > 0) shredAppliedFromSkill = true;
 
-      const baseDefFactor = enemyTemplate.def * 0.3;
+      const baseDefFactor = targetTemplate.def * 0.3;
       const bearSkillDefShredMult =
         bearDefShredPctRef.current > 0 ? Math.max(0.5, 1 - bearDefShredPctRef.current / 100) : 1;
       const abyssalDefBypass =
@@ -20510,9 +20785,11 @@ export function CombatArena({
         bonusProficiencyPct: skillBonusProficiencyPct,
         heroMods: activeHeroModsForSkill,
         offensiveStatKey: skillOffensiveStatKey,
-        enemyMods: enemyStatMods,
-        enemyHasDefShred: enemyDefShred || shredAppliedFromSkill || bearDefShredPctRef.current > 0,
-        enemyHasArmorBreak: enemyStatuses.includes('armor_break'),
+        enemyMods: isTargetingLead ? enemyStatMods : [],
+        enemyHasDefShred: isTargetingLead
+          ? enemyDefShred || shredAppliedFromSkill || bearDefShredPctRef.current > 0
+          : shredAppliedFromSkill,
+        enemyHasArmorBreak: targetStatuses.includes('armor_break'),
         enemyDefDeduction: defFactor,
         statusAndConditionalBonusPct: hitConditionalBonusPct,
         statusPoolCapPct: skillBurstCapOverride ? 450 : 350,
@@ -20536,7 +20813,11 @@ export function CombatArena({
       }
     }
     if (shredAppliedFromSkill) {
-      setEnemyDefShred(true);
+      if (isTargetingLead) {
+        setEnemyDefShred(true);
+      } else {
+        nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
+      }
     }
 
     // Shadowmancer combo builder stacks (uses resolved isCrit)
@@ -20576,11 +20857,12 @@ export function CombatArena({
       }
 
       if (reaction.id === 'judgment_of_ash') {
-        setEnemyDefShred(true);
+        if (isTargetingLead) setEnemyDefShred(true);
+        else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'burning', 2);
       }
       if (reaction.id === 'deluge_surge') {
-        const arcShockwave = Math.min(Math.round(enemyHp * 0.1), Math.round(offensiveStat * 2.4));
+        const arcShockwave = Math.min(Math.round(targetCurrentHp * 0.1), Math.round(offensiveStat * 2.4));
         dmg += Math.max(1, Math.round(arcShockwave * skillLineageElMod.multiplier * levelGapMods.heroOutgoingMult));
         if (
           Math.random() <
@@ -20591,12 +20873,12 @@ export function CombatArena({
         }
       }
       if (reaction.id === 'greek_fire_detonation') {
-        const naphthaBlast = Math.min(Math.round(enemyHp * 0.1), Math.round(offensiveStat * 2.2));
+        const naphthaBlast = Math.min(Math.round(targetCurrentHp * 0.1), Math.round(offensiveStat * 2.2));
         dmg += Math.max(1, Math.round(naphthaBlast * skillLineageElMod.multiplier * levelGapMods.heroOutgoingMult));
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'burning', 3);
       }
       if (reaction.id === 'blightfire_explosion') {
-        const toxicBlast = Math.min(Math.round(enemyHp * 0.12), Math.round(offensiveStat * 2.4));
+        const toxicBlast = Math.min(Math.round(targetCurrentHp * 0.12), Math.round(offensiveStat * 2.4));
         dmg += Math.max(1, Math.round(toxicBlast * skillLineageElMod.multiplier * levelGapMods.heroOutgoingMult));
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'burning', 2);
       }
@@ -20611,12 +20893,13 @@ export function CombatArena({
         reactionHealAmt += Math.max(6, Math.round(hero.maxHp * 0.08));
       }
       if (reaction.id === 'thermal_steamburst') {
-        setEnemyDefShred(true);
+        if (isTargetingLead) setEnemyDefShred(true);
+        else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'drenched', 2);
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'slowed', 2);
       }
       if (reaction.id === 'miasmic_rupture') {
-        const cappedRupture = Math.min(Math.round(enemyHp * 0.14), Math.round(offensiveStat * 2.6));
+        const cappedRupture = Math.min(Math.round(targetCurrentHp * 0.14), Math.round(offensiveStat * 2.6));
         dmg += Math.max(1, Math.round(cappedRupture * skillLineageElMod.multiplier * levelGapMods.heroOutgoingMult));
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'venom', 3);
       }
@@ -20638,13 +20921,15 @@ export function CombatArena({
         setHeroResource((r) => Math.min(maxHeroResource, r + Math.round(maxHeroResource * 0.2)));
       }
       if (reaction.id === 'mudslide_entombment') {
-        setEnemyDefShred(true);
+        if (isTargetingLead) setEnemyDefShred(true);
+        else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'slowed', 3);
       }
       if (reaction.id === 'firestorm_fanning') {
-        const blazeBlast = Math.min(Math.round(enemyHp * 0.1), Math.round(offensiveStat * 2.2));
+        const blazeBlast = Math.min(Math.round(targetCurrentHp * 0.1), Math.round(offensiveStat * 2.2));
         dmg += Math.max(1, Math.round(blazeBlast * skillLineageElMod.multiplier * levelGapMods.heroOutgoingMult));
-        setEnemyDefShred(true);
+        if (isTargetingLead) setEnemyDefShred(true);
+        else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'burning', 3);
       }
       if (reaction.id === 'typhoon_squall') {
@@ -20657,12 +20942,13 @@ export function CombatArena({
         reactionWardGainPct += 0.25;
       }
       if (reaction.id === 'boiling_ichor') {
-        const ichorSurge = Math.min(Math.round(enemyHp * 0.1), Math.round(offensiveStat * 2.2));
+        const ichorSurge = Math.min(Math.round(targetCurrentHp * 0.1), Math.round(offensiveStat * 2.2));
         dmg += Math.max(1, Math.round(ichorSurge * skillLineageElMod.multiplier * levelGapMods.heroOutgoingMult));
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'bleeding', 3);
       }
       if (reaction.id === 'crimson_hemorrhage_detonation') {
-        setEnemyDefShred(true);
+        if (isTargetingLead) setEnemyDefShred(true);
+        else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
         reactionHealAmt += Math.max(8, Math.round(hero.maxHp * 0.08));
       }
 
@@ -20670,7 +20956,7 @@ export function CombatArena({
       soundFx.playSynergy();
       triggerSynergyRecoil();
       if (
-        dmg >= Math.max(18, Math.round(enemyTemplate.hp * 0.09)) ||
+        dmg >= Math.max(18, Math.round(targetTemplate.hp * 0.09)) ||
         dmg >= Math.round(offensiveStat * 2.1) ||
         triggeredReactions.length > 1 ||
         reaction.bonusMultiplier >= 1.85 ||
@@ -21016,17 +21302,19 @@ export function CombatArena({
     }
 
     if (skill.armorBreakOnCrit && isCrit) {
-      setEnemyDefShred(true);
+      if (isTargetingLead) setEnemyDefShred(true);
+      else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
       appliedFromSkill.push('ARMOR BREAK');
-      spawnPopup('enemy', 'ARMOR BREAK!', '#F59E0B', { kind: 'status' });
+      spawnTargetPopup(primaryVfxTargetId, 'ARMOR BREAK!', '#F59E0B', { kind: 'status' });
     }
     if (
       skill.armorBreakPct &&
-      (!skill.armorBreakIfShieldedOrDay || enemyWardRef.current > 0 || propTimeOfDay === 'day')
+      (!skill.armorBreakIfShieldedOrDay || targetCurrentWard > 0 || propTimeOfDay === 'day')
     ) {
-      setEnemyDefShred(true);
+      if (isTargetingLead) setEnemyDefShred(true);
+      else nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'armor_break');
       if (!appliedFromSkill.includes('ARMOR BREAK')) appliedFromSkill.push('ARMOR BREAK');
-      spawnPopup('enemy', 'ARMOR BREAK!', '#F59E0B', { kind: 'status' });
+      spawnTargetPopup(primaryVfxTargetId, 'ARMOR BREAK!', '#F59E0B', { kind: 'status' });
     }
     if (
       hero.archetype === 'sword_dancer' &&
@@ -21428,8 +21716,10 @@ export function CombatArena({
               effectiveOffensiveHexPct > 0
                 ? { ...mod, pct: Math.round(mod.pct * (1 + effectiveOffensiveHexPct / 100)) }
                 : mod;
-            nextEnemyMods = upsertStatModifier(nextEnemyMods, boostedMod);
-            hybridModNotes.push(`${enemyTemplate.name} ${formatStatModifierBadgeText(boostedMod)}`);
+            if (isTargetingLead) {
+              nextEnemyMods = upsertStatModifier(nextEnemyMods, boostedMod);
+            }
+            hybridModNotes.push(`${targetTemplate.name} ${formatStatModifierBadgeText(boostedMod)}`);
           }
         }
       }
@@ -21444,7 +21734,15 @@ export function CombatArena({
       }
     }
 
-    setEnemyStatusList(nextEnemyStatusList);
+    if (isTargetingLead) {
+      setEnemyStatusList(nextEnemyStatusList);
+    } else if (primaryAddTarget) {
+      syncPackAdds(
+        packAddsRef.current.map((a) =>
+          a.id === primaryAddTarget.id ? { ...a, statuses: nextEnemyStatusList } : a
+        )
+      );
+    }
     const skillTravelArchetype = resolveSkillTravelArchetype({
       skillId: skill.id,
       skillName: skill.name,
@@ -21460,63 +21758,85 @@ export function CombatArena({
     };
     const impactColor = reaction ? reaction.accentHex : skillElColor;
     const skillImpactDelay = isMagicSkill || reaction ? 220 : 120;
-    scheduleTurnStep(() => {
-      spawnProjectileFx('to-enemy', skill.element, impactColor, skillVfxMeta);
-    }, 90);
-    scheduleTurnStep(() => {
-      triggerEnemyAnim(
-        isMagicSkill || reaction ? 'magic-hit' : 'physical-hit',
-        isMagicSkill || reaction ? impactColor : undefined,
-        reaction ? 520 : 460
-      );
-    }, skillImpactDelay);
-    spawnCombatFx(
-      'enemy',
-      reaction ? 'synergy' : isMagicSkill ? 'magic' : 'physical',
-      impactColor,
-      skill.element,
+    const primaryPopupText =
       reaction && skillElAff.outcome !== 'immune'
-        ? {
-            text: `${reaction.name.toUpperCase()} -${dmg}${isCrit ? ' CRIT!' : ''}${skillElAff.outcome === 'resisted' ? ' RESIST' : ''}`,
-            color: reaction.accentHex,
-            popupKind: 'synergy',
-          }
-        : {
-            text:
-              skillElAff.outcome === 'immune'
-                ? `IMMUNE (${ELEMENT_VISUALS[skillElAff.matchedElement].shortLabel.toUpperCase()})`
-                : `${skill.isTrueDamage ? 'TRUE ' : ''}-${dmg}${isCrit ? ' CRIT!' : ''}${totalHits > 1 ? ` (${totalHits}×)` : ''}${skillElAff.outcome === 'resisted' ? ' RESIST' : ''}`,
-            color:
-              skillElAff.outcome === 'immune' || skillElAff.outcome === 'resisted'
-                ? '#94A3B8'
-                : skill.isTrueDamage
-                  ? '#FDE68A'
-                  : statusElMod.multiplier < 0.9
-                    ? '#94A3B8'
-                    : isCrit
-                      ? '#F59E0B'
-                      : skillElColor,
-            popupKind: isCrit && skillElAff.outcome !== 'immune' ? 'crit' : 'damage',
-          },
-      skillImpactDelay,
-      skillVfxMeta
-    );
-    if (appliedSkillStatusIds.length > 0) {
-      const stColor = STATUS_EFFECT_CATALOG[appliedSkillStatusIds[0]].colorHex;
+        ? `${reaction.name.toUpperCase()} -${dmg}${isCrit ? ' CRIT!' : ''}${skillElAff.outcome === 'resisted' ? ' RESIST' : ''}`
+        : skillElAff.outcome === 'immune'
+          ? `IMMUNE (${ELEMENT_VISUALS[skillElAff.matchedElement].shortLabel.toUpperCase()})`
+          : `${skill.isTrueDamage ? 'TRUE ' : ''}-${dmg}${isCrit ? ' CRIT!' : ''}${totalHits > 1 ? ` (${totalHits}×)` : ''}${skillElAff.outcome === 'resisted' ? ' RESIST' : ''}`;
+    const primaryPopupColor =
+      reaction && skillElAff.outcome !== 'immune'
+        ? reaction.accentHex
+        : skillElAff.outcome === 'immune' || skillElAff.outcome === 'resisted'
+          ? '#94A3B8'
+          : skill.isTrueDamage
+            ? '#FDE68A'
+            : statusElMod.multiplier < 0.9
+              ? '#94A3B8'
+              : isCrit
+                ? '#F59E0B'
+                : skillElColor;
+    if (isTargetingLead) {
       scheduleTurnStep(() => {
-        spawnCombatFx(
-          'enemy',
-          'status',
-          stColor,
-          undefined,
-          appliedSkillStatusIds.map((stId) => ({
-            text: STATUS_EFFECT_CATALOG[stId].label.toUpperCase(),
-            color: STATUS_EFFECT_CATALOG[stId].colorHex,
-            popupKind: 'status' as const,
-            statusIds: [stId],
-          }))
+        spawnProjectileFx('to-enemy', skill.element, impactColor, skillVfxMeta);
+      }, 90);
+      scheduleTurnStep(() => {
+        triggerEnemyAnim(
+          isMagicSkill || reaction ? 'magic-hit' : 'physical-hit',
+          isMagicSkill || reaction ? impactColor : undefined,
+          reaction ? 520 : 460
         );
-      }, 360);
+      }, skillImpactDelay);
+      spawnCombatFx(
+        'enemy',
+        reaction ? 'synergy' : isMagicSkill ? 'magic' : 'physical',
+        impactColor,
+        skill.element,
+        {
+          text: primaryPopupText,
+          color: primaryPopupColor,
+          popupKind: reaction && skillElAff.outcome !== 'immune' ? 'synergy' : isCrit && skillElAff.outcome !== 'immune' ? 'crit' : 'damage',
+        },
+        skillImpactDelay,
+        skillVfxMeta
+      );
+      if (appliedSkillStatusIds.length > 0) {
+        const stColor = STATUS_EFFECT_CATALOG[appliedSkillStatusIds[0]].colorHex;
+        scheduleTurnStep(() => {
+          spawnCombatFx(
+            'enemy',
+            'status',
+            stColor,
+            undefined,
+            appliedSkillStatusIds.map((stId) => ({
+              text: STATUS_EFFECT_CATALOG[stId].label.toUpperCase(),
+              color: STATUS_EFFECT_CATALOG[stId].colorHex,
+              popupKind: 'status' as const,
+              statusIds: [stId],
+            }))
+          );
+        }, 360);
+      }
+    } else {
+      dispatchTargetSpellHitVfx({
+        targetId: primaryVfxTargetId,
+        element: skill.element,
+        color: impactColor,
+        kind: reaction ? 'synergy' : isMagicSkill ? 'magic' : 'physical',
+        mode: totalHits > 1 ? 'barrage' : 'single',
+        intensityScale: isCrit ? 1.12 : 1.0,
+        delayMs: skillImpactDelay,
+        fireProjectile: true,
+        variant: skillVfxMeta.variant,
+        secondaryElement: skillVfxMeta.secondaryElement,
+        hitCount: totalHits,
+        isCrit,
+        popupText: primaryPopupText,
+        popupColor: primaryPopupColor,
+        popupKind: reaction && skillElAff.outcome !== 'immune' ? 'synergy' : isCrit && skillElAff.outcome !== 'immune' ? 'crit' : 'damage',
+        appliedStatusId: appliedSkillStatusIds[0],
+        killed: dmg >= targetCurrentHp,
+      });
     }
 
     let totalSkillDmg = dmg;
@@ -21844,7 +22164,58 @@ export function CombatArena({
     let nextEnemyHp = enemyHp;
     const isDirectTrueSkill = Boolean(skill.isTrueDamage || skill.bypassesParryAndShields);
     const skillWardPierceBonus = isAstralSd || isAstralMonk ? 75 : 0;
-    if (hasRiftPiercingRune && !isDirectTrueSkill && totalSkillDmg > 0) {
+
+    const applySkillFollowupDmg = (
+      amount: number,
+      el: ElementType = skill.element,
+      trueDmg = false
+    ): number => {
+      if (amount <= 0) return nextEnemyHp;
+      if (isTargetingLead) {
+        if (nextEnemyHp <= 0) return nextEnemyHp;
+        return applyIncomingDamageToEnemy(amount, nextEnemyHp, trueDmg).nextEnemyHp;
+      }
+      const stillAlive = primaryAddTarget
+        ? packAddsRef.current.some(
+            (a) => a.id === primaryAddTarget.id && a.arrived && !a.defeated && a.hp > 0
+          )
+        : false;
+      if (stillAlive && primaryAddTarget) {
+        applyHitToPackAdd(primaryAddTarget.id, amount, {
+          alreadyMitigated: true,
+          element: el,
+          bypassWard: trueDmg,
+          suppressDefaultCallout: true,
+        });
+        return nextEnemyHp;
+      }
+      if (nextEnemyHp > 0) {
+        return applyIncomingDamageToEnemy(amount, nextEnemyHp, trueDmg).nextEnemyHp;
+      }
+      const fallbackAdd = packAddsRef.current.find((a) => a.arrived && !a.defeated && a.hp > 0);
+      if (fallbackAdd) {
+        applyHitToPackAdd(fallbackAdd.id, amount, {
+          alreadyMitigated: true,
+          element: el,
+          bypassWard: trueDmg,
+          suppressDefaultCallout: true,
+        });
+      }
+      return nextEnemyHp;
+    };
+
+    if (!isTargetingLead && primaryAddTarget) {
+      applyHitToPackAdd(primaryAddTarget.id, totalSkillDmg, {
+        alreadyMitigated: true,
+        element: skill.element,
+        isCrit,
+        bypassWard: isDirectTrueSkill,
+        suppressDefaultCallout: true,
+      });
+      if (isDirectTrueSkill && totalSkillDmg > 0) {
+        grantHemorrhagicBloodWard(totalSkillDmg, 'BLOOD WARD');
+      }
+    } else if (hasRiftPiercingRune && !isDirectTrueSkill && totalSkillDmg > 0) {
       const trueSplit = Math.max(1, Math.round(totalSkillDmg * 0.2));
       const normalSplit = Math.max(0, totalSkillDmg - trueSplit);
       if (normalSplit > 0) {
@@ -21871,14 +22242,21 @@ export function CombatArena({
         grantHemorrhagicBloodWard(totalSkillDmg, 'BLOOD WARD');
       }
     }
-    if (nextEnemyHp <= 0 && enemyHp > 0 && packAddsRef.current.length > 0) {
+    if (isTargetingLead && nextEnemyHp <= 0 && enemyHp > 0 && packAddsRef.current.length > 0) {
       markTargetDyingHold('lead', skillImpactDelay + (perfSettings.reduceAnimations ? 240 : 540));
     }
+    const unreactedSkillBaseDmg = Math.max(
+      1,
+      Math.round(totalSkillDmg / Math.max(1, synergyReactionMult))
+    );
     let multiTargetMaxDelayMs = 0;
     if (totalSkillDmg > 0) {
-      multiTargetMaxDelayMs = applyMultiTargetFollowupToAdds(
+      const splashKeepPrimer =
+        (hero.archetype === 'mage' || ascensionId === 'sword_dancer_astral') &&
+        regionalMythicBonuses.mageKeepSynergyPrimer;
+      const followUpRes = applyMultiTargetFollowupToAdds(
         skill,
-        totalSkillDmg,
+        unreactedSkillBaseDmg,
         skill.element,
         skill.appliesStatus,
         skill.statusChance ?? 0,
@@ -21889,34 +22267,60 @@ export function CombatArena({
           secondaryElement: skillVfxMeta.secondaryElement,
           reactionColor: reaction?.accentHex,
           baseDelayMs: skillImpactDelay,
+          excludeTargetId: primaryVfxTargetId,
+          keepSynergyPrimer: splashKeepPrimer,
+          synergyBonusAdditive: synergyReactionAdditiveBonus,
+          secondaryStatusId: skill.secondaryStatus?.id,
+          secondaryStatusChance: skill.secondaryStatus?.chance ?? 0,
         }
       );
+      multiTargetMaxDelayMs = followUpRes.maxDelayMs;
+      // Grant lifesteal / Blood Mage passive siphon on AoE/Cleave/Chain/Barrage splashed damage too
+      if (followUpRes.totalSplashedDmg > 0 && nextHeroHp > 0) {
+        const splashLifestealFrac =
+          (skill.lifestealPct ? skill.lifestealPct * offensiveBloodMult * crimsonLifestealBoost : 0) +
+          (hero.archetype === 'blood_mage' ? reaverPassiveSiphonPct * crimsonLifestealBoost : 0) +
+          (regionalMythicBonuses.lifestealPct > 0 ? (regionalMythicBonuses.lifestealPct / 100) * crimsonLifestealBoost : 0);
+        if (splashLifestealFrac > 0) {
+          const splashHeal = Math.max(1, Math.round(followUpRes.totalSplashedDmg * splashLifestealFrac));
+          const splashHealRes = applyHeroHealWithCrimson(nextHeroHp, splashHeal, nextWard);
+          nextHeroHp = splashHealRes.nextHp;
+          nextWard = clampHeroWardForCap(splashHealRes.nextWard);
+          heroHpRef.current = nextHeroHp;
+          heroWardRef.current = nextWard;
+          setHeroHp(nextHeroHp);
+          if (splashHealRes.overheal > 0) setHeroWard(nextWard);
+          spawnPopup('hero', `+${splashHeal} AoE DRAIN`, '#FB7185');
+        }
+      }
     }
+
+    const hasAnyRemainingFoe = () =>
+      nextEnemyHp > 0 || packAddsRef.current.some((a) => a.arrived && !a.defeated && a.hp > 0);
+
     // Crimson Duelist: Every Crit triggers an automatic 125% ATK Venom-Bleed Riposte applying Bleed
-    if (ascensionId === 'rogue_crimson_duelist' && isCrit && nextEnemyHp > 0) {
+    if (ascensionId === 'rogue_crimson_duelist' && isCrit && hasAnyRemainingFoe()) {
       const skillCritRiposte = Math.max(
         6,
         Math.round(effectiveHeroStats.atk * 1.25 * levelGapMods.heroOutgoingMult)
       );
-      const ripSkillRes = applyIncomingDamageToEnemy(skillCritRiposte, nextEnemyHp);
-      nextEnemyHp = ripSkillRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(skillCritRiposte, skill.element);
       setDamageDealt((d) => d + skillCritRiposte);
       nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
-      spawnPopup('enemy', `VENOM-BLEED RIPOSTE -${skillCritRiposte}`, '#FB7185');
+      spawnTargetPopup(primaryVfxTargetId, `VENOM-BLEED RIPOSTE -${skillCritRiposte}`, '#FB7185');
     }
     // Blood Mage Reave Execution skill trigger at 100% Reave Charge
     if (
       skill.triggersReave &&
       ascensionId === 'blood_mage_reaver' &&
       reaveChargeRef.current >= 100 &&
-      nextEnemyHp > 0
+      hasAnyRemainingFoe()
     ) {
       const reaveBurst = Math.max(
         18,
         Math.round(Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag) * 2.8 * soulMetrics.damagePotencyMult * levelGapMods.heroOutgoingMult)
       );
-      const reaveSkillRes = applyIncomingDamageToEnemy(reaveBurst, nextEnemyHp, true);
-      nextEnemyHp = reaveSkillRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(reaveBurst, 'blood', true);
       setDamageDealt((d) => d + reaveBurst);
       nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
       nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'stunned', 1, { ignoresStunResistance: true });
@@ -21929,7 +22333,7 @@ export function CombatArena({
       statusImmuneTurnsRef.current = reaveImmT;
       setStatusImmuneTurns(reaveImmT);
       soundFx.playTrueDamageFinisher();
-      spawnPopup('enemy', `REAVE EXECUTION -${reaveBurst} TRUE!`, '#DC2626');
+      spawnTargetPopup(primaryVfxTargetId, `REAVE EXECUTION -${reaveBurst} TRUE!`, '#DC2626');
       spawnPopup('hero', `1 HP · ${reaveImmT}T IMMUNITY SHIELD!`, '#FDA4AF');
     }
     // Blood Mage Crimson Lord Hemorrhage Detonation skill trigger at 100% Charge
@@ -21937,15 +22341,14 @@ export function CombatArena({
       skill.detonatesBloodWard &&
       isCrimsonLord &&
       crimsonWardChargeRef.current >= 100 &&
-      nextEnemyHp > 0
+      hasAnyRemainingFoe()
     ) {
       const bleedRamp = Math.min(2.5, 1 + Math.max(0, crimsonBleedTickTurnsRef.current - 1) * 0.35);
       const detTrueDmg = Math.max(
         20,
         Math.round((effectiveHeroStats.mag * 2.2 + nextWard * 0.85) * bleedRamp * soulMetrics.damagePotencyMult * levelGapMods.heroOutgoingMult)
       );
-      const detRes = applyIncomingDamageToEnemy(detTrueDmg, nextEnemyHp, true);
-      nextEnemyHp = detRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(detTrueDmg, 'blood', true);
       setDamageDealt((d) => d + detTrueDmg);
       nextWard = 0;
       heroWardRef.current = 0;
@@ -21955,25 +22358,25 @@ export function CombatArena({
       setCrimsonSelfStunActive(true);
       syncHeroExposedTurns(Math.max(heroExposedTurnsRef.current, 1));
       soundFx.playTrueDamageFinisher();
-      spawnPopup('enemy', `BLOOD-WARD DETONATE -${detTrueDmg} TRUE!`, '#F43F5E');
+      spawnTargetPopup(primaryVfxTargetId, `BLOOD-WARD DETONATE -${detTrueDmg} TRUE!`, '#F43F5E');
       spawnPopup('hero', '1T SELF-STUN + EXPOSED!', '#FB7185');
     }
-    if (hasEchoingCascadeRune && totalSkillDmg > 0 && nextEnemyHp > 0) {
+    if (hasEchoingCascadeRune && totalSkillDmg > 0 && hasAnyRemainingFoe()) {
       const cascadeDmg = Math.max(1, Math.round(totalSkillDmg * 0.6));
       if (hasRiftPiercingRune && !isDirectTrueSkill) {
         const cTrue = Math.max(1, Math.round(cascadeDmg * 0.2));
         const cNorm = Math.max(0, cascadeDmg - cTrue);
-        if (cNorm > 0) nextEnemyHp = applyIncomingDamageToEnemy(cNorm, nextEnemyHp, false).nextEnemyHp;
-        if (nextEnemyHp > 0) {
-          nextEnemyHp = applyIncomingDamageToEnemy(cTrue, nextEnemyHp, true).nextEnemyHp;
+        if (cNorm > 0) nextEnemyHp = applySkillFollowupDmg(cNorm, skill.element, false);
+        if (hasAnyRemainingFoe()) {
+          nextEnemyHp = applySkillFollowupDmg(cTrue, skill.element, true);
           grantHemorrhagicBloodWard(cTrue, 'RIFT WARD');
         }
       } else {
-        nextEnemyHp = applyIncomingDamageToEnemy(cascadeDmg, nextEnemyHp, isDirectTrueSkill).nextEnemyHp;
+        nextEnemyHp = applySkillFollowupDmg(cascadeDmg, skill.element, isDirectTrueSkill);
         if (isDirectTrueSkill) grantHemorrhagicBloodWard(cascadeDmg, 'BLOOD WARD');
       }
       setDamageDealt((d) => d + cascadeDmg);
-      spawnPopup('enemy', `ECHOING CASCADE -${cascadeDmg}`, '#38BDF8');
+      spawnTargetPopup(primaryVfxTargetId, `ECHOING CASCADE -${cascadeDmg}`, '#38BDF8');
       appendLog({
         kind: 'synergy',
         action: `${skill.name} (Echoing Cascade)`,
@@ -21984,7 +22387,7 @@ export function CombatArena({
     }
     if (ascensionId === 'shadowmancer_void_channeler' && totalSkillDmg > 0) {
       const voidTargetDebuffed =
-        enemyStatuses.includes('cursed') || enemyStatuses.includes('armor_break');
+        targetStatuses.includes('cursed') || targetStatuses.includes('armor_break');
       const voidRatio = hasUltraShadowmancerVoid
         ? voidTargetDebuffed
           ? 0.7
@@ -21993,12 +22396,11 @@ export function CombatArena({
           ? 0.35
           : 0.18;
       const voidTrueDmg = Math.max(3, Math.round(totalSkillDmg * voidRatio));
-      if (nextEnemyHp > 0) {
-        const voidRes = applyIncomingDamageToEnemy(voidTrueDmg, nextEnemyHp, true);
-        nextEnemyHp = voidRes.nextEnemyHp;
+      if (hasAnyRemainingFoe()) {
+        nextEnemyHp = applySkillFollowupDmg(voidTrueDmg, 'curse', true);
         grantHemorrhagicBloodWard(voidTrueDmg, 'BLOOD WARD');
         setDamageDealt((d) => d + voidTrueDmg);
-        spawnPopup('enemy', `VOID TRUE -${voidTrueDmg}`, '#E879F9');
+        spawnTargetPopup(primaryVfxTargetId, `VOID TRUE -${voidTrueDmg}`, '#E879F9');
       }
       if (hasUltraShadowmancerVoid && activeEnemySummonsRef.current.length > 0) {
         const updatedESums = activeEnemySummonsRef.current
@@ -22008,13 +22410,12 @@ export function CombatArena({
         spawnPopup('enemy', `RIFT CASCADE -${voidTrueDmg}`, '#E879F9');
       }
     }
-    if (ascensionId === 'monk_eight_limb' && totalSkillDmg > 0 && nextEnemyHp > 0) {
+    if (ascensionId === 'monk_eight_limb' && totalSkillDmg > 0 && hasAnyRemainingFoe()) {
       const shockScale = 0.35 * (1 + (ascensionMasteryBonuses.mechanicPctByOrder[3] ?? 0) / 100);
       const shockSkillDmg = Math.max(3, Math.round(totalSkillDmg * shockScale));
-      const shockRes = applyIncomingDamageToEnemy(shockSkillDmg, nextEnemyHp);
-      nextEnemyHp = shockRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(shockSkillDmg, skill.element);
       setDamageDealt((d) => d + shockSkillDmg);
-      spawnPopup('enemy', `SPECTRAL SHOCKWAVE -${shockSkillDmg}`, '#FACC15');
+      spawnTargetPopup(primaryVfxTargetId, `SPECTRAL SHOCKWAVE -${shockSkillDmg}`, '#FACC15');
       appendLog({
         kind: 'synergy',
         action: 'Spectral Palm Shockwave',
@@ -22024,14 +22425,13 @@ export function CombatArena({
       });
     }
     const astralSkillEchoMasteryPct = isAstralMonk ? (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) : 0;
-    if ((hasUltraMonkAstral || (isAstralMonk && astralSkillEchoMasteryPct > 0)) && totalSkillDmg > 0 && nextEnemyHp > 0) {
+    if ((hasUltraMonkAstral || (isAstralMonk && astralSkillEchoMasteryPct > 0)) && totalSkillDmg > 0 && hasAnyRemainingFoe()) {
       const echoRatio = (hasUltraMonkAstral ? 0.5 : 0.25) * (1 + astralSkillEchoMasteryPct / 100);
       const celestialSkillEcho = Math.max(3, Math.round(totalSkillDmg * echoRatio));
-      const celestialRes = applyIncomingDamageToEnemy(celestialSkillEcho, nextEnemyHp, true);
-      nextEnemyHp = celestialRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(celestialSkillEcho, 'astral', true);
       grantHemorrhagicBloodWard(celestialSkillEcho, 'BLOOD WARD');
       setDamageDealt((d) => d + celestialSkillEcho);
-      spawnPopup('enemy', `CELESTIAL ECHO -${celestialSkillEcho} TRUE`, '#38BDF8');
+      spawnTargetPopup(primaryVfxTargetId, `CELESTIAL ECHO -${celestialSkillEcho} TRUE`, '#38BDF8');
       appendLog({
         kind: 'synergy',
         action: 'Firmament Celestial Echo',
@@ -22075,19 +22475,17 @@ export function CombatArena({
         syncEnemySummons(updatedESums);
         setDamageDealt((d) => d + talonArcDmg);
         spawnPopup('enemy', `LIGHTNING ARC -${talonArcDmg}`, '#38BDF8');
-      } else if (nextEnemyHp > 0) {
-        const arcRes = applyIncomingDamageToEnemy(talonArcDmg, nextEnemyHp);
-        nextEnemyHp = arcRes.nextEnemyHp;
+      } else if (hasAnyRemainingFoe()) {
+        nextEnemyHp = applySkillFollowupDmg(talonArcDmg, 'storm');
         setDamageDealt((d) => d + talonArcDmg);
-        spawnPopup('enemy', `CHAIN LIGHTNING ARC -${talonArcDmg}`, '#38BDF8');
+        spawnTargetPopup(primaryVfxTargetId, `CHAIN LIGHTNING ARC -${talonArcDmg}`, '#38BDF8');
       }
     }
-    if (dualWieldInfo.isOffHandLockedByTwoHander && totalSkillDmg > 0 && nextEnemyHp > 0) {
+    if (dualWieldInfo.isOffHandLockedByTwoHander && totalSkillDmg > 0 && hasAnyRemainingFoe()) {
       const secondHitDmg = Math.max(1, Math.round(totalSkillDmg * 0.33));
-      const secondHitRes = applyIncomingDamageToEnemy(secondHitDmg, nextEnemyHp);
-      nextEnemyHp = secondHitRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(secondHitDmg, skill.element);
       setDamageDealt((d) => d + secondHitDmg);
-      spawnPopup('enemy', `2H ×2 -${secondHitDmg}`, '#F59E0B');
+      spawnTargetPopup(primaryVfxTargetId, `2H ×2 -${secondHitDmg}`, '#F59E0B');
       appendLog({
         kind: 'hero',
         action: `${skill.name} (2H Follow-Up · 33%)`,
@@ -22100,20 +22498,19 @@ export function CombatArena({
       dualWieldInfo.isBowPairedWithQuiver &&
       skill.skillKind === 'skill' &&
       totalSkillDmg > 0 &&
-      nextEnemyHp > 0 &&
+      hasAnyRemainingFoe() &&
       Math.random() * 100 < dualWieldInfo.bowQuiverFollowUpChancePct
     ) {
       const quiverArrowDmg = Math.max(2, Math.round(totalSkillDmg * 0.28));
-      const quiverHitRes = applyIncomingDamageToEnemy(quiverArrowDmg, nextEnemyHp);
-      nextEnemyHp = quiverHitRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(quiverArrowDmg, 'physical');
       setDamageDealt((d) => d + quiverArrowDmg);
       if (
-        nextEnemyHp > 0 &&
+        hasAnyRemainingFoe() &&
         Math.random() < 0.35 * (1 - levelGapMods.statusResistPenalty)
       ) {
         nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, quiverVolleyStatusId);
       }
-      spawnPopup('enemy', `QUIVER VOLLEY -${quiverArrowDmg}`, '#84CC16');
+      spawnTargetPopup(primaryVfxTargetId, `QUIVER VOLLEY -${quiverArrowDmg}`, '#84CC16');
       appendLog({
         kind: 'hero',
         action: `${skill.name} (Quiver Follow-Up Arrow)`,
@@ -22128,13 +22525,12 @@ export function CombatArena({
       regionalMythicBonuses.rogueStealthDoubleVolley &&
       (heroEvadeTurns > 0 || windDodgeTurns > 0) &&
       totalSkillDmg > 0 &&
-      nextEnemyHp > 0
+      hasAnyRemainingFoe()
     ) {
       const stealthSkillVolley = Math.max(3, Math.round(totalSkillDmg * 0.42));
-      const svRes = applyIncomingDamageToEnemy(stealthSkillVolley, nextEnemyHp);
-      nextEnemyHp = svRes.nextEnemyHp;
+      nextEnemyHp = applySkillFollowupDmg(stealthSkillVolley, skill.element);
       setDamageDealt((d) => d + stealthSkillVolley);
-      spawnPopup('enemy', `PHANTOM VOLLEY -${stealthSkillVolley}`, '#C084FC');
+      spawnTargetPopup(primaryVfxTargetId, `PHANTOM VOLLEY -${stealthSkillVolley}`, '#C084FC');
       appendLog({
         kind: 'synergy',
         action: 'Shadow Ambush Volley',
@@ -22147,7 +22543,7 @@ export function CombatArena({
     if (
       regionalMythicBonuses.wardenPackCommandOnSkillChance > 0 &&
       nextSummons.length > 0 &&
-      nextEnemyHp > 0 &&
+      hasAnyRemainingFoe() &&
       Math.random() < regionalMythicBonuses.wardenPackCommandOnSkillChance
     ) {
       const cmdComp = [...nextSummons].sort((a, b) => b.powerMultiplier - a.powerMultiplier)[0];
@@ -22156,11 +22552,10 @@ export function CombatArena({
           8,
           Math.round(effectiveHeroStats.mag * cmdComp.powerMultiplier * 1.55 * levelGapMods.heroOutgoingMult)
         );
-        const cmdRes = applyIncomingDamageToEnemy(cmdDmg, nextEnemyHp);
-        nextEnemyHp = cmdRes.nextEnemyHp;
+        nextEnemyHp = applySkillFollowupDmg(cmdDmg, cmdComp.element);
         setDamageDealt((d) => d + cmdDmg);
         triggerSummonIntercept(cmdComp.uid, 'block', '#14B8A6', `COMMAND -${cmdDmg}`);
-        spawnPopup('enemy', `${cmdComp.name.toUpperCase()} -${cmdDmg}`, '#14B8A6');
+        spawnTargetPopup(primaryVfxTargetId, `${cmdComp.name.toUpperCase()} -${cmdDmg}`, '#14B8A6');
         appendLog({
           kind: 'synergy',
           action: 'Mythic Pack Command',
@@ -22184,7 +22579,7 @@ export function CombatArena({
         const nextBlades = syncSpiritBlades(spiritBladesRef.current + Math.max(skill.spiritBladeGain, anseiSkillBladeStep));
         soundFx.playShehaiManifest();
         spawnPopup('hero', `SPIRIT BLADE (${nextBlades}/${maxSpiritBlades})`, '#38BDF8');
-      } else if (skill.spiritBladeGainOnCritOrKill && (isCrit || nextEnemyHp <= 0)) {
+      } else if (skill.spiritBladeGainOnCritOrKill && (isCrit || !hasAnyRemainingFoe() || nextEnemyHp <= 0)) {
         const nextBlades = syncSpiritBlades(spiritBladesRef.current + skill.spiritBladeGainOnCritOrKill);
         soundFx.playShehaiManifest();
         spawnPopup('hero', `SPIRIT BLADE (${nextBlades}/${maxSpiritBlades})`, '#38BDF8');
@@ -22271,17 +22666,33 @@ export function CombatArena({
       }
     }
 
+    if (!isTargetingLead && primaryAddTarget) {
+      syncPackAdds(
+        packAddsRef.current.map((a) =>
+          a.id === primaryAddTarget.id && !a.defeated ? { ...a, statuses: nextEnemyStatusList } : a
+        )
+      );
+    }
+
     setEnemyHp(nextEnemyHp);
 
     addTurnResonanceCharge({
       isCrit,
-      hitsWeakness: skillElements.some((el) => enemyTemplate.weakness === el),
+      hitsWeakness: skillElements.some((el) => targetTemplate.weakness === el),
     });
+
+    if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
+      scheduleVictoryAfterAnimation(
+        `${hero.name} vanquished ${enemyTemplate.name}${packAddsRef.current.length > 0 ? ' and the entire pack' : ''}!`,
+        Math.max(reaction ? 760 : 660, multiTargetMaxDelayMs > 0 ? multiTargetMaxDelayMs + 420 : 0)
+      );
+      return;
+    }
 
     resolveEnemyTurn(
       nextHeroHp,
       nextEnemyHp,
-      nextEnemyStatusList,
+      isTargetingLead ? nextEnemyStatusList : enemyStatusListRef.current,
       resolvedOffHeroStatuses,
       nextGuard,
       nextEvade,
@@ -23025,7 +23436,7 @@ export function CombatArena({
       }
     }
     triggerHeroAnim('guard', '#4BA3C7', 450);
-    spawnCastFx('hero', 'ward', 'physical', '#4BA3C7', { variant: 'bastion_ward' });
+    spawnCastFx('hero', 'ward', 'physical', '#38BDF8', { variant: 'bastion_ward' });
     spawnCombatFx('hero', 'status', '#4BA3C7', 'physical', undefined, 0, { variant: 'bastion_ward' });
     spawnPopup(
       'hero',
@@ -23105,7 +23516,7 @@ export function CombatArena({
     syncBloodTitheStacks(bloodTitheStacksRef.current + wardTitheGain);
 
     triggerHeroAnim('guard', '#DC2626', 450);
-    spawnCastFx('hero', 'ward', 'blood', '#DC2626', { variant: 'bastion_ward' });
+    spawnCastFx('hero', 'ward', 'blood', '#38BDF8', { variant: 'bastion_ward' });
     spawnCombatFx('hero', 'status', '#DC2626', 'blood', undefined, 0, { variant: 'bastion_ward' });
     spawnPopup('hero', `BLOOD WARD +${wardGain} (-35% DMG · 2T)`, '#FCA5A5');
     appendLog({
@@ -23136,8 +23547,7 @@ export function CombatArena({
       ascensionId === 'monk_astral' ||
       uiCommandLocked ||
       heroIsStunned ||
-      meditateTurnsRef.current > 0 ||
-      (ascensionId === 'monk_eight_limb' && eightLimbMeditateCooldownRef.current > 0)
+      meditateTurnsRef.current > 0
     ) {
       return;
     }
@@ -23149,7 +23559,6 @@ export function CombatArena({
     setIsBusy(true);
 
     if (ascensionId === 'monk_eight_limb') {
-      syncEightLimbMeditateCooldown(2);
       const rawEightLimbHpGain = astralBonuses.hasHemorrhagicPact
         ? 0
         : Math.max(10, Math.round(effectiveHeroMaxHp * 0.5));
@@ -23208,15 +23617,15 @@ export function CombatArena({
       const hyperPctMed = 120 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
       spawnPopup(
         'hero',
-        hasUltraMonkEightLimb ? `ASURA HYPER-BURST · +${hyperPctMed}% (2T CD)` : `HYPER-BURST! +${hyperPctMed}% NEXT HIT (2T CD)`,
+        hasUltraMonkEightLimb ? `ASURA HYPER-BURST · +${hyperPctMed}%` : `HYPER-BURST! +${hyperPctMed}% NEXT HIT`,
         '#FDE047'
       );
 
       appendLog({
         kind: 'hero',
-        action: hasUltraMonkEightLimb ? 'Asura Eight-Limb Hyper-Burst (2T CD)' : 'Eight-Limb Hyper-Burst (2T CD)',
+        action: hasUltraMonkEightLimb ? 'Asura Eight-Limb Hyper-Burst' : 'Eight-Limb Hyper-Burst',
         heal: nextMedHp > heroHp ? nextMedHp - heroHp : undefined,
-        detail: `${hero.name} channels Eight-Limb Hyper-Burst (2T CD): restores +50% HP/Ward & +100% Chi, sets Flow 3/3, and empowers next strike +${hyperPctMed}% with zero Exposed self-debuff.`,
+        detail: `${hero.name} channels Eight-Limb Hyper-Burst: restores +50% HP/Ward & +100% Chi, sets Flow 3/3, and empowers next strike +${hyperPctMed}% with zero Exposed self-debuff.`,
       });
       addTurnResonanceCharge({});
       resolveEnemyTurn(
@@ -23261,7 +23670,7 @@ export function CombatArena({
     spawnCastFx('hero', 'heal', 'astral', '#2DD4BF', { variant: 'sanctuary_heal' });
     spawnCombatFx('hero', 'status', '#2DD4BF', 'astral', undefined, 0, { variant: 'sanctuary_heal' });
     if (nextMedHp > heroHp) spawnPopup('hero', `+${nextMedHp - heroHp} HP`, '#22C55E');
-    if (nextMedWard > heroWard) spawnPopup('hero', `+${nextMedWard - heroWard} WARD`, '#22D3EE');
+    if (nextMedWard > heroWard) spawnPopup('hero', `+${nextMedWard - heroWard} WARD`, '#38BDF8');
     if (nextMedRes > heroResource) {
       spawnPopup('hero', `+${nextMedRes - heroResource} ${getActiveResourceUnitLabel(hero.archetype)}`, '#38BDF8');
     }
@@ -25370,17 +25779,17 @@ export function CombatArena({
                         </div>
                       </div>
                     ) : enemyMaxWard > 0 ? (
-                      <div className="h-3.5 sm:h-4 flex-1 rpg-gauge-track rounded-[3px] overflow-hidden relative">
+                      <div className="h-3.5 sm:h-4 flex-1 rpg-gauge-track border-sky-400/55 rounded-[3px] overflow-hidden relative">
                         <div
-                          className="relative h-full bg-gradient-to-b from-[#5EEAD4] via-[#0D9488] to-[#115E59] transition-all duration-300 ease-out"
+                          className="relative h-full bg-gradient-to-b from-[#7DD3FC] via-[#0EA5E9] to-[#0369A1] transition-all duration-300 ease-out"
                           style={{
                             width: `${Math.max(0, Math.min(100, (enemyWard / Math.max(1, enemyMaxWard)) * 100))}%`,
                           }}
                         >
-                          <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/35" />
+                          <div className="absolute inset-x-0 top-0 h-[1.5px] bg-white/40" />
                         </div>
-                        <div className="absolute inset-0 px-1.5 flex items-center justify-between text-[8.5px] sm:text-[9.5px] font-mono font-bold tabular-nums text-[#ECFDF5] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
-                          <span className="uppercase text-teal-200">WARD</span>
+                        <div className="absolute inset-0 px-1.5 flex items-center justify-between text-[8.5px] sm:text-[9.5px] font-mono font-bold tabular-nums text-[#E0F2FE] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                          <span className="uppercase text-sky-200">WARD</span>
                           <span className="truncate">
                             {enemyWard.toLocaleString()}/{enemyMaxWard.toLocaleString()}
                           </span>
@@ -25478,7 +25887,7 @@ export function CombatArena({
         <canvas
           ref={biomeCanvasRef}
           className="absolute inset-0 w-full h-full pointer-events-none z-0 opacity-95"
-          style={{ imageRendering: 'pixelated' }}
+          style={{ imageRendering: 'auto' }}
         />
         <CombatArenaDynamicBackdrop
           biome={enemyTemplate.biome}
@@ -25487,6 +25896,8 @@ export function CombatArena({
           isRaid={isRaidEncounter}
           isHellThemed={isHellCombat}
           realmKey={immortalDef?.realmKey}
+          dungeonBackdrop={dungeonThemeMeta?.backdropKind}
+          dungeonAccentHex={dungeonThemeMeta?.accentHex}
           reduceAnimations={perfSettings.reduceAnimations}
           vfxQuality={perfSettings.vfxQuality}
           disableWeatherOverlays={perfSettings.disableWeatherOverlays}
@@ -26006,7 +26417,7 @@ export function CombatArena({
                       </div>
                     </div>
                   )}
-                  {/* Hero Ward */}
+                  {/* Hero Ward (Matched to Sky-Cyan Ward Bubble VFX across all classes) */}
                   {(() => {
                     const isBloodMageWard = hero.archetype === 'blood_mage' && !isWardForbidden;
                     const isEarthenBastionWard = earthenBastionActive && heroWard > 0 && !isWardForbidden;
@@ -26017,19 +26428,15 @@ export function CombatArena({
                         className={`h-2.5 bg-[#0B0F18] rounded-[2px] overflow-hidden border relative ${
                           isWardForbidden
                             ? 'border-rose-500/35'
-                            : isEarthenBastionWard
-                              ? 'border-[#84CC16] ring-1 ring-[#65A30D]/55 shadow-[0_0_10px_rgba(132,204,22,0.5)]'
-                              : isOverExtendedWard
-                                ? 'border-amber-400/90 ring-1 ring-amber-400/60 shadow-[0_0_10px_rgba(245,158,11,0.55)]'
-                                : isBloodMageWard
-                                  ? 'border-[#991B1B] ring-1 ring-[#DC2626]/45 shadow-[0_0_8px_rgba(185,28,28,0.45)]'
-                                  : 'border-purple-400/45'
+                            : isEarthenBastionWard || isOverExtendedWard
+                              ? 'border-[#7DD3FC] ring-1 ring-[#38BDF8]/55 shadow-[0_0_10px_rgba(56,189,248,0.5)]'
+                              : 'border-sky-400/60 shadow-[0_0_7px_rgba(56,189,248,0.28)]'
                         }`}
                         title={
                           isWardForbidden
                             ? 'Berserker Pact: Ward Forbidden (0 Max Ward)'
                             : isEarthenBastionWard
-                              ? `Earthen Bastion (100% Absorb): ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} Mossy Stone Ward`
+                              ? `Earthen Bastion (100% Absorb): ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} Ward`
                               : isCrimsonLord
                                 ? `Blood-Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} baseline (55% base HP + RES-amplified Ward · ${crimsonLordWardMitigationPct}% Attack→Bleed Mit · Over-extends on Bleed · Charge ${crimsonWardCharge}% · ${crimsonBleedTickTurns}T Bleed)`
                                 : isBloodMageWard
@@ -26038,15 +26445,7 @@ export function CombatArena({
                         }
                       >
                         <div
-                          className={`h-full transition-all duration-300 ease-out ${
-                            isEarthenBastionWard
-                              ? 'bg-gradient-to-r from-[#365314] via-[#4D7C0F] to-[#84CC16]'
-                              : isOverExtendedWard
-                                ? 'bg-gradient-to-r from-[#7F1D1D] via-[#E11D48] to-[#F59E0B]'
-                                : isBloodMageWard
-                                  ? 'bg-gradient-to-r from-[#450A0A] via-[#7F1D1D] to-[#DC2626]'
-                                  : 'bg-gradient-to-r from-[#6D28D9] via-[#7C3AED] to-[#A855F7]'
-                          }`}
+                          className="h-full bg-gradient-to-r from-[#0369A1] via-[#0EA5E9] to-[#38BDF8] transition-all duration-300 ease-out"
                           style={{
                             width: isWardForbidden
                               ? '0%'
@@ -26061,13 +26460,7 @@ export function CombatArena({
                         />
                         <div
                           className={`absolute inset-0 flex items-center justify-center text-[7.5px] font-mono font-bold tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)] ${
-                            isWardForbidden
-                              ? 'text-rose-300/85'
-                              : isOverExtendedWard
-                                ? 'text-[#FEF3C7]'
-                                : isBloodMageWard
-                                  ? 'text-[#FEE2E2]'
-                                  : 'text-[#FAF5FF]'
+                            isWardForbidden ? 'text-rose-300/85' : 'text-[#E0F2FE]'
                           }`}
                         >
                           {isWardForbidden
@@ -26206,9 +26599,9 @@ export function CombatArena({
                     />
                   </div>
                   {coopPartnerUnit.maxWard > 0 && (
-                    <div className="h-2 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-purple-400/35 relative">
+                    <div className="h-2 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-sky-400/55 relative">
                       <div
-                        className="h-full bg-gradient-to-r from-purple-800 to-purple-400 transition-all duration-300"
+                        className="h-full bg-gradient-to-r from-[#0369A1] via-[#0EA5E9] to-[#38BDF8] transition-all duration-300"
                         style={{
                           width: `${Math.max(0, Math.min(100, (coopPartnerUnit.ward / Math.max(1, coopPartnerUnit.maxWard)) * 100))}%`,
                         }}
@@ -27289,6 +27682,7 @@ export function CombatArena({
                 dungeonInfo={
                   entity.isDungeonEncounter
                     ? {
+                        dungeonId: entity.dungeonId,
                         dungeonName: entity.dungeonName ?? 'Ancient Sanctum',
                         themeKind: entity.dungeonTheme,
                         wave: entity.dungeonWave ?? 1,
@@ -28379,8 +28773,6 @@ export function CombatArena({
               {quickBarSkills.map((memSkill, slotIndex) => {
                 const qResCost = getSkillCostInHeroResource(memSkill);
                 const qHpCost = getSkillHpCostAmount(memSkill);
-                const qCdLeft = skillCooldowns[memSkill.id] ?? 0;
-                const qCdBase = getSkillCooldownTurns(memSkill);
                 const qRole = getSkillTacticalRole(memSkill);
                 const qAfford = canAffordHeroSkill(memSkill);
                 const needsFlow = Boolean(memSkill.minFlowRequired && hero.archetype === 'monk' && monkFlow < memSkill.minFlowRequired);
@@ -28396,10 +28788,14 @@ export function CombatArena({
                 const qVis = ELEMENT_VISUALS[memSkill.element];
                 const qInfo = getSkillClassification(memSkill, ascensionId);
                 const qTargetProfile = resolveSkillTargetingProfile(memSkill);
+                const qActiveStatuses =
+                  selectedTargetId !== 'lead'
+                    ? (packAdds.find((a) => a.id === selectedTargetId && a.arrived && !a.defeated && a.hp > 0)?.statuses.map((s) => s.id) ?? enemyStatuses)
+                    : enemyStatuses;
                 const qSynergy =
-                  checkSynergyReaction(enemyStatuses, memSkill.element) ??
+                  checkSynergyReaction(qActiveStatuses, memSkill.element) ??
                   (memSkill.secondaryElement
-                    ? checkSynergyReaction(enemyStatuses, memSkill.secondaryElement)
+                    ? checkSynergyReaction(qActiveStatuses, memSkill.secondaryElement)
                     : null);
                 const isDruidAspectQuickSkill =
                   ascensionId === 'warden_druid' &&
@@ -28413,11 +28809,11 @@ export function CombatArena({
                     onClick={() => executeHeroSkill(memSkill)}
                     title={
                       isDruidAspectQuickSkill
-                        ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel}${qCdLeft > 0 ? ` · Cooldown ${qCdLeft}T` : qCdBase > 0 ? ` · ${qCdBase}T CD` : ''})`
-                        : `Cast [${slotIndex + 1}]: ${memSkill.name} [${qTargetProfile.shortTag}] (${qInfo.kindLabel} · ${qRole.replace('_', ' ')} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${qCdLeft > 0 ? ` · Cooldown ${qCdLeft}T` : qCdBase > 0 ? ` · ${qCdBase}T CD` : ''}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})\n${qTargetProfile.tooltipLine}`
+                        ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel})`
+                        : `Cast [${slotIndex + 1}]: ${memSkill.name} [${qTargetProfile.shortTag}] (${qInfo.kindLabel} · ${qRole.replace('_', ' ')} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})\n${qTargetProfile.tooltipLine}`
                     }
                     className={`min-w-0 h-[38px] sm:h-[44px] px-1.5 sm:px-2.5 py-0.5 rounded-[5px] text-left flex items-center gap-1.5 overflow-hidden cursor-pointer transition-all disabled:cursor-not-allowed disabled:brightness-[0.72] disabled:saturate-[0.55] ${
-                      qSynergy && qCdLeft === 0
+                      qSynergy
                         ? 'animate-synergy-glow rpg-btn-bronze text-[#140E06]'
                         : 'rpg-btn-stone'
                     } ${isGpQuickFocused(slotIndex) ? 'gamepad-focus-ring' : ''}`}
@@ -28432,11 +28828,11 @@ export function CombatArena({
                         : slotIndex + 1}
                     </span>
                     <div className="flex shrink-0">
-                      <SkillTypeGlyph skill={memSkill} size="xs" isSynergyPrimed={Boolean(qSynergy) && qCdLeft === 0} ascensionId={ascensionId} />
+                      <SkillTypeGlyph skill={memSkill} size="xs" isSynergyPrimed={Boolean(qSynergy)} ascensionId={ascensionId} />
                     </div>
                     <span
                       className={`text-[10.5px] sm:text-[11px] font-semibold leading-tight truncate flex-1 min-w-0 ${
-                        qSynergy && qCdLeft === 0 ? 'text-[#140E06] font-extrabold' : 'text-[#F3F4F6]'
+                        qSynergy ? 'text-[#140E06] font-extrabold' : 'text-[#F3F4F6]'
                       }`}
                     >
                       <span className="block truncate">{memSkill.name}</span>
@@ -28451,22 +28847,15 @@ export function CombatArena({
                           >
                             {qTargetProfile.shortTag}
                           </span>
-                          {qCdLeft > 0 && (
-                            <span className="sm:hidden text-[8px] font-mono font-bold text-amber-300 leading-none">
-                              CD {qCdLeft}T
-                            </span>
-                          )}
                         </span>
                       )}
                     </span>
-                    <span className={`hidden sm:inline text-[9px] font-mono tabular-nums shrink-0 ${qCdLeft > 0 ? 'text-amber-300 font-bold' : qSynergy ? 'text-[#2D1E0C] font-bold' : needsFlow || needsBlades ? 'text-amber-300' : 'text-[#CBD5E1]'}`}>
-                      {qCdLeft > 0
-                        ? `CD ${qCdLeft}T`
-                        : needsFlow
-                          ? `Req ${memSkill.minFlowRequired}`
-                          : needsBlades
-                            ? `Req ${memSkill.minSpiritBladesRequired}B`
-                            : `${qHpCost > 0 ? `${qHpCost}HP` : qResCost}${qCdBase > 0 ? `·${qCdBase}T` : ''}`}
+                    <span className={`hidden sm:inline text-[9px] font-mono tabular-nums shrink-0 ${qSynergy ? 'text-[#2D1E0C] font-bold' : needsFlow || needsBlades ? 'text-amber-300' : 'text-[#CBD5E1]'}`}>
+                      {needsFlow
+                        ? `Req ${memSkill.minFlowRequired}`
+                        : needsBlades
+                          ? `Req ${memSkill.minSpiritBladesRequired}B`
+                          : `${qHpCost > 0 ? `${qHpCost}HP` : qResCost}`}
                     </span>
                   </button>
                 );
@@ -28750,15 +29139,12 @@ export function CombatArena({
                   disabled={
                     uiCommandLocked ||
                     heroIsStunned ||
-                    meditateTurnsRemaining > 0 ||
-                    (ascensionId === 'monk_eight_limb' && eightLimbMeditateCooldown > 0)
+                    meditateTurnsRemaining > 0
                   }
                   onClick={executeMeditate}
                   title={
                     ascensionId === 'monk_eight_limb'
-                      ? eightLimbMeditateCooldown > 0
-                        ? `Eight-Limb Hyper-Burst on cooldown (${eightLimbMeditateCooldown}T remaining)`
-                        : `Eight-Limb Hyper-Burst (2T CD): Restore 40% HP/Ward & 60% Chi, set Flow 3/3, and +${45 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0)}% DMG next attack (leaves Hero Exposed +20% DMG taken 1T after burst)`
+                      ? `Eight-Limb Hyper-Burst: Restore 50% HP/Ward & 100% Chi, set Flow 3/3, and +${120 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0)}% DMG next attack`
                       : 'Meditate: Skip 3 turns while restoring +80% Max Ward, +80% Max HP, and +80% Resource each turn'
                   }
                   className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-stone outline-teal-400/65 disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] text-[11px] sm:text-sm font-bold uppercase tracking-wide text-teal-200 flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
@@ -28768,9 +29154,7 @@ export function CombatArena({
                   <PixelMeditateLotusIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span className="truncate">
                     {ascensionId === 'monk_eight_limb'
-                      ? eightLimbMeditateCooldown > 0
-                        ? `Hyper ${eightLimbMeditateCooldown}T`
-                        : 'Hyper'
+                      ? 'Hyper'
                       : meditateTurnsRemaining > 0
                         ? `Meditate ${4 - meditateTurnsRemaining}/3`
                         : 'Meditate'}
@@ -28884,18 +29268,20 @@ export function CombatArena({
                 {nonSummonSkills.map((skill, skillIdx) => {
                   const cost = getSkillCostInHeroResource(skill);
                   const hpCost = getSkillHpCostAmount(skill);
-                  const cdLeft = skillCooldowns[skill.id] ?? 0;
-                  const cdBase = getSkillCooldownTurns(skill);
                   const skillRole = getSkillTacticalRole(skill);
                   const canAfford = canAffordHeroSkill(skill);
                   const skillCostText =
                     hpCost > 0
                       ? `${hpCost.toLocaleString()} HP`
                       : `${cost} ${getActiveResourceUnitLabel(hero.archetype)}`;
+                  const drawerTargetStatuses =
+                    selectedTargetId !== 'lead'
+                      ? (packAdds.find((a) => a.id === selectedTargetId && a.arrived && !a.defeated && a.hp > 0)?.statuses.map((s) => s.id) ?? enemyStatuses)
+                      : enemyStatuses;
                   const primedSynergy =
-                    checkSynergyReaction(enemyStatuses, skill.element) ??
+                    checkSynergyReaction(drawerTargetStatuses, skill.element) ??
                     (skill.secondaryElement
-                      ? checkSynergyReaction(enemyStatuses, skill.secondaryElement)
+                      ? checkSynergyReaction(drawerTargetStatuses, skill.secondaryElement)
                       : null);
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill, ascensionId);
@@ -28909,7 +29295,7 @@ export function CombatArena({
                     <div
                       key={skill.id}
                       className={`min-h-[60px] rounded-lg border overflow-hidden flex items-stretch transition-all ${
-                        primedSynergy && cdLeft === 0
+                        primedSynergy
                           ? 'animate-synergy-glow bg-[#2C2010] border-[#FBBF24] ring-1 ring-[#FDE68A]/80'
                           : `bg-[#141A26] ${elVis.buttonAccentClass}`
                       } ${isGamepadConnected && gpDrawerIdx === skillIdx ? 'gamepad-focus-ring' : ''}`}
@@ -28923,18 +29309,18 @@ export function CombatArena({
                         }}
                         title={
                           isDruidAspectSkill
-                            ? `${skill.name} → Primal Aspect Surge (Druid Conversion)\nGrants RES-scaled Primal Aspect Ward + direct Aspect Strike (+25% DMG) instead of summoning.\n${skillCostText} · ${skillInfo.scalingLabel}${cdLeft > 0 ? ` · Cooldown ${cdLeft}T` : cdBase > 0 ? ` · ${cdBase}T CD` : ''}`
-                            : `${skill.name} [${skillTargetProfile.shortTag}] · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · ${skillRole.replace('_', ' ')} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}${cdLeft > 0 ? ` · Cooldown ${cdLeft}T` : cdBase > 0 ? ` · ${cdBase}T CD` : ' · At-Will'}\nTarget: ${skillTargetProfile.tooltipLine}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
+                            ? `${skill.name} → Primal Aspect Surge (Druid Conversion)\nGrants RES-scaled Primal Aspect Ward + direct Aspect Strike (+25% DMG) instead of summoning.\n${skillCostText} · ${skillInfo.scalingLabel}`
+                            : `${skill.name} [${skillTargetProfile.shortTag}] · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · ${skillRole.replace('_', ' ')} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}\nTarget: ${skillTargetProfile.tooltipLine}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
                         }
                         className={`flex-1 min-w-0 px-2.5 py-2 text-left transition-colors flex items-center gap-2 cursor-pointer disabled:brightness-[0.7] disabled:saturate-[0.5] disabled:cursor-not-allowed ${
-                          primedSynergy && cdLeft === 0 ? 'hover:bg-[#382914]' : 'hover:bg-[#1E2636]'
+                          primedSynergy ? 'hover:bg-[#382914]' : 'hover:bg-[#1E2636]'
                         }`}
                       >
                         <div className="relative shrink-0">
                           <SkillTypeGlyph
                             skill={skill}
                             size="md"
-                            isSynergyPrimed={Boolean(primedSynergy) && cdLeft === 0}
+                            isSynergyPrimed={Boolean(primedSynergy)}
                             ascensionId={ascensionId}
                           />
                           {skillIdx < 9 && (
@@ -28947,7 +29333,7 @@ export function CombatArena({
                           <div className="flex items-center gap-1 min-w-0">
                             <span
                               className={`text-xs font-semibold leading-snug truncate block ${
-                                primedSynergy && cdLeft === 0 ? 'text-[#FEF08A]' : 'text-[#F3F4F6]'
+                                primedSynergy ? 'text-[#FEF08A]' : 'text-[#F3F4F6]'
                               }`}
                             >
                               {skill.name}
@@ -28965,32 +29351,25 @@ export function CombatArena({
                           </div>
                           <span
                             className={`text-[10px] font-mono tabular-nums leading-snug line-clamp-2 block ${
-                              cdLeft > 0
-                                ? 'text-amber-300 font-semibold'
-                                : isDruidAspectSkill
+                              isDruidAspectSkill
+                                ? 'text-amber-300'
+                                : (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
+                                    (skill.minSpiritBladesRequired &&
+                                      hero.archetype === 'sword_dancer' &&
+                                      spiritBlades < skill.minSpiritBladesRequired)
                                   ? 'text-amber-300'
-                                  : (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
-                                      (skill.minSpiritBladesRequired &&
-                                        hero.archetype === 'sword_dancer' &&
-                                        spiritBlades < skill.minSpiritBladesRequired)
-                                    ? 'text-amber-300'
-                                    : hpCost > 0
-                                      ? 'text-red-300'
-                                      : 'text-[#9AA4B2]'
+                                  : hpCost > 0
+                                    ? 'text-red-300'
+                                    : 'text-[#9AA4B2]'
                             }`}
                           >
-                            {cdLeft > 0 ? (
+                            {isDruidAspectSkill ? (
                               <>
-                                CD {cdLeft}T · {skillCostText} · {skillInfo.subtype}
-                              </>
-                            ) : isDruidAspectSkill ? (
-                              <>
-                                {skillCostText}{cdBase > 0 ? ` · ${cdBase}T CD` : ''} · Primal Aspect Surge (+25% DMG · RES Ward)
+                                {skillCostText} · Primal Aspect Surge (+25% DMG · RES Ward)
                               </>
                             ) : (
                               <>
                                 {skillCostText}
-                                {cdBase > 0 ? ` · ${cdBase}T CD` : ''}
                                 {skill.minFlowRequired
                                   ? ` · Req ${skill.minFlowRequired} Flow`
                                   : skill.minSpiritBladesRequired
@@ -29044,8 +29423,6 @@ export function CombatArena({
                   {summonSkills.map((skill, summonIdx) => {
                     const cost = getSkillCostInHeroResource(skill);
                     const hpCost = getSkillHpCostAmount(skill);
-                    const cdLeft = skillCooldowns[skill.id] ?? 0;
-                    const cdBase = getSkillCooldownTurns(skill);
                     const canAfford = canAffordHeroSkill(skill);
                     const skillCostText =
                       hpCost > 0
@@ -29071,7 +29448,7 @@ export function CombatArena({
                             setActiveOverlay(null);
                             executeHeroSkill(skill);
                           }}
-                          title={`${skill.name} · SUMMON (${roleLabel} · ${pwrPct}% PWR · ${elVis.label}) · ${skillCostText}${cdLeft > 0 ? ` · Cooldown ${cdLeft}T` : cdBase > 0 ? ` · ${cdBase}T CD` : ''}\n${skill.description}`}
+                          title={`${skill.name} · SUMMON (${roleLabel} · ${pwrPct}% PWR · ${elVis.label}) · ${skillCostText}\n${skill.description}`}
                           className="flex-1 min-w-0 px-2.5 py-2 text-left transition-colors flex items-center gap-2 cursor-pointer disabled:brightness-[0.7] disabled:saturate-[0.5] disabled:cursor-not-allowed hover:bg-[#162C31]"
                         >
                           <div className="relative shrink-0">
@@ -29088,16 +29465,12 @@ export function CombatArena({
                             </span>
                             <span
                               className={`text-[10px] font-mono tabular-nums leading-snug line-clamp-2 block ${
-                                cdLeft > 0
-                                  ? 'text-amber-300 font-semibold'
-                                  : hpCost > 0
-                                    ? 'text-red-300'
-                                    : 'text-teal-200/80'
+                                hpCost > 0
+                                  ? 'text-red-300'
+                                  : 'text-teal-200/80'
                               }`}
                             >
-                              {cdLeft > 0
-                                ? `CD ${cdLeft}T · ${skillCostText} · SUMMON`
-                                : `${skillCostText}${cdBase > 0 ? ` · ${cdBase}T CD` : ''} · SUMMON · ${roleLabel} · ${pwrPct}% PWR`}
+                              {`${skillCostText} · SUMMON · ${roleLabel} · ${pwrPct}% PWR`}
                             </span>
                           </div>
                         </button>

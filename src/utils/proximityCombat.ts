@@ -96,6 +96,22 @@ export interface ScanProximityReinforcementsParams {
   resolveAddTemplate?: (ent: RoamingEntity) => EnemyTemplate | undefined;
 }
 
+/**
+ * Scales non-boss proximity pack pull caps cleanly for early tiers so Lv 1-25 players
+ * are not overwhelmed by massive 10-20 enemy swarms while preserving large-scale late-game packs.
+ */
+export function getTierScaledMaxCombatAdds(
+  heroTier: number,
+  heroLevel: number,
+  isBoss = false
+): number {
+  if (isBoss) return MAX_COMBAT_ADDS;
+  if (heroTier <= 1) return heroLevel <= 6 ? 2 : 3;
+  if (heroTier === 2) return 4;
+  if (heroTier === 3) return 6;
+  return MAX_COMBAT_ADDS;
+}
+
 export interface CollectNearbyOverworldAddsParams {
   primaryEntity: RoamingEntity;
   entities: RoamingEntity[];
@@ -108,6 +124,8 @@ export interface CollectNearbyOverworldAddsParams {
   isInstancedZone?: boolean;
   isTownMap?: boolean;
   maxAdds?: number;
+  heroTier?: number;
+  heroLevel?: number;
 }
 
 /**
@@ -130,6 +148,8 @@ export function collectNearbyOverworldCombatAdds(
     isInstancedZone = false,
     isTownMap = false,
     maxAdds = MAX_COMBAT_ADDS,
+    heroTier = 10,
+    heroLevel = 250,
   } = params;
 
   if (
@@ -150,7 +170,8 @@ export function collectNearbyOverworldCombatAdds(
   const primaryFy = primaryAi ? primaryAi.fy : primaryEntity.y + 0.5;
 
   const effectiveRadius = Math.max(0.5, aggroRadius);
-  const cap = Math.max(0, Math.min(MAX_COMBAT_ADDS, maxAdds));
+  const tierCap = getTierScaledMaxCombatAdds(heroTier, heroLevel, Boolean(primaryEntity.isBoss));
+  const cap = Math.max(0, Math.min(MAX_COMBAT_ADDS, maxAdds, tierCap));
   if (cap === 0) return [];
 
   const inBattleSet = new Set(inBattleEntityIds);
@@ -272,13 +293,14 @@ export function buildForcedCombatAddSpecs(params: {
   const primaryFx = primaryAi ? primaryAi.fx : primaryEntity.x + 0.5;
   const primaryFy = primaryAi ? primaryAi.fy : primaryEntity.y + 0.5;
 
+  const tierCap = getTierScaledMaxCombatAdds(heroTier, heroLevel, Boolean(primaryEntity.isBoss));
   const seen = new Set<string>([primaryEntity.id]);
   const deduped: RoamingEntity[] = [];
   for (const ent of forcedAdds) {
     if (!ent || !ent.id || ent.defeated || seen.has(ent.id)) continue;
     seen.add(ent.id);
     deduped.push(ent);
-    if (deduped.length >= MAX_COMBAT_ADDS) break;
+    if (deduped.length >= tierCap) break;
   }
 
   const totalGroupSize = 1 + deduped.length;
@@ -447,7 +469,13 @@ export function scanProximityReinforcements(
   if (excludeIds) {
     for (const id of excludeIds) seenInstanceIds.add(id);
   }
-  const effectiveMaxAdds = Math.max(0, Math.min(MAX_COMBAT_ADDS, maxAddsOverride ?? MAX_COMBAT_ADDS));
+  const tierCap = getTierScaledMaxCombatAdds(heroTier, heroLevel, Boolean(primaryEntity.isBoss));
+  const existingClaimedCount = Math.max(0, seenInstanceIds.size - 1);
+  const remainingTierCap = Math.max(0, tierCap - existingClaimedCount);
+  const effectiveMaxAdds = Math.max(
+    0,
+    Math.min(MAX_COMBAT_ADDS, remainingTierCap, maxAddsOverride ?? MAX_COMBAT_ADDS)
+  );
   if (effectiveMaxAdds === 0) return [];
 
   interface PullCandidate {
@@ -676,8 +704,8 @@ export function computeDefeatedPackRewards(
     if (!add.defeated) continue;
     defeatedAddIds.push(add.id);
     defeatedEnemyTemplateIds.push(add.template.id);
-    bonusXp += Math.max(1, Math.round(add.template.xpReward * xpGoldMultiplier));
-    bonusGold += Math.max(1, Math.round(add.template.goldReward * xpGoldMultiplier));
+    bonusXp += Math.max(1, Math.round(add.template.xpReward * xpGoldMultiplier * 0.32));
+    bonusGold += Math.max(1, Math.round(add.template.goldReward * xpGoldMultiplier * 0.65));
   }
 
   return {

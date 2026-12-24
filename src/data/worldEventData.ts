@@ -394,7 +394,7 @@ export interface BloodMoonSpawnSummary {
 
 /**
  * Increases unique night boss spawn frequency whenever night-only weather events
- * (Blood Moon / Crimson Eclipse) are active during the Night phase.
+ * (Crimson Eclipse) are active during the Night phase.
  */
 export function syncBloodMoonNightBossSpawns(params: {
   entities: RoamingEntity[];
@@ -561,7 +561,7 @@ export function syncBloodMoonNightBossSpawns(params: {
 
       const weatherDef = biomeWeatherMap[biome]
         ? WEATHER_CATALOG[biomeWeatherMap[biome]!.id]
-        : WEATHER_CATALOG.blood_moon;
+        : WEATHER_CATALOG.blood_eclipse;
 
       nextEntities.push({
         id: `bloodmoon-boss-${biome}-${chosenTpl.id}-${Math.floor(rng() * 100000)}`,

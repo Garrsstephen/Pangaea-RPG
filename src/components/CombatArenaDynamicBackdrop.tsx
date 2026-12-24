@@ -13,6 +13,7 @@ import {
 } from '../utils/sprites/whisperingBarrowsArt';
 
 import type { ImmortalEncounterDef } from '../data/realmImmortalData';
+import type { DungeonBackdropKind } from '../data/dungeonData';
 
 export type RealmLandscapeKey = ImmortalEncounterDef['realmKey'];
 
@@ -401,7 +402,6 @@ function getWindProfile(weatherId: CombatWeatherId): WindProfile {
       return { swayDurationSec: 2.45, swayDeg: 4.4, swaySkewDeg: 1.7, cloudDurationSec: 22 };
     case 'mist':
       return { swayDurationSec: 4.3, swayDeg: 2.2, swaySkewDeg: 0.9, cloudDurationSec: 36 };
-    case 'blood_moon':
     case 'blood_eclipse':
       return { swayDurationSec: 3.9, swayDeg: 2.6, swaySkewDeg: 1.0, cloudDurationSec: 32 };
     case 'heatwave':
@@ -558,17 +558,33 @@ function buildBiomeHorizonProps(
   ];
 }
 
+interface CombatArenaDynamicBackdropPropsWithDungeon {
+  biome: BiomeId;
+  weather: WeatherDefinition;
+  terrainTile?: TileType;
+  realmKey?: RealmLandscapeKey;
+  dungeonBackdrop?: DungeonBackdropKind;
+  dungeonAccentHex?: string;
+  isRaid?: boolean;
+  isHellThemed?: boolean;
+  reduceAnimations?: boolean;
+  vfxQuality?: VfxQuality;
+  disableWeatherOverlays?: boolean;
+}
+
 export function CombatArenaDynamicBackdrop({
   biome,
   weather,
   terrainTile,
   realmKey,
+  dungeonBackdrop,
+  dungeonAccentHex,
   isRaid = false,
   isHellThemed = false,
   reduceAnimations = false,
   vfxQuality = 'high',
   disableWeatherOverlays = false,
-}: CombatArenaDynamicBackdropProps) {
+}: CombatArenaDynamicBackdropPropsWithDungeon) {
   const [, setSpriteTick] = useState(0);
 
   useEffect(() => {
@@ -734,7 +750,7 @@ export function CombatArenaDynamicBackdrop({
   const treeWeatherFilter =
     weather.id === 'blizzard'
       ? 'brightness(0.96) saturate(0.76) contrast(1.10)'
-      : weather.id === 'blood_eclipse' || weather.id === 'blood_moon'
+      : weather.id === 'blood_eclipse'
         ? 'brightness(0.84) saturate(0.86) hue-rotate(-14deg)'
         : weather.id === 'thunderstorm'
           ? 'brightness(0.82) saturate(0.74) contrast(1.14)'
@@ -742,7 +758,34 @@ export function CombatArenaDynamicBackdrop({
             ? 'brightness(1.02) saturate(0.90) contrast(1.10)'
             : 'saturate(0.86) brightness(0.95) contrast(1.12)';
 
-  const isWhisperingBarrows = biome === 'uk' && terrainTile === 'stone_circle' && !realmKey && !isRaid;
+  const isWhisperingBarrows =
+    (dungeonBackdrop === 'whispering_barrows' ||
+      (!dungeonBackdrop && biome === 'uk' && terrainTile === 'stone_circle')) &&
+    !realmKey &&
+    !isRaid;
+  const isDungeonCavern =
+    !isWhisperingBarrows &&
+    !realmKey &&
+    (dungeonBackdrop === 'flooded_mine' ||
+      dungeonBackdrop === 'waterfall_cavern' ||
+      dungeonBackdrop === 'crystal_cavern' ||
+      dungeonBackdrop === 'basalt_caves' ||
+      dungeonBackdrop === 'obsidian_rift' ||
+      dungeonBackdrop === 'gold_mine' ||
+      dungeonBackdrop === 'foundry_forge');
+  const isDungeonWatery =
+    !isWhisperingBarrows &&
+    !realmKey &&
+    (dungeonBackdrop === 'flooded_cistern' ||
+      dungeonBackdrop === 'sunken_galleon' ||
+      dungeonBackdrop === 'basalt_causeway' ||
+      dungeonBackdrop === 'fjord_seacave' ||
+      dungeonBackdrop === 'coral_fortress');
+  const isDungeonVolcanic = !isWhisperingBarrows && !realmKey && dungeonBackdrop === 'volcanic_caldera';
+  const isDungeonFrost =
+    !isWhisperingBarrows &&
+    !realmKey &&
+    (dungeonBackdrop === 'glacial_vault' || dungeonBackdrop === 'royal_barrow');
   const barrowCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -807,8 +850,36 @@ export function CombatArenaDynamicBackdrop({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden z-[1]"
     >
+      {/* 0. Location-Specific Dungeon Atmospheric Canopy / Horizon Lighting */}
+      {dungeonBackdrop && !realmSpec && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background: isDungeonCavern
+              ? `radial-gradient(ellipse 90% 56% at 50% 0%, rgba(5, 8, 15, 0.72) 0%, rgba(8, 12, 22, 0.34) 55%, transparent 100%)`
+              : isDungeonWatery
+                ? `radial-gradient(ellipse 85% 50% at 50% 24%, ${dungeonAccentHex ?? '#22D3EE'}26 0%, rgba(8, 47, 73, 0.18) 55%, transparent 100%)`
+                : isDungeonVolcanic
+                  ? `radial-gradient(ellipse 90% 54% at 50% 42%, rgba(234, 88, 12, 0.24) 0%, rgba(69, 10, 10, 0.22) 55%, transparent 100%)`
+                  : isDungeonFrost
+                    ? `radial-gradient(ellipse 86% 48% at 50% 18%, rgba(125, 211, 252, 0.22) 0%, rgba(15, 23, 42, 0.12) 58%, transparent 100%)`
+                    : `radial-gradient(ellipse 85% 52% at 50% 34%, ${dungeonAccentHex ?? '#FBBF24'}1E 0%, transparent 72%)`,
+          }}
+        />
+      )}
+      {(isDungeonWatery || isDungeonCavern) && !reduceAnimations && (
+        <div
+          className="absolute inset-x-0 top-0 h-[44%] opacity-45"
+          style={{
+            background: isDungeonWatery
+              ? 'repeating-linear-gradient(108deg, rgba(103,232,249,0.12) 0px, transparent 36px, rgba(56,189,248,0.08) 72px)'
+              : 'linear-gradient(180deg, rgba(2,6,14,0.68) 0%, rgba(2,6,14,0.18) 65%, transparent 100%)',
+          }}
+        />
+      )}
+
       {/* 1. Dynamic Biome Sky Phenomena (Northern Lights, Drifting Cloud Strata, Aegean Waves) */}
-      {isColdBiome && !isRaid && !reduceAnimations && (
+      {(isColdBiome || isDungeonFrost) && !isRaid && !reduceAnimations && (
         <div className="absolute inset-x-0 top-0 h-[24%] overflow-hidden opacity-85">
           <div
             className="arena-bg-aurora absolute -left-[8%] top-[4%] w-[68%] h-[42px] rounded-full blur-xl"
@@ -1061,7 +1132,7 @@ export function CombatArenaDynamicBackdrop({
         </div>
       )}
 
-      {showParticles && (isGothic || weather.id === 'blood_eclipse' || weather.id === 'blood_moon') && (
+      {showParticles && (isGothic || weather.id === 'blood_eclipse') && (
         <div className="absolute inset-x-0 top-[10%] h-[34%] overflow-hidden">
           {[0, 1, 2].map((b) => (
             <div
@@ -1267,7 +1338,7 @@ export function CombatArenaDynamicBackdrop({
         </div>
       )}
 
-      {showWeatherLayer && (weather.id === 'blood_eclipse' || weather.id === 'blood_moon') && (
+      {showWeatherLayer && weather.id === 'blood_eclipse' && (
         <div className="absolute inset-0 overflow-hidden">
           <div
             className="arena-bg-eclipse-corona absolute w-[104px] h-[104px] rounded-full blur-md"

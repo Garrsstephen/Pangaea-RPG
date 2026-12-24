@@ -1,6 +1,6 @@
 import { ENEMY_BESTIARY, EnemyTemplate } from '../data/combatData';
 import { IMMORTAL_ENCOUNTERS } from '../data/realmImmortalData';
-import { DUNGEON_THEME_META, STONEHENGE_DUNGEONS } from '../data/dungeonData';
+import { STONEHENGE_DUNGEONS, getDungeonThemeMeta } from '../data/dungeonData';
 import {
   CampaignZoneDef,
   ZoneExitLink,
@@ -1114,7 +1114,7 @@ export function generateThemedZone(
         exit.targetKind === 'town'
           ? `Enter ${exit.label}`
           : `${exit.label}${exit.tierBadge ? ` (${exit.tierBadge})` : ''}`,
-      portalTheme: exit.targetKind === 'town' ? 'aether' : 'aether',
+      portalTheme: exit.targetKind === 'town' ? 'town' : 'aether',
       portalTargetMap: 'world',
     });
   }
@@ -1165,7 +1165,7 @@ export function generateThemedZone(
   // 3) Named Sub-Zone Dungeon Portal (Sub-Zones 1–4) OR Climax Sanctum Portal (Sub-Zone 5)
   if (def.dungeonId && STONEHENGE_DUNGEONS[def.dungeonId]) {
     const dDef = STONEHENGE_DUNGEONS[def.dungeonId];
-    const dMeta = DUNGEON_THEME_META[dDef.themeKind];
+    const dMeta = getDungeonThemeMeta(dDef.themeKind, dDef);
     const dPos = findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 3, 4);
     if (dPos) {
       occupiedNodeTiles.add(`${dPos.x},${dPos.y}`);
@@ -1211,7 +1211,7 @@ export function generateThemedZone(
   let alcoveIdx = 0;
   for (const sourceNodeId of def.nodeIds) {
     const src = ALL_SOURCE_NODES_BY_ID[sourceNodeId];
-    if (!src) continue;
+    if (!src || src.kind === 'npc') continue;
     let targetPos: { x: number; y: number } | null = null;
     if (
       sourceNodeId === def.climaxPortalNodeId ||

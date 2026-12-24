@@ -216,8 +216,6 @@ export function buildSkillCardData(
   const frontBullets: CardBulletLine[] = [];
 
   const tacticalRoleLabel = getSkillTacticalRole(sk).replace(/_/g, ' ');
-  const cooldownTurns = getSkillCooldownTurns(sk);
-  const cooldownText = cooldownTurns > 0 ? `${cooldownTurns}-Turn Cooldown` : 'At-Will (No Cooldown)';
   const travelLabel = getSkillTravelArchetype(sk).replace(/_/g, ' ');
 
   if (sk.summon) {
@@ -230,7 +228,7 @@ export function buildSkillCardData(
     }
     frontBullets.push({
       label: 'Summoning Cost',
-      text: `${costParts.length > 0 ? costParts.join(' · ') : 'Free Cast'} · ${cooldownText}`,
+      text: `${costParts.length > 0 ? costParts.join(' · ') : 'Free Cast'}`,
     });
     frontBullets.push({
       label: 'Persistence',
@@ -291,8 +289,8 @@ export function buildSkillCardData(
         ? `${Math.round(sk.hpCostPct * 100)}% Max HP${adaptedCost > 0 ? ` + ${adaptedCost} ${sk.resourceLabel}` : ''}`
         : `${adaptedCost} ${sk.resourceLabel}`;
     frontBullets.push({
-      label: 'Cast Cost & Tempo',
-      text: `${costLabel} · ${cooldownText}`,
+      label: 'Cast Cost',
+      text: `${costLabel}`,
     });
     frontBullets.push({
       label: 'Role & Scaling',
@@ -406,7 +404,7 @@ export function buildSkillCardData(
         },
         {
           title: 'Type, Role & Motion',
-          detail: `${skInfo.supportGroupLabel} · ${tacticalRoleLabel.toUpperCase()} · ${cooldownText} · Motion: ${travelLabel} · ${skInfo.scalingLabel} — ${skInfo.scalingFormulaNote}`,
+          detail: `${skInfo.supportGroupLabel} · ${tacticalRoleLabel.toUpperCase()} · Motion: ${travelLabel} · ${skInfo.scalingLabel} — ${skInfo.scalingFormulaNote}`,
         },
       ],
     },
@@ -986,7 +984,7 @@ export function buildClassCardData(
       ? {
           badgeText: codex.unlockTag ?? 'Open Lineage',
           unlockBannerText:
-            'All 8 Lineages—including Blood Mage—are unlocked from creation. Speak with Van Helsing in Carpathia to claim his Crimson Covenant bounty.',
+            'All 8 Lineages—including Blood Mage—are unlocked from creation. Speak with Van Helsing in Vladivostok to claim his Crimson Covenant bounty.',
         }
       : undefined,
     backTierHeader: {

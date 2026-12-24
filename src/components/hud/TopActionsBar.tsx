@@ -34,6 +34,8 @@ interface TopActionsBarProps {
   onOpenTaweretMechanics?: () => void;
   onOpenZoneQuest?: (questId: string) => void;
   onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onOpenHorsemanConversation?: () => void;
+  onOpenVanHelsingConversation?: () => void;
   onToggleTrackQuest?: (questId: string) => void;
   onOpenAtlas: () => void;
   onPortAction: () => void;
@@ -54,6 +56,8 @@ export function TopActionsBar({
   onOpenTaweretMechanics,
   onOpenZoneQuest,
   onOpenBuildGuide,
+  onOpenHorsemanConversation,
+  onOpenVanHelsingConversation,
   onToggleTrackQuest,
   onOpenAtlas,
   onPortAction,
@@ -337,6 +341,8 @@ export function TopActionsBar({
             onOpenTaweretMechanics={onOpenTaweretMechanics}
             onOpenZoneQuest={onOpenZoneQuest}
             onOpenBuildGuide={onOpenBuildGuide}
+            onOpenHorsemanConversation={onOpenHorsemanConversation}
+            onOpenVanHelsingConversation={onOpenVanHelsingConversation}
             onToggleTrackQuest={onToggleTrackQuest}
           />
         </div>

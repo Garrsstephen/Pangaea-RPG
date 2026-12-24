@@ -475,7 +475,7 @@ export const TIER5_BRIDGING_NODES: Record<Tier5BridgeNodeId, Tier5BridgeNode> = 
         archetype: 'blood_mage',
         milestoneId: 'blood_mage_7',
         label: 'Tier 7 Blood Acolyte (Van Helsing Covenant)',
-        relationship: 'Forbidden Onward Link: Culminates at Lv.150 via Van Helsing’s Carpathian hunt into Reaver & Crimson Lord.',
+        relationship: 'Forbidden Onward Link: Culminates at Lv.150 alongside Van Helsing’s Eastern Europe hunt into Reaver & Crimson Lord.',
       },
     ],
     summary:
@@ -740,16 +740,7 @@ export function getSkillTacticalRole(skill: SkillDefinition): SkillTacticalRole 
   return 'builder';
 }
 
-export function getSkillCooldownTurns(skill: SkillDefinition): number {
-  if (typeof skill.cooldownTurns === 'number' && skill.cooldownTurns >= 0) {
-    return skill.cooldownTurns;
-  }
-  const role = getSkillTacticalRole(skill);
-  if (role === 'summon') return 2;
-  if (role === 'ward_sustain') return skill.cleanseDebuffs === 'all' || (skill.healPct ?? 0) >= 0.25 ? 2 : 1;
-  if (role === 'finisher') return skill.tierUnlock >= 8 ? 2 : 1;
-  if (role === 'control' && (skill.appliesStatus === 'stunned' || skill.appliesStatus === 'suspended')) return 1;
-  if (skill.powerMultiplier >= 3.3 || skill.postBurstExposedTurns) return 2;
+export function getSkillCooldownTurns(_skill: SkillDefinition): number {
   return 0;
 }
 
@@ -1483,7 +1474,7 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     id: 'blood_mage',
     title: 'Blood Mage Lineage',
     fantasy:
-      'Forbidden hemomancy unlocked via Abraham Van Helsing’s Tier 7 Carpathian hunt. Spends Max HP instead of Mana, turning massive Vitality & Ward barriers into catastrophic crimson blasts and unyielding lifesteal.',
+      'Forbidden hemomancy aligned with Abraham Van Helsing’s Crimson Covenant in Eastern Europe. Spends Max HP instead of Mana, turning massive Vitality & Ward barriers into catastrophic crimson blasts and unyielding lifesteal.',
     resourceName: 'Blood Pact (HP)',
     resourceMax: 100,
     resourceGainRule:
@@ -2150,6 +2141,69 @@ export type {
 
 export const SKILL_CATALOG: SkillDefinition[] = EXCLUSIVE_SKILL_CATALOG;
 export { LEGACY_SKILL_ID_ALIASES };
+
+export interface ArchetypeStatGrowthPerLevel {
+  hp: number;
+  atk: number;
+  mag: number;
+  def: number;
+  spd: number;
+  critPerLevel: number;
+}
+
+export const ARCHETYPE_STAT_GROWTH_PER_LEVEL: Record<ArchetypeId, ArchetypeStatGrowthPerLevel> = {
+  warrior: { hp: 14.5, atk: 2.1, mag: 0.6, def: 2.0, spd: 0.52, critPerLevel: 0.04 },
+  mage: { hp: 9.5, atk: 0.6, mag: 2.5, def: 0.95, spd: 0.62, critPerLevel: 0.04 },
+  rogue: { hp: 10.5, atk: 2.05, mag: 0.65, def: 1.0, spd: 0.78, critPerLevel: 0.06 },
+  warden: { hp: 13.0, atk: 1.65, mag: 1.75, def: 1.5, spd: 0.56, critPerLevel: 0.04 },
+  blood_mage: { hp: 15.0, atk: 0.7, mag: 2.15, def: 1.55, spd: 0.52, critPerLevel: 0.04 },
+  exorcist: { hp: 12.0, atk: 0.85, mag: 2.1, def: 1.35, spd: 0.6, critPerLevel: 0.05 },
+  shadowmancer: { hp: 11.5, atk: 1.75, mag: 1.85, def: 1.1, spd: 0.6, critPerLevel: 0.04 },
+  monk: { hp: 11.5, atk: 1.95, mag: 1.15, def: 1.15, spd: 0.72, critPerLevel: 0.05 },
+  sword_dancer: { hp: 10.8, atk: 1.75, mag: 1.75, def: 1.1, spd: 0.7, critPerLevel: 0.05 },
+};
+
+export interface ArchetypeScaledBaseStats {
+  hp: number;
+  atk: number;
+  mag: number;
+  def: number;
+  spd: number;
+  crit: number;
+  growth: ArchetypeStatGrowthPerLevel;
+  tierMult: number;
+  spdTierMult: number;
+}
+
+/**
+ * Computes a class's base stats at a given Hero Level & Tier.
+ * Every level grants visible, class-authentic per-level flat growth scaled gently by Tier,
+ * keeping level-ups impactful early on while preserving gear/zodiac/ascension dominance at endgame.
+ */
+export function computeArchetypeBaseStatsAtProgression(
+  archetype: ArchetypeId,
+  level: number,
+  tier: number
+): ArchetypeScaledBaseStats {
+  const base = ARCHETYPE_TREES[archetype].baseStats;
+  const growth = ARCHETYPE_STAT_GROWTH_PER_LEVEL[archetype];
+  const lvlDelta = Math.max(0, Math.floor(level || 1) - 1);
+  const tierDelta = Math.max(0, Math.floor(tier || 1) - 1);
+  const tierMult = 1 + tierDelta * 0.06;
+  const spdTierMult = 1 + tierDelta * 0.03;
+
+  return {
+    hp: Math.round((base.hp + growth.hp * lvlDelta) * tierMult),
+    atk: Math.round((base.atk + growth.atk * lvlDelta) * tierMult),
+    mag: Math.round((base.mag + growth.mag * lvlDelta) * tierMult),
+    def: Math.round((base.def + growth.def * lvlDelta) * tierMult),
+    spd: Math.round((base.spd + growth.spd * lvlDelta) * spdTierMult),
+    crit: Math.min(30, base.crit + Math.floor(lvlDelta * growth.critPerLevel)),
+    growth,
+    tierMult,
+    spdTierMult,
+  };
+}
 
 export function normalizeLegacySkillId(id: string): string {
   return LEGACY_SKILL_ID_ALIASES[id] ?? id;

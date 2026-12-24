@@ -963,7 +963,7 @@ export const HeroStatusView = memo(function HeroStatusView({
                         { label: 'DEF', val: loom.flat.def, cls: 'text-amber-300' },
                         { label: 'RES', val: loom.flat.res, cls: 'text-cyan-300' },
                         { label: 'SPD', val: loom.flat.spd, cls: 'text-sky-300' },
-                        { label: 'WARD', val: loom.flat.ward, cls: 'text-teal-300' },
+                        { label: 'WARD', val: loom.flat.ward, cls: 'text-sky-300' },
                       ].map((item) => (
                         <div
                           key={item.label}

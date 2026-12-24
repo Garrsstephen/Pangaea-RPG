@@ -100,6 +100,7 @@ export type TownNpcRole =
   | 'rune_forge'
   | 'bounties'
   | 'guide_taweret'
+  | 'horseman_envoy'
   | 'waystone'
   | 'bastion_altar'
   | 'bastion_wings'
@@ -131,7 +132,7 @@ export interface WorldNode {
   portalTargetMap?: 'world' | 'ancient_greece';
   portalTargetPos?: { x: number; y: number };
   portalTargetRealmId?: string;
-  portalTheme?: 'aether' | 'hell' | 'pale_bastion' | 'astral_spire';
+  portalTheme?: 'aether' | 'hell' | 'pale_bastion' | 'astral_spire' | 'town';
   portalRaidBossId?: string;
   outerRealmId?: string;
   townNpcRole?: TownNpcRole;
@@ -331,14 +332,14 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     tierRange: 'Tier 7 – Tier 10 (Lv. 150–250)',
     minTier: 7,
     maxTier: 10,
-    climate: 'Blood-Moon Carpathian Peaks, Birch-Taiga Steppes & Obsidian-Frost Citadels',
+    climate: 'Twilight Carpathian Peaks, Birch-Taiga Steppes & Obsidian-Frost Citadels',
     accentHex: '#DC2626',
     groundHex: '#33222A',
     deities: ['Chernobog (Lord of Dark Fate)', 'Veles (Serpent-God of Underworld & Oath)', 'Perun (Thunder-Axe Sovereign)'],
     historicalCollapse:
       'Sundering of the ancient Carpathian mountain keeps under the Crimson Covenant and the descent of endless winter across the Ural steppes.',
     overarchingQuest:
-      'Seek Abraham Van Helsing in Carpathia (Tier 7+), hunt 10 Vampires across the cursed marches to unlock the Blood Mage Lineage, and defeat Voivode Dracul and Chernobog.',
+      'Seek Abraham Van Helsing in Vladivostok, hunt 10 Vampires across the Eastern European marches to fulfill the Crimson Covenant bounty, and defeat Voivode Dracul and Chernobog.',
     landmarks: ['Novgorod Birch-Taiga Obelisk', 'Kievan Dnieper Shrine', 'Port of Odessa & Crimea'],
     encounterTable: [
       'Vampire Stalker (T7 · Myth)',
@@ -611,13 +612,13 @@ export function checkMaritimeTierGate(
       allowed: true,
       heroTier,
       requiredMinTier: 1,
-      maxAllowedTier: Math.min(10, heroTier + 2),
+      maxAllowedTier: Math.max(1, heroTier),
       requiredHeroTierToUnlock: 1,
       tiersOver: 0,
     };
   }
   const destBiome = BIOMES[destBiomeId];
-  const maxAllowedTier = Math.min(10, heroTier + 2);
+  const maxAllowedTier = Math.max(1, heroTier);
   const requiredMinTier = destBiome.minTier;
   const allowed = requiredMinTier <= maxAllowedTier;
   return {
@@ -625,7 +626,7 @@ export function checkMaritimeTierGate(
     heroTier,
     requiredMinTier,
     maxAllowedTier,
-    requiredHeroTierToUnlock: Math.max(1, requiredMinTier - 2),
+    requiredHeroTierToUnlock: Math.max(1, requiredMinTier),
     tiersOver: Math.max(0, requiredMinTier - maxAllowedTier),
   };
 }
@@ -1195,8 +1196,8 @@ export function getXpRequiredForNextLevel(level: number): number {
   const tier = getTierForLevel(clampedLevel);
   const tierStart = tier === 1 ? 1 : (tier - 1) * 25;
   const levelInTier = Math.max(0, clampedLevel - tierStart);
-  const tierExpBase = 100 * Math.pow(2.22, tier - 1);
-  const tierLateBoost = tier >= 5 ? Math.pow(1.28, tier - 4) : 1;
+  const tierExpBase = 240 * Math.pow(2.12, tier - 1);
+  const tierLateBoost = tier >= 5 ? Math.pow(1.24, tier - 4) : 1;
   const inTierRamp = 1 + levelInTier * 0.036;
   return Math.round(tierExpBase * tierLateBoost * inTierRamp);
 }

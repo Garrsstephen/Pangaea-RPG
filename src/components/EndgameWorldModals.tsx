@@ -55,6 +55,13 @@ import {
 import { ASTRAL_SPIRE_COORDS } from '../data/explorationGauntletData';
 import { AQUARIUS_SPIRE_QUEST_STEPS, DEATH_BASTION_QUEST_STEPS } from '../data/questData';
 import {
+  getAquariusConversation,
+  getDeathsBastionConversation,
+  getOrinConversation,
+  getPaleHarvestModalConversation,
+} from '../data/questConversations';
+import { QuestConversationBox } from './QuestConversationBox';
+import {
   IMMORTAL_ENCOUNTERS,
   ImmortalId,
   OUTER_REALM_MAP,
@@ -394,14 +401,14 @@ export function PaleBastionModal({
   const buildingMeta =
     bastionTab === 'pale_altar'
       ? {
-          eyebrow: 'Pale Bastion · Central Courtyard Sanctuary (12, 9)',
+          eyebrow: 'Pale Bastion · North Apse Sanctuary (12, 3)',
           title: 'Pale Altar Sanctuary — Class Ascension',
           imgUrl: getHdEnvDataUrl('bastion_pale_altar_bldg'),
           closeLabel: 'Close Pale Altar Sanctuary',
         }
       : bastionTab === 'crafting'
         ? {
-            eyebrow: 'Pale Bastion · East Sanctum Building (17, 6)',
+            eyebrow: 'Pale Bastion · South-East Sanctum Room (18, 14)',
             title: 'Runic Affix Crafting Forge',
             imgUrl: getHdEnvDataUrl('bastion_crafting_forge_bldg'),
             closeLabel: 'Close Runic Affix Crafting Forge',
@@ -475,7 +482,7 @@ export function PaleBastionModal({
               ? 'Walk east across the courtyard for Affix Crafting or south to the Pale Altar.'
               : bastionTab === 'crafting'
                 ? 'Walk west across the courtyard for Stronghold Wings or south to the Pale Altar.'
-                : 'Sole Sanctum of Class Ascension ·Speak with Death on His Throne (12, 5) to unseal.'}
+                : 'Sole Sanctum of Class Ascension · Speak with Death on His Throne (18, 9) to unseal.'}
           </span>
           <span className="tabular-nums text-slate-200 inline-flex items-center gap-2">
             <span>{hero.gold.toLocaleString()} G</span>
@@ -512,7 +519,7 @@ export function PaleBastionModal({
                   <p className="text-xs text-amber-200/90 flex items-start gap-2">
                     <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                     <span>
-                      Locked — Reach Tier 10, speak with <strong>Death (12, 5)</strong>, inspect Wings &amp; Forge, and claim <strong>Death&apos;s Pale Seal</strong>.
+                      Locked — Reach Tier 10, speak with <strong>Death (18, 9)</strong>, inspect Wings &amp; Forge, and claim <strong>Death&apos;s Pale Seal</strong>.
                     </span>
                   </p>
                 ) : effectiveAscId ? (
@@ -1544,17 +1551,26 @@ export function DeathsBastionQuestModal({
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto text-xs">
+          <QuestConversationBox
+            conversation={getDeathsBastionConversation(
+              hero,
+              visitedBothBuildings,
+              sealClaimed,
+              forgeEndgame.reapedSouls
+            )}
+            resetKey={`${visitedBothBuildings}:${sealClaimed}`}
+            accentHex="#34D399"
+            defaultTone="death"
+          />
+
           <div className="rounded-xl bg-[#161B26] border border-[#34D399]/35 p-3.5 space-y-2">
-            <p className="text-[#F7F2C6] leading-relaxed italic">
-              &ldquo;You shattered the Duat and claimed Tier 10, mortal. Welcome to my Pale Bastion. Walk its three halls to forge relics, harvest Reaped Souls, unseal your Ascended Class, and awaken Tier 12 trials.&rdquo;
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px] text-[#CBD5E1]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#CBD5E1]">
               <div className="rounded-lg bg-black/30 border border-white/10 p-2.5">
-                <strong className="text-emerald-300 block mb-0.5">1. Stronghold Wings Hall (West · 6, 6)</strong>
+                <strong className="text-emerald-300 block mb-0.5">1. Stronghold Wings Hall (South-West · 5, 14)</strong>
                 Brew Soul-Crucible potions, empower Trophy Pedestals, and expand Vault slots to 500.
               </div>
               <div className="rounded-lg bg-black/30 border border-white/10 p-2.5">
-                <strong className="text-amber-300 block mb-0.5">2. Runic Affix Forge (East · 17, 6)</strong>
+                <strong className="text-amber-300 block mb-0.5">2. Runic Affix Forge (South-East · 18, 14)</strong>
                 Lock 1 Prefix/Suffix, Reroll Suffixes, Reforge mods, and Augment open affix slots.
               </div>
               <div className="rounded-lg bg-black/30 border border-white/10 p-2.5">
@@ -1562,7 +1578,7 @@ export function DeathsBastionQuestModal({
                 Harvest {TARTARUS_SOUL_REQUIREMENT} Reaped Souls (currently {forgeEndgame.reapedSouls}) to break the Tartarus Seal at ({GATES_OF_TARTARUS_COORDS.x}, {GATES_OF_TARTARUS_COORDS.y}).
               </div>
               <div className="rounded-lg bg-black/30 border border-white/10 p-2.5">
-                <strong className="text-teal-300 block mb-0.5">4. Pale Altar Ascension (Center · 12, 9)</strong>
+                <strong className="text-teal-300 block mb-0.5">4. Pale Altar Ascension (North Apse · 12, 3)</strong>
                 Claim Death&apos;s Seal below to unlock your Ascended Class and elevate Bosses &amp; Raids to Tier 12 (Lv. 300+).
               </div>
             </div>
@@ -1645,7 +1661,7 @@ export function DeathsBastionQuestModal({
                 </span>
               ) : (
                 <span className="px-3 py-2 rounded-lg bg-amber-950/50 border border-amber-400/40 text-amber-200 text-[11px] font-mono">
-                  Inspect both West &amp; East Halls to claim Seal
+                  Inspect both South-West &amp; South-East Halls to claim Seal
                 </span>
               )}
             </div>
@@ -1663,6 +1679,7 @@ export function DeathsBastionQuestModal({
 export function AquariusSpireQuestModal({
   isOpen,
   hero,
+  devModeActive = false,
   onClose,
   onClaimAquariusReward,
   onEnterShatteredGauntlet,
@@ -1670,6 +1687,7 @@ export function AquariusSpireQuestModal({
 }: {
   isOpen: boolean;
   hero: HeroBuildState;
+  devModeActive?: boolean;
   onClose: () => void;
   onClaimAquariusReward: () => void;
   onEnterShatteredGauntlet: () => void;
@@ -1681,6 +1699,7 @@ export function AquariusSpireQuestModal({
   const clearedFloorOne = (hero.gauntletHighestFloor ?? 0) >= 1;
   const questCompleted = Boolean(hero.astralSpireQuest?.completed);
   const canClaimReward = clearedFloorOne && !questCompleted;
+  const isInfiniteUnlocked = Boolean(devModeActive || (hero.tier >= 10 && hero.level >= 250));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3">
@@ -1718,10 +1737,14 @@ export function AquariusSpireQuestModal({
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto text-xs">
+          <QuestConversationBox
+            conversation={getAquariusConversation(hero, clearedFloorOne, questCompleted)}
+            resetKey={`${clearedFloorOne}:${questCompleted}`}
+            accentHex="#C084FC"
+            defaultTone="aquarius"
+          />
+
           <div className="rounded-xl bg-[#19122B] border border-purple-400/40 p-3.5 space-y-2.5">
-            <p className="text-[#F3E8FF] leading-relaxed italic">
-              &ldquo;Welcome to the Astral Archive, wanderer. Above these Nedic ruins twists the Celestial Spire &amp; Shattered Gauntlet—an endless star-forged climb of astral lightning and void-nebulae. Hear its laws before you ascend.&rdquo;
-            </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#E2D9F3]">
               <div className="rounded-lg bg-black/35 border border-purple-400/25 p-2.5">
                 <strong className="text-[#C084FC] block mb-0.5">Persistent Vitals Across Floors</strong>
@@ -1736,8 +1759,8 @@ export function AquariusSpireQuestModal({
                 Defeating every 10th-floor Apex Guardian banks a permanent Checkpoint so future runs can resume deep in the Spire.
               </div>
               <div className="rounded-lg bg-black/35 border border-purple-400/25 p-2.5">
-                <strong className="text-fuchsia-300 block mb-0.5">Constellation Web &amp; Tier 12 Scaling</strong>
-                Earn Astral Dust in the Spire to unlock Star Nodes in the West Observatory; Ascended Heroes challenge Tier 12 (Lv. 300+) Guardians.
+                <strong className="text-fuchsia-300 block mb-0.5">Zodiac Astral Loom &amp; Tier 12 Scaling</strong>
+                Earn Astral Dust in the Spire to unlock Star Nodes in the West Observatory (6, 7); Ascended Heroes challenge Tier 12 (Lv. 300+) Guardians.
               </div>
             </div>
           </div>
@@ -1784,14 +1807,19 @@ export function AquariusSpireQuestModal({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={!isInfiniteUnlocked}
                 onClick={() => {
                   onClose();
                   onEnterShatteredGauntlet();
                 }}
-                className="px-3 py-2 rounded-lg bg-[#271842] hover:bg-[#342158] border border-purple-400/55 text-purple-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+                className={`px-3 py-2 rounded-lg border font-semibold flex items-center gap-1.5 ${
+                  isInfiniteUnlocked
+                    ? 'bg-[#271842] hover:bg-[#342158] border-purple-400/55 text-purple-100 cursor-pointer'
+                    : 'bg-[#171522] border-white/10 text-slate-400 cursor-not-allowed'
+                }`}
               >
                 <PixelStygianRiftIcon className="w-4 h-4 shrink-0" />
-                Enter Shattered Gauntlet
+                {isInfiniteUnlocked ? 'Enter Shattered Gauntlet' : 'Shattered Gauntlet (Requires T10 & Lv.250)'}
               </button>
               <button
                 type="button"
@@ -2487,11 +2515,12 @@ export function OrinStarBellModal({
         </div>
 
         <div className="p-4 space-y-3.5">
-          <div className="rounded-xl border border-purple-400/35 bg-[#111526] p-3.5 space-y-2">
-            <p className="text-xs text-purple-100 leading-relaxed italic">
-              &ldquo;Not every realm demands steel, traveler. The shooting stars above Hokkaido guided you past Death&apos;s battlefields into my quiet observatory. Strike the Star-Bell, and I shall attune your spirit to the Zodiac Constellation Tree—and chart your voyage north across the Ussuri sea.&rdquo;
-            </p>
-          </div>
+          <QuestConversationBox
+            conversation={getOrinConversation(hero)}
+            resetKey={hero.orinZodiacUnlocked ? '1' : '0'}
+            accentHex="#38BDF8"
+            defaultTone="orin"
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="rounded-lg border border-amber-400/40 bg-amber-950/25 p-3">
@@ -2626,7 +2655,7 @@ export function ThingvellirRiftModal({
             </p>
             {!levelReady && (
               <p className="text-[11px] font-mono text-amber-300">
-                Requires Level {ASCENSION_UNLOCK_LEVEL} to forge your Ascension Class (currently Level {hero.level}).
+                Requires Tier 10 (Level {ASCENSION_UNLOCK_LEVEL}) and Death&apos;s Pale Seal at The Pale Bastion before forging your Ascension Class (currently Tier {hero.tier} · Level {hero.level}).
               </p>
             )}
           </div>
@@ -2801,43 +2830,31 @@ export function PaleRidersHarvestModal({
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-4 max-h-[82dvh] overflow-y-auto">
+          <QuestConversationBox
+            conversation={getPaleHarvestModalConversation(mode, soulsCount, ngCycle)}
+            resetKey={mode}
+            accentHex={isFinale ? '#F59E0B' : '#F43F5E'}
+            defaultTone="death"
+          />
+
           {!isFinale ? (
-            <>
-              <div className="rounded-xl border border-rose-500/40 bg-[#140B0E] p-4 space-y-2.5">
-                <p className="text-xs sm:text-sm text-rose-100 leading-relaxed">
-                  As the Rainbow Serpent collapses inside The Uluru Dreaming Arena, your Soul Reliquary erupts in pale emerald fire.{' '}
-                  <strong className="text-teal-200">Death, the Fourth Horseman</strong>, manifests atop the red sandstone summit—his scythe poised over the plateau.
-                </p>
-                <p className="text-xs text-slate-200 leading-relaxed italic rounded-lg border border-teal-400/25 bg-[#0D1418]/70 px-3 py-2">
-                  &ldquo;Balance was never my purpose, vessel. Every god and titan you broke across sixteen lands was kindling for a single strike. Now the {soulsCount} souls shatter Earth&apos;s oldest seal—descend into Hell and reap Beelzebub for me.&rdquo;
-                </p>
-              </div>
-              <div className="rounded-lg border border-emerald-400/45 bg-emerald-950/35 p-3">
-                <p className="text-[11px] font-mono font-bold text-emerald-200">
-                  Temporary Blessing Granted: Soul-Reaper Empowerment
-                </p>
-                <p className="text-xs text-slate-200 mt-0.5">
-                  +35% Damage Output and 25% Damage Reduction against{' '}
-                  <strong>Beelzebub, The Fly Demon</strong> in <strong>Hell (The Pit of Ash &amp; Flies)</strong>.
-                </p>
-              </div>
-            </>
+            <div className="rounded-lg border border-emerald-400/45 bg-emerald-950/35 p-3">
+              <p className="text-[11px] font-mono font-bold text-emerald-200">
+                Temporary Blessing Granted: Soul-Reaper Empowerment
+              </p>
+              <p className="text-xs text-slate-200 mt-0.5">
+                +35% Damage Output and 25% Damage Reduction against{' '}
+                <strong>Beelzebub, The Fly Demon</strong> in <strong>Hell (The Pit of Ash &amp; Flies)</strong>.
+              </p>
+            </div>
           ) : (
-            <>
-              <div className="rounded-xl border border-amber-400/45 bg-[#16110B] p-4 space-y-2.5">
-                <p className="text-xs sm:text-sm text-amber-100 leading-relaxed">
-                  Armed with your awakened <strong className="text-teal-200">Ascension Class</strong>, the{' '}
-                  <strong className="text-purple-200">Zodiac Constellation Tree</strong>, and Death&apos;s{' '}
-                  <strong className="text-emerald-200">Soul-Reaper Empowerment</strong>, you strike down{' '}
-                  <strong>Beelzebub, The Fly Demon</strong>. The oldest fallen soul spirals into The Pale Lantern, completing Death&apos;s harvest.
-                </p>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  You may keep exploring the outer realms or enter{' '}
-                  <strong className="text-amber-200">New Game+ Cycle {ngCycle + 1}</strong>—preserving your level, gear, Ascension Class, and Zodiac Constellation Tree while resetting all 16 Acts for another harvest.
-                </p>
-              </div>
-            </>
+            <div className="rounded-xl border border-amber-400/45 bg-[#16110B] p-3.5">
+              <p className="text-xs text-slate-200 leading-relaxed">
+                You may keep exploring the outer realms or enter{' '}
+                <strong className="text-amber-200">New Game+ Cycle {ngCycle + 1}</strong>—preserving your level, gear, Ascension Class, and Zodiac Constellation Tree while resetting all 16 Acts for another harvest.
+              </p>
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">

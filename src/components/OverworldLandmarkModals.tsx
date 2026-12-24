@@ -5,6 +5,7 @@ import {
   CAMPAIGN_ZONES,
   CAMPAIGN_ZONES_BY_ID,
   DEFAULT_STARTING_ZONE_ID,
+  checkTierTravelGate,
   resolveCampaignZone,
   type CampaignActId,
 } from '../data/campaignZonesData';
@@ -816,6 +817,8 @@ export function TownWaystoneModal({
 // =============================================================================
 
 export function CampaignWaypointsModal({
+  hero,
+  devModeActive = false,
   activeZoneId,
   activeTownId,
   discoveredZoneIds,
@@ -832,6 +835,8 @@ export function CampaignWaypointsModal({
   onTravelToTown,
   onClose,
 }: {
+  hero?: HeroBuildState;
+  devModeActive?: boolean;
   activeZoneId: string | null;
   activeTownId: string | null;
   discoveredZoneIds: string[];
@@ -1016,17 +1021,24 @@ export function CampaignWaypointsModal({
                 const unlocked =
                   discoveredTownSet.has(town.id) ||
                   zonesInAct.some((z) => z.townHubId === town.id && discoveredZoneSet.has(z.id));
+                const townGate =
+                  hero && town.id !== 'town_londinium'
+                    ? checkTierTravelGate(hero, { targetTownId: town.id, devModeActive })
+                    : { allowed: true, requiredTier: 1, requiredAct: 1 };
+                const isTownLocked =
+                  (selectedAct === 'iceland' && !icelandUnlocked) || !townGate.allowed;
                 return (
                   <button
                     key={town.id}
                     type="button"
-                    disabled={selectedAct === 'iceland' && !icelandUnlocked}
+                    disabled={isTownLocked}
+                    title={isTownLocked ? townGate.blockedReason : undefined}
                     onClick={() => {
                       onClose();
                       onTravelToTown(town.id);
                     }}
                     className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
-                      selectedAct === 'iceland' && !icelandUnlocked
+                      isTownLocked
                         ? 'bg-[#0D0F14] border-white/10 text-[#6F7887] cursor-not-allowed'
                         : isHere
                           ? 'bg-[#0C2621] border-teal-400 text-teal-200 cursor-pointer'
@@ -1038,7 +1050,11 @@ export function CampaignWaypointsModal({
                     <Shield className="w-3.5 h-3.5 text-teal-300 shrink-0" />
                     <span>{town.name}</span>
                     <span className="text-[10px] font-mono text-teal-300/80">
-                      {isHere ? 'Here' : town.subtitle}
+                      {isHere
+                        ? 'Here'
+                        : isTownLocked
+                          ? `Locked · T${townGate.requiredTier}+`
+                          : town.subtitle}
                     </span>
                   </button>
                 );
@@ -1058,12 +1074,14 @@ export function CampaignWaypointsModal({
             const isOrinArchiveZone = zone.id === 'zone_act9_shiretoko';
             const bossesCleared = zone.bossEnemyIds.filter((b) => defeatedBossIds.includes(b)).length;
             const milestoneLocked = Boolean(zone.isMilestoneSanctuary && !icelandUnlocked);
+            const travelGate = hero
+              ? checkTierTravelGate(hero, { targetZoneId: zone.id, devModeActive })
+              : null;
             const canWarp =
               !milestoneLocked &&
-              (isDiscovered ||
-                isAdjacent ||
-                zone.act <= unlockedAct ||
-                heroTier >= Math.max(1, zone.minTier - 1));
+              (travelGate
+                ? travelGate.allowed && (isDiscovered || isAdjacent || zone.act <= unlockedAct || heroTier >= travelGate.requiredTier)
+                : isDiscovered || isAdjacent || zone.act <= unlockedAct || heroTier >= zone.minTier);
 
             return (
               <div
@@ -1204,11 +1222,16 @@ export function CampaignWaypointsModal({
                         </button>
                       </>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-[10px] font-mono text-[#7C8594]">
+                      <span
+                        title={travelGate?.blockedReason}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-[10px] font-mono text-[#7C8594]"
+                      >
                         <PixelLockPadlockIcon className="w-3 h-3" />
                         {milestoneLocked
                           ? `Lv.${ASCENSION_UNLOCK_LEVEL}`
-                          : `Act ${zone.act} · T${Math.max(1, zone.minTier - 1)}+`}
+                          : travelGate?.requiredQuestLabel
+                            ? `Quest & T${travelGate.requiredTier}+`
+                            : `Act ${zone.act} · T${travelGate?.requiredTier ?? zone.minTier}+`}
                       </span>
                     )}
                   </div>
@@ -1410,6 +1433,7 @@ export type SanctuaryBoonChoice =
 
 export function ShatteredGauntletModal({
   hero,
+  devModeActive = false,
   runState,
   onStartNewRun,
   onFightCurrentFloor,
@@ -1420,6 +1444,7 @@ export function ShatteredGauntletModal({
   onApplyActivityLoadout,
 }: {
   hero: HeroBuildState;
+  devModeActive?: boolean;
   runState: GauntletRunState | null;
   onStartNewRun: (startFloor?: number) => void;
   onFightCurrentFloor: () => void;
@@ -1433,6 +1458,7 @@ export function ShatteredGauntletModal({
   const highestFloor = Math.max(hero.gauntletHighestFloor ?? 0, runState?.active ? Math.max(0, runState.floor - 1) : 0);
   const currentFloor = runState?.active ? runState.floor : 1;
   const isAscended = Boolean(getEffectiveAscensionId(hero));
+  const isInfiniteUnlocked = Boolean(devModeActive || (hero.tier >= 10 && hero.level >= 250));
   const spec = buildGauntletEncounterSpec(currentFloor, { isAscended });
   const bossTpl = spec.isBossFloor ? ENEMY_BESTIARY[spec.enemyId] ?? getGauntletBossTemplateFallback(spec.enemyId) : null;
   const carryover = runState?.carryover;
@@ -1672,11 +1698,18 @@ export function ShatteredGauntletModal({
               </button>
               <button
                 type="button"
+                disabled={!isInfiniteUnlocked}
                 onClick={onFightCurrentFloor}
-                className="min-h-[44px] px-6 py-2.5 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                className={`min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 ${
+                  isInfiniteUnlocked
+                    ? 'rpg-btn-gold cursor-pointer'
+                    : 'bg-[#171820] border border-white/10 text-[#7C8594] cursor-not-allowed'
+                }`}
               >
                 <PixelEquipmentIcon className="w-4 h-4 shrink-0" />
-                {`Enter Floor ${runState.floor}${runState.blueprintName ? ` · ${runState.blueprintName}` : ''}`}
+                {isInfiniteUnlocked
+                  ? `Enter Floor ${runState.floor}${runState.blueprintName ? ` · ${runState.blueprintName}` : ''}`
+                  : 'Locked (Requires T10 & Lv.250)'}
               </button>
             </div>
           </div>
@@ -1692,24 +1725,43 @@ export function ShatteredGauntletModal({
                 <li><strong>Carryover Survival:</strong> HP, Resource, Ward, Buffs &amp; Debuffs persist across encounters. Defeat the Floor Guardian to unseal the <strong>Ascendant Stairs</strong>.</li>
                 <li><strong>Every 5th Floor:</strong> Apex Celestial Sovereign &amp; Astral Sanctuary 3-card boon choice before ascending.</li>
               </ul>
+              {!isInfiniteUnlocked && (
+                <div className="mt-2 rounded-lg bg-rose-950/55 border border-rose-400/45 px-3 py-2 text-[11px] font-mono text-rose-200 flex items-center gap-2">
+                  <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Infinite Spire unlocks at <strong>Tier 10 &amp; Level 250</strong> (currently Tier {hero.tier} · Lv.{hero.level}).
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-3">
               {highestFloor >= 11 && (
                 <button
                   type="button"
+                  disabled={!isInfiniteUnlocked}
                   onClick={() => onStartNewRun(Math.max(1, Math.floor((highestFloor - 1) / 10) * 10 + 1))}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#261B3A] hover:bg-[#34244F] border border-[#C084FC]/50 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 cursor-pointer tabular-nums"
+                  className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 tabular-nums ${
+                    isInfiniteUnlocked
+                      ? 'bg-[#261B3A] hover:bg-[#34244F] border-[#C084FC]/50 text-[#E9D5FF] cursor-pointer'
+                      : 'bg-[#171820] border-white/10 text-[#7C8594] cursor-not-allowed'
+                  }`}
                 >
                   <PixelResetCompassIcon className="w-4 h-4 shrink-0" /> Checkpoint Floor {Math.max(1, Math.floor((highestFloor - 1) / 10) * 10 + 1)}
                 </button>
               )}
               <button
                 type="button"
+                disabled={!isInfiniteUnlocked}
                 onClick={() => onStartNewRun(1)}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl rpg-btn-gold text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 ${
+                  isInfiniteUnlocked
+                    ? 'rpg-btn-gold cursor-pointer'
+                    : 'bg-[#171820] border border-white/10 text-[#7C8594] cursor-not-allowed'
+                }`}
               >
-                <PixelEquipmentIcon className="w-4 h-4 shrink-0" /> Enter Floor 1
+                <PixelEquipmentIcon className="w-4 h-4 shrink-0" />
+                {isInfiniteUnlocked ? 'Enter Floor 1' : 'Requires Tier 10 & Lv.250'}
               </button>
             </div>
           </div>

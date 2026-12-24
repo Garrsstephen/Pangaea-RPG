@@ -33,8 +33,41 @@ export type DungeonThemeKind =
   | 'Dreamtime Monolith'
   | 'Minoan Labyrinth';
 
+export type DungeonBackdropKind =
+  | 'whispering_barrows'
+  | 'stone_circle'
+  | 'flooded_mine'
+  | 'basalt_causeway'
+  | 'fjord_seacave'
+  | 'ring_fortress'
+  | 'royal_barrow'
+  | 'brine_works'
+  | 'catacombs_ossuary'
+  | 'flooded_cistern'
+  | 'mountain_keep'
+  | 'marble_pantheon'
+  | 'step_pyramid'
+  | 'granite_quarry'
+  | 'waterfall_cavern'
+  | 'obsidian_rift'
+  | 'glacial_vault'
+  | 'foundry_forge'
+  | 'basalt_caves'
+  | 'stepwell_labyrinth'
+  | 'torii_cedar'
+  | 'pagoda_sanctum'
+  | 'gold_mine'
+  | 'coral_fortress'
+  | 'volcanic_caldera'
+  | 'crystal_cavern'
+  | 'sunken_galleon'
+  | 'dreamtime_monolith'
+  | 'minoan_labyrinth';
+
 export interface DungeonThemeMeta {
   themeKind: DungeonThemeKind;
+  themeTitle?: string;
+  backdropKind?: DungeonBackdropKind;
   shortBadge: string;
   mapBadge: string;
   archonTitle: string;
@@ -54,6 +87,8 @@ export interface DungeonThemeMeta {
 export const DUNGEON_THEME_META: Record<DungeonThemeKind, DungeonThemeMeta> = {
   'Stonehenge Sanctum': {
     themeKind: 'Stonehenge Sanctum',
+    themeTitle: 'Whispering Barrows',
+    backdropKind: 'whispering_barrows',
     shortBadge: 'BARROW GEAR',
     mapBadge: '⚔ Whispering Barrows',
     archonTitle: 'Barrow Archon Vanquished',
@@ -275,6 +310,8 @@ export const DUNGEON_THEME_META: Record<DungeonThemeKind, DungeonThemeMeta> = {
   },
   'Minoan Labyrinth': {
     themeKind: 'Minoan Labyrinth',
+    themeTitle: 'Minoan Labyrinth',
+    backdropKind: 'minoan_labyrinth',
     shortBadge: 'LABYRINTH',
     mapBadge: '⚔ Knossos',
     archonTitle: 'Labyrinth Archon Vanquished',
@@ -291,13 +328,6 @@ export const DUNGEON_THEME_META: Record<DungeonThemeKind, DungeonThemeMeta> = {
     fallbackLootGroup: 'Stonehenge Sanctum',
   },
 };
-
-export function getDungeonThemeMeta(theme?: string | null): DungeonThemeMeta {
-  if (theme && theme in DUNGEON_THEME_META) {
-    return DUNGEON_THEME_META[theme as DungeonThemeKind];
-  }
-  return DUNGEON_THEME_META['Stonehenge Sanctum'];
-}
 
 export interface StonehengeDungeonDef {
   id: string;
@@ -319,6 +349,8 @@ export interface StonehengeDungeonDef {
   progressionKeyName?: string;
   unlocksZoneId?: string;
   unlocksHibernia?: boolean;
+  backdropKind?: DungeonBackdropKind;
+  customTheme?: Partial<DungeonThemeMeta>;
 }
 
 export interface DungeonWaveSpec {
@@ -1848,22 +1880,941 @@ const STORY_BIBLE_DUNGEON_SEEDS: StoryDungeonSeed[] = [
   { id: 'dungeon_act16_opal_labyrinth', templateId: 'dungeon_uluru_sun_sanctum', act: 16, subZoneId: 'zone_act16_nullarbor', subZoneName: 'The Nullarbor Karst Plain', name: 'Opal Labyrinth', questTitle: 'Veins of Black Opal', progressionKeyName: 'Black-Opal Key', unlocksZoneId: 'zone_act16_uluru', lore: 'Crack the Black-Opal Key inside shimmering outback seams to open Uluru / Kata Tjuta.' },
 ];
 
+const STORY_BIBLE_DUNGEON_THEME_OVERRIDES: Record<string, Partial<DungeonThemeMeta>> = {
+  // Act 1: Albion
+  dungeon_act1_stonehenge: {
+    themeTitle: 'Solstice Megaliths',
+    backdropKind: 'whispering_barrows',
+    shortBadge: 'SOLSTICE HENGE',
+    mapBadge: '⚔ Stonehenge',
+    wardenPrefix: 'Solstice Warden',
+    archonTitle: 'Solstice Archon Vanquished',
+    fallbackTerrainTile: 'stone_circle',
+  },
+  dungeon_act1_avebury: {
+    themeTitle: 'Mist-Ring Standing Stones',
+    backdropKind: 'stone_circle',
+    shortBadge: 'GREAT CIRCLE',
+    mapBadge: '⚔ Avebury Circle',
+    wardenPrefix: 'Mist-Ring Warden',
+    archonTitle: 'Great Circle Archon Vanquished',
+    accentHex: '#5EEAD4',
+    mapTextHex: '#99F6E4',
+    fallbackTerrainTile: 'stone_circle',
+  },
+  dungeon_act1_llanberis: {
+    themeTitle: 'Flooded Welsh Slate Mine',
+    backdropKind: 'flooded_mine',
+    shortBadge: 'SLATE MINE',
+    mapBadge: '⚔ Llanberis Shafts',
+    wardenPrefix: 'Slate-Mine Warden',
+    archonTitle: 'Slate-Shaft Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.90)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
+    borderClass: 'border-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.2)]',
+    arenaPillClass: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
+    gradient: 'linear-gradient(90deg, #0369A1, #38BDF8, #94A3B8)',
+    progressGradient: 'linear-gradient(90deg, #0284C7, #38BDF8)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act1_giants_causeway: {
+    themeTitle: 'Hexagonal Basalt Sea-Causeway',
+    backdropKind: 'basalt_causeway',
+    shortBadge: 'BASALT SEA-PILLAR',
+    mapBadge: '⚔ Causeway',
+    wardenPrefix: 'Basalt-Tide Warden',
+    archonTitle: 'Causeway Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    badgeClass: 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200',
+    borderClass: 'border-cyan-400/75 shadow-[0_0_12px_rgba(34,211,238,0.2)]',
+    arenaPillClass: 'bg-cyan-950/75 border-cyan-400/50 text-cyan-200',
+    gradient: 'linear-gradient(90deg, #0F766E, #2DD4BF, #64748B)',
+    progressGradient: 'linear-gradient(90deg, #0D9488, #2DD4BF)',
+    fallbackTerrainTile: 'stepwell',
+  },
+
+  // Act 2: Scandinavia
+  dungeon_act2_smuggler_vaults: {
+    themeTitle: 'Fjord Sea-Caves',
+    backdropKind: 'fjord_seacave',
+    shortBadge: 'FJORD CAVERN',
+    mapBadge: '⚔ Smuggler Caves',
+    wardenPrefix: 'Fjord-Tide Warden',
+    archonTitle: 'Fjord Vault Archon Vanquished',
+    accentHex: '#38BDF8',
+    mapTextHex: '#BAE6FD',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act2_aggersborg: {
+    themeTitle: 'Drowned Circular Ring-Fortress',
+    backdropKind: 'ring_fortress',
+    shortBadge: 'RING-FORTRESS',
+    mapBadge: '⚔ Aggersborg',
+    wardenPrefix: 'Ring-Fort Warden',
+    archonTitle: 'Ring-Fortress Archon Vanquished',
+    accentHex: '#60A5FA',
+    strokeRgba: 'rgba(96, 165, 250, 0.92)',
+    mapTextHex: '#BFDBFE',
+    gradient: 'linear-gradient(90deg, #1D4ED8, #60A5FA, #CBD5E1)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act2_kongsberg: {
+    themeTitle: 'Frost Silver Adits',
+    backdropKind: 'flooded_mine',
+    shortBadge: 'SILVER ADITS',
+    mapBadge: '⚔ Kongsberg Mines',
+    wardenPrefix: 'Silver-Vein Warden',
+    archonTitle: 'Silver-Adit Archon Vanquished',
+    accentHex: '#CBD5E1',
+    strokeRgba: 'rgba(203, 213, 225, 0.92)',
+    mapTextHex: '#E2E8F0',
+    badgeClass: 'bg-slate-400/20 border-slate-300/60 text-slate-100',
+    borderClass: 'border-slate-300/75 shadow-[0_0_12px_rgba(203,213,225,0.2)]',
+    arenaPillClass: 'bg-slate-900/80 border-slate-300/50 text-slate-100',
+    gradient: 'linear-gradient(90deg, #475569, #CBD5E1, #38BDF8)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act2_royal_barrow: {
+    themeTitle: 'Svea Royal Burial Mound',
+    backdropKind: 'royal_barrow',
+    shortBadge: 'ROYAL BARROW',
+    mapBadge: '⚔ Svea Barrow',
+    wardenPrefix: 'Royal-Barrow Warden',
+    archonTitle: 'Svea King-Archon Vanquished',
+    accentHex: '#FBBF24',
+    strokeRgba: 'rgba(251, 191, 36, 0.92)',
+    mapTextHex: '#FDE68A',
+    badgeClass: 'bg-amber-500/20 border-amber-400/60 text-amber-200',
+    borderClass: 'border-amber-400/75 shadow-[0_0_12px_rgba(251,191,36,0.22)]',
+    arenaPillClass: 'bg-amber-950/75 border-amber-400/50 text-amber-200',
+    gradient: 'linear-gradient(90deg, #B45309, #FBBF24, #38BDF8)',
+    fallbackTerrainTile: 'stone_circle',
+  },
+
+  // Act 3: Central Europe
+  dungeon_act3_luneburg: {
+    themeTitle: 'Elbe Brine & Salt-Works',
+    backdropKind: 'brine_works',
+    shortBadge: 'SALT-WORKS',
+    mapBadge: '⚔ Salt-Works',
+    wardenPrefix: 'Brine-Boiler Warden',
+    archonTitle: 'Salt-Works Archon Vanquished',
+    accentHex: '#E2E8F0',
+    strokeRgba: 'rgba(226, 232, 240, 0.92)',
+    mapTextHex: '#F8FAFC',
+    badgeClass: 'bg-slate-400/20 border-slate-300/60 text-slate-100',
+    borderClass: 'border-slate-300/75 shadow-[0_0_12px_rgba(226,232,240,0.2)]',
+    arenaPillClass: 'bg-slate-900/80 border-slate-300/50 text-slate-100',
+    gradient: 'linear-gradient(90deg, #64748B, #E2E8F0, #38BDF8)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act3_rammelsberg: {
+    themeTitle: 'Harz Deep Ore-Veins',
+    backdropKind: 'flooded_mine',
+    shortBadge: 'ORE-VEIN MINE',
+    mapBadge: '⚔ Rammelsberg',
+    wardenPrefix: 'Ore-Adit Warden',
+    archonTitle: 'Deep-Vein Archon Vanquished',
+    accentHex: '#F59E0B',
+    mapTextHex: '#FDE68A',
+    gradient: 'linear-gradient(90deg, #78350F, #F59E0B, #94A3B8)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act3_burg_rheinfels: {
+    themeTitle: 'Rhine Bluff Fortress Catacombs',
+    backdropKind: 'catacombs_ossuary',
+    shortBadge: 'BLUFF CATACOMB',
+    mapBadge: '⚔ Rheinfels',
+    wardenPrefix: 'Rhine-Toll Warden',
+    archonTitle: 'Rheinfels Archon Vanquished',
+    accentHex: '#FB923C',
+    mapTextHex: '#FED7AA',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act3_sedlec: {
+    themeTitle: 'Bohemian Alchemical Ossuary',
+    backdropKind: 'catacombs_ossuary',
+    shortBadge: 'OSSUARY CRYPT',
+    mapBadge: '⚔ Sedlec Crypts',
+    wardenPrefix: 'Ossuary Warden',
+    archonTitle: 'Ossuary Archon Vanquished',
+    accentHex: '#E5E7EB',
+    strokeRgba: 'rgba(244, 63, 94, 0.88)',
+    mapTextHex: '#FECDD3',
+    badgeClass: 'bg-rose-500/20 border-rose-400/60 text-rose-200',
+    borderClass: 'border-rose-400/75 shadow-[0_0_12px_rgba(244,63,94,0.22)]',
+    arenaPillClass: 'bg-rose-950/75 border-rose-400/50 text-rose-200',
+    gradient: 'linear-gradient(90deg, #9F1239, #E5E7EB, #FB7185)',
+    fallbackTerrainTile: 'labyrinth',
+  },
+
+  // Act 4: Italy
+  dungeon_act4_ravenna: {
+    themeTitle: 'Flooded Mosaic Cisterns',
+    backdropKind: 'flooded_cistern',
+    shortBadge: 'CISTERN VAULT',
+    mapBadge: '⚔ Ravenna Cisterns',
+    wardenPrefix: 'Cistern Warden',
+    archonTitle: 'Cistern Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.92)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
+    borderClass: 'border-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.2)]',
+    arenaPillClass: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
+    gradient: 'linear-gradient(90deg, #0284C7, #FBBF24, #38BDF8)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act4_cerveteri: {
+    themeTitle: 'Etruscan Volcanic-Tuff Necropolis',
+    backdropKind: 'catacombs_ossuary',
+    shortBadge: 'TUFF NECROPOLIS',
+    mapBadge: '⚔ Cerveteri',
+    wardenPrefix: 'Augur-Tomb Warden',
+    archonTitle: 'Necropolis Archon Vanquished',
+    accentHex: '#FB923C',
+    mapTextHex: '#FED7AA',
+    gradient: 'linear-gradient(90deg, #9A3412, #FB923C, #D4A24C)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act4_rocca_calascio: {
+    themeTitle: 'Apennine Cloud-Keep Vaults',
+    backdropKind: 'mountain_keep',
+    shortBadge: 'CLOUD-KEEP',
+    mapBadge: '⚔ Rocca Calascio',
+    wardenPrefix: 'Sky-Keep Warden',
+    archonTitle: 'Cloud-Keep Archon Vanquished',
+    accentHex: '#CBD5E1',
+    mapTextHex: '#E2E8F0',
+    gradient: 'linear-gradient(90deg, #475569, #CBD5E1, #FB923C)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act4_palatine: {
+    themeTitle: 'Palatine Imperial Marble Vaults',
+    backdropKind: 'marble_pantheon',
+    shortBadge: 'MARBLE VAULTS',
+    mapBadge: '⚔ Palatine Vaults',
+    wardenPrefix: 'Palatine Warden',
+    archonTitle: 'Palatine Archon Vanquished',
+    accentHex: '#FBBF24',
+    mapTextHex: '#FDE68A',
+    gradient: 'linear-gradient(90deg, #B45309, #FBBF24, #F8FAFC)',
+    fallbackTerrainTile: 'forum',
+  },
+
+  // Act 5: Egypt
+  dungeon_act5_kom_el_shoqafa: {
+    themeTitle: 'Sunken Pharos Catacombs',
+    backdropKind: 'flooded_cistern',
+    shortBadge: 'SUNKEN CATACOMB',
+    mapBadge: '⚔ Kom El Shoqafa',
+    wardenPrefix: 'Catacomb Warden',
+    archonTitle: 'Sunken-Vault Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    gradient: 'linear-gradient(90deg, #0D9488, #FBBF24, #2DD4BF)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act5_saqqara: {
+    themeTitle: 'Faience Step-Pyramid Chambers',
+    backdropKind: 'step_pyramid',
+    shortBadge: 'STEP PYRAMID',
+    mapBadge: '⚔ Saqqara Pyramid',
+    wardenPrefix: 'Faience Warden',
+    archonTitle: 'Step-Pyramid Archon Vanquished',
+    accentHex: '#FBBF24',
+    mapTextHex: '#FDE68A',
+    gradient: 'linear-gradient(90deg, #D97706, #38BDF8, #FDE68A)',
+    fallbackTerrainTile: 'ziggurat',
+  },
+  dungeon_act5_tomb_of_seti: {
+    themeTitle: 'Celestial Star-Tomb',
+    backdropKind: 'step_pyramid',
+    shortBadge: 'STAR-TOMB',
+    mapBadge: '⚔ Tomb of Seti',
+    wardenPrefix: 'Star-Tomb Warden',
+    archonTitle: 'Astral-Tomb Archon Vanquished',
+    accentHex: '#FACC15',
+    mapTextHex: '#FEF08A',
+    gradient: 'linear-gradient(90deg, #1E3A8A, #FACC15, #F59E0B)',
+    fallbackTerrainTile: 'sun_temple',
+  },
+  dungeon_act5_unfinished_obelisk: {
+    themeTitle: 'Aswan Rose-Granite Quarry',
+    backdropKind: 'granite_quarry',
+    shortBadge: 'GRANITE QUARRY',
+    mapBadge: '⚔ Granite Quarry',
+    wardenPrefix: 'Quarry Warden',
+    archonTitle: 'Quarry Archon Vanquished',
+    accentHex: '#FB7185',
+    strokeRgba: 'rgba(251, 113, 133, 0.90)',
+    mapTextHex: '#FECDD3',
+    gradient: 'linear-gradient(90deg, #BE123C, #F59E0B, #FDA4AF)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+
+  // Act 6: Central Africa
+  dungeon_act6_ripon_falls: {
+    themeTitle: 'Nile Cataract River Caverns',
+    backdropKind: 'waterfall_cavern',
+    shortBadge: 'CATARACT CAVE',
+    mapBadge: '⚔ Ripon Caverns',
+    wardenPrefix: 'Cataract Warden',
+    archonTitle: 'Cataract Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.92)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
+    borderClass: 'border-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.22)]',
+    arenaPillClass: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
+    gradient: 'linear-gradient(90deg, #0284C7, #38BDF8, #4ADE80)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act6_olorgesailie: {
+    themeTitle: 'Rift Volcanic-Glass Strata',
+    backdropKind: 'obsidian_rift',
+    shortBadge: 'OBSIDIAN RIFT',
+    mapBadge: '⚔ Olorgesailie',
+    wardenPrefix: 'Obsidian Warden',
+    archonTitle: 'Obsidian-Rift Archon Vanquished',
+    accentHex: '#C084FC',
+    strokeRgba: 'rgba(192, 132, 252, 0.92)',
+    mapTextHex: '#E9D5FF',
+    gradient: 'linear-gradient(90deg, #581C87, #C084FC, #F59E0B)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act6_margherita: {
+    themeTitle: 'Moon-Peak Glacier Vaults',
+    backdropKind: 'glacial_vault',
+    shortBadge: 'MOON GLACIER',
+    mapBadge: '⚔ Margherita Ice',
+    wardenPrefix: 'Moon-Glacier Warden',
+    archonTitle: 'Moon-Peak Archon Vanquished',
+    accentHex: '#7DD3FC',
+    strokeRgba: 'rgba(125, 211, 252, 0.92)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-sky-500/20 border-sky-300/60 text-sky-200',
+    borderClass: 'border-sky-400/75 shadow-[0_0_12px_rgba(125,211,252,0.22)]',
+    arenaPillClass: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
+    gradient: 'linear-gradient(90deg, #0284C7, #BAE6FD, #A855F7)',
+    fallbackTerrainTile: 'stone_circle',
+  },
+  dungeon_act6_sunken_foundry: {
+    themeTitle: 'Ituri Canopy Iron-Foundry',
+    backdropKind: 'foundry_forge',
+    shortBadge: 'CANOPY FOUNDRY',
+    mapBadge: '⚔ Sunken Foundry',
+    wardenPrefix: 'Slag-Forge Warden',
+    archonTitle: 'Foundry Archon Vanquished',
+    accentHex: '#FB923C',
+    strokeRgba: 'rgba(251, 146, 60, 0.92)',
+    mapTextHex: '#FED7AA',
+    gradient: 'linear-gradient(90deg, #9A3412, #FB923C, #10B981)',
+    fallbackTerrainTile: 'labyrinth',
+  },
+
+  // Act 7: India
+  dungeon_act7_badami_elephanta: {
+    themeTitle: 'Basalt Cliff Trimurti Caves',
+    backdropKind: 'basalt_caves',
+    shortBadge: 'BASALT CAVES',
+    mapBadge: '⚔ Badami Caves',
+    wardenPrefix: 'Basalt-Cave Warden',
+    archonTitle: 'Trimurti-Cave Archon Vanquished',
+    accentHex: '#FB923C',
+    strokeRgba: 'rgba(251, 146, 60, 0.92)',
+    mapTextHex: '#FED7AA',
+    gradient: 'linear-gradient(90deg, #9A3412, #FB923C, #38BDF8)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act7_chand_baori: {
+    themeTitle: 'Thirteen-Flight Sandstone Stepwell',
+    backdropKind: 'stepwell_labyrinth',
+    shortBadge: 'STEPWELL MAZE',
+    mapBadge: '⚔ Chand Baori',
+    wardenPrefix: 'Stepwell Warden',
+    archonTitle: 'Stepwell Archon Vanquished',
+    accentHex: '#38BDF8',
+    mapTextHex: '#BAE6FD',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act7_virupaksha: {
+    themeTitle: 'Hampi Granite Boulder Vaults',
+    backdropKind: 'granite_quarry',
+    shortBadge: 'BOULDER VAULTS',
+    mapBadge: '⚔ Virupaksha',
+    wardenPrefix: 'Boulder-Hall Warden',
+    archonTitle: 'Virupaksha Archon Vanquished',
+    accentHex: '#FBBF24',
+    strokeRgba: 'rgba(251, 191, 36, 0.92)',
+    mapTextHex: '#FDE68A',
+    gradient: 'linear-gradient(90deg, #B45309, #FBBF24, #38BDF8)',
+    fallbackTerrainTile: 'sun_temple',
+  },
+  dungeon_act7_sunken_ghats: {
+    themeTitle: 'Sacred River Ash-Steps',
+    backdropKind: 'flooded_cistern',
+    shortBadge: 'SUNKEN GHATS',
+    mapBadge: '⚔ Sunken Ghats',
+    wardenPrefix: 'Ghat-Step Warden',
+    archonTitle: 'Sunken-Ghat Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    gradient: 'linear-gradient(90deg, #0D9488, #2DD4BF, #F97316)',
+    fallbackTerrainTile: 'stepwell',
+  },
+
+  // Act 8: China
+  dungeon_act8_jiuxiang: {
+    themeTitle: 'Subterranean Karst Grottoes',
+    backdropKind: 'waterfall_cavern',
+    shortBadge: 'KARST GROTTO',
+    mapBadge: '⚔ Jiuxiang Karst',
+    wardenPrefix: 'Karst-River Warden',
+    archonTitle: 'Karst-Grotto Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    gradient: 'linear-gradient(90deg, #0F766E, #2DD4BF, #C084FC)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act8_hanging_coffins: {
+    themeTitle: 'Wuling Cliffside Hanging-Vaults',
+    backdropKind: 'mountain_keep',
+    shortBadge: 'CLIFF VAULTS',
+    mapBadge: '⚔ Hanging Coffins',
+    wardenPrefix: 'Cliff-Trestle Warden',
+    archonTitle: 'Mist-Trestle Archon Vanquished',
+    accentHex: '#E9D5FF',
+    mapTextHex: '#F3E8FF',
+    gradient: 'linear-gradient(90deg, #581C87, #C084FC, #94A3B8)',
+    fallbackTerrainTile: 'pagoda',
+  },
+  dungeon_act8_mount_li: {
+    themeTitle: 'Mercury Terracotta Necropolis',
+    backdropKind: 'foundry_forge',
+    shortBadge: 'MERCURY CRYPT',
+    mapBadge: '⚔ Mount Li Crypt',
+    wardenPrefix: 'Terracotta Warden',
+    archonTitle: 'Mercury-Crypt Archon Vanquished',
+    accentHex: '#34D399',
+    strokeRgba: 'rgba(52, 211, 153, 0.92)',
+    mapTextHex: '#A7F3D0',
+    gradient: 'linear-gradient(90deg, #7C2D12, #C084FC, #34D399)',
+    fallbackTerrainTile: 'ziggurat',
+  },
+  dungeon_act8_hangzhou_locks: {
+    themeTitle: 'Grand Canal Bronze Locks',
+    backdropKind: 'brine_works',
+    shortBadge: 'CANAL LOCKS',
+    mapBadge: '⚔ Canal Locks',
+    wardenPrefix: 'Canal-Lock Warden',
+    archonTitle: 'Water-Lock Archon Vanquished',
+    accentHex: '#38BDF8',
+    mapTextHex: '#BAE6FD',
+    gradient: 'linear-gradient(90deg, #0369A1, #FBBF24, #C084FC)',
+    fallbackTerrainTile: 'stepwell',
+  },
+
+  // Act 9: Japan
+  dungeon_act9_takashima: {
+    themeTitle: 'Tide-Carved Coastal Shrines',
+    backdropKind: 'basalt_causeway',
+    shortBadge: 'SEA-VAULTS',
+    mapBadge: '⚔ Takashima',
+    wardenPrefix: 'Tidal-Shrine Warden',
+    archonTitle: 'Sea-Vault Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.92)',
+    mapTextHex: '#BAE6FD',
+    gradient: 'linear-gradient(90deg, #0369A1, #F472B6, #BAE6FD)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act9_mount_koya: {
+    themeTitle: 'Lantern-Lit Cedar Reliquary',
+    backdropKind: 'torii_cedar',
+    shortBadge: 'CEDAR SHRINE',
+    mapBadge: '⚔ Mount Kōya',
+    wardenPrefix: 'Cedar-Lantern Warden',
+    archonTitle: 'Cedar-Reliquary Archon Vanquished',
+    accentHex: '#F472B6',
+    mapTextHex: '#FBCFE8',
+    fallbackTerrainTile: 'pagoda',
+  },
+  dungeon_act9_iwami_ginzan: {
+    themeTitle: 'Star-Silver Mountain Adits',
+    backdropKind: 'flooded_mine',
+    shortBadge: 'SILVER SHAFTS',
+    mapBadge: '⚔ Iwami Ginzan',
+    wardenPrefix: 'Star-Silver Warden',
+    archonTitle: 'Silver-Mine Archon Vanquished',
+    accentHex: '#E2E8F0',
+    strokeRgba: 'rgba(226, 232, 240, 0.92)',
+    mapTextHex: '#F8FAFC',
+    gradient: 'linear-gradient(90deg, #475569, #E2E8F0, #F472B6)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act9_aizu_castle: {
+    themeTitle: 'Spectral Samurai Citadel',
+    backdropKind: 'ring_fortress',
+    shortBadge: 'CASTLE KEEP',
+    mapBadge: '⚔ Aizu Castle',
+    wardenPrefix: 'Citadel Warden',
+    archonTitle: 'Aizu-Keep Archon Vanquished',
+    accentHex: '#FB7185',
+    strokeRgba: 'rgba(251, 113, 133, 0.92)',
+    mapTextHex: '#FECDD3',
+    gradient: 'linear-gradient(90deg, #9F1239, #F472B6, #FDE68A)',
+    fallbackTerrainTile: 'forum',
+  },
+
+  // Act 10: Eastern Europe & Russia
+  dungeon_act10_russky_island: {
+    themeTitle: 'Frost-Bound Sea Batteries',
+    backdropKind: 'ring_fortress',
+    shortBadge: 'SEA-BATTERY',
+    mapBadge: '⚔ Russky Bastion',
+    wardenPrefix: 'Battery Warden',
+    archonTitle: 'Sea-Battery Archon Vanquished',
+    accentHex: '#94A3B8',
+    strokeRgba: 'rgba(148, 163, 184, 0.92)',
+    mapTextHex: '#E2E8F0',
+    gradient: 'linear-gradient(90deg, #334155, #94A3B8, #FB7185)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act10_olkhon: {
+    themeTitle: 'Baikal Blue-Ice Catacombs',
+    backdropKind: 'glacial_vault',
+    shortBadge: 'BLUE-ICE CRYPT',
+    mapBadge: '⚔ Olkhon Ice-Crypt',
+    wardenPrefix: 'Blue-Ice Warden',
+    archonTitle: 'Blue-Ice Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.92)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
+    borderClass: 'border-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.24)]',
+    arenaPillClass: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
+    gradient: 'linear-gradient(90deg, #0284C7, #7DD3FC, #A855F7)',
+    fallbackTerrainTile: 'stone_circle',
+  },
+  dungeon_act10_demidov: {
+    themeTitle: 'Ural Demon-Stoked Ironworks',
+    backdropKind: 'foundry_forge',
+    shortBadge: 'IRON-WORKS',
+    mapBadge: '⚔ Demidov Forge',
+    wardenPrefix: 'Iron-Works Warden',
+    archonTitle: 'Forge Archon Vanquished',
+    accentHex: '#FB923C',
+    strokeRgba: 'rgba(251, 146, 60, 0.92)',
+    mapTextHex: '#FED7AA',
+    gradient: 'linear-gradient(90deg, #991B1B, #FB923C, #FBBF24)',
+    fallbackTerrainTile: 'labyrinth',
+  },
+  dungeon_act10_volkhov: {
+    themeTitle: 'Arctic Kremlin Citadel Vaults',
+    backdropKind: 'ring_fortress',
+    shortBadge: 'KREMLIN VAULTS',
+    mapBadge: '⚔ Volkhov Citadel',
+    wardenPrefix: 'Kremlin Warden',
+    archonTitle: 'Kremlin Archon Vanquished',
+    accentHex: '#FB7185',
+    mapTextHex: '#FECDD3',
+    gradient: 'linear-gradient(90deg, #881337, #FB7185, #FBBF24)',
+    fallbackTerrainTile: 'forum',
+  },
+
+  // Act 11: Greenland
+  dungeon_act11_hvalsey: {
+    themeTitle: 'Fjord Norse Stone Undercroft',
+    backdropKind: 'fjord_seacave',
+    shortBadge: 'NORSE UNDERCROFT',
+    mapBadge: '⚔ Hvalsey Crypt',
+    wardenPrefix: 'Undercroft Warden',
+    archonTitle: 'Hvalsey Archon Vanquished',
+    accentHex: '#7DD3FC',
+    mapTextHex: '#BAE6FD',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act11_soapstone: {
+    themeTitle: 'Dark Coastal Soapstone Quarries',
+    backdropKind: 'granite_quarry',
+    shortBadge: 'SOAPSTONE CUTS',
+    mapBadge: '⚔ Soapstone Cuts',
+    wardenPrefix: 'Quarry-Lamp Warden',
+    archonTitle: 'Soapstone Archon Vanquished',
+    accentHex: '#94A3B8',
+    mapTextHex: '#E2E8F0',
+    gradient: 'linear-gradient(90deg, #334155, #94A3B8, #FBBF24)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act11_kangia: {
+    themeTitle: 'Sapphire Iceberg Melt-Caverns',
+    backdropKind: 'glacial_vault',
+    shortBadge: 'SAPPHIRE GLACIER',
+    mapBadge: '⚔ Kangia Glacier',
+    wardenPrefix: 'Glacier-Heart Warden',
+    archonTitle: 'Glacier-Heart Archon Vanquished',
+    accentHex: '#38BDF8',
+    mapTextHex: '#BAE6FD',
+    fallbackTerrainTile: 'stone_circle',
+  },
+  dungeon_act11_ahnighito: {
+    themeTitle: 'Fallen-Star Meteoric Vaults',
+    backdropKind: 'glacial_vault',
+    shortBadge: 'STAR-IRON VAULT',
+    mapBadge: '⚔ Ahnighito Vaults',
+    wardenPrefix: 'Star-Iron Warden',
+    archonTitle: 'Star-Iron Archon Vanquished',
+    accentHex: '#C084FC',
+    strokeRgba: 'rgba(192, 132, 252, 0.92)',
+    mapTextHex: '#E9D5FF',
+    gradient: 'linear-gradient(90deg, #1E3A8A, #38BDF8, #C084FC)',
+    fallbackTerrainTile: 'stone_circle',
+  },
+
+  // Act 12: North America
+  dungeon_act12_cap_diamant: {
+    themeTitle: 'Ice-Choked Citadel Casemates',
+    backdropKind: 'ring_fortress',
+    shortBadge: 'ICE CASEMATES',
+    mapBadge: '⚔ Cap Diamant',
+    wardenPrefix: 'Casemate Warden',
+    archonTitle: 'Casemate Archon Vanquished',
+    accentHex: '#7DD3FC',
+    strokeRgba: 'rgba(125, 211, 252, 0.92)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
+    borderClass: 'border-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.2)]',
+    arenaPillClass: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
+    gradient: 'linear-gradient(90deg, #0369A1, #7DD3FC, #94A3B8)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act12_mammoth_cave: {
+    themeTitle: 'Subterranean Limestone River-Caverns',
+    backdropKind: 'waterfall_cavern',
+    shortBadge: 'LIMESTONE CAVE',
+    mapBadge: '⚔ Mammoth Cave',
+    wardenPrefix: 'Cavern-River Warden',
+    archonTitle: 'Limestone-Cavern Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    gradient: 'linear-gradient(90deg, #115E59, #2DD4BF, #D4A24C)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act12_homestake: {
+    themeTitle: 'Black Hills Deep Gold-Vein Shafts',
+    backdropKind: 'gold_mine',
+    shortBadge: 'GOLD SHAFTS',
+    mapBadge: '⚔ Homestake Shafts',
+    wardenPrefix: 'Gold-Vein Warden',
+    archonTitle: 'Gold-Shaft Archon Vanquished',
+    accentHex: '#FACC15',
+    strokeRgba: 'rgba(250, 204, 21, 0.92)',
+    mapTextHex: '#FEF08A',
+    badgeClass: 'bg-amber-500/20 border-amber-400/60 text-amber-200',
+    borderClass: 'border-amber-400/75 shadow-[0_0_12px_rgba(250,204,21,0.2)]',
+    arenaPillClass: 'bg-amber-950/75 border-amber-400/50 text-amber-200',
+    gradient: 'linear-gradient(90deg, #92400E, #FACC15, #F59E0B)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act12_sunken_cliff: {
+    themeTitle: 'Sandstone Mesa Cliff Dwellings',
+    backdropKind: 'mountain_keep',
+    shortBadge: 'CLIFF DWELLING',
+    mapBadge: '⚔ Sunken Cliff',
+    wardenPrefix: 'Mesa-Cliff Warden',
+    archonTitle: 'Mesa-Cliff Archon Vanquished',
+    accentHex: '#FB923C',
+    strokeRgba: 'rgba(251, 146, 60, 0.92)',
+    mapTextHex: '#FED7AA',
+    badgeClass: 'bg-orange-500/20 border-orange-400/60 text-orange-200',
+    borderClass: 'border-orange-400/75 shadow-[0_0_12px_rgba(251,146,60,0.2)]',
+    arenaPillClass: 'bg-orange-950/75 border-orange-400/50 text-orange-200',
+    gradient: 'linear-gradient(90deg, #C2410C, #FB923C, #FDE68A)',
+    fallbackTerrainTile: 'sun_temple',
+  },
+
+  // Act 13: Central America
+  dungeon_act13_san_juan_ulua: {
+    themeTitle: 'Coral-Stone Sea Bastion',
+    backdropKind: 'coral_fortress',
+    shortBadge: 'CORAL FORTRESS',
+    mapBadge: '⚔ San Juan Bastion',
+    wardenPrefix: 'Coral-Bastion Warden',
+    archonTitle: 'Coral-Fortress Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    gradient: 'linear-gradient(90deg, #0E7490, #2DD4BF, #F472B6)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act13_feathered_serpent: {
+    themeTitle: 'Quicksilver & Pyrite Serpent Tunnel',
+    backdropKind: 'obsidian_rift',
+    shortBadge: 'MERCURY TUNNEL',
+    mapBadge: '⚔ Serpent Tunnel',
+    wardenPrefix: 'Quicksilver Warden',
+    archonTitle: 'Quicksilver Archon Vanquished',
+    accentHex: '#E2E8F0',
+    strokeRgba: 'rgba(52, 211, 153, 0.92)',
+    mapTextHex: '#A7F3D0',
+    gradient: 'linear-gradient(90deg, #065F46, #E2E8F0, #34D399)',
+    fallbackTerrainTile: 'labyrinth',
+  },
+  dungeon_act13_palenque_tikal: {
+    themeTitle: 'Mayan Canopy Pyramid Crypts',
+    backdropKind: 'step_pyramid',
+    shortBadge: 'CANOPY PYRAMID',
+    mapBadge: '⚔ Palenque & Tikal',
+    wardenPrefix: 'Jade-Tomb Warden',
+    archonTitle: 'Canopy-Pyramid Archon Vanquished',
+    accentHex: '#34D399',
+    mapTextHex: '#A7F3D0',
+    fallbackTerrainTile: 'ziggurat',
+  },
+  dungeon_act13_ometepe: {
+    themeTitle: 'Twin-Caldera Magma Lava-Tubes',
+    backdropKind: 'volcanic_caldera',
+    shortBadge: 'LAVA-TUBE VAULT',
+    mapBadge: '⚔ Ometepe Caldera',
+    wardenPrefix: 'Caldera Warden',
+    archonTitle: 'Caldera Archon Vanquished',
+    accentHex: '#FB923C',
+    strokeRgba: 'rgba(249, 115, 22, 0.92)',
+    mapTextHex: '#FED7AA',
+    badgeClass: 'bg-orange-500/20 border-orange-400/60 text-orange-200',
+    borderClass: 'border-orange-400/75 shadow-[0_0_12px_rgba(249,115,22,0.24)]',
+    arenaPillClass: 'bg-orange-950/75 border-orange-400/50 text-orange-200',
+    gradient: 'linear-gradient(90deg, #991B1B, #F97316, #FACC15)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+
+  // Act 14: Caribbean
+  dungeon_act14_cockpit_country: {
+    themeTitle: 'Karst Sinkhole Grottoes',
+    backdropKind: 'waterfall_cavern',
+    shortBadge: 'KARST SINKHOLE',
+    mapBadge: '⚔ Cockpit Grotto',
+    wardenPrefix: 'Sinkhole Warden',
+    archonTitle: 'Karst-Sinkhole Archon Vanquished',
+    accentHex: '#34D399',
+    mapTextHex: '#A7F3D0',
+    gradient: 'linear-gradient(90deg, #047857, #34D399, #38BDF8)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act14_el_morro: {
+    themeTitle: 'Cliffside Sea-Cannon Casemates',
+    backdropKind: 'coral_fortress',
+    shortBadge: 'SEA BASTION',
+    mapBadge: '⚔ El Morro',
+    wardenPrefix: 'Sea-Bastion Warden',
+    archonTitle: 'El Morro Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.92)',
+    mapTextHex: '#BAE6FD',
+    gradient: 'linear-gradient(90deg, #0369A1, #38BDF8, #F59E0B)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act14_santo_domingo: {
+    themeTitle: 'Flooded Cathedral Coral Crypts',
+    backdropKind: 'flooded_cistern',
+    shortBadge: 'FLOODED CRYPT',
+    mapBadge: '⚔ Santo Domingo',
+    wardenPrefix: 'Cathedral Warden',
+    archonTitle: 'Sunken-Nave Archon Vanquished',
+    accentHex: '#38BDF8',
+    mapTextHex: '#BAE6FD',
+    gradient: 'linear-gradient(90deg, #0E7490, #38BDF8, #FDE68A)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act14_soufriere: {
+    themeTitle: 'Piton Brimstone Sulfur Caldera',
+    backdropKind: 'volcanic_caldera',
+    shortBadge: 'SULFUR CALDERA',
+    mapBadge: '⚔ Soufrière Vents',
+    wardenPrefix: 'Brimstone Warden',
+    archonTitle: 'Sulfur-Caldera Archon Vanquished',
+    accentHex: '#FACC15',
+    strokeRgba: 'rgba(250, 204, 21, 0.92)',
+    mapTextHex: '#FEF08A',
+    badgeClass: 'bg-yellow-500/20 border-yellow-400/60 text-yellow-200',
+    borderClass: 'border-yellow-400/75 shadow-[0_0_12px_rgba(250,204,21,0.22)]',
+    arenaPillClass: 'bg-yellow-950/75 border-yellow-400/50 text-yellow-200',
+    gradient: 'linear-gradient(90deg, #B45309, #FACC15, #EF4444)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+
+  // Act 15: South America
+  dungeon_act15_castillo_san_felipe: {
+    themeTitle: 'Whispering Acoustic Fortress Tunnels',
+    backdropKind: 'ring_fortress',
+    shortBadge: 'ACOUSTIC BASTION',
+    mapBadge: '⚔ San Felipe Keep',
+    wardenPrefix: 'Acoustic-Bastion Warden',
+    archonTitle: 'San Felipe Archon Vanquished',
+    accentHex: '#F59E0B',
+    mapTextHex: '#FDE68A',
+    gradient: 'linear-gradient(90deg, #92400E, #F59E0B, #94A3B8)',
+    fallbackTerrainTile: 'forum',
+  },
+  dungeon_act15_roraima: {
+    themeTitle: 'Tepui Iridescent Quartz Caves',
+    backdropKind: 'crystal_cavern',
+    shortBadge: 'QUARTZ CAVERNS',
+    mapBadge: '⚔ Roraima Crystal',
+    wardenPrefix: 'Quartz-Cavern Warden',
+    archonTitle: 'Tepui-Crystal Archon Vanquished',
+    accentHex: '#F472B6',
+    strokeRgba: 'rgba(244, 114, 182, 0.92)',
+    mapTextHex: '#FBCFE8',
+    badgeClass: 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-200',
+    borderClass: 'border-fuchsia-400/75 shadow-[0_0_12px_rgba(232,121,249,0.24)]',
+    arenaPillClass: 'bg-fuchsia-950/75 border-fuchsia-400/50 text-fuchsia-200',
+    gradient: 'linear-gradient(90deg, #A21CAF, #F472B6, #38BDF8)',
+    fallbackTerrainTile: 'stone_circle',
+  },
+  dungeon_act15_chavin: {
+    themeTitle: 'Stone-Jaguar Hydraulic Labyrinth',
+    backdropKind: 'minoan_labyrinth',
+    shortBadge: 'JAGUAR LABYRINTH',
+    mapBadge: '⚔ Chavín Labyrinth',
+    wardenPrefix: 'Lanzón Warden',
+    archonTitle: 'Chavín Archon Vanquished',
+    accentHex: '#FACC15',
+    mapTextHex: '#FEF08A',
+    gradient: 'linear-gradient(90deg, #A16207, #FACC15, #34D399)',
+    fallbackTerrainTile: 'labyrinth',
+  },
+  dungeon_act15_potosi: {
+    themeTitle: 'Cerro Rico Silver-Mountain Mines',
+    backdropKind: 'flooded_mine',
+    shortBadge: 'SILVER MOUNTAIN',
+    mapBadge: '⚔ Potosí Mines',
+    wardenPrefix: 'Cerro-Rico Warden',
+    archonTitle: 'Silver-Mountain Archon Vanquished',
+    accentHex: '#CBD5E1',
+    strokeRgba: 'rgba(203, 213, 225, 0.92)',
+    mapTextHex: '#F8FAFC',
+    gradient: 'linear-gradient(90deg, #475569, #CBD5E1, #FACC15)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+
+  // Act 16: Australia
+  dungeon_act16_glow_worm_tunnels: {
+    themeTitle: 'Bioluminescent Shale Tunnels',
+    backdropKind: 'crystal_cavern',
+    shortBadge: 'GLOW-WORM SHALE',
+    mapBadge: '⚔ Glow-Worm Cave',
+    wardenPrefix: 'Bioluminescent Warden',
+    archonTitle: 'Glow-Worm Archon Vanquished',
+    accentHex: '#38BDF8',
+    strokeRgba: 'rgba(56, 189, 248, 0.92)',
+    mapTextHex: '#BAE6FD',
+    badgeClass: 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200',
+    borderClass: 'border-cyan-400/75 shadow-[0_0_12px_rgba(34,211,238,0.24)]',
+    arenaPillClass: 'bg-cyan-950/75 border-cyan-400/50 text-cyan-200',
+    gradient: 'linear-gradient(90deg, #0E7490, #38BDF8, #4ADE80)',
+    fallbackTerrainTile: 'clay_ruin',
+  },
+  dungeon_act16_sunken_galleon: {
+    themeTitle: 'Outer-Reef Sunken Galleon',
+    backdropKind: 'sunken_galleon',
+    shortBadge: 'SUNKEN GALLEON',
+    mapBadge: '⚔ Sunken Galleon',
+    wardenPrefix: 'Reef-Wreck Warden',
+    archonTitle: 'Reef-Galleon Archon Vanquished',
+    accentHex: '#2DD4BF',
+    strokeRgba: 'rgba(45, 212, 191, 0.92)',
+    mapTextHex: '#99F6E4',
+    badgeClass: 'bg-teal-500/20 border-teal-400/60 text-teal-200',
+    borderClass: 'border-teal-400/75 shadow-[0_0_12px_rgba(45,212,191,0.22)]',
+    arenaPillClass: 'bg-teal-950/75 border-teal-400/50 text-teal-200',
+    gradient: 'linear-gradient(90deg, #0F766E, #2DD4BF, #F59E0B)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act16_tunnel_creek: {
+    themeTitle: 'Devonian River-Chasm Caverns',
+    backdropKind: 'waterfall_cavern',
+    shortBadge: 'RIVER CHASM',
+    mapBadge: '⚔ Tunnel Creek',
+    wardenPrefix: 'Chasm-River Warden',
+    archonTitle: 'Tunnel-Creek Archon Vanquished',
+    accentHex: '#FB923C',
+    mapTextHex: '#FDBA74',
+    gradient: 'linear-gradient(90deg, #C2410C, #FB923C, #38BDF8)',
+    fallbackTerrainTile: 'stepwell',
+  },
+  dungeon_act16_opal_labyrinth: {
+    themeTitle: 'Iridescent Black-Opal Seams',
+    backdropKind: 'crystal_cavern',
+    shortBadge: 'OPAL LABYRINTH',
+    mapBadge: '⚔ Opal Labyrinth',
+    wardenPrefix: 'Black-Opal Warden',
+    archonTitle: 'Black-Opal Archon Vanquished',
+    accentHex: '#E879F9',
+    strokeRgba: 'rgba(232, 121, 249, 0.92)',
+    mapTextHex: '#F5D0FE',
+    badgeClass: 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-200',
+    borderClass: 'border-fuchsia-400/75 shadow-[0_0_12px_rgba(232,121,249,0.25)]',
+    arenaPillClass: 'bg-fuchsia-950/75 border-fuchsia-400/50 text-fuchsia-200',
+    gradient: 'linear-gradient(90deg, #EC4899, #22D3EE, #FACC15)',
+    fallbackTerrainTile: 'labyrinth',
+  },
+};
+
 for (const seed of STORY_BIBLE_DUNGEON_SEEDS) {
   const tpl = STONEHENGE_DUNGEONS[seed.templateId];
   if (!tpl) continue;
+  const customTheme = STORY_BIBLE_DUNGEON_THEME_OVERRIDES[seed.id];
   STONEHENGE_DUNGEONS[seed.id] = {
     ...tpl,
     id: seed.id,
     name: seed.name,
-    subtitle: `Act ${seed.act} · ${seed.subZoneName} · Quest: ${seed.questTitle}`,
+    subtitle: `Act ${seed.act} · ${seed.subZoneName} · ${customTheme?.themeTitle ?? `Quest: ${seed.questTitle}`}`,
     biome: seed.biome ?? tpl.biome,
     lore: seed.lore,
+    accentHex: customTheme?.accentHex ?? tpl.accentHex,
+    backdropKind: customTheme?.backdropKind ?? DUNGEON_THEME_META[tpl.themeKind].backdropKind,
+    customTheme,
     act: seed.act,
     subZoneId: seed.subZoneId,
     questTitle: seed.questTitle,
     progressionKeyName: seed.progressionKeyName,
     unlocksZoneId: seed.unlocksZoneId,
     unlocksHibernia: seed.unlocksHibernia,
+  };
+}
+
+export function getDungeonThemeMeta(
+  theme?: string | null,
+  dungeonOrId?: StonehengeDungeonDef | string | null
+): DungeonThemeMeta {
+  const resolvedDungeon =
+    typeof dungeonOrId === 'string'
+      ? STONEHENGE_DUNGEONS[dungeonOrId]
+      : dungeonOrId ?? undefined;
+  const baseKey =
+    (resolvedDungeon?.themeKind && resolvedDungeon.themeKind in DUNGEON_THEME_META
+      ? resolvedDungeon.themeKind
+      : undefined) ??
+    (theme && theme in DUNGEON_THEME_META ? (theme as DungeonThemeKind) : 'Stonehenge Sanctum');
+  const baseMeta = DUNGEON_THEME_META[baseKey];
+  if (!resolvedDungeon?.customTheme) {
+    return baseMeta;
+  }
+  return {
+    ...baseMeta,
+    ...resolvedDungeon.customTheme,
+    themeKind: baseMeta.themeKind,
+    fallbackLootGroup: baseMeta.fallbackLootGroup,
   };
 }
 
@@ -2033,7 +2984,7 @@ export function buildDungeonWaveSpec(
 
   const tpl = ENEMY_BESTIARY[enemyId];
   const baseName = tpl?.name ?? 'Sanctum Guardian';
-  const themeMeta = getDungeonThemeMeta(dungeon.themeKind);
+  const themeMeta = getDungeonThemeMeta(dungeon.themeKind, dungeon);
   const wardenPrefix = themeMeta.wardenPrefix;
   const displayName = isBoss
     ? baseName
@@ -2072,7 +3023,7 @@ export function buildDungeonWaveEntity(
   isAscended = false
 ): RoamingEntity {
   const spec = buildDungeonWaveSpec(dungeon, wave, heroTier, heroLevel, isAscended);
-  const themeMeta = getDungeonThemeMeta(dungeon.themeKind);
+  const themeMeta = getDungeonThemeMeta(dungeon.themeKind, dungeon);
   const resolvedTerrain: TileType = terrainTile ?? themeMeta.fallbackTerrainTile;
   return {
     id: `dungeon-${dungeon.id}-w${spec.wave}-${Date.now()}`,

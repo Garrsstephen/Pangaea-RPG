@@ -57,15 +57,15 @@ export const STORY_SCENES: StorySceneDef[] = [
     order: 1,
     actNumber: 1,
     milestoneKind: 'intro',
-    title: 'Awakening in Londinum',
+    title: 'Awakening in Londinium',
     locationLabel: 'Act 1 · Albion',
-    realmOrBossLabel: 'Londinum & Breton Standing Stones',
+    realmOrBossLabel: 'Londinium & Britannia’s Standing Stones',
     unlockSummary: 'Received The Pale Lantern (0 / 15 Soul Notches) · Albion Unlocked',
     accentHex: '#2DD4BF',
     beats: [
       {
         speaker: 'Narrator',
-        text: 'Cold rain hammers the broken marble of Londinum. You pull yourself upright beside a cracked standing stone as a tall, hooded figure dismounts a silent pale steed, holding out a dark iron-and-glass lantern.',
+        text: 'Cold rain hammers the broken marble of Londinium. You pull yourself upright beside a cracked standing stone as a tall, hooded figure dismounts a silent pale steed, holding out a dark iron-and-glass lantern.',
       },
       {
         speaker: 'Death',
@@ -438,7 +438,7 @@ export const STORY_SCENES: StorySceneDef[] = [
     beats: [
       {
         speaker: 'Narrator',
-        text: "Under the crimson light of a blood-moon eclipse, the Wendigo's icy heart shatters. Its ravenous spirit howls once before vanishing into the eleventh notch of your lantern.",
+        text: "Under the silver light of a lunar eclipse, the Wendigo's icy heart shatters. Its ravenous spirit howls once before vanishing into the eleventh notch of your lantern.",
       },
       {
         speaker: 'Death',

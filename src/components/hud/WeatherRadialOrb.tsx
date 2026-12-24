@@ -78,14 +78,6 @@ const WEATHER_THEMES: Record<
     textColor: '#E2E8F0',
     badgeBorder: '#94A3B8',
   },
-  blood_moon: {
-    bgGradient: 'radial-gradient(circle at 34% 30%, #7F1D1D 0%, #38070B 66%, #120205 100%)',
-    ringBorder: '#EF4444',
-    bezelHighlight: '#FCA5A5',
-    outerGlow: '0 0 26px rgba(220, 38, 38, 0.82), inset 0 2px 7px rgba(252, 165, 165, 0.48)',
-    textColor: '#FECACA',
-    badgeBorder: '#DC2626',
-  },
   blood_eclipse: {
     bgGradient: 'radial-gradient(circle at 34% 30%, #6E0D25 0%, #2D0612 66%, #0E0207 100%)',
     ringBorder: '#F43F5E',
@@ -143,7 +135,7 @@ export function WeatherRadialOrb({ weather, isRadialOpen, onClick }: WeatherRadi
     const particleCount =
       weather.id === 'thunderstorm' || weather.id === 'astral_tempest'
         ? 26
-        : weather.id === 'rain' || weather.id === 'blood_eclipse' || weather.id === 'blood_moon'
+        : weather.id === 'rain' || weather.id === 'blood_eclipse'
         ? 22
         : weather.id === 'blizzard'
         ? 24
@@ -224,11 +216,11 @@ export function WeatherRadialOrb({ weather, isRadialOpen, onClick }: WeatherRadi
         }
       }
 
-      if (weather.id === 'blood_eclipse' || weather.id === 'blood_moon') {
+      if (weather.id === 'blood_eclipse') {
         // Crimson lunar corona pulsing inside the orb
         ctx.beginPath();
         ctx.arc(cx, cy, 11 + pulse * 2.5, 0, Math.PI * 2);
-        ctx.strokeStyle = weather.id === 'blood_moon' ? '#F87171' : '#FB7185';
+        ctx.strokeStyle = '#FB7185';
         ctx.globalAlpha = 0.52;
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -291,15 +283,8 @@ export function WeatherRadialOrb({ weather, isRadialOpen, onClick }: WeatherRadi
         } else if (weather.id === 'astral_tempest') {
           ctx.fillStyle = p.phase % 2 > 1 ? '#67E8F9' : '#C084FC';
           ctx.fillRect(rx, ry, 2, 4);
-        } else if (weather.id === 'blood_eclipse' || weather.id === 'blood_moon') {
-          ctx.fillStyle =
-            weather.id === 'blood_moon'
-              ? p.phase % 2 > 1
-                ? '#FCA5A5'
-                : '#DC2626'
-              : p.phase % 2 > 1
-                ? '#FB7185'
-                : '#E11D48';
+        } else if (weather.id === 'blood_eclipse') {
+          ctx.fillStyle = p.phase % 2 > 1 ? '#FB7185' : '#E11D48';
           ctx.fillRect(rx, ry, 2, 2);
         } else if (weather.id === 'sandstorm') {
           ctx.fillStyle = p.phase % 2 > 1 ? '#FCD34D' : '#F59E0B';

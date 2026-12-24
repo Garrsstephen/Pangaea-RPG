@@ -870,71 +870,102 @@ export function PixelCombatCastFx({
   }
 
   if (archetype === 'ward') {
+    const bubbleAccent = '#38BDF8';
     return (
       <div className="pointer-events-none relative w-56 h-56 flex items-center justify-center">
         {!isMinimal && (
           <div
             className="vfx-cast-aura-bloom absolute inset-2 rounded-full"
-            style={{ background: `radial-gradient(circle, ${accent}42 0%, transparent 72%)` }}
+            style={{ background: `radial-gradient(circle, ${bubbleAccent}46 0%, transparent 72%)` }}
           />
         )}
         {!isMinimal && (
           <svg viewBox="0 0 128 128" className="vfx-cast-inner-spin absolute w-52 h-52 overflow-visible">
-            <circle cx="64" cy="64" r="58" fill="none" stroke={INK} strokeWidth="4" strokeDasharray="16 8" />
-            <circle cx="64" cy="64" r="58" fill="none" stroke={accent} strokeWidth="2.2" strokeDasharray="16 8" />
-            <circle cx="64" cy="64" r="51" fill="none" stroke="#E0F2FE" strokeWidth="1.4" strokeDasharray="6 8" />
+            <circle cx="64" cy="64" r="57" fill="none" stroke={bubbleAccent} strokeWidth="1.6" strokeOpacity="0.45" strokeDasharray="18 10" />
+            <circle cx="64" cy="64" r="52" fill="none" stroke="#BAE6FD" strokeWidth="1.1" strokeOpacity="0.55" strokeDasharray="6 10" />
           </svg>
         )}
         <svg viewBox="0 0 128 128" className="vfx-ward-dome w-48 h-48 overflow-visible">
           <defs>
-            <linearGradient id={`wardHex-${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.45" />
-              <stop offset="48%" stopColor={accent} stopOpacity="0.22" />
-              <stop offset="100%" stopColor={ramp.dark} stopOpacity="0.4" />
-            </linearGradient>
+            <radialGradient id={`wardBubbleGrad-${id}`} cx="36%" cy="32%" r="68%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42" />
+              <stop offset="28%" stopColor="#E0F2FE" stopOpacity="0.22" />
+              <stop offset="68%" stopColor={bubbleAccent} stopOpacity="0.16" />
+              <stop offset="90%" stopColor="#0EA5E9" stopOpacity="0.38" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.62" />
+            </radialGradient>
           </defs>
-          <polygon
-            points="64,10 112,37 112,91 64,118 16,91 16,37"
-            fill={`url(#wardHex-${id})`}
-            stroke={INK}
-            strokeWidth="4.5"
-            strokeLinejoin="round"
+          {/* Outer atmospheric bubble halo */}
+          <circle
+            cx="64"
+            cy="64"
+            r="52"
+            fill={`url(#wardBubbleGrad-${id})`}
+            stroke="#0EA5E9"
+            strokeWidth="2.8"
+            strokeOpacity="0.82"
           />
-          <polygon
-            points="64,10 112,37 112,91 64,118 16,91 16,37"
+          <circle
+            cx="64"
+            cy="64"
+            r="52"
             fill="none"
-            stroke={accent}
-            strokeWidth="2.4"
-            strokeLinejoin="round"
+            stroke="#7DD3FC"
+            strokeWidth="1.4"
+            strokeOpacity="0.95"
           />
           {!isMinimal && (
             <>
-              <polygon
-                points="64,22 101,43 101,85 64,106 27,85 27,43"
+              {/* Inner membrane refraction ring */}
+              <circle
+                cx="64"
+                cy="64"
+                r="47.5"
                 fill="none"
                 stroke="#E0F2FE"
-                strokeWidth="1.6"
+                strokeWidth="1"
+                strokeOpacity="0.48"
               />
+              {/* Upper-left glossy bubble specular highlight arc */}
               <path
-                d="M64 10 L64 118 M16 37 L112 91 M112 37 L16 91"
-                stroke="#BAE6FD"
-                strokeWidth="1.2"
-                strokeOpacity="0.42"
+                d="M27 52 A38 38 0 0 1 60 22"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeOpacity="0.72"
               />
-              <polygon points="64,46 80,64 64,82 48,64" fill="#E0F2FE" fillOpacity="0.3" stroke="#FFFFFF" strokeWidth="1.5" />
+              <ellipse
+                cx="39"
+                cy="35"
+                rx="6.5"
+                ry="3.6"
+                transform="rotate(-32 39 35)"
+                fill="#FFFFFF"
+                fillOpacity="0.62"
+              />
+              {/* Subtle lower-right rim reflection */}
+              <path
+                d="M95 79 A37 37 0 0 1 71 102"
+                fill="none"
+                stroke="#BAE6FD"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeOpacity="0.52"
+              />
             </>
           )}
         </svg>
         <PerspectiveFloorSeal
-          accent={accent}
+          accent={bubbleAccent}
           bright="#E0F2FE"
-          dark={ramp.dark}
+          dark="#0369A1"
           className="vfx-perspective-floor-seal absolute -bottom-3 w-48 h-48"
         />
         {showParticles && (
           <>
-            <StarSpark color="#38BDF8" className="vfx-spark-a absolute w-4 h-4" />
-            <StarSpark color="#BAE6FD" className="vfx-spark-b absolute w-4 h-4" />
+            <GlowMote color="#38BDF8" sizeClass="w-3 h-3" className="vfx-spark-a absolute" />
+            <GlowMote color="#BAE6FD" sizeClass="w-2.5 h-2.5" className="vfx-spark-b absolute" />
             <GlowMote color="#FFFFFF" sizeClass="w-2.5 h-2.5" className="vfx-spark-d absolute" />
             <GlowMote color="#7DD3FC" sizeClass="w-2 h-2" className="vfx-spark-e absolute" />
           </>
@@ -2547,33 +2578,67 @@ export function PixelUnitStatusVfx({
         </div>
       )}
 
-      {/* Shield / Ward Hexagonal Crystal Prism */}
+      {/* Protective Ward Energy Bubble */}
       {isShielded && (
         <svg
           viewBox="0 0 96 96"
-          shapeRendering="crispEdges"
-          className="vfx-status-shield-prism absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] overflow-visible pixelated"
-          style={{ filter: 'drop-shadow(0 0 10px rgba(56,189,248,0.6))' }}
+          className="vfx-status-shield-prism absolute -inset-2 w-[calc(100%+16px)] h-[calc(100%+16px)] overflow-visible"
+          style={{ filter: 'drop-shadow(0 0 11px rgba(56,189,248,0.62))' }}
         >
-          <polygon
-            points="22,6 74,6 90,22 90,74 74,90 22,90 6,74 6,22"
-            fill="#38BDF8"
-            fillOpacity="0.12"
+          <defs>
+            <radialGradient id="statusWardBubbleGrad" cx="34%" cy="30%" r="68%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+              <stop offset="32%" stopColor="#BAE6FD" stopOpacity="0.14" />
+              <stop offset="72%" stopColor="#38BDF8" stopOpacity="0.11" />
+              <stop offset="92%" stopColor="#0EA5E9" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#7DD3FC" stopOpacity="0.54" />
+            </radialGradient>
+          </defs>
+          <circle
+            cx="48"
+            cy="48"
+            r="43"
+            fill="url(#statusWardBubbleGrad)"
             stroke="#38BDF8"
-            strokeWidth="2"
-            strokeOpacity="0.85"
+            strokeWidth="2.1"
+            strokeOpacity="0.88"
           />
-          <polygon
-            points="26,12 70,12 84,26 84,70 70,84 26,84 12,70 12,26"
+          <circle
+            cx="48"
+            cy="48"
+            r="40"
             fill="none"
             stroke="#E0F2FE"
-            strokeWidth="1"
-            strokeOpacity="0.7"
+            strokeWidth="0.9"
+            strokeOpacity="0.5"
           />
-          <rect x="20" y="5" width="4" height="4" fill="#E0F2FE" />
-          <rect x="72" y="5" width="4" height="4" fill="#E0F2FE" />
-          <rect x="87" y="46" width="4" height="4" fill="#7DD3FC" />
-          <rect x="5" y="46" width="4" height="4" fill="#7DD3FC" />
+          <path
+            d="M19 38 A31 31 0 0 1 44 14"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeOpacity="0.78"
+          />
+          <ellipse
+            cx="28"
+            cy="24"
+            rx="4.8"
+            ry="2.6"
+            transform="rotate(-34 28 24)"
+            fill="#FFFFFF"
+            fillOpacity="0.64"
+          />
+          <path
+            d="M72 60 A29 29 0 0 1 54 78"
+            fill="none"
+            stroke="#BAE6FD"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeOpacity="0.5"
+          />
+          <circle cx="77" cy="24" r="2.2" fill="#E0F2FE" fillOpacity="0.75" />
+          <circle cx="20" cy="71" r="1.7" fill="#7DD3FC" fillOpacity="0.65" />
         </svg>
       )}
 

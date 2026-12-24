@@ -7,8 +7,10 @@ import {
   TIER_BUILD_HELPER_GUIDES,
   getClassGuildQuestState,
 } from '../data/buildGuideData';
+import { getBuildGuideConversation } from '../data/questConversations';
 import { HeroBuildState } from '../types/game';
 import { PixelSprite } from './PixelSprite';
+import { QuestConversationBox } from './QuestConversationBox';
 import {
   PixelCheckSealIcon,
   PixelEquipmentIcon,
@@ -189,6 +191,19 @@ export function BuildGuideModal({
 
         {/* Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 bg-[#0F0D0E] space-y-4">
+          <QuestConversationBox
+            conversation={getBuildGuideConversation(
+              activeTab,
+              hero,
+              tierDef,
+              currentGuildStep,
+              spokeLondinium
+            )}
+            resetKey={`${activeTab}:${selectedTier}:${currentGuildStep.id}`}
+            accentHex={activeTab === 'forge_helper' ? '#D4A24C' : '#38BDF8'}
+            defaultTone={activeTab === 'forge_helper' ? 'amber' : 'sky'}
+          />
+
           {activeTab === 'forge_helper' ? (
             <>
               {/* Tier Selector Strip */}

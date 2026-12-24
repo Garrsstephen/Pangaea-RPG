@@ -7,6 +7,7 @@ import {
   Crown,
   Hammer,
   MapPin,
+  MessageSquare,
   Pin,
   PinOff,
   X,
@@ -14,13 +15,13 @@ import {
 import {
   CAMPAIGN_QUESTS,
   STARTING_FORGE_MASTER_QUEST_ID,
-  TIER_HORSEMAN_LOCATIONS,
   VAN_HELSING_BLOOD_MAGE_QUEST,
   VAN_HELSING_POS_LABEL,
   VAN_HELSING_QUEST_REQUIREMENT,
   ZONE_QUEST_NPCS,
   getActiveCampaignQuest,
   getCampaignQuestProgress,
+  getHorsemanTrackingInfo,
   getZoneQuestState,
   isZoneQuestReadyToTurnIn,
   isZoneStageRetroactivelySatisfied,
@@ -46,6 +47,8 @@ interface QuestLogPopoverProps {
   onOpenTaweretMechanics?: () => void;
   onOpenZoneQuest?: (questId: string) => void;
   onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onOpenHorsemanConversation?: () => void;
+  onOpenVanHelsingConversation?: () => void;
   onToggleTrackQuest?: (questId: string) => void;
 }
 
@@ -57,6 +60,8 @@ export function QuestLogPopover({
   onOpenTaweretMechanics,
   onOpenZoneQuest,
   onOpenBuildGuide,
+  onOpenHorsemanConversation,
+  onOpenVanHelsingConversation,
   onToggleTrackQuest,
 }: QuestLogPopoverProps) {
   const activeQuest = getActiveCampaignQuest(hero);
@@ -103,7 +108,7 @@ export function QuestLogPopover({
   const completedZoneCount = ZONE_QUEST_NPCS.filter(
     (q) => getZoneQuestState(hero, q.id).completed
   ).length;
-  const horsemanLoc = TIER_HORSEMAN_LOCATIONS[hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
+  const horsemanTrack = getHorsemanTrackingInfo(hero);
   const onboardingClaimed = hero.unlockedShrineIds?.includes('taweret-onboarding') ?? false;
   const vhQuest = hero.vanHelsingQuest;
   const vhKills = Math.min(VAN_HELSING_QUEST_REQUIREMENT, vhQuest?.vampiresSlain ?? 0);
@@ -124,7 +129,7 @@ export function QuestLogPopover({
               Quest Log &amp; Hunts
             </h3>
             <p className="text-[10px] font-mono text-teal-300/90 leading-snug break-words tabular-nums mt-0.5">
-              {completedCount}/{orderedQuests.length} Story · {completedZoneCount}/{ZONE_QUEST_NPCS.length} Regional · {horsemanLoc.regionName.split('(')[0].trim()}
+              {completedCount}/{orderedQuests.length} Story · {completedZoneCount}/{ZONE_QUEST_NPCS.length} Regional · 4th Horseman: {horsemanTrack.townName}
             </p>
           </div>
         </div>
@@ -249,12 +254,12 @@ export function QuestLogPopover({
                   : 'text-[#F6E2B3]';
 
             const npcName = isForgeIntro
-              ? 'Forge Master · Londinium (9,12)'
+              ? 'Forge Master · Londinium Safe Town'
               : isTutorial
-                ? 'Taweret · Port of Dover'
+                ? 'Taweret · Londinium Safe Town'
                 : isVanHelsing
-                  ? `Van Helsing · Carpathia ${VAN_HELSING_POS_LABEL}`
-                  : `4th Horseman · Tier ${quest.tierRequirement}`;
+                  ? `Van Helsing · ${VAN_HELSING_POS_LABEL}`
+                  : `4th Horseman · Town Envoys (${horsemanTrack.townName})`;
 
             return (
               <div
@@ -383,7 +388,7 @@ export function QuestLogPopover({
                       )}
                       {isVanHelsing && !isDone && !vhQuest?.accepted && (
                         <p className="text-[10px] font-mono text-rose-300 tabular-nums">
-                          {vhKills}/{VAN_HELSING_QUEST_REQUIREMENT} slain · Meet Van Helsing in Carpathia
+                          {vhKills}/{VAN_HELSING_QUEST_REQUIREMENT} slain · Meet Van Helsing in Vladivostok
                         </p>
                       )}
                       <p className="text-[10px] font-mono text-teal-300 tabular-nums">
@@ -429,13 +434,58 @@ export function QuestLogPopover({
                         {onOpenTaweretMechanics && (
                           <button
                             type="button"
-                            onClick={onOpenTaweretMechanics}
+                            onClick={() => {
+                              onClose();
+                              onOpenTaweretMechanics();
+                            }}
                             className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#182234] hover:bg-[#22304A] border border-teal-500/40 text-teal-200 font-semibold text-[11px] flex items-center justify-center gap-1 transition-colors cursor-pointer"
                           >
-                            <PixelBookTomeIcon className="w-3.5 h-3.5" /> Guide
+                            <PixelBookTomeIcon className="w-3.5 h-3.5" /> Speak with Taweret
                           </button>
                         )}
                       </div>
+                    )}
+
+                    {isForgeIntro && onOpenBuildGuide && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenBuildGuide('forge_helper');
+                        }}
+                        className="w-full py-1.5 px-2.5 rounded-lg bg-[#221A10] hover:bg-[#312515] border border-[#D4A24C]/45 text-[#F6E2B3] font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Speak with Forge Master</span>
+                      </button>
+                    )}
+
+                    {isVanHelsing && onOpenVanHelsingConversation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenVanHelsingConversation();
+                        }}
+                        className="w-full py-1.5 px-2.5 rounded-lg bg-[#241016] hover:bg-[#341620] border border-red-400/50 text-red-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Speak with Van Helsing</span>
+                      </button>
+                    )}
+
+                    {!isForgeIntro && !isTutorial && !isVanHelsing && onOpenHorsemanConversation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenHorsemanConversation();
+                        }}
+                        className="w-full py-1.5 px-2.5 rounded-lg bg-[#112025] hover:bg-[#183037] border border-teal-400/50 text-teal-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Converse with Death</span>
+                      </button>
                     )}
                   </div>
                 )}

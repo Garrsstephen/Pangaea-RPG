@@ -835,9 +835,9 @@ function slicePropSheet3x3(
   return cells;
 }
 
-export const HD_TERRAIN_PATTERN_SCALE = 0.58;
+export const HD_TERRAIN_PATTERN_SCALE = 0.29;
 
-const TERRAIN_TEX_SIZE = 256;
+const TERRAIN_TEX_SIZE = 512;
 const TAU = Math.PI * 2;
 
 function clampByte(n: number): number {
@@ -1071,9 +1071,11 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
       const wv = v + warpY;
 
       const broad = periodicFbm(wu, wv, 4, 4, 211);
-      const mid = periodicFbm(u + warpY * 0.6, v + warpX * 0.6, 8, 3, 439);
-      // Soft isotropic micro-grain (subtle ±4 luminance so there are no crunchy pixels or vertical streaks)
-      const grain = (periodicNoise2D(u, v, 64, 907) - 0.5) * 0.6 + (hashLattice2D(px, py, 1301) - 0.5) * 0.4;
+      const mid = periodicFbm(u + warpY * 0.6, v + warpX * 0.6, 10, 3, 439);
+      // Smooth multi-scale natural micro-relief without harsh pixel speckles
+      const grain =
+        (periodicNoise2D(u, v, 32, 907) - 0.5) * 0.45 +
+        (periodicNoise2D(u + 0.19, v + 0.43, 64, 1301) - 0.5) * 0.42;
 
       let r = 64;
       let g = 100;
@@ -1161,7 +1163,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_flagstone': {
           // Weathered charcoal-slate cobbles & flagstones with damp moss seams
           const cell = periodicStoneWorley(u + warpX * 0.35, v + warpY * 0.35, 6, 6, 0.68, 811);
-          const stoneMask = smoothStep(0.045, 0.145, cell.edgeDist);
+          const stoneMask = smoothStep(0.03, 0.095, cell.edgeDist);
           const mossSeam = (1 - stoneMask) * smoothStep(0.54, 0.86, mid);
           const shade = (cell.cellHash - 0.5) * 16 + cell.bevel * 7;
           const mortarR = 52 - mossSeam * 6 + (broad - 0.5) * 10;
@@ -1200,7 +1202,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_crypt_slate': {
           // Highland weathered charcoal-slate flagstones with cool mineral bevels & sparse moss
           const slab = periodicStoneWorley(u + warpX * 0.22, v + warpY * 0.22, 6, 6, 0.62, 859);
-          const slabMask = smoothStep(0.04, 0.13, slab.edgeDist);
+          const slabMask = smoothStep(0.026, 0.088, slab.edgeDist);
           const mossSeam = (1 - slabMask) * smoothStep(0.56, 0.86, mid);
           const shade = (slab.cellHash - 0.5) * 16 + slab.bevel * 7;
           r = lerpNum(56, 88, slabMask) + shade - mossSeam * 10 + grain * 5;
@@ -1212,7 +1214,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_moss_stone': {
           // Weathered mossy ruin flagstones matching Concept Art 2 & 3
           const cell = periodicStoneWorley(u + warpX * 0.25, v + warpY * 0.25, 5, 5, 0.55, 941);
-          const slabMask = smoothStep(0.038, 0.125, cell.edgeDist);
+          const slabMask = smoothStep(0.026, 0.085, cell.edgeDist);
           const mossPocket = smoothStep(0.55, 0.84, periodicFbm(wu + 0.15, wv + 0.45, 7, 3, 991)) * (1 - slabMask * 0.65);
           const slabVar = (cell.cellHash - 0.5) * 18 + cell.bevel * 7 + (mid - 0.5) * 12;
           const mortarR = 46 + (broad - 0.5) * 10;
@@ -1229,7 +1231,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_marble_court': {
           // Weathered pale limestone-slate tiles with soft shadow veins
           const cell = periodicStoneWorley(u + warpX * 0.16, v + warpY * 0.16, 6, 6, 0.32, 1021);
-          const slabMask = smoothStep(0.03, 0.105, cell.edgeDist);
+          const slabMask = smoothStep(0.022, 0.072, cell.edgeDist);
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6;
           r = lerpNum(74, 124, slabMask) + shade + grain * 4;
           g = lerpNum(78, 128, slabMask) + shade + grain * 4;
@@ -1239,7 +1241,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_frost_stone': {
           // Frosted slate flagstones with cold mineral joints
           const cell = periodicStoneWorley(u + warpX * 0.2, v + warpY * 0.2, 6, 6, 0.5, 1051);
-          const slabMask = smoothStep(0.035, 0.115, cell.edgeDist);
+          const slabMask = smoothStep(0.024, 0.08, cell.edgeDist);
           const frost = smoothStep(0.62, 0.88, mid) * (1 - slabMask * 0.65);
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6;
           r = lerpNum(64, 102, slabMask) + shade + frost * 26 + grain * 4;
@@ -1250,7 +1252,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_crimson_brick': {
           // Dark iron-oxide crypt brick with soot mortar
           const cell = periodicStoneWorley(u + warpX * 0.18, v + warpY * 0.18, 6, 6, 0.38, 1109);
-          const slabMask = smoothStep(0.035, 0.11, cell.edgeDist);
+          const slabMask = smoothStep(0.024, 0.076, cell.edgeDist);
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 5;
           r = lerpNum(38, 86, slabMask) + shade + grain * 4;
           g = lerpNum(28, 52, slabMask) + shade * 0.7 + grain * 4;
@@ -1260,7 +1262,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_mountain_rock': {
           // Layered dark charcoal/basalt strata with crag AO
           const cell = periodicStoneWorley(u + warpX * 0.48, v + warpY * 0.28, 5, 7, 0.72, 1087);
-          const ridgeMask = smoothStep(0.04, 0.17, cell.edgeDist);
+          const ridgeMask = smoothStep(0.03, 0.12, cell.edgeDist);
           const strataWave = smoothStep(0.28, 0.76, broad * 0.65 + mid * 0.35);
           const shade = (cell.cellHash - 0.5) * 16 + cell.bevel * 7;
           r = lerpNum(44, 72, ridgeMask * 0.65 + strataWave * 0.35) + shade * 0.6 + grain * 5;
@@ -1272,7 +1274,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_dungeon_astral_tile': {
           // Calm dark obsidian-indigo flagstones for endgame spires & portals (no giant bullseye repeat)
           const cell = periodicStoneWorley(u + warpX * 0.2, v + warpY * 0.2, 6, 6, 0.42, 1181);
-          const slabMask = smoothStep(0.032, 0.11, cell.edgeDist);
+          const slabMask = smoothStep(0.022, 0.074, cell.edgeDist);
           const shimmer = smoothStep(0.68, 0.92, mid) * (1 - slabMask * 0.8);
           const shade = (cell.cellHash - 0.5) * 12 + cell.bevel * 5;
           r = lerpNum(34, 58, slabMask) + shade + shimmer * 20 + grain * 4;
@@ -1283,7 +1285,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_savathun_flagstone': {
           // Pale sulfur-yellow & bone-ivory Throne World ashlar flagstones with refined warm mortar seams and subtle lucent glints
           const cell = periodicStoneWorley(u + warpX * 0.1, v + warpY * 0.1, 7, 7, 0.24, 1297);
-          const slabMask = smoothStep(0.025, 0.095, cell.edgeDist);
+          const slabMask = smoothStep(0.02, 0.068, cell.edgeDist);
           const glyphShimmer = smoothStep(0.7, 0.93, mid) * (1 - slabMask * 0.85);
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6 + (mid - 0.5) * 8;
           r = lerpNum(146, 214, slabMask) + shade + glyphShimmer * 12 + grain * 4;
@@ -1305,7 +1307,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_bastion_obsidian_court': {
           // Gothic-ascendant carved obsidian flagstones with deep #090d16 mortar & subtle emerald/violet runic veins
           const cell = periodicStoneWorley(u + warpX * 0.08, v + warpY * 0.08, 7, 7, 0.2, 1451);
-          const slabMask = smoothStep(0.024, 0.09, cell.edgeDist);
+          const slabMask = smoothStep(0.018, 0.064, cell.edgeDist);
           const runeVein = smoothStep(0.72, 0.94, mid) * (1 - slabMask * 0.88);
           const violetShift = smoothStep(0.45, 0.75, periodicFbm(wu + 0.31, wv + 0.17, 6, 2, 1487));
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 7 + (mid - 0.5) * 7;
@@ -1335,7 +1337,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_throne_ivory_court': {
           // Destiny 2 Throne World pale ivory & alabaster gothic flagstones with greenish-slate mortar and gold/emerald inlays
           const cell = periodicStoneWorley(u + warpX * 0.06, v + warpY * 0.06, 6, 6, 0.14, 1663);
-          const slabMask = smoothStep(0.022, 0.082, cell.edgeDist);
+          const slabMask = smoothStep(0.018, 0.06, cell.edgeDist);
           const inlayBand = smoothStep(0.68, 0.92, mid) * (1 - slabMask * 0.9);
           const isEmeraldInlay = smoothStep(0.45, 0.72, periodicFbm(wu + 0.24, wv + 0.39, 5, 2, 1693));
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 7 + (mid - 0.5) * 6;
@@ -1364,7 +1366,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         case 'terrain_astral_flagstone': {
           // ESO Craglorn Aetherian Archive Nedic carved twilight-stone & glowing violet constellation veins
           const cell = periodicStoneWorley(u + warpX * 0.14, v + warpY * 0.14, 7, 7, 0.28, 1607);
-          const slabMask = smoothStep(0.025, 0.1, cell.edgeDist);
+          const slabMask = smoothStep(0.02, 0.07, cell.edgeDist);
           const runeGlow = smoothStep(0.68, 0.93, mid) * (1 - slabMask * 0.85);
           const shade = (cell.cellHash - 0.5) * 14 + cell.bevel * 6 + (mid - 0.5) * 9;
           r = lerpNum(88, 126, slabMask) + shade + runeGlow * 48 + grain * 4;
@@ -1386,16 +1388,7 @@ function buildSeamlessTerrainCanvas(key: HdTerrainSwatchKey): HTMLCanvasElement 
         }
       }
 
-      // Subtle painterly Bayer 4x4 micro-dither without chunky banding
-      const bx = (px >> 1) & 3;
-      const by = (py >> 1) & 3;
-      const bayer = (((bx ^ by) & 1) * 8 + (by & 1) * 4 + (((bx >> 1) ^ (by >> 1)) & 1) * 2 + ((by >> 1) & 1) - 7.5) / 16;
-      const quantStep = 8;
-      const qr = Math.round((r + bayer * quantStep) / quantStep) * quantStep;
-      const qg = Math.round((g + bayer * quantStep) / quantStep) * quantStep;
-      const qb = Math.round((b + bayer * quantStep) / quantStep) * quantStep;
-
-      const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(qr, qg, qb, key);
+      const [gr, gg, gb] = gradeDarkFantasyTerrainPixel(r, g, b, key);
       data[idx] = gr;
       data[idx + 1] = gg;
       data[idx + 2] = gb;
@@ -1541,7 +1534,7 @@ function makeSeamlessToroidalTile(
   size: number,
   key: HdTerrainSwatchKey,
   tint?: TerrainQuadrantTint,
-  quantStep = 8
+  quantStep = 0
 ): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = size;
@@ -1552,7 +1545,23 @@ function makeSeamlessToroidalTile(
   const outImg = octx.createImageData(size, size);
   const dst = outImg.data;
   const half = size >> 1;
-  const band = Math.max(16, Math.floor(size * 0.18));
+  const band = Math.max(24, Math.floor(size * 0.24));
+
+  const sampleCrisp = (sx: number, sy: number, ch: number): number => {
+    const xm = (sx - 1 + size) % size;
+    const xp = (sx + 1) % size;
+    const ym = (sy - 1 + size) % size;
+    const yp = (sy + 1) % size;
+    const center = srcData[(sy * size + sx) * 4 + ch];
+    const avg4 =
+      (srcData[(ym * size + sx) * 4 + ch] +
+        srcData[(yp * size + sx) * 4 + ch] +
+        srcData[(sy * size + xm) * 4 + ch] +
+        srcData[(sy * size + xp) * 4 + ch]) *
+      0.25;
+    const sharpened = center + (center - avg4) * 0.22;
+    return sharpened < 0 ? 0 : sharpened > 255 ? 255 : sharpened;
+  };
 
   for (let y = 0; y < size; y++) {
     const dyEdge = Math.min(y, size - 1 - y);
@@ -1565,10 +1574,9 @@ function makeSeamlessToroidalTile(
       const ox = (x + half) % size;
 
       const p1 = (y * size + x) * 4;
-      const p2 = (oy * size + ox) * 4;
-      let r = srcData[p1] * wPrimary + srcData[p2] * (1 - wPrimary);
-      let g = srcData[p1 + 1] * wPrimary + srcData[p2 + 1] * (1 - wPrimary);
-      let b = srcData[p1 + 2] * wPrimary + srcData[p2 + 2] * (1 - wPrimary);
+      let r = sampleCrisp(x, y, 0) * wPrimary + sampleCrisp(ox, oy, 0) * (1 - wPrimary);
+      let g = sampleCrisp(x, y, 1) * wPrimary + sampleCrisp(ox, oy, 1) * (1 - wPrimary);
+      let b = sampleCrisp(x, y, 2) * wPrimary + sampleCrisp(ox, oy, 2) * (1 - wPrimary);
 
       if (tint) {
         r = r * tint.rMul + (tint.rAdd ?? 0);
@@ -1619,11 +1627,12 @@ function makeSeamlessTileFromQuadrant(
   raw.height = size;
   const rctx = raw.getContext('2d', { willReadFrequently: true });
   if (!rctx) return raw;
-  rctx.imageSmoothingEnabled = false;
+  rctx.imageSmoothingEnabled = true;
+  rctx.imageSmoothingQuality = 'high';
   rctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
 
   const srcData = rctx.getImageData(0, 0, size, size).data;
-  const out = makeSeamlessToroidalTile(srcData, size, key, tint, 8);
+  const out = makeSeamlessToroidalTile(srcData, size, key, tint, 0);
   disposeCanvas(raw);
   return out;
 }
@@ -1654,9 +1663,9 @@ function buildTerrainVariantsFromBase(
       ]
     : [
         [0, 0, 0],
-        [-4, 3, -2],   // Variant 1: slightly mossy/cool damp pocket
-        [5, 2, -4],    // Variant 2: slightly warmer burnt-umber earth tone
-        [-5, -4, -3],  // Variant 3: deeper shaded hollow
+        [-2, 2, -1],
+        [2, 1, -2],
+        [-2, -2, -1],
       ];
 
   const variants: HTMLCanvasElement[] = [baseCanvas];
@@ -2103,9 +2112,35 @@ export function preloadThemedDungeonArt(): void {
     'obs_ruin_wall_stone',
     'obs_tree_cluster_temperate',
     'prop_zone_waypoint',
+    'prop_zone_gate_arch',
+    'prop_rune_monolith',
+    'prop_dungeon_shrine_altar',
+    'struct_stone_circle',
+    'struct_clay_ruin',
+    'struct_ziggurat',
+    'struct_sun_temple',
+    'struct_stepwell',
+    'struct_pagoda',
+    'struct_labyrinth',
+    'struct_forum',
+    'struct_town_citadel',
+    'tree_oak',
   ];
   for (const k of keys) {
     getHdEnvCanvas(k);
   }
-  ensureStandaloneTerrainLoaded('terrain_dungeon_flagstone');
+  const terrainKeys: HdTerrainSwatchKey[] = [
+    'terrain_dungeon_flagstone',
+    'terrain_dungeon_moss_stone',
+    'terrain_dungeon_crypt_slate',
+    'terrain_dungeon_marble_court',
+    'terrain_dungeon_sandstone_floor',
+    'terrain_dungeon_frost_stone',
+    'terrain_dungeon_astral_tile',
+    'terrain_dungeon_crimson_brick',
+    'terrain_dungeon_mire_earth',
+  ];
+  for (const tk of terrainKeys) {
+    ensureStandaloneTerrainLoaded(tk);
+  }
 }

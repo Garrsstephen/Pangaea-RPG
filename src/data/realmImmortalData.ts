@@ -1811,34 +1811,95 @@ export function isImmortalEnemyId(enemyId: string | undefined | null): enemyId i
 export function buildImmortalEnemyTemplate(
   immortalId: ImmortalId,
   isAscended = false,
-  mode: 'damage_push' | 'standard' = 'damage_push'
+  mode: 'damage_push' | 'standard' = 'damage_push',
+  heroTier?: number,
+  heroLevel?: number
 ): EnemyTemplate {
   const def = IMMORTAL_ENCOUNTERS[immortalId];
   const ascScale = isAscended ? 1.25 : 1;
   const isDamagePush = mode === 'damage_push';
-  const standardFiniteHp = Math.round(def.sealDamageThreshold * (isAscended ? 0.85 : 0.65));
+  if (!isDamagePush) {
+    const resolvedTier = Math.max(
+      1,
+      Math.min(12, isAscended ? Math.max(12, heroTier ?? def.tier) : heroTier ?? def.tier)
+    );
+    const resolvedLevel = Math.max(
+      1,
+      heroLevel ?? (isAscended ? Math.max(250, def.level) : Math.min(250, resolvedTier * 25 - 5))
+    );
+    // Smooth exponential boss scaling anchored so Tier 1 feels challenging (~420 HP) and Tier 10 matches full endgame Standard Realm Bosses
+    const tierGapFromEndgame = Math.max(0, 10 - resolvedTier);
+    const hpTierRatio =
+      resolvedTier >= 10
+        ? isAscended
+          ? 0.85
+          : 0.65
+        : 0.65 * Math.pow(0.51, tierGapFromEndgame);
+    const offTierRatio =
+      resolvedTier >= 10
+        ? ascScale
+        : Math.pow(0.71, tierGapFromEndgame);
+    const defTierRatio =
+      resolvedTier >= 10
+        ? ascScale
+        : Math.pow(0.72, tierGapFromEndgame);
+    const spdScaled =
+      resolvedTier >= 10
+        ? def.spd + (isAscended ? 12 : 0)
+        : Math.max(11, Math.round(11 + (def.spd - 11) * (resolvedTier / 10)));
+    const scaledHp = Math.max(360, Math.round(def.sealDamageThreshold * hpTierRatio));
+    const rewardRatio = Math.pow(0.45, tierGapFromEndgame);
+    return {
+      id: def.id,
+      name: def.name,
+      category: 'Legend',
+      faction: `${def.realmName} · Standard Realm Battle (T${resolvedTier})`,
+      lore: def.lore,
+      biome: def.biome,
+      tier: resolvedTier,
+      level: resolvedLevel,
+      isBoss: true,
+      isInfiniteHp: false,
+      isImmortalTrial: false,
+      isHellThemed: immortalId === 'raid_beelzebub',
+      hp: scaledHp,
+      atk: Math.max(14, Math.round(def.atk * offTierRatio)),
+      mag: Math.max(14, Math.round(def.mag * offTierRatio)),
+      def: Math.max(6, Math.round(def.def * defTierRatio)),
+      spd: spdScaled,
+      xpReward: Math.max(180, Math.round(185_000 * rewardRatio)),
+      goldReward: Math.max(95, Math.round(42_000 * rewardRatio)),
+      weakness: def.weakness,
+      resistantElements: [...def.resistantElements],
+      statusImmunities: [...def.statusImmunities],
+      signatureSkill: {
+        name: def.skills[0].name,
+        element: def.skills[0].element,
+        multiplier: def.skills[0].multiplier,
+        appliesStatus: def.skills[0].appliesStatus,
+      },
+    };
+  }
   return {
     id: def.id,
     name: def.name,
     category: 'Legend',
-    faction: isDamagePush
-      ? `${def.realmName} · Damage-Push Trial`
-      : `${def.realmName} · Standard Realm Battle`,
+    faction: `${def.realmName} · Damage-Push Trial`,
     lore: def.lore,
     biome: def.biome,
     tier: isAscended ? 12 : def.tier,
     level: isAscended ? Math.max(300, def.level + 35) : def.level,
     isBoss: true,
-    isInfiniteHp: isDamagePush,
-    isImmortalTrial: isDamagePush,
+    isInfiniteHp: true,
+    isImmortalTrial: true,
     isHellThemed: immortalId === 'raid_beelzebub',
-    hp: isDamagePush ? 999_999_999 : standardFiniteHp,
+    hp: 999_999_999,
     atk: Math.round(def.atk * ascScale),
     mag: Math.round(def.mag * ascScale),
     def: Math.round(def.def * ascScale),
     spd: def.spd + (isAscended ? 12 : 0),
-    xpReward: isDamagePush ? 120_000 : 185_000,
-    goldReward: isDamagePush ? 25_000 : 42_000,
+    xpReward: 120_000,
+    goldReward: 25_000,
     weakness: def.weakness,
     resistantElements: [...def.resistantElements],
     statusImmunities: [...def.statusImmunities],

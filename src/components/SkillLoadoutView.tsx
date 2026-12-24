@@ -56,6 +56,7 @@ import {
   getAscensionDef,
   getAscensionsForArchetype,
   getEffectiveAscensionId,
+  isEndgameAscensionUnlocked,
   isSkillForbiddenByAscension,
 } from '../data/ascensionData';
 import {
@@ -189,9 +190,7 @@ const TACTICAL_ROLE_SHORT_LABELS: Record<ReturnType<typeof getSkillTacticalRole>
 };
 
 function formatSkillRoleAndCooldown(skill: SkillDefinition): string {
-  const roleLabel = TACTICAL_ROLE_SHORT_LABELS[getSkillTacticalRole(skill)];
-  const cd = getSkillCooldownTurns(skill);
-  return `${roleLabel} · ${cd > 0 ? `${cd}T CD` : 'At-Will'}`;
+  return TACTICAL_ROLE_SHORT_LABELS[getSkillTacticalRole(skill)];
 }
 
 function matchesSkillKind(
@@ -1659,10 +1658,13 @@ export function SkillLoadoutView({
         const showcaseSpec = CLASS_SHOWCASE_LOADOUTS[showcaseArch];
         const classPrimer = CLASS_BASICS_PRIMERS[showcaseArch];
         const archAscensions = getAscensionsForArchetype(showcaseArch);
-        const heroAscForShowcaseArch: ClassAscensionId | null =
-          hero.classAscensions?.[showcaseArch] ??
-          (hero.archetype === showcaseArch ? getEffectiveAscensionId(hero) : null);
+        const showcaseAscensionsUnlocked = isEndgameAscensionUnlocked(hero);
+        const heroAscForShowcaseArch: ClassAscensionId | null = showcaseAscensionsUnlocked
+          ? hero.classAscensions?.[showcaseArch] ??
+            (hero.archetype === showcaseArch ? getEffectiveAscensionId(hero) : null)
+          : null;
         const activeShowcaseAscId =
+          showcaseAscensionsUnlocked &&
           showcaseAscensionId &&
           ASCENSION_SHOWCASE_LOADOUTS[showcaseAscensionId]?.archetype === showcaseArch
             ? showcaseAscensionId
@@ -1781,7 +1783,9 @@ export function SkillLoadoutView({
                       type="button"
                       onClick={() => {
                         setShowcaseArch(archId);
-                        const activeForTarget = hero.classAscensions?.[archId] ?? null;
+                        const activeForTarget = showcaseAscensionsUnlocked
+                          ? hero.classAscensions?.[archId] ?? null
+                          : null;
                         setShowcaseAscensionId(activeForTarget);
                       }}
                       className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1799,56 +1803,64 @@ export function SkillLoadoutView({
                 })}
               </div>
 
-              {/* Path Selector: Base Lineage (9 Skills) vs. 2 Ascensions */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
-                <span className="text-[11px] font-mono text-[#8892A0] mr-1">Path:</span>
-                <button
-                  type="button"
-                  onClick={() => setShowcaseAscensionId(null)}
-                  className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    !activeShowcaseAscId
-                      ? 'bg-[#1D2638] border-[#38BDF8]/75 text-[#E0F2FE]'
-                      : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
-                  }`}
-                >
-                  Base Lineage (9 Skills)
-                </button>
-                {archAscensions.map((asc) => {
-                  const isAscSelected = activeShowcaseAscId === asc.id;
-                  const isHeroActiveAsc = heroAscForShowcaseArch === asc.id;
-                  return (
-                    <button
-                      key={`showcase-asc-${asc.id}`}
-                      type="button"
-                      onClick={() => setShowcaseAscensionId(asc.id)}
-                      style={
-                        isAscSelected
-                          ? { borderColor: asc.accentHex, color: '#FFFFFF' }
-                          : undefined
-                      }
-                      className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                        isAscSelected
-                          ? 'bg-[#1F1A2B]'
-                          : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
-                      }`}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ backgroundColor: asc.accentHex }}
-                      />
-                      <span>{asc.name}</span>
-                      {isHeroActiveAsc && (
-                        <span className="text-[10px] font-mono text-[#D4A24C]">★</span>
-                      )}
-                    </button>
-                  );
-                })}
-                <span className="text-[11px] font-mono tabular-nums text-[#9AA4B2] ml-auto">
-                  {activeShowcaseAscDef
-                    ? `${activeShowcaseAscDef.name} Ascension · ${resolvedShowcase.slotCap} Combat Slots`
-                    : `${classPrimer.classTitle} Lineage · ${resolvedShowcase.slotCap} Combat Slots`}
-                </span>
-              </div>
+              {/* Path Selector: Shown only after unlocking Ascensions at Tier 10 in The Pale Bastion */}
+              {showcaseAscensionsUnlocked ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
+                  <span className="text-[11px] font-mono text-[#8892A0] mr-1">Path:</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowcaseAscensionId(null)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      !activeShowcaseAscId
+                        ? 'bg-[#1D2638] border-[#38BDF8]/75 text-[#E0F2FE]'
+                        : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
+                    }`}
+                  >
+                    Base Lineage (9 Skills)
+                  </button>
+                  {archAscensions.map((asc) => {
+                    const isAscSelected = activeShowcaseAscId === asc.id;
+                    const isHeroActiveAsc = heroAscForShowcaseArch === asc.id;
+                    return (
+                      <button
+                        key={`showcase-asc-${asc.id}`}
+                        type="button"
+                        onClick={() => setShowcaseAscensionId(asc.id)}
+                        style={
+                          isAscSelected
+                            ? { borderColor: asc.accentHex, color: '#FFFFFF' }
+                            : undefined
+                        }
+                        className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                          isAscSelected
+                            ? 'bg-[#1F1A2B]'
+                            : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: asc.accentHex }}
+                        />
+                        <span>{asc.name}</span>
+                        {isHeroActiveAsc && (
+                          <span className="text-[10px] font-mono text-[#D4A24C]">★</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  <span className="text-[11px] font-mono tabular-nums text-[#9AA4B2] ml-auto">
+                    {activeShowcaseAscDef
+                      ? `${activeShowcaseAscDef.name} Ascension · ${resolvedShowcase.slotCap} Combat Slots`
+                      : `${classPrimer.classTitle} Lineage · ${resolvedShowcase.slotCap} Combat Slots`}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <span className="text-[11px] font-mono tabular-nums text-[#9AA4B2]">
+                    {classPrimer.classTitle} Lineage · {resolvedShowcase.slotCap} Combat Slots
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* 2. Preset Header & Safe Apply Action */}

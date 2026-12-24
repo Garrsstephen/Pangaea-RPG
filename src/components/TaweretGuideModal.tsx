@@ -8,8 +8,10 @@ import {
   TaweretTutorialStepId,
   computeTaweretTutorialProgress,
 } from '../data/encyclopediaManualData';
+import { getTaweretConversation } from '../data/questConversations';
 import { HeroBuildState } from '../types/game';
 import { PixelSprite } from './PixelSprite';
+import { QuestConversationBox } from './QuestConversationBox';
 import { PixelBookTomeIcon, PixelFloppyIcon } from './PixelUiIcons';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 
@@ -137,6 +139,18 @@ export function TaweretGuideModal({
 
         {/* Active Phase Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 min-h-0">
+          <QuestConversationBox
+            conversation={getTaweretConversation(
+              hero,
+              activePhase.phaseNumber,
+              progress.completedCount,
+              progress.totalSteps
+            )}
+            resetKey={activePhase.phaseNumber}
+            accentHex="#2DD4BF"
+            defaultTone="taweret"
+          />
+
           <div className="rounded-xl bg-[#0D1620] border border-teal-400/25 p-3.5 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] break-words">

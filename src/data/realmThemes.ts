@@ -730,7 +730,7 @@ export const REALM_THEMES: Record<ThroneRealmId, RealmThemeConfig> = {
     dialogue: [
       {
         speaker: 'The Wendigo',
-        line: 'The spruce boughs fall silent when the blood-moon climbs… only your pulse still drums.',
+        line: 'The spruce boughs fall silent when the winter moon climbs… only your pulse still drums.',
       },
       {
         speaker: 'The Wendigo',

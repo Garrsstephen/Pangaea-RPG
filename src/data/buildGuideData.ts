@@ -163,7 +163,11 @@ const CLASS_STAT_PRIORITY: Record<ArchetypeId, { early: string; mid: string; end
     mid: 'MAG · Max HP · DEF · RES · Lifesteal',
     end: 'DEF · RES · Max HP (Main Mitigation) · MAG · Bleed/Lifesteal',
   },
-  exorcist: { early: 'Hexed Chalk Sigil + Salt-Circle Ward', mid: 'Silver-Dusted Shot + Ironbound Chain', end: 'Pale Altar Sigil Finisher' },
+  exorcist: {
+    early: 'MAG · RES · Max Ward (Zero HP-Cost Binding Mana)',
+    mid: 'MAG · RES · DEF Pierce · SPD',
+    end: 'MAG · RES (Scales Ward & Reflect) · Crit · Anathema Mastery',
+  },
   shadowmancer: {
     early: 'MAG · Max Mana · SPD',
     mid: 'MAG · Shadow Power · Minion Scaling · Ward',
@@ -190,20 +194,20 @@ const CLASS_WEAPON_PAIRINGS: Record<ArchetypeId, string> = {
   exorcist: 'Consecrated Silver Blade / Reliquary + Ward Focus',
   shadowmancer: 'Umbral Staff or Ritual Blade + Grimoire/Censer Off-Hand to empower Shadow Summons.',
   monk: 'Quarterstaff (+115% Monk Staff bonus) for wide stance strikes, or empty-hand Unarmed (+260% / 3.6× Strike) without weapons.',
-  sword_dancer: 'Twin Katanas/Sabres (+25% Sword-Dancer blade bonus), 1H Katana + Wakizashi, or Mage Orbs/Staves when ascended as Astral Sword-Dancer.',
+  sword_dancer: 'Twin Katanas/Sabres (+25% Sword-Dancer blade bonus), 1H Katana + Wakizashi, or 1H Wands/Orbs/Staves when ascended as Astral Sword-Dancer.',
 };
 
 const TIER_REGIONS: Array<{ tier: number; title: string; biome: string; setRegion: string }> = [
-  { tier: 1, title: 'Foundations in Albion', biome: 'T1 · United Kingdom', setRegion: 'Celtic / Albion Starter Set' },
-  { tier: 2, title: 'Nordic Fjord Hardening', biome: 'T2 · Scandinavia', setRegion: 'Valkyrie / Fjord Iron Set' },
-  { tier: 3, title: 'Mediterranean Resonance', biome: 'T3 · Continental Europe & Greece', setRegion: 'Hoplite / Aegean Phalanx Set' },
-  { tier: 4, title: 'Mesopotamian Arcana', biome: 'T4 · Greenland / Mesopotamia', setRegion: 'Ziggurat / Frostglass Set' },
-  { tier: 5, title: 'Obsidian Wilds Prep', biome: 'T5 · Americas', setRegion: 'Jaguar / Obsidian Set (First Raid Tier)' },
-  { tier: 6, title: 'Nile & Duat Threshold', biome: 'T6 · Africa', setRegion: 'Sun-Disc / Anubis Set' },
-  { tier: 7, title: 'Silk Road & Blood Pact', biome: 'T7 · Carpathia & Asia', setRegion: 'Carpathian / Crimson Monastery Set' },
-  { tier: 8, title: 'Rising Sun Mastery', biome: 'T8 · Asia & Japan', setRegion: 'Shogun / Sakura Blade Set' },
-  { tier: 9, title: 'Songline Mythic Hunt', biome: 'T9 · Australia & Outback', setRegion: 'Dreamtime / Outback Opal Set' },
-  { tier: 10, title: 'Pantheon Endgame Forge', biome: 'T10 · The Duat & Astral Spire', setRegion: 'Hades / Celestial Ultra-Mythic Loadout' },
+  { tier: 1, title: 'Foundations in Albion', biome: 'T1 · United Kingdom (Londinium)', setRegion: 'Celtic / Albion Starter Set' },
+  { tier: 2, title: 'Nordic Fjord Hardening', biome: 'T2 · Scandinavia (Bergen)', setRegion: 'Valkyrie / Fjord Iron Set' },
+  { tier: 3, title: 'Iron Woods & Echo Forge', biome: 'T3 · Central Europe (Lübeck)', setRegion: 'Central European / Hoplite Set' },
+  { tier: 4, title: 'Marble Forums & Atlantis', biome: 'T4 · Italy (Verona) & Atlantis', setRegion: 'Roman / Marble & Atlantean Set' },
+  { tier: 5, title: 'Eclipsed Nile & Sun-Disc', biome: 'T5 · Egypt (Alexandria)', setRegion: 'Sun-Disc / Anubis Set (First Raid Tier)' },
+  { tier: 6, title: 'Source of Night & Monsoons', biome: 'T6 · Central Africa (Jinja) & India', setRegion: 'Savanna / Monsoon Stepwell Set' },
+  { tier: 7, title: 'Jade Peaks & Rising Sun', biome: 'T7 · China (Dali) & Japan (Orin’s Star-Bell)', setRegion: 'Silk Road / Sakura & Crimson Covenant Set' },
+  { tier: 8, title: 'Polar Night & Tectonic Rift', biome: 'T8 · Eastern Europe (Vladivostok) & Iceland (Lv. 250)', setRegion: 'Taiga / Frostglass Iron Set' },
+  { tier: 9, title: 'Frost-Fjords & New World', biome: 'T9 · Greenland & The Americas', setRegion: 'Aurora / Jaguar Obsidian Set' },
+  { tier: 10, title: 'Songlines, Tartarus & Archive', biome: 'T10 · Australia, Tartarus & Astral Archive', setRegion: 'Dreamtime / Hades & Astral Ultra-Mythic Loadout' },
 ];
 
 function countEquippedSlots(hero: HeroBuildState): number {
@@ -418,13 +422,13 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     echoCombo:
       'Inherit an Ancestral Echo from Warden or Sword-Dancer to patch sustained Ward/Counter damage between heavy Warrior turns.',
     mythicPinnacle:
-      'Collect 20 Warrior Mythics across Tiers 7–10 and claim either of the 2 Pinnacle Ultra-Mythics forged for Dreadnought or Berserker.',
+      'Collect 20 Warrior Mythics across Tiers 7–10 and claim either of the 2 Pinnacle Ultra-Mythics forged for Dreadnought Warrior or Berserker Warrior.',
   },
   mage: {
     resourceMechanic:
       'Your Mana Reservoir scales with MAG gear, Tome Off-Hands, and Arcana Runes — never stuck at 100. Fuel Elemental Triad chains and Astral convergence across all 9 spells.',
     weaponRule:
-      'All non-Mythic Weapons and Off-Hands are open to Mages: pair a 1H Wand/Rod with a Spellbook Tome for massive MAG + Max Mana, or wield a 2H Staff.',
+      'All non-Mythic Weapons and Off-Hands are open to Omnimancers: pair a 1H Wand/Rod with a Spellbook Tome for massive MAG + Max Mana, or wield a 2H Staff.',
     elementFocus:
       'Stack two contrasting elements (Solar + Frost or Storm + Arcane) so skills ignite elemental combos and trigger high-tier Omnimancer multi-element echoes.',
     setGoal:
@@ -432,7 +436,7 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     echoCombo:
       'Slot a Shadowmancer or Warden Ancestral Echo for Mana-on-hit sustain or Ward amplification.',
     mythicPinnacle:
-      'Hunt Tier 7–10 bosses, Raids & Dungeons for 20 Mage Mythics plus 2 Pinnacle Ultra-Mythics for Astral Omnimancer & Shadow Weaver.',
+      'Hunt Tier 7–10 bosses, Raids & Dungeons for 20 Omnimancer Mythics plus 2 Pinnacle Ultra-Mythics for Astral Elementalist & Shadow-Weaver Omnimancer.',
   },
   rogue: {
     resourceMechanic:
@@ -446,7 +450,7 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     echoCombo:
       'Adopt a Sword-Dancer or Monk Echo to multiply follow-up strikes and counter-evasion.',
     mythicPinnacle:
-      'Hunt Tier 7–10 encounters for 20 Rogue Mythics and 2 Pinnacle Ultra-Mythics built for Nightblade & Crimson Duelist.',
+      'Hunt Tier 7–10 encounters for 20 Rogue Mythics and 2 Pinnacle Ultra-Mythics built for Nightblade Rogue & Crimson Duelist Rogue.',
   },
   warden: {
     resourceMechanic:
@@ -458,7 +462,7 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     setGoal:
       'Inspect Leather/Grove pieces in Equipment to stack 2pc Ward Regeneration and 4pc Companion Power.',
     echoCombo:
-      'Pair Warrior Fortitude or Mage Barrier Echoes to shield both hero and summoned beasts simultaneously.',
+      'Pair Warrior Fortitude or Omnimancer Barrier Echoes to shield both hero and summoned beasts simultaneously.',
     mythicPinnacle:
       'Collect 20 Warden Mythics across Tiers 7–10 and 2 Pinnacle Ultra-Mythics empowering Spirit Warden & Druid Warden.',
   },
@@ -470,25 +474,25 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     elementFocus:
       'Cycle Crimson Bleed primers before Blood-Cost finishers, balancing HP spending with drain sustain.',
     setGoal:
-      'Inspect Carpathian/Sanguine gear cards in Equipment to unlock 2pc Lifesteal and 4pc Blood Surge bonuses.',
+      'Inspect Eastern European/Sanguine gear cards in Equipment to unlock 2pc Lifesteal and 4pc Blood Surge bonuses.',
     echoCombo:
-      'Link a Mage Ward Echo or Warrior Armor Echo to cushion HP-cast bursts.',
+      'Link an Omnimancer Ward Echo or Warrior Armor Echo to cushion HP-cast bursts.',
     mythicPinnacle:
-      'Twenty Blood Mage Mythics and 2 Pinnacle Ultra-Mythics (Crimson Lord & Reaver Mage) await Raid & Dungeon victors.',
+      'Twenty Blood Mage Mythics and 2 Pinnacle Ultra-Mythics (Crimson Lord Blood Mage & Reaver Mage) await Raid & Dungeon victors.',
   },
   exorcist: {
     resourceMechanic:
       'Exorcist Sigils build during Sacred and Profane rites, empowering Anathema purges and ascension finishers.',
     weaponRule:
-      'Pair a consecrated blade, stake, or stave with a Relic or Focus off-hand suited to your Grace or Damnation path.',
+      'Pair a consecrated blade, stake, or stave with a Relic or Focus off-hand suited to your Vessel of Grace or Vessel of Damnation path.',
     elementFocus:
       'Alternate status primers and Sigil generators before triggering high-impact Anathema bursts.',
     setGoal:
       'Review armor set thresholds in Equipment to stack Ward, sustain, and status potency for prolonged banish fights.',
     echoCombo:
-      'Combine with a Mage Ward Echo or Shadowmancer Curse Echo to stabilize survivability between purge windows.',
+      'Combine with an Omnimancer Ward Echo or Shadowmancer Curse Echo to stabilize survivability between purge windows.',
     mythicPinnacle:
-      'Pinnacle Exorcist gear and Ascension rites unlock through high-tier Raids, Dungeons, and endgame progression.',
+      'Twenty Exorcist Mythics and 2 Pinnacle Ultra-Mythics (Vessel of Grace & Vessel of Damnation) unlock through high-tier Raids and Dungeons.',
   },
   shadowmancer: {
     resourceMechanic:
@@ -500,9 +504,9 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     setGoal:
       'Click armor cards in Equipment to track your 2pc Minion ATK and 4pc Soul Harvest set thresholds.',
     echoCombo:
-      'Weave in a Mage Arcane Echo or Rogue Crit Echo to spike burst turns during summon downtime.',
+      'Weave in an Omnimancer Arcane Echo or Rogue Crit Echo to spike burst turns during summon downtime.',
     mythicPinnacle:
-      'Collect 20 Shadowmancer Mythics plus 2 Pinnacle Ultra-Mythics for Necro Sovereign & Void Channeler.',
+      'Collect 20 Shadowmancer Mythics plus 2 Pinnacle Ultra-Mythics for Necro-Sovereign Shadowmancer & Void-Channeler Shadowmancer.',
   },
   monk: {
     resourceMechanic:
@@ -516,13 +520,13 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     echoCombo:
       'Cross-train a Sword-Dancer Echo or Warden Ward Echo for sustained survivability in deep Dungeon waves.',
     mythicPinnacle:
-      'Claim 20 Monk Mythics and 2 Pinnacle Ultra-Mythics for Eight-Limb Sovereign & Astral Ascetic.',
+      'Claim 20 Monk Mythics and 2 Pinnacle Ultra-Mythics for Eight-Limb Grandmaster Monk & Astral Monk.',
   },
   sword_dancer: {
     resourceMechanic:
       'Blade Resonance scales dynamically with SPD, ATK, and Tier — letting you maintain spinning Spirit Blades and lethal multi-slash bursts.',
     weaponRule:
-      'Sabres, Katanas, and Twin Blades trigger +25% Sword-Dancer Blade Bonus; Astral Sword-Dancer Ascension also unlocks all Mage armor, staves, orbs & Mythics.',
+      'Sabres, Katanas, and Twin Blades trigger +25% Sword-Dancer Blade Bonus; Astral Sword-Dancer Ascension also unlocks 1H Wands, Omnimancer armor, staves, orbs & Mythics.',
     elementFocus:
       'Chain Wind/Lightning Slash builders into Spirit Blade detonations for high Crit multi-hits.',
     setGoal:
@@ -530,7 +534,7 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     echoCombo:
       'Inherit a Rogue Crit Echo or Monk Stance Echo to snowball turn-one Speed dominance.',
     mythicPinnacle:
-      'Pantheon Raids & endgame encounters guard 20 Sword-Dancer Mythics and 2 Pinnacle Ultra-Mythics for Master Ansei & Astral Blade.',
+      'Pantheon Raids & endgame encounters guard 20 Sword-Dancer Mythics and 2 Pinnacle Ultra-Mythics for Master Ansei Sword-Dancer & Astral Sword-Dancer.',
   },
 };
 

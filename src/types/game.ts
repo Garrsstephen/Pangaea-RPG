@@ -606,6 +606,7 @@ export interface HeroBuildState {
     ascensionTrialCompleted: boolean;
     completed: boolean;
   };
+  spokenHorsemanQuestIds?: string[];
   astralSpireQuest?: {
     accepted: boolean;
     spokeToAquarius: boolean;

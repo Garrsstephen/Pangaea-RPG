@@ -1,17 +1,18 @@
 import { useEffect } from 'react';
-import { BookOpen, Coins, Flame, Package, Pin, PinOff, Sparkles, X } from '@/src/components/LucideIcons';
+import { Coins, Flame, Package, Pin, PinOff, Sparkles, X } from '@/src/components/LucideIcons';
 import {
-  REGION_LORE_FLAVOR,
   ZoneQuestStage,
   getZoneQuestDef,
   getZoneQuestIndicatorState,
   getZoneQuestState,
   isZoneStageRetroactivelySatisfied,
 } from '../data/questData';
+import { getZoneQuestConversation } from '../data/questConversations';
 import { BIOMES } from '../data/worldData';
 import { HeroBuildState } from '../types/game';
 import { formatNumber } from '../utils/formatNumber';
 import { PixelSprite } from './PixelSprite';
+import { QuestConversationBox } from './QuestConversationBox';
 import {
   PixelCheckSealIcon,
   PixelCompassMapIcon,
@@ -124,7 +125,6 @@ export function ZoneQuestModal({
   const state = getZoneQuestState(hero, questId);
   const indicatorState = getZoneQuestIndicatorState(hero, questId);
   const biome = BIOMES[def.biome];
-  const regionLore = REGION_LORE_FLAVOR[def.biome] ?? '';
   const activeStageIndex = Math.min(4, Math.max(0, state.stage - 1));
   const featuredStage = def.stages[state.accepted ? activeStageIndex : 0];
   const finalStage = def.stages[def.stages.length - 1];
@@ -276,31 +276,14 @@ export function ZoneQuestModal({
         {/* Responsive Split-Pane Body: Stacked on Mobile, Side-by-Side on Wide Screens */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 bg-[#0D1119]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-            {/* Left Pane: Region Lore, Spoken Dialogue & Active Spotlight/Rewards */}
+            {/* Left Pane: Interactive NPC Conversation & Active Spotlight/Rewards */}
             <div className="lg:col-span-6 space-y-3">
-              {/* Region Lore Flavor & Spoken NPC Dialogue */}
-              <div className="rounded-xl bg-[#131824] border border-white/10 p-3 space-y-2">
-                {regionLore && (
-                  <div className="space-y-0.5 pb-2 border-b border-white/8">
-                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C] inline-flex items-center gap-1.5 font-bold">
-                      <BookOpen className="w-3 h-3 shrink-0" />
-                      <span>Chronicle of {biome.countryLabel}</span>
-                    </p>
-                    <p className="text-[11.5px] text-[#B8C4D4] leading-snug">
-                      {regionLore}
-                    </p>
-                  </div>
-                )}
-
-                <div className="space-y-0.5">
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#94A3B8]">
-                    {def.npcName} Speaks
-                  </p>
-                  <p className="text-xs sm:text-[13px] italic text-[#F4ECE1] leading-snug break-words">
-                    &ldquo;{state.completed ? def.completionText : def.greeting}&rdquo;
-                  </p>
-                </div>
-              </div>
+              <QuestConversationBox
+                conversation={getZoneQuestConversation(def, state, Boolean(isCurrentReady))}
+                resetKey={`${questId}:${state.stage}:${Boolean(isCurrentReady)}:${state.completed}`}
+                accentHex={biome.accentHex}
+                defaultTone="npc"
+              />
 
               {/* Active / Next Stage Spotlight Card with Objective Progress Bar & Explicit Reward Preview */}
               {!state.completed && featuredStage && (

@@ -60,7 +60,7 @@ export function DungeonModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mode, onClose]);
 
-  const themeMeta = getDungeonThemeMeta(dungeon.themeKind);
+  const themeMeta = getDungeonThemeMeta(dungeon.themeKind, dungeon);
   const clearCount = hero.dungeonClears?.[dungeon.id] ?? 0;
   const maxScaledTier = Math.min(10, Math.max(1, hero.tier + 1));
 
@@ -101,7 +101,7 @@ export function DungeonModal({
               <span
                 className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold uppercase tracking-wider ${accentBadgeClass}`}
               >
-                {dungeon.themeKind} · 20-Wave Gauntlet
+                {themeMeta.themeTitle ?? dungeon.themeKind} · 20-Wave Gauntlet
               </span>
               {dungeon.questTitle && (
                 <span className="px-2 py-0.5 rounded border border-sky-400/45 bg-sky-950/50 text-[10px] font-mono font-bold text-sky-200">
@@ -233,7 +233,7 @@ export function DungeonModal({
             {/* Featured Dungeon Vault Loot */}
             <div className="space-y-2">
               <p className="text-[11px] font-mono uppercase tracking-wider text-[#D4A24C]">
-                Featured {dungeon.themeKind} Treasures
+                Featured {themeMeta.themeTitle ?? dungeon.themeKind} Treasures
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {dungeon.featuredLootIds.slice(0, 4).map((tid) => {

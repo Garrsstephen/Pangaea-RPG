@@ -54,6 +54,8 @@ interface GameHudProps {
   onOpenTaweretMechanics?: () => void;
   onOpenZoneQuest?: (questId: string) => void;
   onOpenBuildGuide?: (tab: 'forge_helper' | 'guild_master') => void;
+  onOpenHorsemanConversation?: () => void;
+  onOpenVanHelsingConversation?: () => void;
   onToggleTrackQuest?: (questId: string) => void;
   onOpenTrackedQuest?: (snapshot: TrackedQuestHudSnapshot) => void;
   onClaimTrackedQuest?: (snapshot: TrackedQuestHudSnapshot) => void;
@@ -86,6 +88,7 @@ interface GameHudProps {
   onOpenLeaderboards?: () => void;
   onOpenRealmShrines?: () => void;
   onOpenSoulReliquary?: () => void;
+  onOpenHorsemanTracker?: () => void;
   onOpenEncyclopaedia?: () => void;
   multiplayerHudSlot?: React.ReactNode;
   gauntletFloorHud?: {
@@ -139,6 +142,8 @@ export function GameHud({
   onOpenTaweretMechanics,
   onOpenZoneQuest,
   onOpenBuildGuide,
+  onOpenHorsemanConversation,
+  onOpenVanHelsingConversation,
   onToggleTrackQuest,
   onStep,
   onHoldDirection,
@@ -149,6 +154,7 @@ export function GameHud({
   activeTownName,
   themedZoneHud,
   onOpenSoulReliquary,
+  onOpenHorsemanTracker,
   isMovementDisabled = false,
 }: GameHudProps) {
   const uiLayout = useResolvedUiLayout();
@@ -193,6 +199,7 @@ export function GameHud({
             dayNightRemainingSec={dayNightRemainingSec}
             hero={hero}
             onOpenSoulReliquary={onOpenSoulReliquary}
+            onOpenHorsemanTracker={onOpenHorsemanTracker}
           />
         </div>
 
@@ -211,6 +218,8 @@ export function GameHud({
           onOpenTaweretMechanics={onOpenTaweretMechanics}
           onOpenZoneQuest={onOpenZoneQuest}
           onOpenBuildGuide={onOpenBuildGuide}
+          onOpenHorsemanConversation={onOpenHorsemanConversation}
+          onOpenVanHelsingConversation={onOpenVanHelsingConversation}
           onToggleTrackQuest={onToggleTrackQuest}
           onOpenAtlas={() => onOpenPlayerTab('atlas')}
           onPortAction={handlePortAction}

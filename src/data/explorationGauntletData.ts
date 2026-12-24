@@ -137,10 +137,10 @@ export const REGIONAL_LORE_OBELISKS: RegionalLoreObelisk[] = [
     nodeId: 'ob-eastern-europe',
     biomeId: 'eastern_europe',
     name: 'Novgorod Birch-Taiga Obelisk',
-    regionLabel: 'Carpathia & Eastern Europe',
+    regionLabel: 'Eastern Europe & Russia',
     era: 'Early Rus & Voivode Chronicles · 882 CE',
     loreText:
-      'Pale-quartz boundary stone raised where Wallachian silver-hunters and Volkhov river captains swore oaths beneath the blood moon.',
+      'Pale-quartz boundary stone raised where Wallachian silver-hunters and Volkhov river captains swore oaths beneath the lunar eclipse.',
     bonusStat: 'damagePct',
     bonusAmount: 2,
     bonusLabel: '+2% Permanent All Damage',

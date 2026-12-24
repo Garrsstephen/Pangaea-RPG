@@ -1,19 +1,19 @@
 import { useEffect } from 'react';
-import { BookOpen, Coins, Flame, Package, Pin, PinOff, Sparkles, X } from '@/src/components/LucideIcons';
+import { Coins, Flame, Package, Pin, PinOff, Sparkles, X } from '@/src/components/LucideIcons';
 import {
-  REGION_LORE_FLAVOR,
   VAN_HELSING_BLOOD_MAGE_QUEST,
   VAN_HELSING_POS_LABEL,
   VAN_HELSING_QUEST_REQUIREMENT,
   getVanHelsingIndicatorState,
 } from '../data/questData';
+import { getVanHelsingConversation } from '../data/questConversations';
 import { HeroBuildState } from '../types/game';
 import { formatNumber } from '../utils/formatNumber';
 import { PixelSprite } from './PixelSprite';
+import { QuestConversationBox } from './QuestConversationBox';
 import {
   PixelBossSkullIcon,
   PixelCheckSealIcon,
-  PixelCrosshairTargetIcon,
   PixelDropletTearIcon,
   PixelLockPadlockIcon,
   PixelXpSparkleIcon,
@@ -153,7 +153,7 @@ export function VanHelsingQuestModal({
             <div className="min-w-0">
               <p className="text-[11px] font-mono leading-snug break-words">
                 <span className="text-red-300 font-bold uppercase tracking-wider">
-                  Carpathia {VAN_HELSING_POS_LABEL}
+                  Eastern Europe · {VAN_HELSING_POS_LABEL}
                 </span>
                 <span className="text-[#64748B] mx-1.5">·</span>
                 <span className={`font-bold uppercase tracking-wider ${statusMeta.textClass}`}>
@@ -164,7 +164,7 @@ export function VanHelsingQuestModal({
                 Abraham Van Helsing
               </h3>
               <p className="text-[11px] text-[#C8B9B9] leading-snug break-words">
-                The Crimson Covenant · Carpathian Vampire Hunt
+                The Crimson Covenant · Eastern Europe Vampire Hunt
               </p>
             </div>
           </div>
@@ -203,28 +203,13 @@ export function VanHelsingQuestModal({
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 bg-[#120D10] text-sm text-[#E5E0DF]">
-          {/* Region Lore Flavor & NPC Dialogue */}
-          <div className="bg-red-950/25 border border-red-500/35 rounded-xl p-4 space-y-3">
-            <div className="space-y-1 pb-2.5 border-b border-red-400/15">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C] inline-flex items-center gap-1.5 font-bold">
-                <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Chronicle of Eastern Europe &amp; Russia</span>
-              </p>
-              <p className="text-xs text-[#CEC2C2] leading-relaxed">
-                {REGION_LORE_FLAVOR.eastern_europe}
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-red-300 font-bold text-xs sm:text-sm">
-                <PixelCrosshairTargetIcon className="w-4 h-4 shrink-0" />
-                <span>&ldquo;Steel, silver, and resolve break every coven.&rdquo;</span>
-              </div>
-              <p className="text-xs sm:text-sm italic text-[#EAE1E1] leading-snug">
-                &ldquo;Slay 10 of Dracul&apos;s coven across Eastern Europe &amp; Russia and claim my hunter&apos;s war-chest.&rdquo;
-              </p>
-            </div>
-          </div>
+          {/* Interactive NPC Conversation */}
+          <QuestConversationBox
+            conversation={getVanHelsingConversation(hero, kills, readyToClaim, alreadyUnlocked)}
+            resetKey={`${questState.accepted}:${kills}:${alreadyUnlocked}`}
+            accentHex="#EF4444"
+            defaultTone="crimson"
+          />
 
           {/* Explicit Reward Preview Grid BEFORE Accepting */}
           <div className="rounded-xl bg-[#0B0D14] border border-white/10 p-3.5 space-y-2.5">
@@ -287,7 +272,7 @@ export function VanHelsingQuestModal({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-bold text-[#F6E2B3]">
-                Carpathian Vampire-Bane Bounty
+                Eastern Europe Vampire-Bane Bounty
               </p>
               <p className="text-[11px] text-[#B5AAA4] leading-snug tabular-nums">
                 Hunt {VAN_HELSING_QUEST_REQUIREMENT} coven foes in Eastern Europe for{' '}
@@ -313,14 +298,14 @@ export function VanHelsingQuestModal({
               <div className="rounded-lg bg-emerald-950/35 border border-emerald-500/45 p-3 flex items-center gap-2.5 text-xs text-emerald-200">
                 <PixelCheckSealIcon className="w-4 h-4 shrink-0" />
                 <span>
-                  The Crimson Covenant is fulfilled! You have claimed Van Helsing&apos;s Carpathian Vampire-Bane bounty and hunter honors.
+                  The Crimson Covenant is fulfilled! You have claimed Van Helsing&apos;s Eastern Europe Vampire-Bane bounty and hunter honors.
                 </span>
               </div>
             ) : !meetsTierReq ? (
               <div className="rounded-lg bg-amber-950/30 border border-amber-500/35 p-3 flex items-center gap-2.5 text-xs text-amber-200">
                 <PixelLockPadlockIcon className="w-4 h-4 shrink-0" />
                 <span>
-                  Speak with Van Helsing in Carpathia to begin the hunt.
+                  Speak with Van Helsing in Vladivostok to begin the hunt.
                 </span>
               </div>
             ) : (
@@ -371,7 +356,7 @@ export function VanHelsingQuestModal({
             </button>
           ) : (
             <span className="text-[11px] font-mono text-[#A69C96]">
-              Carpathian Vampire Hunt
+              Eastern Europe Vampire Hunt
             </span>
           )}
 

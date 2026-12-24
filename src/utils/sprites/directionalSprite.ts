@@ -182,8 +182,8 @@ export interface DrawDirectionalHeroOptions {
 }
 
 /**
- * Draws the back-facing travel cloak/hood overlay for north-facing (`up`) movement
- * when the underlying sprite sheet is single-angle front/three-quarter art.
+ * Draws a subtle grounded back-cloak drape behind the sprite for north-facing (`up`) movement
+ * without covering the character's head, hair, or face.
  */
 function drawNorthFacingBackMantle(
   ctx: CanvasRenderingContext2D,
@@ -195,42 +195,33 @@ function drawNorthFacingBackMantle(
 ): void {
   if (alphaScale <= 0.02) return;
   const half = drawSize * 0.5;
-  const swing = cloakSwingPx * 0.75;
+  const swing = cloakSwingPx * 0.65;
 
   ctx.save();
   const baseAlpha = ctx.globalAlpha;
-  // Cloak silhouette draping from upper shoulders down to boot line
+  // Wide trailing travel cloak silhouette behind the character's shoulders & legs
   ctx.fillStyle = primaryHex;
   ctx.beginPath();
-  ctx.moveTo(-half * 0.3, -drawSize * 0.68);
-  ctx.quadraticCurveTo(0, -drawSize * 0.76, half * 0.3, -drawSize * 0.68);
-  ctx.lineTo(half * 0.42 + swing, -drawSize * 0.14);
-  ctx.quadraticCurveTo(swing * 0.6, -drawSize * 0.08, -half * 0.42 + swing, -drawSize * 0.14);
+  ctx.moveTo(-half * 0.36, -drawSize * 0.58);
+  ctx.quadraticCurveTo(0, -drawSize * 0.62, half * 0.36, -drawSize * 0.58);
+  ctx.lineTo(half * 0.46 + swing, -drawSize * 0.12);
+  ctx.quadraticCurveTo(swing * 0.6, -drawSize * 0.06, -half * 0.46 + swing, -drawSize * 0.12);
   ctx.closePath();
-  ctx.globalAlpha = baseAlpha * 0.88 * alphaScale;
+  ctx.globalAlpha = baseAlpha * 0.72 * alphaScale;
   ctx.fill();
 
-  // Dark fantasy ink border along cloak outer edge
   ctx.strokeStyle = '#090D16';
-  ctx.lineWidth = Math.max(1, drawSize * 0.032);
+  ctx.lineWidth = Math.max(1, drawSize * 0.028);
   ctx.stroke();
 
-  // Cool rear-lit shoulder/hood rim so the back angle separates crisply from terrain
+  // Crisp shoulder-rim highlight behind the neckline so movement upward stays readable
   ctx.strokeStyle = rimHex;
-  ctx.lineWidth = Math.max(0.8, drawSize * 0.025);
-  ctx.globalAlpha = baseAlpha * 0.62 * alphaScale;
+  ctx.lineWidth = Math.max(0.8, drawSize * 0.022);
+  ctx.globalAlpha = baseAlpha * 0.5 * alphaScale;
   ctx.beginPath();
-  ctx.moveTo(-half * 0.28, -drawSize * 0.67);
-  ctx.quadraticCurveTo(0, -drawSize * 0.76, half * 0.28, -drawSize * 0.67);
+  ctx.moveTo(-half * 0.34, -drawSize * 0.57);
+  ctx.quadraticCurveTo(0, -drawSize * 0.61, half * 0.34, -drawSize * 0.57);
   ctx.stroke();
-
-  // Hood / hair crown shadow cover over the upper visage
-  ctx.fillStyle = primaryHex;
-  ctx.globalAlpha = baseAlpha * 0.82 * alphaScale;
-  ctx.beginPath();
-  ctx.arc(0, -drawSize * 0.69, drawSize * 0.155, Math.PI * 0.92, Math.PI * 2.08);
-  ctx.closePath();
-  ctx.fill();
   ctx.restore();
 }
 
@@ -274,8 +265,8 @@ function getExplicitDirCanvas(effectiveKey: string, dir: Direction4): HTMLCanvas
  * Draws a pixel sprite anchored at bottom-center `(0, 0)` with full 4-directional orientation
  * and smooth turn cross-fading / pivot transitions:
  * 1) Checks for dedicated directional sheets (`${effectiveKey}_${dir}`).
- * 2) Falls back cleanly to single-angle HD cutout with horizontal flip, trailing cloak hem,
- *    and north-facing back-mantle shading, smoothly blending between outgoing and incoming
+ * 2) Falls back cleanly to single-angle HD cutout with horizontal flip and behind-sprite
+ *    trailing cloak hem / shoulder drape, smoothly blending between outgoing and incoming
  *    facings over `turnBlend` (0..1) so direction changes never pop.
  */
 export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): void {
@@ -352,7 +343,10 @@ export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): vo
     );
   }
 
-  if (showDirectionalCue && cloakFade > 0.06) {
+  // Always draw travel cloaks BEHIND the sprite so the head/face are never covered
+  if (showDirectionalCue && !inExplicitCanvas && northWeight > 0.03) {
+    drawNorthFacingBackMantle(ctx, drawSize, cloakSwingPx, cloakPrimaryHex, cloakRimHex, northWeight);
+  } else if (showDirectionalCue && cloakFade > 0.06) {
     drawTrailingCloakHem(ctx, drawSize, cloakSwingPx, cloakPrimaryHex, cloakFade);
   }
 
@@ -408,10 +402,6 @@ export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): vo
 
   if (inExplicitCanvas || outExplicitCanvas) {
     drawPixelSpriteSparkles(ctx, spriteKey, -drawSize * 0.5, -drawSize, drawSize, spriteOpts);
-  }
-
-  if (showDirectionalCue && !inExplicitCanvas && northWeight > 0.03) {
-    drawNorthFacingBackMantle(ctx, drawSize, cloakSwingPx, cloakPrimaryHex, cloakRimHex, northWeight);
   }
 }
 

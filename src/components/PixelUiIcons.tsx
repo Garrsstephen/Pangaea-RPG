@@ -456,16 +456,6 @@ export function PixelWeatherIcon({
       </svg>
     );
   }
-  if (weatherId === 'blood_moon') {
-    return (
-      <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-        <circle cx="12" cy="12" r="8.2" fill="#DC2626" stroke="#FCA5A5" strokeWidth="1.3" />
-        <circle cx="9.2" cy="9.5" r="2.2" fill="#F87171" opacity="0.65" />
-        <circle cx="14.6" cy="14" r="1.8" fill="#991B1B" />
-        <circle cx="9.5" cy="15" r="1.2" fill="#991B1B" />
-      </svg>
-    );
-  }
   if (weatherId === 'blood_eclipse') {
     return (
       <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">

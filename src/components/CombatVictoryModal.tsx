@@ -52,6 +52,7 @@ interface CombatVictoryModalProps {
   raidIntensity?: RaidIntensity;
   isBossRuneSpawn?: boolean;
   dungeonInfo?: {
+    dungeonId?: string;
     dungeonName: string;
     themeKind?: string;
     wave: number;
@@ -192,7 +193,7 @@ export function CombatVictoryModal({
                 ? 'Spoils Torn from an Immortal'
                 : 'Spoils Torn from the Abyss'
               : dungeonInfo && dungeonInfo.wave >= dungeonInfo.totalWaves
-              ? getDungeonThemeMeta(dungeonInfo.themeKind).archonTitle
+              ? getDungeonThemeMeta(dungeonInfo.themeKind, dungeonInfo.dungeonId).archonTitle
               : dungeonInfo
               ? `Wave ${dungeonInfo.wave} Cleared`
               : 'Triumphant Victory'}

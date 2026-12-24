@@ -5035,6 +5035,7 @@ export function scaleEnemyForHeroTier(
   const heroOutTiersZone =
     !isDungeonEncounter &&
     !template.isBoss &&
+    zoneMaxTier >= 2 &&
     clampedHeroTier > zoneMaxTier &&
     spawnLevel < heroMinTierFloor - 12;
   const isRegionalCoastalBoss = template.id === 'hippocampus_boss';
@@ -5064,8 +5065,8 @@ export function scaleEnemyForHeroTier(
     const tierFloorLevel = getTierLevelBounds(clampedHeroTier).minLevel + 3;
     scaledLevel = Math.max(spawnLevel, Math.min(250, tierFloorLevel + (spawnLevel % 18)));
   } else if (heroOutTiersZone && tierGap > 0) {
-    effectiveTier = clampedHeroTier;
-    const { minLevel } = getTierLevelBounds(clampedHeroTier);
+    effectiveTier = Math.min(clampedHeroTier, zoneMaxTier + 2);
+    const { minLevel } = getTierLevelBounds(effectiveTier);
     scaledLevel = Math.max(spawnLevel, Math.min(250, minLevel + (spawnLevel % 25)));
   }
 
@@ -5082,18 +5083,21 @@ export function scaleEnemyForHeroTier(
     const L = Math.max(0, lvl - 1);
     const T = Math.max(0, tier - 1);
     const isChampion = Boolean(spawnOverride?.isEliteChampion && !template.isBoss);
-    // Calibrated for 7 equipped gear slots + Sub-Class Specialisation + Astral Loom + Companions
-    // so enemy hits at every tier (T1–T10) pose genuine combat threat rather than chip damage.
-    const earlySlotBaselineHp = Math.max(0, 2 - T) * 0.24;
-    const earlySlotBaselineOff = Math.max(0, 2 - T) * 0.18;
+    // Warm up Tier 1–2 enemy multipliers for low-gear, pre-specialisation heroes,
+    // converging smoothly onto the full T3–T10 curve once players unlock fuller builds.
+    const tierWarmupHp = T === 0 ? 0.62 : T === 1 ? 0.82 : 1.0;
+    const tierWarmupOff = T === 0 ? 0.58 : T === 1 ? 0.8 : 1.0;
+    const tierWarmupDef = T === 0 ? 0.72 : T === 1 ? 0.88 : 1.0;
     const gearPowerCreepHp =
-      (1.52 + earlySlotBaselineHp + T * 0.045) *
-      (template.isBoss ? 1.56 : isChampion ? 1.32 : 1.0);
+      (1.52 + T * 0.045) *
+      tierWarmupHp *
+      (template.isBoss ? 1.48 : isChampion ? 1.26 : 1.0);
     const gearPowerCreepOff =
-      (1.52 + earlySlotBaselineOff + T * 0.085) *
-      (template.isBoss ? 1.22 : isChampion ? 1.24 : 1.0);
-    const gearPowerCreepDef = 1.24 + T * 0.024;
-    const gearPowerCreepSpd = (1.1 + T * 0.012) * (isChampion ? 1.12 : 1.0);
+      (1.52 + T * 0.085) *
+      tierWarmupOff *
+      (template.isBoss ? 1.2 : isChampion ? 1.2 : 1.0);
+    const gearPowerCreepDef = (1.24 + T * 0.024) * tierWarmupDef;
+    const gearPowerCreepSpd = (T === 0 ? 0.96 : 1.1 + T * 0.012) * (isChampion ? 1.1 : 1.0);
     return {
       hp: (1 + L * 0.142 + T * 0.92 + Math.pow(T, 1.78) * 0.34) * gearPowerCreepHp * catchupEdge,
       off: (1 + L * 0.145 + T * 0.78 + Math.pow(T, 1.72) * 0.28) * gearPowerCreepOff * catchupEdge,
@@ -5124,17 +5128,17 @@ export function scaleEnemyForHeroTier(
   const anomalyTierBonus = Math.max(0, spawnTier - template.tier) * 0.4;
   const rewardMult = (1 + tHero * 0.35 + tierGap * 0.14 + anomalyTierBonus) * t12RewardMult;
   // Restructured XP economy:
-  // - T1–T2: Mob farming yields brisk progression (~1.0x -> ~2.05x).
-  // - T3–T7: Regular mob XP tapers gently (~1.30x/tier), while World Bosses gain a 4.5x–6.5x Boss XP surge.
+  // - T1–T2: Measured starter pacing (~1.0x -> ~1.45x).
+  // - T3–T7: Regular mob XP tapers cleanly (~1.32x/tier), while World Bosses gain Boss XP surges.
   // - T7–T12: End-game scaling rewards Ascension T12 clears proportionally.
   const mobTierCurve =
     effectiveTier <= 1
       ? 1
       : effectiveTier === 2
-      ? 2.05
+      ? 1.45
       : effectiveTier <= 7
-      ? 2.05 * Math.pow(1.3, effectiveTier - 2)
-      : 2.05 * Math.pow(1.3, 5) * Math.pow(1.12, effectiveTier - 7);
+      ? 1.45 * Math.pow(1.32, effectiveTier - 2)
+      : 1.45 * Math.pow(1.32, 5) * Math.pow(1.16, effectiveTier - 7);
   const bossMetaBoost = template.isBoss
     ? effectiveTier >= 12
       ? 8.5
@@ -5145,17 +5149,18 @@ export function scaleEnemyForHeroTier(
       : 2.2
     : 1.0;
   const templateTierNorm = Math.max(1, 1 + (Math.min(10, template.tier) - 1) * 0.55);
-  const heroBonusEdge = 1 + Math.max(0, tHero - Math.max(0, effectiveTier - 1)) * 0.08;
-  const rawMobXpBase = Math.min(85, template.xpReward / templateTierNorm);
+  const overTierGap = Math.max(0, tHero - Math.max(0, effectiveTier - 1));
+  const overlevelXpDampener = overTierGap > 0 ? Math.max(0.25, 1 - overTierGap * 0.25) : 1;
+  const rawMobXpBase = Math.min(55, template.xpReward / templateTierNorm);
   const dungeonRewardMult = isDungeonEncounter ? 1.15 : 1;
   const scaledXpReward = Math.round(
     rawMobXpBase *
       mobTierCurve *
       bossMetaBoost *
-      heroBonusEdge *
+      overlevelXpDampener *
       dungeonRewardMult *
       t12RewardMult *
-      (1 + tierGap * 0.12 + anomalyTierBonus)
+      (1 + anomalyTierBonus)
   );
 
   return {
@@ -5167,7 +5172,7 @@ export function scaleEnemyForHeroTier(
     mag: scaledMag,
     def: scaledDef,
     spd: scaledSpd,
-    xpReward: Math.max(template.isBoss ? template.xpReward : 25, scaledXpReward),
+    xpReward: Math.max(template.isBoss ? template.xpReward : 8, scaledXpReward),
     goldReward: Math.round(template.goldReward * rewardMult * dungeonRewardMult),
     baseTier: spawnTier,
     baseLevel: spawnLevel,
@@ -6028,7 +6033,6 @@ export type CombatWeatherId =
   | 'heatwave'
   | 'mist'
   | 'blood_eclipse'
-  | 'blood_moon'
   | 'astral_tempest'
   | 'solar_zenith';
 
@@ -6199,29 +6203,6 @@ export const WEATHER_CATALOG: Record<CombatWeatherId, WeatherDefinition> = {
     accentHex: '#F43F5E',
     badgeClass: 'bg-[#F43F5E]/20 border-[#FB7185]/60 text-[#FFE4E6]',
   },
-  blood_moon: {
-    id: 'blood_moon',
-    name: 'Blood Moon',
-    shortTag: 'BLOOD MOON',
-    description: 'NIGHT WEATHER EVENT: A deep crimson moon bleeds across the horizon, awakening unique nocturnal bosses in greater numbers.',
-    effectSummary: 'NIGHT EVENT · +25% Blood & Curse DMG · +15% Fire DMG · More Night Bosses',
-    isRareEventWeather: true,
-    nightOnly: true,
-    accuracyPenaltyPct: 0.08,
-    speedMultiplier: 1.05,
-    dodgeBonusPct: 0.05,
-    critStormBonusPct: 10,
-    burnDotMultiplier: 1.12,
-    drenchedAmbientChance: 0,
-    elementMultipliers: {
-      blood: 1.25,
-      curse: 1.25,
-      fire: 1.15,
-      astral: 1.1,
-    },
-    accentHex: '#DC2626',
-    badgeClass: 'bg-[#991B1B]/30 border-[#DC2626]/70 text-[#FECACA]',
-  },
   astral_tempest: {
     id: 'astral_tempest',
     name: 'Astral Tempest',
@@ -6332,22 +6313,12 @@ export function rollDynamicRegionalWeather(
   // Rare / Night-only weather event rolls (nightOnly events never roll during day)
   if (activeTimeOfDay === 'night') {
     const rareCandidate = BIOME_RARE_WEATHER_MAP[biome];
-    const nightPool: CombatWeatherId[] =
-      rareCandidate === 'blood_eclipse'
-        ? ['blood_moon', 'blood_eclipse']
-        : rareCandidate === 'astral_tempest'
-          ? ['blood_moon', 'blood_moon', 'astral_tempest']
-          : ['blood_moon'];
-    const filteredNightPool = nightPool.filter((id) => id !== options?.previousWeatherId);
-    const pickNightPool = filteredNightPool.length > 0 ? filteredNightPool : nightPool;
-    const pickedNightId = pickNightPool[Math.floor(rng() * pickNightPool.length)] ?? 'blood_moon';
-    const pickedNightDef = WEATHER_CATALOG[pickedNightId];
     if (
-      pickedNightDef &&
-      options?.previousWeatherId !== pickedNightId &&
-      rng() < 0.26
+      (rareCandidate === 'blood_eclipse' || rareCandidate === 'astral_tempest') &&
+      options?.previousWeatherId !== rareCandidate &&
+      rng() < 0.14
     ) {
-      return pickedNightDef;
+      return WEATHER_CATALOG[rareCandidate];
     }
   } else {
     const rareCandidate = BIOME_RARE_WEATHER_MAP[biome];

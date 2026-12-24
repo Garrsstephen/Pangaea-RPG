@@ -503,7 +503,7 @@ const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
     ],
     nextTierPrep: [
       'Start collecting gear with +Combat Ward and +RES—Ward scaling is vital against late-game boss telegraphs.',
-      'Complete Van Helsing’s Crimson Covenant bounty in Carpathia for Souls, XP, Gold, and a Boss Rune.',
+      'Complete Van Helsing’s Crimson Covenant bounty in Vladivostok for Souls, XP, Gold, and a Boss Rune.',
     ],
   },
   {
@@ -512,11 +512,11 @@ const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
     soulCost: 0,
     skillSlots: 9,
     phaseTitle: 'Ward Mastery & Support Sockets',
-    headline: 'Mythic Ward scaling, Support Sockets, and Carpathian Endgame Hunts.',
+    headline: 'Mythic Ward scaling, Support Sockets, and Eastern European Endgame Hunts.',
     importantNow: [
       'Combat Ward absorbs incoming damage before HP takes a hit—scale Ward through RES, gear, and your Lineage defensive skills.',
       'Unlock extra Support Sockets on your top-ranked skills so you can attach Support Runes from Raids and the Shattered Gauntlet.',
-      'Clear Van Helsing’s Carpathian hunt and regional dungeons to stockpile Souls for Rank 7–10 skill upgrades.',
+      'Clear Van Helsing’s Eastern Europe hunt and regional dungeons to stockpile Souls for Rank 7–10 skill upgrades.',
     ],
     nextTierPrep: [
       'Challenge Colosseum tournaments and higher Shattered Gauntlet floors for Mythic chests.',
@@ -3370,7 +3370,7 @@ export function EncyclopaediaView({
                         </p>
                         <h4 className="text-sm font-bold text-[#F3F4F6]">{ASTRAL_SPIRE_COORDS.label}</h4>
                         <p className="text-xs text-[#C8D0DC]">
-                          Step through the Japan Teleport Gate (unlocked at Hero Tier 10) into the Astral Archive cosmic realm presided over by Aquarius. Houses the Celestial Spire Endless Shattered Gauntlet (Floors 1–100+), Constellation Web Observatory, and Star-Rift Orrery.
+                          Step through the Japan Teleport Gate (unlocked at Hero Tier 10) into the Astral Archive cosmic realm presided over by Aquarius. Houses the Celestial Spire Endless Shattered Gauntlet (Floors 1–100+), Zodiac Constellation Observatory, and Star-Rift Orrery.
                         </p>
                       </div>
                     </div>

@@ -457,8 +457,14 @@ export function getAscensionsForArchetype(archetype: ArchetypeId): [ClassAscensi
 }
 
 export function getEffectiveAscensionId(
-  hero: Pick<HeroBuildState, 'archetype' | 'ascensionId' | 'classAscensions'> & { level?: number }
+  hero: Pick<HeroBuildState, 'archetype' | 'ascensionId' | 'classAscensions'> & {
+    level?: number;
+    tier?: number;
+  }
 ): ClassAscensionId | null {
+  if (typeof hero.tier === 'number' && hero.tier < 10) {
+    return null;
+  }
   if (typeof hero.level === 'number' && hero.level < ASCENSION_UNLOCK_LEVEL) {
     return null;
   }
@@ -485,8 +491,15 @@ export function isEndgameAscensionUnlocked(
   _forgeEndgame?: LocalForgeEndgameSave | null,
   _targetArchetype?: ArchetypeId
 ): boolean {
+  const tier = typeof hero.tier === 'number' ? hero.tier : 1;
   const level = typeof hero.level === 'number' ? hero.level : 1;
-  return level >= ASCENSION_UNLOCK_LEVEL;
+  const hasPaleBastionSeal = Boolean(
+    hero.paleBastionQuest?.ascensionTrialCompleted ||
+      hero.paleBastionQuest?.completed ||
+      hero.ascensionId ||
+      (hero.classAscensions && Object.keys(hero.classAscensions).length > 0)
+  );
+  return tier >= 10 && level >= ASCENSION_UNLOCK_LEVEL && hasPaleBastionSeal;
 }
 
 export function isAscensionSacrificingSummons(ascId?: ClassAscensionId | null): boolean {

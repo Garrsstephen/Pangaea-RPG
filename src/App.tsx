@@ -27,6 +27,7 @@ import {
   CAMPAIGN_ACTS_BY_ID,
   CAMPAIGN_ZONES_BY_ID,
   DEFAULT_STARTING_ZONE_ID,
+  checkTierTravelGate,
   getPrimaryZoneForBiome,
   getPrimaryZoneForTown,
   resolveCampaignZone,
@@ -263,6 +264,7 @@ import {
   writeOuterRealmProgress,
 } from './data/realmImmortalData';
 import { TaweretGuideModal } from './components/TaweretGuideModal';
+import { HorsemanTownModal } from './components/HorsemanTownModal';
 import {
   VAN_HELSING_REWARD_BOSS_RUNES,
   VAN_HELSING_REWARD_GOLD,
@@ -302,8 +304,10 @@ import {
   StonehengeDungeonDef,
   buildDungeonWaveEntity,
   findDungeonAt,
+  getDungeonThemeMeta,
 } from './data/dungeonData';
 import {
+  STARTING_FORGE_MASTER_QUEST_ID,
   TIER_HORSEMAN_LOCATIONS,
   TrackedQuestHudSnapshot,
   VAN_HELSING_BLOOD_MAGE_QUEST,
@@ -2673,6 +2677,11 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
             completed: Boolean(parsed.paleBastionQuest.completed),
           }
         : undefined,
+      spokenHorsemanQuestIds: Array.isArray(parsed.spokenHorsemanQuestIds)
+        ? Array.from(
+            new Set(parsed.spokenHorsemanQuestIds.filter((id): id is string => typeof id === 'string'))
+          )
+        : [],
       astralSpireQuest: parsed.astralSpireQuest
         ? {
             accepted: Boolean(parsed.astralSpireQuest.accepted),
@@ -2914,7 +2923,13 @@ export default function App() {
   activeMapIdRef.current = activeMapId;
 
   const activeMapGrid = activeMapId === 'ancient_greece' ? greeceMapGrid : mapGrid;
-  const baseActiveNodes = activeMapId === 'ancient_greece' ? GREECE_NODES : WORLD_NODES;
+  const baseActiveNodes = useMemo(
+    () =>
+      (activeMapId === 'ancient_greece' ? GREECE_NODES : WORLD_NODES).filter(
+        (n) => n.kind !== 'npc'
+      ),
+    [activeMapId]
+  );
   const activePorts = activeMapId === 'ancient_greece' ? GREECE_PORTS : WORLD_PORTS;
   const activeWalkablePools =
     activeMapId === 'ancient_greece' ? greeceWalkablePools : worldWalkablePools;
@@ -3036,6 +3051,7 @@ export default function App() {
   devSessionRef.current = devSession;
   const [showDevModeModal, setShowDevModeModal] = useState(false);
   const [showTaweretModal, setShowTaweretModal] = useState(false);
+  const [showHorsemanModal, setShowHorsemanModal] = useState(false);
   const [showVanHelsingModal, setShowVanHelsingModal] = useState(false);
   const [buildGuideModal, setBuildGuideModal] = useState<{
     open: boolean;
@@ -3206,7 +3222,7 @@ export default function App() {
     key: number;
     title: string;
     subtitle?: string;
-    tone: 'combat' | 'ambush' | 'zone' | 'death';
+    tone: 'combat' | 'ambush' | 'zone' | 'town' | 'death';
     accentHex: string;
   } | null>(null);
   const focusTransitionTimerRef = useRef<number | null>(null);
@@ -3215,7 +3231,7 @@ export default function App() {
     (opts: {
       title: string;
       subtitle?: string;
-      tone: 'combat' | 'ambush' | 'zone' | 'death';
+      tone: 'combat' | 'ambush' | 'zone' | 'town' | 'death';
       accentHex: string;
     }) => {
       if (focusTransitionTimerRef.current) window.clearTimeout(focusTransitionTimerRef.current);
@@ -3223,7 +3239,7 @@ export default function App() {
       setFocusTransitionOverlay({ ...opts, key: nextKey });
       focusTransitionTimerRef.current = window.setTimeout(() => {
         setFocusTransitionOverlay((cur) => (cur?.key === nextKey ? null : cur));
-      }, opts.tone === 'death' ? 1280 : 920);
+      }, opts.tone === 'death' ? 1280 : opts.tone === 'town' ? 1200 : 920);
     },
     []
   );
@@ -3846,7 +3862,7 @@ export default function App() {
         detail:
           timeOfDay === 'night'
             ? 'Darkness blankets the world — nocturnal monsters and night bosses have emerged.'
-            : 'Daylight returns — nocturnal creatures, night bosses, and Blood Moons have faded.',
+            : 'Daylight returns — nocturnal creatures, night bosses, and Crimson Eclipses have faded.',
         biomeLabel: currentBiome.name,
       });
     }
@@ -3879,7 +3895,6 @@ export default function App() {
     const primarySeasonal = seasonalEventsState.primaryActiveEvent;
     const isRareRegionalEventWeather =
       rolled.id === 'blood_eclipse' ||
-      rolled.id === 'blood_moon' ||
       rolled.id === 'astral_tempest' ||
       rolled.id === 'solar_zenith';
     if (primarySeasonal && !isRareRegionalEventWeather) {
@@ -7081,16 +7096,27 @@ export default function App() {
   };
 
   const handleOpenTaweretQuest = useCallback(() => {
-    setFocusedQuestId('quest_t0_onboarding');
-    setIsQuestLogOpen(true);
-    setWorldMessage('Consulted Taweret, Hippo Goddess of Rebirth — Rite of Rebirth opened in Quest Log.');
+    setIsQuestLogOpen(false);
+    setShowTaweretModal(true);
+    setWorldMessage('Consulted Taweret, Hippo Goddess of Rebirth.');
   }, []);
 
   const handleOpenHorsemanQuest = useCallback(() => {
     const activeMq = getActiveHorsemanQuest(heroRef.current);
-    setFocusedQuestId(activeMq.id);
-    setIsQuestLogOpen(true);
-    setWorldMessage(`Spoke with the 4th Horseman (Death) — ${activeMq.title} opened in Quest Log.`);
+    setHero((prev) => {
+      const existing = prev.spokenHorsemanQuestIds ?? [];
+      if (existing.includes(activeMq.id)) return prev;
+      const nextHero: HeroBuildState = {
+        ...prev,
+        spokenHorsemanQuestIds: [...existing, activeMq.id],
+      };
+      heroRef.current = nextHero;
+      persistGameState('safe_zone', nextHero);
+      return nextHero;
+    });
+    setIsQuestLogOpen(false);
+    setShowHorsemanModal(true);
+    setWorldMessage(`Spoke with the 4th Horseman (Death) — ${activeMq.title}.`);
   }, []);
 
   const handleCompleteOnboarding = useCallback(() => {
@@ -8064,7 +8090,7 @@ export default function App() {
     (opts?: { bypassTierGate?: boolean }) => {
       if (!opts?.bypassTierGate && !devSessionRef.current && heroRef.current.tier < 10) {
         setWorldMessage(
-          `Sealed Threshold: The Astral Spire Teleport Gate in Japan (${ASTRAL_SPIRE_RETURN_POS.x}, ${ASTRAL_SPIRE_RETURN_POS.y - 1}) is locked until Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
+          `Sealed Threshold: The Astral Archive Teleport Gate in Japan (${ASTRAL_SPIRE_RETURN_POS.x}, ${ASTRAL_SPIRE_RETURN_POS.y - 1}) is locked until Hero Tier 10 (Lv. 225+). You are currently Tier ${heroRef.current.tier}.`
         );
         return;
       }
@@ -8132,7 +8158,7 @@ export default function App() {
       setCameraPan({ x: 0, y: 0 });
       setActiveTownId(ASTRAL_SPIRE_REALM_ID);
       setWorldMessage(
-        'Stepped through the Japan Teleport Gate into The Astral Spire — Aetherian Archive Realm.'
+        'Stepped through the Japan Teleport Gate into The Astral Archive — Celestial Spire Realm.'
       );
     },
     [mapGrid, setWorldMessage, worldWalkablePools]
@@ -8168,6 +8194,20 @@ export default function App() {
       const immDef = IMMORTAL_ENCOUNTERS[immortalId];
       if (!immDef) return;
       const battleMode: RealmBattleMode = opts?.mode ?? 'damage_push';
+      const devModeActive = Boolean(
+        devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+      );
+      if (
+        battleMode === 'damage_push' &&
+        !devModeActive &&
+        (heroRef.current.tier < 10 || heroRef.current.level < 250)
+      ) {
+        soundFx.playHit();
+        setWorldMessage(
+          `Infinite Damage-Push Trials unlock at Hero Tier 10 & Level 250 (currently Tier ${heroRef.current.tier} · Lv.${heroRef.current.level}). Challenge Standard Realm Battle instead.`
+        );
+        return;
+      }
       const isAscended = Boolean(getEffectiveAscensionId(heroRef.current));
       const resolvedRealmId: ThroneRealmId =
         opts?.realmId ?? (immDef.realmKey as ThroneRealmId);
@@ -8214,7 +8254,13 @@ export default function App() {
         return;
       }
 
-      const tpl = buildImmortalEnemyTemplate(immortalId, isAscended, battleMode);
+      const tpl = buildImmortalEnemyTemplate(
+        immortalId,
+        isAscended,
+        battleMode,
+        heroRef.current.tier,
+        heroRef.current.level
+      );
       const immortalEntity: RoamingEntity = {
         id: `immortal-${battleMode}-${immDef.id}-${Date.now()}`,
         enemyId: immDef.id,
@@ -8231,7 +8277,7 @@ export default function App() {
       soundFx.playBossFloorHorn();
       setWorldMessage(
         battleMode === 'standard'
-          ? `Entered ${immDef.realmName} Throne — Standard Realm Battle vs. ${immDef.name}!`
+          ? `Entered ${immDef.realmName} Throne — Standard Realm Battle vs. ${immDef.name} (Tier ${tpl.tier} · Lv.${tpl.level})!`
           : `Entered ${immDef.realmName} Throne — Damage-Push Trial vs. ${immDef.name}!`
       );
       initiateCombat(immortalEntity, { closeModals: true, customTemplate: tpl });
@@ -8360,7 +8406,11 @@ export default function App() {
     const curZoneSnap = activeZoneInstanceRef.current;
     if (curZoneSnap && (node.dungeonId || node.id.startsWith('zone-dungeon-'))) {
       const targetDungeonId = node.dungeonId ?? node.id.replace('zone-dungeon-', '');
-      handleOpenDungeonAt(node.x, node.y, node.biome, 'stone_circle', targetDungeonId);
+      const dungeonTile =
+        curZoneSnap.mapGrid[node.y]?.[node.x]?.tile ??
+        getDungeonThemeMeta(STONEHENGE_DUNGEONS[targetDungeonId]?.themeKind, targetDungeonId)
+          .fallbackTerrainTile;
+      handleOpenDungeonAt(node.x, node.y, node.biome, dungeonTile, targetDungeonId);
       return;
     }
     if (curZoneSnap && node.id.startsWith('zone-waypoint-')) {
@@ -8374,6 +8424,18 @@ export default function App() {
         if (exitLink.targetKind === 'town') {
           handleInteractTown(exitLink.targetId);
         } else {
+          const devModeActive = Boolean(
+            devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+          );
+          const gate = checkTierTravelGate(heroRef.current, {
+            targetZoneId: exitLink.targetId,
+            devModeActive,
+          });
+          if (!gate.allowed) {
+            soundFx.playHit();
+            setWorldMessage(gate.blockedReason ?? 'This frontier is sealed until the area quest & Tier are met.');
+            return;
+          }
           enterThemedZone(exitLink.targetId, { entryFromId: curZoneSnap.zoneId });
         }
         return;
@@ -8404,6 +8466,20 @@ export default function App() {
     const targetMapId: ActiveWorldMapId =
       node.portalTargetMap ?? (outgoingMapId === 'world' ? 'ancient_greece' : 'world');
     if (targetMapId === outgoingMapId) return;
+    if (targetMapId === 'ancient_greece') {
+      const devModeActive = Boolean(
+        devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+      );
+      const gate = checkTierTravelGate(heroRef.current, {
+        targetBiomeId: 'ancient_greece',
+        devModeActive,
+      });
+      if (!gate.allowed) {
+        soundFx.playHit();
+        setWorldMessage(gate.blockedReason ?? 'Complete the preceding area quest & Tier to enter Sunken Atlantis.');
+        return;
+      }
+    }
 
     const outgoingSnapshot: SavedMapState = {
       heroPos: { ...heroPosRef.current },
@@ -8550,11 +8626,25 @@ export default function App() {
       heroRef.current.tier,
       destPort.biome
     );
-    if (!gate.allowed) {
+    const devModeActive = Boolean(
+      devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+    );
+    const campaignGate = checkTierTravelGate(heroRef.current, {
+      targetBiomeId: destPort.biome,
+      devModeActive,
+    });
+    if (!gate.allowed || !campaignGate.allowed) {
       soundFx.playHit();
-      setMaritimeWarning({ destPort, gate });
+      const effectiveGate: MaritimeGateStatus = {
+        ...gate,
+        allowed: false,
+        requiredMinTier: Math.max(gate.requiredMinTier, campaignGate.requiredTier),
+        requiredHeroTierToUnlock: Math.max(gate.requiredHeroTierToUnlock, campaignGate.requiredTier),
+      };
+      setMaritimeWarning({ destPort, gate: effectiveGate });
       setWorldMessage(
-        `Helm Locked: ${destPort.countryLabel} (Tier ${gate.requiredMinTier}+) waters are too treacherous for Tier ${gate.heroTier}. Reach Hero Tier ${gate.requiredHeroTierToUnlock}.`
+        campaignGate.blockedReason ??
+          `Helm Locked: ${destPort.countryLabel} (Tier ${effectiveGate.requiredMinTier}+) waters are locked until Hero Tier ${effectiveGate.requiredHeroTierToUnlock}.`
       );
       return false;
     }
@@ -8635,6 +8725,18 @@ export default function App() {
   };
 
   const handleSailToBiomePort = (biomeId: BiomeId): boolean => {
+    const devModeActive = Boolean(
+      devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+    );
+    const gate = checkTierTravelGate(heroRef.current, {
+      targetBiomeId: biomeId,
+      devModeActive,
+    });
+    if (!gate.allowed) {
+      soundFx.playHit();
+      setWorldMessage(gate.blockedReason ?? 'Complete the preceding area quest & Tier requirement before sailing here.');
+      return false;
+    }
     const destZone = getPrimaryZoneForBiome(biomeId);
     enterThemedZone(destZone.id);
     return true;
@@ -9083,14 +9185,22 @@ export default function App() {
       const maxCapTier = Math.max(maxT, getMaxUnlockedTier(unlocked));
       const activeSlotCap = getActiveSkillSlotCap(maxCapTier);
 
+      const canUseAscensions = isEndgameAscensionUnlocked(
+        prev,
+        forgeEndgameRef.current,
+        destArch
+      );
       const resolvedAscOverride =
-        targetAscensionId !== undefined && getAscensionDef(targetAscensionId)?.archetype === destArch
+        canUseAscensions &&
+        targetAscensionId !== undefined &&
+        getAscensionDef(targetAscensionId)?.archetype === destArch
           ? targetAscensionId
           : undefined;
-      const targetAscForApply =
-        resolvedAscOverride ??
-        prev.classAscensions?.[destArch] ??
-        (destArch === prev.archetype ? getEffectiveAscensionId(prev) : null);
+      const targetAscForApply = canUseAscensions
+        ? resolvedAscOverride ??
+          prev.classAscensions?.[destArch] ??
+          (destArch === prev.archetype ? getEffectiveAscensionId(prev) : null)
+        : null;
       const activeSpec = getEquippedSpecialisation({
         tier: maxT,
         equippedSpecialisationId: prev.equippedSpecialisationId,
@@ -10009,7 +10119,7 @@ export default function App() {
       detail: 'Pale Altar unsealed (+250 Reaped Souls & +5 Astral Dust). Kneel at the Pale Altar to awaken an Ascension Class!',
     });
     setWorldMessage(
-      "Claimed Death's Pale Seal (+250 Reaped Souls, +5 Astral Dust)! Approach the Pale Altar (12, 9) to choose your Ascension Class."
+      "Claimed Death's Pale Seal (+250 Reaped Souls, +5 Astral Dust)! Approach the Pale Altar (12, 3) to choose your Ascension Class."
     );
   }, [appendLiveFeed]);
 
@@ -10039,7 +10149,7 @@ export default function App() {
     appendLiveFeed({
       category: 'loot',
       title: 'Aetherian Archive Seal Claimed',
-      detail: 'Aquarius bestowed +300 Reaped Souls & +6 Astral Dust for conquering the Astral Spire.',
+      detail: 'Aquarius bestowed +300 Reaped Souls & +6 Astral Dust for conquering the Astral Archive Spire.',
     });
     setWorldMessage(
       'Aquarius bestowed the Aetherian Archive Seal (+300 Reaped Souls & +6 Astral Dust)!'
@@ -10050,8 +10160,14 @@ export default function App() {
     const snap = heroRef.current;
     const def = getAscensionDef(ascId);
     if (!def) return;
-    if ((snap.level ?? 1) < ASCENSION_UNLOCK_LEVEL || !isEndgameAscensionUnlocked(snap, forgeEndgameRef.current, def.archetype)) {
-      setWorldMessage(`Ascensions unlock at Level ${ASCENSION_UNLOCK_LEVEL}.`);
+    if (
+      (snap.tier ?? 1) < 10 ||
+      (snap.level ?? 1) < ASCENSION_UNLOCK_LEVEL ||
+      !isEndgameAscensionUnlocked(snap, forgeEndgameRef.current, def.archetype)
+    ) {
+      setWorldMessage(
+        `Ascensions unlock at Tier 10 (Level ${ASCENSION_UNLOCK_LEVEL}) inside The Pale Bastion after claiming Death's Pale Seal.`
+      );
       return;
     }
     soundFx.playAscensionChord();
@@ -10897,8 +11013,14 @@ export default function App() {
     setHeroDir('up');
     setCameraPan({ x: 0, y: 0 });
     setActiveTownId(town.id);
+    triggerFocusTransition({
+      title: `Entering ${town.name}`,
+      subtitle: `${town.subtitle} · Safe Sanctuary (No Combat)`,
+      tone: 'town',
+      accentHex: '#34D399',
+    });
     setWorldMessage(
-      `Teleported into ${town.name} (${town.subtitle}) — Safe Area. Visit the Inn, Provisioner, Forgemaster, Spell Shop & Astral Waystone inside.`
+      `Entered Safe Town: ${town.name} (${town.subtitle}) — Combat disabled. Visit the Inn, Provisioner, Forgemaster, Spell Shop, Town Quest Envoys & 4th Horseman inside.`
     );
   };
 
@@ -10906,6 +11028,20 @@ export default function App() {
     const area = getTownAreaById(townId);
     if (!area) return;
     const town = area.town;
+    const devModeActive = Boolean(
+      devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+    );
+    if (town.id !== 'town_londinium') {
+      const gate = checkTierTravelGate(heroRef.current, {
+        targetTownId: town.id,
+        devModeActive,
+      });
+      if (!gate.allowed) {
+        soundFx.playHit();
+        setWorldMessage(gate.blockedReason ?? `Waystone locked until ${town.name}'s area quest & Tier are unlocked.`);
+        return;
+      }
+    }
     const gatePos = {
       x: town.centerX,
       y: Math.min(MAP_HEIGHT - 1, town.centerY + 1),
@@ -10974,8 +11110,14 @@ export default function App() {
     setHeroDir('up');
     setCameraPan({ x: 0, y: 0 });
     setActiveTownId(town.id);
+    triggerFocusTransition({
+      title: `Entering ${town.name}`,
+      subtitle: `${town.subtitle} · Safe Sanctuary (No Combat)`,
+      tone: 'town',
+      accentHex: '#34D399',
+    });
     setWorldMessage(
-      `Waystone Teleport: Arrived in ${town.name} (${BIOMES[town.biomeId]?.countryLabel ?? town.subtitle}) — Safe Area.`
+      `Waystone Teleport: Entered Safe Town ${town.name} (${BIOMES[town.biomeId]?.countryLabel ?? town.subtitle}) — Combat disabled.`
     );
   };
 
@@ -11082,6 +11224,11 @@ export default function App() {
     if (node.townNpcRole === 'guide_taweret') {
       soundFx.playObelisk();
       handleOpenTaweretQuest();
+      return;
+    }
+    if (node.townNpcRole === 'horseman_envoy') {
+      soundFx.playObelisk();
+      handleOpenHorsemanQuest();
       return;
     }
     if (node.townNpcRole === 'bastion_death_throne') {
@@ -11663,6 +11810,16 @@ export default function App() {
 
   const handleStartGauntletRun = (startFloor = 1) => {
     const h = heroRef.current;
+    const devModeActive = Boolean(
+      devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+    );
+    if (!devModeActive && (h.tier < 10 || h.level < 250)) {
+      soundFx.playHit();
+      setWorldMessage(
+        `Shattered Gauntlet (Endless Spire) unlocks at Hero Tier 10 & Level 250 (currently Tier ${h.tier} · Lv.${h.level}).`
+      );
+      return;
+    }
     const initialRun: GauntletRunState = {
       active: true,
       floor: Math.max(1, startFloor),
@@ -13564,7 +13721,7 @@ export default function App() {
       : questBefore?.vampiresSlain ?? 0;
     const vampireNote = isTrackedVampireKill
       ? updatedVampireCount >= VAN_HELSING_QUEST_REQUIREMENT
-        ? ' · Crimson Covenant Complete (10/10)! Return to Van Helsing in Carpathia!'
+        ? ' · Crimson Covenant Complete (10/10)! Return to Van Helsing in Vladivostok!'
         : ` · Crimson Covenant (${updatedVampireCount}/${VAN_HELSING_QUEST_REQUIREMENT} Vampires)`
       : '';
 
@@ -14329,6 +14486,16 @@ export default function App() {
     (bossId: string, raidState: PersistentRaidState) => {
       const def = RAID_BOSSES[bossId];
       if (!def) return;
+      const devModeActive = Boolean(
+        devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+      );
+      if (def.isInfiniteHp && !devModeActive && (heroRef.current.tier < 10 || heroRef.current.level < 250)) {
+        soundFx.playHit();
+        setWorldMessage(
+          `Infinite Raid Encounters unlock at Hero Tier 10 & Level 250 (currently Tier ${heroRef.current.tier} · Lv.${heroRef.current.level}).`
+        );
+        return;
+      }
       const effectiveIntensity: RaidIntensity =
         raidState.raidIntensity ?? heroRef.current.raidIntensity ?? 'standard';
       const raidEntity: RoamingEntity = {
@@ -15040,7 +15207,7 @@ export default function App() {
         gauntletActiveRunRef.current = null;
         setGauntletActiveRun(null);
         exitPhysicalGauntletFloorToArchive(true);
-        deathRespawnLabel = 'The Astral Spire Hub';
+        deathRespawnLabel = 'The Astral Archive Hub';
       } else if (curZoneSnap && activeMapIdRef.current !== 'ancient_greece') {
         const safeZoneSpawn = { ...curZoneSnap.spawnPos };
         const freshZone = generateThemedZone(curZoneSnap.def, {
@@ -15336,7 +15503,7 @@ export default function App() {
       detail: 'All 16 Acts and The Pale Lantern reset while preserving your level, gear, Ascension Class, and Zodiac Constellation Tree.',
     });
     setWorldMessage(
-      `New Game+ Cycle ${nextCycle}: Awakened once more in Act 1 Albion (Londinum) with all Ascension & Zodiac mastery intact!`
+      `New Game+ Cycle ${nextCycle}: Awakened once more in Act 1 Albion (Londinium) with all Ascension & Zodiac mastery intact!`
     );
   }, []);
 
@@ -15452,9 +15619,12 @@ export default function App() {
       setActiveZoneQuestId(snapshot.questId);
     } else if (snapshot.kind === 'van_helsing') {
       setShowVanHelsingModal(true);
+    } else if (snapshot.questId === STARTING_FORGE_MASTER_QUEST_ID) {
+      setBuildGuideModal({ open: true, tab: 'forge_helper' });
+    } else if (snapshot.questId === 'quest_t0_onboarding') {
+      setShowTaweretModal(true);
     } else {
-      setFocusedQuestId(snapshot.questId);
-      setIsQuestLogOpen(true);
+      setShowHorsemanModal(true);
     }
   };
 
@@ -15536,25 +15706,25 @@ export default function App() {
       headline: 'Crimson Covenant Completed!',
       questTitle: VAN_HELSING_BLOOD_MAGE_QUEST.title,
       giverName: 'Abraham Van Helsing',
-      regionLabel: `Carpathia ${VAN_HELSING_POS_LABEL}`,
+      regionLabel: `Eastern Europe · ${VAN_HELSING_POS_LABEL}`,
       sprite: 'npc_van_helsing',
       isGrandFinale: true,
       xpGained: VAN_HELSING_REWARD_XP,
       goldGained: VAN_HELSING_REWARD_GOLD,
       soulsGained: VAN_HELSING_REWARD_SOULS,
       itemRewards: [
-        'Carpathian Vampire-Bane Bounty',
+        'Eastern Europe Vampire-Bane Bounty',
         `${VAN_HELSING_REWARD_BOSS_RUNES}× Boss Rune`,
         `${VAN_HELSING_REWARD_POTIONS}× Health & Cleansing Elixirs`,
       ],
       leveledUpTo: xpRes.levelsGained > 0 ? xpRes.newLevel : undefined,
-      nextStageHint: 'Dracul’s Carpathian covens are broken—spend your Souls and Boss Runes to empower your Lineage!',
+      nextStageHint: 'Dracul’s Eastern European covens are broken—spend your Souls and Boss Runes to empower your Lineage!',
     });
 
     appendLiveFeed({
       category: 'overworld',
       title: 'Crimson Covenant Fulfilled!',
-      detail: `Van Helsing’s Carpathian Hunt is fulfilled. +${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, +${VAN_HELSING_REWARD_BOSS_RUNES} Boss Runes, and hunter elixirs awarded.`,
+      detail: `Van Helsing’s Eastern Europe Hunt is fulfilled. +${VAN_HELSING_REWARD_XP.toLocaleString()} XP, +${VAN_HELSING_REWARD_SOULS} Souls, +${VAN_HELSING_REWARD_GOLD.toLocaleString()}g, +${VAN_HELSING_REWARD_BOSS_RUNES} Boss Runes, and hunter elixirs awarded.`,
       biomeLabel: BIOMES.eastern_europe.name,
     });
     setShowVanHelsingModal(false);
@@ -16813,6 +16983,7 @@ export default function App() {
     Boolean(pendingLeaderboardNamePrompt) ||
     showOptionsModal ||
     showTaweretModal ||
+    showHorsemanModal ||
     showVanHelsingModal ||
     buildGuideModal.open ||
     Boolean(activeZoneQuestId) ||
@@ -17729,6 +17900,14 @@ export default function App() {
           onCompleteOnboarding={handleCompleteOnboarding}
           onOpenTaweretMechanics={() => setShowTaweretModal(true)}
           onOpenBuildGuide={(tab) => setBuildGuideModal({ open: true, tab })}
+          onOpenHorsemanConversation={() => {
+            setIsQuestLogOpen(false);
+            setShowHorsemanModal(true);
+          }}
+          onOpenVanHelsingConversation={() => {
+            setIsQuestLogOpen(false);
+            setShowVanHelsingModal(true);
+          }}
           onOpenZoneQuest={(qId) => {
             setIsQuestLogOpen(false);
             setActiveZoneQuestId(qId);
@@ -17777,6 +17956,7 @@ export default function App() {
             soundFx.playUiConfirm();
             setShowSoulReliquaryModal(true);
           }}
+          onOpenHorsemanTracker={handleOpenHorsemanQuest}
           onOpenEncyclopaedia={() => {
             soundFx.playUiConfirm();
             handleOpenEncyclopaedia({
@@ -17876,7 +18056,9 @@ export default function App() {
                   ? 'radial-gradient(circle at center, rgba(136,19,55,0.28) 12%, rgba(4,5,9,0.94) 80%)'
                   : focusTransitionOverlay.tone === 'ambush'
                     ? 'radial-gradient(circle at center, rgba(127,29,29,0.22) 15%, rgba(5,6,11,0.9) 85%)'
-                    : 'radial-gradient(circle at center, transparent 20%, rgba(5,6,11,0.88) 84%)',
+                    : focusTransitionOverlay.tone === 'town'
+                      ? 'radial-gradient(circle at center, rgba(16,185,129,0.2) 18%, rgba(4,12,10,0.86) 84%)'
+                      : 'radial-gradient(circle at center, transparent 20%, rgba(5,6,11,0.88) 84%)',
             }}
             className="animate-focus-transition-veil absolute inset-0"
           />
@@ -17888,13 +18070,15 @@ export default function App() {
               style={{ color: focusTransitionOverlay.accentHex }}
               className="text-[10px] font-mono font-bold uppercase tracking-[0.22em]"
             >
-              {focusTransitionOverlay.tone === 'zone'
-                ? 'Region Entered'
-                : focusTransitionOverlay.tone === 'ambush'
-                  ? 'Ambush!'
-                  : focusTransitionOverlay.tone === 'death'
-                    ? 'Defeat & Respawn'
-                    : 'Combat Joined'}
+              {focusTransitionOverlay.tone === 'town'
+                ? 'Safe Town · Sanctuary'
+                : focusTransitionOverlay.tone === 'zone'
+                  ? 'Region Entered'
+                  : focusTransitionOverlay.tone === 'ambush'
+                    ? 'Ambush!'
+                    : focusTransitionOverlay.tone === 'death'
+                      ? 'Defeat & Respawn'
+                      : 'Combat Joined'}
             </div>
             <div className="mt-0.5 text-base sm:text-lg font-serif font-bold tracking-wide text-[#F3E9D2] drop-shadow">
               {focusTransitionOverlay.title}
@@ -17948,6 +18132,21 @@ export default function App() {
           setShowTaweretModal(false);
           handleOpenEncyclopaedia(focus);
         }}
+      />
+
+      {/* 4TH HORSEMAN (DEATH) TOWN ENVOY INTERACTIVE CONVERSATION MODAL */}
+      <HorsemanTownModal
+        isOpen={showHorsemanModal && !activeCombatEntity}
+        hero={hero}
+        townName={activeTownArea?.town.name ?? null}
+        onClose={() => setShowHorsemanModal(false)}
+        onToggleTrackQuest={handleToggleTrackQuest}
+        onOpenFullQuestLog={() => {
+          const activeMq = getActiveHorsemanQuest(heroRef.current);
+          setFocusedQuestId(activeMq.id);
+          setIsQuestLogOpen(true);
+        }}
+        onEnterPaleBastion={() => handleEnterPaleBastionRealm()}
       />
 
       {/* ABRAHAM VAN HELSING · CARPATHIAN VAMPIRE HUNT QUEST MODAL */}
@@ -18573,6 +18772,8 @@ export default function App() {
 
       {showZoneWaypointsModal && !activeCombatEntity && (
         <CampaignWaypointsModal
+          hero={hero}
+          devModeActive={Boolean(devSession)}
           activeZoneId={activeZoneInstance?.zoneId ?? null}
           activeTownId={activeTownArea?.town.id ?? null}
           discoveredZoneIds={hero.discoveredZoneIds ?? [DEFAULT_STARTING_ZONE_ID]}
@@ -18587,12 +18788,24 @@ export default function App() {
             hero.icelandThingvellirUnlocked || hero.level >= ASCENSION_UNLOCK_LEVEL
           )}
           defeatedBossIds={hero.defeatedBossIds}
-          onTravelToZone={(zId, forceFresh) =>
+          onTravelToZone={(zId, forceFresh) => {
+            const devModeActive = Boolean(
+              devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+            );
+            const gate = checkTierTravelGate(heroRef.current, {
+              targetZoneId: zId,
+              devModeActive,
+            });
+            if (!gate.allowed) {
+              soundFx.playHit();
+              setWorldMessage(gate.blockedReason ?? 'Complete the preceding area quest & Tier first.');
+              return;
+            }
             enterThemedZone(zId, {
               entryFromId: activeZoneInstance?.zoneId ?? activeTownArea?.town.id ?? null,
               forceFresh,
-            })
-          }
+            });
+          }}
           onTravelToTown={handleTeleportToTown}
           onClose={() => setShowZoneWaypointsModal(false)}
         />
@@ -18620,6 +18833,7 @@ export default function App() {
       {showGauntletModal && !activeCombatEntity && (
         <ShatteredGauntletModal
           hero={hero}
+          devModeActive={Boolean(devSession)}
           runState={gauntletActiveRun}
           onStartNewRun={handleStartGauntletRun}
           onFightCurrentFloor={() => handleFightGauntletFloor()}
@@ -18652,6 +18866,7 @@ export default function App() {
       <AquariusSpireQuestModal
         isOpen={showAquariusSpireModal && !activeCombatEntity}
         hero={hero}
+        devModeActive={Boolean(devSession)}
         onClose={() => setShowAquariusSpireModal(false)}
         onClaimAquariusReward={handleClaimAquariusSpireReward}
         onEnterShatteredGauntlet={() => setShowGauntletModal(true)}
@@ -18765,6 +18980,7 @@ export default function App() {
           realmId={activeOuterRealmSanctuaryId}
           hero={hero}
           heroTier={hero.tier}
+          heroLevel={hero.level}
           currentUid={cloudUser?.uid ?? null}
           outerRealmProgress={outerRealmProgress}
           defeatedStandardRealms={

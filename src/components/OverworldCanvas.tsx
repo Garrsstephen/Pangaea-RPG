@@ -19,7 +19,7 @@ import { BIOME_SPELL_SHOPS } from '../data/shopSkillsData';
 import { IMMORTAL_ENCOUNTERS, OUTER_REALM_BY_ID, OuterRealmId } from '../data/realmImmortalData';
 import { getLocalRealmPersonalBest } from '../leaderboardService';
 import { formatNumber } from '../utils/formatNumber';
-import { getEffectiveAscensionId } from '../data/ascensionData';
+import { getEffectiveAscensionId, isEndgameAscensionUnlocked } from '../data/ascensionData';
 import { scaleRoamingEntity, WeatherDefinition } from '../data/combatData';
 import { canHeroUsePets, getPetById, PET_TYPE_META } from '../data/petData';
 import { computeHeroViewDistanceBreakdown } from '../data/lootData';
@@ -29,11 +29,11 @@ import {
 } from '../utils/sprites/spriteFacing';
 import {
   QuestIndicatorState,
-  TIER_HORSEMAN_LOCATIONS,
   ZONE_QUEST_NPCS_BY_ID,
   getAquariusIndicatorState,
   getForgeMasterIndicatorState,
   getHorsemanIndicatorState,
+  getHorsemanTrackingInfo,
   getTaweretIndicatorState,
   getVanHelsingIndicatorState,
   getZoneQuestIndicatorState,
@@ -83,6 +83,7 @@ import {
   HD_TERRAIN_PATTERN_SCALE,
   HdEnvPropKey,
   preloadThemedDungeonArt,
+  subscribeHdEnvLoad,
 } from '../utils/sprites/hdEnvironmentSprites';
 import { SpriteManager } from '../utils/SpriteManager';
 import {
@@ -398,16 +399,6 @@ function getContinuousWorldPos(fx: number, fy: number, tilePx: number): Point2D 
 
 const K = (n: number) => (n * TILE_PX) / 48;
 
-const TAWERET_LOC = WORLD_NODES.find((n) => n.id === 'taweret-onboarding') ?? {
-  x: 212,
-  y: 70,
-};
-
-const VAN_HELSING_LOC = WORLD_NODES.find((n) => n.id === 'van-helsing-quest') ?? {
-  x: 288,
-  y: 59,
-};
-
 function getEntityOverworldSpriteSize(
   ent: Pick<RoamingEntity, 'isRaid' | 'isBoss' | 'isRoamingChampion' | 'sprite'>
 ): number {
@@ -576,17 +567,8 @@ function drawThemed3DFloorDetails(
     const h2 = unitHash2D(gx, gy, 2111);
     const h3 = unitHash2D(gx, gy, 2879);
 
-    // Subtle stone flagstone bevel, carved courtyard slabs, grime smudges & hairline cracks
+    // Subtle stone flagstone bevel, grime smudges & hairline cracks (no hard per-tile grid box)
     if (cell.tile === 'road' || THEMED_ZONE_COURTYARD_TILES.has(cell.tile) || isGauntletFloor) {
-      if (THEMED_ZONE_COURTYARD_TILES.has(cell.tile)) {
-        // Tarnished courtyard slab bevel along top-left & dark mortar bottom-right seam
-        ctx.fillStyle = isGauntletFloor ? 'rgba(216, 180, 254, 0.12)' : 'rgba(186, 198, 212, 0.08)';
-        ctx.fillRect(rx + 1, ry + 1, tilePx - 3, 1);
-        ctx.fillRect(rx + 1, ry + 1, 1, tilePx - 3);
-        ctx.fillStyle = 'rgba(4, 6, 10, 0.36)';
-        ctx.fillRect(rx + 2, ry + tilePx - 2, tilePx - 2, 1);
-        ctx.fillRect(rx + tilePx - 2, ry + 2, 1, tilePx - 2);
-      }
       if (h1 < 0.42) {
         const cx = rx + 4 + Math.floor(h2 * (tilePx - 10));
         const cy = ry + 4 + Math.floor(h3 * (tilePx - 10));
@@ -844,175 +826,227 @@ function getTreeHdKey(kind: TreeInstance['kind']): HdEnvPropKey {
   }
 }
 
-function drawTreeBase(
-  ctx: CanvasRenderingContext2D,
-  tree: TreeInstance,
-  sx: number,
-  sy: number
-): void {
-  const s = tree.scale;
-  // Grounded soft atmospheric foliage drop shadow
-  drawSoftDropShadow(ctx, sx + 1.6 * s, sy + 2.8 * s, 9.2 * s, 3.8 * s, 0.5);
-
-  // Gnarled exposed dark roots at the trunk base on weathered variants
-  if (tree.variant === 'gnarled' || tree.variant === 'withered') {
-    ctx.strokeStyle = '#18110D';
-    ctx.lineWidth = Math.max(1, 1.4 * s);
-    ctx.beginPath();
-    ctx.moveTo(sx - 1.5 * s, sy + 1 * s);
-    ctx.lineTo(sx - 5.2 * s, sy + 3.4 * s);
-    ctx.moveTo(sx + 1.2 * s, sy + 1 * s);
-    ctx.lineTo(sx + 4.8 * s, sy + 3.2 * s);
-    ctx.stroke();
-  }
-
-  if (getHdEnvCanvas(getTreeHdKey(tree.kind))) {
-    return;
-  }
-
-  const tx = Math.round(sx - 2.2 * s);
-  const ty = Math.round(sy - 6 * s);
-  const tw = Math.max(2, Math.round(4.4 * s));
-  const th = Math.round(8.5 * s);
-  ctx.fillStyle = '#080A0E';
-  ctx.fillRect(tx - 1, ty, tw + 2, th + 1);
-  ctx.fillRect(tx - 2, ty + th - 2, tw + 4, 2);
-  ctx.fillStyle = tree.kind === 'cherry' ? '#362019' : '#2C1B11';
-  ctx.fillRect(tx, ty, tw, th);
-  ctx.fillStyle = tree.kind === 'cherry' ? '#573628' : '#4C301E';
-  ctx.fillRect(tx, ty, Math.max(1, Math.floor(tw * 0.55)), th);
-  ctx.fillStyle = '#6D4A2E';
-  ctx.fillRect(tx, ty + 1, 1, Math.max(2, Math.floor(th * 0.5)));
+interface CachedTreeBitmap {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+  ax: number;
+  ay: number;
 }
 
-function drawTreeCrown(
+const TREE_BITMAP_CACHE = new Map<string, CachedTreeBitmap>();
+
+function getOrBakeTreeBitmap(tree: TreeInstance): CachedTreeBitmap {
+  const sBucket = Math.max(0.45, Math.min(1.4, Math.round(tree.scale * 10) / 10));
+  const toneBucket = Math.round(tree.toneJitter * 2);
+  const hdCanvas = getHdEnvCanvas(getTreeHdKey(tree.kind));
+  const cacheKey = `${tree.kind}_${tree.variant}_${tree.shade}_${tree.flipX ? 1 : 0}_${sBucket.toFixed(1)}_${toneBucket}_${hdCanvas ? 1 : 0}`;
+
+  const existing = TREE_BITMAP_CACHE.get(cacheKey);
+  if (existing) return existing;
+
+  const size = Math.round(28 * sBucket);
+  const padX = Math.ceil(16 * sBucket);
+  const topPad = size + Math.ceil(6 * sBucket);
+  const botPad = Math.ceil(10 * sBucket);
+  const w = Math.max(24, size + padX * 2);
+  const h = Math.max(28, topPad + botPad);
+  const ax = Math.round(w * 0.5);
+  const ay = topPad;
+
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (octx) {
+    octx.save();
+    octx.translate(ax, ay);
+
+    // 1. Pre-baked soft layered ground shadow (zero runtime createRadialGradient)
+    octx.fillStyle = 'rgba(4, 7, 14, 0.24)';
+    octx.beginPath();
+    octx.ellipse(1.6 * sBucket, 2.8 * sBucket, 9.2 * sBucket, 3.8 * sBucket, 0, 0, Math.PI * 2);
+    octx.fill();
+    octx.fillStyle = 'rgba(4, 7, 14, 0.20)';
+    octx.beginPath();
+    octx.ellipse(1.6 * sBucket, 2.8 * sBucket, 5.6 * sBucket, 2.3 * sBucket, 0, 0, Math.PI * 2);
+    octx.fill();
+
+    // 2. Gnarled exposed dark roots at trunk base on weathered variants
+    if (tree.variant === 'gnarled' || tree.variant === 'withered') {
+      octx.strokeStyle = '#18110D';
+      octx.lineWidth = Math.max(1, 1.4 * sBucket);
+      octx.beginPath();
+      octx.moveTo(-1.5 * sBucket, 1 * sBucket);
+      octx.lineTo(-5.2 * sBucket, 3.4 * sBucket);
+      octx.moveTo(1.2 * sBucket, 1 * sBucket);
+      octx.lineTo(4.8 * sBucket, 3.2 * sBucket);
+      octx.stroke();
+    }
+
+    if (hdCanvas) {
+      const toneVal = toneBucket * 0.5;
+      const sat =
+        tree.variant === 'withered'
+          ? (0.62 + toneVal * 0.12).toFixed(2)
+          : tree.variant === 'soot'
+            ? (0.70 + toneVal * 0.12).toFixed(2)
+            : (0.76 + toneVal * 0.14).toFixed(2);
+      const bright =
+        tree.variant === 'soot'
+          ? (0.82 + toneVal * 0.08).toFixed(2)
+          : tree.variant === 'withered'
+            ? (0.85 + toneVal * 0.09).toFixed(2)
+            : (0.88 + toneVal * 0.09).toFixed(2);
+      const treeFilter = `saturate(${sat}) brightness(${bright}) contrast(1.08)`;
+      drawHdEnvSprite(
+        octx,
+        getTreeHdKey(tree.kind),
+        -size / 2,
+        -size + 4.5 * sBucket,
+        size,
+        size,
+        tree.flipX,
+        treeFilter
+      );
+      if (tree.variant === 'withered') {
+        octx.strokeStyle = '#1B1410';
+        octx.lineWidth = Math.max(1, 1.3 * sBucket);
+        octx.beginPath();
+        const dir = tree.flipX ? -1 : 1;
+        octx.moveTo(dir * 2 * sBucket, -size * 0.44);
+        octx.lineTo(dir * 10 * sBucket, -size * 0.72);
+        octx.moveTo(dir * 5 * sBucket, -size * 0.56);
+        octx.lineTo(dir * 12 * sBucket, -size * 0.54);
+        octx.stroke();
+      }
+    } else {
+      // Fallback pixel trunk + crown baked once
+      const tx = Math.round(-2.2 * sBucket);
+      const ty = Math.round(-6 * sBucket);
+      const tw = Math.max(2, Math.round(4.4 * sBucket));
+      const th = Math.round(8.5 * sBucket);
+      octx.fillStyle = '#080A0E';
+      octx.fillRect(tx - 1, ty, tw + 2, th + 1);
+      octx.fillRect(tx - 2, ty + th - 2, tw + 4, 2);
+      octx.fillStyle = tree.kind === 'cherry' ? '#362019' : '#2C1B11';
+      octx.fillRect(tx, ty, tw, th);
+      octx.fillStyle = tree.kind === 'cherry' ? '#573628' : '#4C301E';
+      octx.fillRect(tx, ty, Math.max(1, Math.floor(tw * 0.55)), th);
+      octx.fillStyle = '#6D4A2E';
+      octx.fillRect(tx, ty + 1, 1, Math.max(2, Math.floor(th * 0.5)));
+
+      const pxRect = (dx: number, dy: number, rw: number, rh: number, col: string) => {
+        octx.fillStyle = col;
+        octx.fillRect(
+          Math.round(dx * sBucket),
+          Math.round(dy * sBucket),
+          Math.max(1, Math.round(rw * sBucket)),
+          Math.max(1, Math.round(rh * sBucket))
+        );
+      };
+
+      if (tree.kind === 'pine') {
+        const darkPalette = ['#1C2F23', '#203327', '#18281E'];
+        const midPalette = ['#2B4431', '#314B37', '#263D2B'];
+        const hiPalette = ['#3E593E', '#466246', '#385038'];
+        const rimPalette = ['#55724F', '#5E7B57', '#4D6848'];
+        for (let tier = 0; tier < 18; tier++) {
+          const halfW = Math.max(1, Math.round((tier / 17) * 8.5));
+          pxRect(-halfW - 1, -22 + tier, halfW * 2 + 2, 1, '#111316');
+        }
+        for (let tier = 0; tier < 16; tier++) {
+          const halfW = Math.max(1, Math.round((tier / 15) * 7.5));
+          const col =
+            tier < 5
+              ? hiPalette[tree.shade % 3]
+              : tier < 11
+                ? midPalette[tree.shade % 3]
+                : darkPalette[tree.shade % 3];
+          pxRect(-halfW, -20 + tier, halfW * 2, 1, col);
+          if (tier % 3 === 1 && halfW >= 2) {
+            pxRect(-halfW, -20 + tier, Math.max(1, halfW - 1), 1, rimPalette[tree.shade % 3]);
+          }
+        }
+      } else if (tree.kind === 'cherry') {
+        pxRect(-8, -16, 16, 13, '#111316');
+        pxRect(-9, -13, 18, 8, '#111316');
+        pxRect(-7, -15, 14, 11, tree.shade === 0 ? '#5C253E' : '#692C48');
+        pxRect(-8, -12, 16, 6, tree.shade === 0 ? '#5C253E' : '#692C48');
+        pxRect(-6, -15, 11, 8, '#8B3E5E');
+        pxRect(1, -13, 6, 5, '#8B3E5E');
+        pxRect(-5, -14, 7, 5, '#AC5F7C');
+        pxRect(-4, -14, 4, 3, '#C7859D');
+        pxRect(2, -11, 2, 2, '#C7859D');
+      } else if (tree.kind === 'jungle') {
+        pxRect(-9, -16, 18, 13, '#111316');
+        pxRect(-10, -13, 20, 8, '#111316');
+        pxRect(-8, -15, 16, 11, '#1A3424');
+        pxRect(-9, -12, 18, 6, '#1A3424');
+        pxRect(-7, -15, 12, 8, tree.shade === 1 ? '#284733' : '#233F2D');
+        pxRect(2, -12, 5, 5, '#284733');
+        pxRect(-6, -14, 7, 5, '#375B42');
+        pxRect(-5, -14, 3, 2, '#4F7756');
+        pxRect(3, -11, 2, 2, '#456B4D');
+      } else if (tree.kind === 'acacia') {
+        pxRect(-1, -10, 2, 10, '#3D291C');
+        pxRect(-10, -15, 20, 7, '#111316');
+        pxRect(-9, -14, 18, 5, '#4C3D1F');
+        pxRect(-7, -15, 14, 3, '#6F5B30');
+      } else {
+        pxRect(-8, -16, 16, 13, '#111316');
+        pxRect(-9, -13, 18, 8, '#111316');
+        pxRect(-7, -15, 14, 11, '#223526');
+        pxRect(-8, -12, 16, 6, '#223526');
+        pxRect(-6, -15, 11, 7, '#324A34');
+        pxRect(1, -12, 5, 4, '#324A34');
+        pxRect(-5, -14, 6, 4, '#466144');
+        pxRect(-4, -14, 3, 2, '#5F7B58');
+      }
+    }
+    octx.restore();
+  }
+
+  if (TREE_BITMAP_CACHE.size > 260) {
+    const firstKey = TREE_BITMAP_CACHE.keys().next().value;
+    if (firstKey) TREE_BITMAP_CACHE.delete(firstKey);
+  }
+  const entry = { canvas: off, w, h, ax, ay };
+  TREE_BITMAP_CACHE.set(cacheKey, entry);
+  return entry;
+}
+
+function drawCachedTree(
   ctx: CanvasRenderingContext2D,
   tree: TreeInstance,
   sx: number,
   sy: number,
+  uprightScaleY: number,
   alpha: number
 ): void {
-  const s = tree.scale;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(sx, sy);
-  if (tree.tiltRad !== 0) {
-    ctx.rotate(tree.tiltRad);
-  }
+  const bmp = getOrBakeTreeBitmap(tree);
+  const prevAlpha = ctx.globalAlpha;
+  const prevSmooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = prevAlpha * alpha;
 
-  const size = Math.round(28 * s);
-  // Cohesive desaturated dark-fantasy foliage grading aligned with PoE2 concept boards
-  const sat =
-    tree.variant === 'withered'
-      ? (0.62 + tree.toneJitter * 0.12).toFixed(2)
-      : tree.variant === 'soot'
-        ? (0.70 + tree.toneJitter * 0.12).toFixed(2)
-        : (0.76 + tree.toneJitter * 0.14).toFixed(2);
-  const bright =
-    tree.variant === 'soot'
-      ? (0.82 + tree.toneJitter * 0.08).toFixed(2)
-      : tree.variant === 'withered'
-        ? (0.85 + tree.toneJitter * 0.09).toFixed(2)
-        : (0.88 + tree.toneJitter * 0.09).toFixed(2);
-  const treeFilter = `saturate(${sat}) brightness(${bright}) contrast(1.08)`;
-
-  if (
-    drawHdEnvSprite(
-      ctx,
-      getTreeHdKey(tree.kind),
-      -size / 2,
-      -size + 4.5 * s,
-      size,
-      size,
-      tree.flipX,
-      treeFilter
-    )
-  ) {
-    if (tree.variant === 'withered') {
-      ctx.strokeStyle = '#1B1410';
-      ctx.lineWidth = Math.max(1, 1.3 * s);
-      ctx.beginPath();
-      const dir = tree.flipX ? -1 : 1;
-      ctx.moveTo(dir * 2 * s, -size * 0.44);
-      ctx.lineTo(dir * 10 * s, -size * 0.72);
-      ctx.moveTo(dir * 5 * s, -size * 0.56);
-      ctx.lineTo(dir * 12 * s, -size * 0.54);
-      ctx.stroke();
+  if (Math.abs(tree.tiltRad) > 0.015 || Math.abs(uprightScaleY - 1) > 0.005) {
+    ctx.save();
+    ctx.translate(Math.round(sx), Math.round(sy));
+    if (Math.abs(uprightScaleY - 1) > 0.005) {
+      ctx.scale(1, uprightScaleY);
     }
+    if (Math.abs(tree.tiltRad) > 0.015) {
+      ctx.rotate(tree.tiltRad);
+    }
+    ctx.drawImage(bmp.canvas, -bmp.ax, -bmp.ay);
     ctx.restore();
-    return;
-  }
-
-  const pxRect = (dx: number, dy: number, w: number, h: number, col: string) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(
-      Math.round(dx * s),
-      Math.round(dy * s),
-      Math.max(1, Math.round(w * s)),
-      Math.max(1, Math.round(h * s))
-    );
-  };
-
-  if (tree.kind === 'pine') {
-    // Weathered dark-fantasy conifer silhouette with muted mossy/slate needles & ink outline
-    const darkPalette = ['#1C2F23', '#203327', '#18281E'];
-    const midPalette = ['#2B4431', '#314B37', '#263D2B'];
-    const hiPalette = ['#3E593E', '#466246', '#385038'];
-    const rimPalette = ['#55724F', '#5E7B57', '#4D6848'];
-
-    for (let tier = 0; tier < 18; tier++) {
-      const halfW = Math.max(1, Math.round((tier / 17) * 8.5));
-      pxRect(-halfW - 1, -22 + tier, halfW * 2 + 2, 1, '#111316');
-    }
-    for (let tier = 0; tier < 16; tier++) {
-      const halfW = Math.max(1, Math.round((tier / 15) * 7.5));
-      const col =
-        tier < 5
-          ? hiPalette[tree.shade % 3]
-          : tier < 11
-            ? midPalette[tree.shade % 3]
-            : darkPalette[tree.shade % 3];
-      pxRect(-halfW, -20 + tier, halfW * 2, 1, col);
-      if (tier % 3 === 1 && halfW >= 2) {
-        pxRect(-halfW, -20 + tier, Math.max(1, halfW - 1), 1, rimPalette[tree.shade % 3]);
-      }
-    }
-  } else if (tree.kind === 'cherry') {
-    pxRect(-8, -16, 16, 13, '#111316');
-    pxRect(-9, -13, 18, 8, '#111316');
-    pxRect(-7, -15, 14, 11, tree.shade === 0 ? '#5C253E' : '#692C48');
-    pxRect(-8, -12, 16, 6, tree.shade === 0 ? '#5C253E' : '#692C48');
-    pxRect(-6, -15, 11, 8, '#8B3E5E');
-    pxRect(1, -13, 6, 5, '#8B3E5E');
-    pxRect(-5, -14, 7, 5, '#AC5F7C');
-    pxRect(-4, -14, 4, 3, '#C7859D');
-    pxRect(2, -11, 2, 2, '#C7859D');
-  } else if (tree.kind === 'jungle') {
-    pxRect(-9, -16, 18, 13, '#111316');
-    pxRect(-10, -13, 20, 8, '#111316');
-    pxRect(-8, -15, 16, 11, '#1A3424');
-    pxRect(-9, -12, 18, 6, '#1A3424');
-    pxRect(-7, -15, 12, 8, tree.shade === 1 ? '#284733' : '#233F2D');
-    pxRect(2, -12, 5, 5, '#284733');
-    pxRect(-6, -14, 7, 5, '#375B42');
-    pxRect(-5, -14, 3, 2, '#4F7756');
-    pxRect(3, -11, 2, 2, '#456B4D');
-  } else if (tree.kind === 'acacia') {
-    pxRect(-1, -10, 2, 10, '#3D291C');
-    pxRect(-10, -15, 20, 7, '#111316');
-    pxRect(-9, -14, 18, 5, '#4C3D1F');
-    pxRect(-7, -15, 14, 3, '#6F5B30');
   } else {
-    pxRect(-8, -16, 16, 13, '#111316');
-    pxRect(-9, -13, 18, 8, '#111316');
-    pxRect(-7, -15, 14, 11, '#223526');
-    pxRect(-8, -12, 16, 6, '#223526');
-    pxRect(-6, -15, 11, 7, '#324A34');
-    pxRect(1, -12, 5, 4, '#324A34');
-    pxRect(-5, -14, 6, 4, '#466144');
-    pxRect(-4, -14, 3, 2, '#5F7B58');
+    ctx.drawImage(bmp.canvas, Math.round(sx - bmp.ax), Math.round(sy - bmp.ay));
   }
-  ctx.restore();
+
+  ctx.globalAlpha = prevAlpha;
+  ctx.imageSmoothingEnabled = prevSmooth;
 }
 
 function getTileElevated(tile: TileType): number {
@@ -1187,10 +1221,10 @@ function renderSharedEdgeTransition(
     return;
   }
 
-  // Smooth neighbor autotile feathering across the shared edge (eliminates harsh rectangular tile seams)
+  // Tight autotile feathering across the shared edge (eliminates rectangular tile seams without blurring floor textures)
   const rgbA = getGroundBlendRgb(tileA);
   const rgbB = getGroundBlendRgb(tileB);
-  const blendHalf = K(4.8);
+  const blendHalf = K(3.6);
   const grad = ctx.createLinearGradient(
     pmx - nx * blendHalf,
     pmy - ny * blendHalf,
@@ -1198,8 +1232,8 @@ function renderSharedEdgeTransition(
     pmy + ny * blendHalf
   );
   grad.addColorStop(0, `rgba(${rgbA}, 0)`);
-  grad.addColorStop(0.5, `rgba(${rgbA}, 0.30)`);
-  grad.addColorStop(0.52, `rgba(${rgbB}, 0.30)`);
+  grad.addColorStop(0.45, `rgba(${rgbA}, 0.16)`);
+  grad.addColorStop(0.55, `rgba(${rgbB}, 0.16)`);
   grad.addColorStop(1, `rgba(${rgbB}, 0)`);
   ctx.save();
   ctx.strokeStyle = grad;
@@ -1215,7 +1249,7 @@ function renderSharedEdgeTransition(
     return;
   }
 
-  // 2. Grass <-> Stone / Ruin / Road / Arcane: muted moss-verge overlap & dark-fantasy verge dirt
+  // 2. Grass <-> Stone / Ruin / Road / Arcane: smooth organic verge shading
   const isHardSurface = (g: GroundSurfaceGroup) => g === 'stone' || g === 'road' || g === 'arcane';
   if ((grpA === 'grass' && isHardSurface(grpB)) || (grpB === 'grass' && isHardSurface(grpA))) {
     const dirToStone = grpA === 'grass' ? 1 : -1;
@@ -1226,54 +1260,77 @@ function renderSharedEdgeTransition(
       const h = unitHash2D(seedX, seedY, (isSouthEdge ? 617 : 509) + i * 23);
       const pt = edgePts[i];
       if (isRoadBorder) {
-        // Scalloped damp burnt-umber mud & encroaching dark moss tufts
-        ctx.fillStyle = 'rgba(72, 54, 36, 0.56)';
-        ctx.fillRect(
-          Math.round(pt.x - nx * dirToStone * K(2.2) - 2),
-          Math.round(pt.y - ny * dirToStone * K(2.2) - 1),
-          4,
-          3
+        ctx.fillStyle = 'rgba(72, 54, 36, 0.26)';
+        ctx.beginPath();
+        ctx.ellipse(
+          pt.x - nx * dirToStone * K(2.0),
+          pt.y - ny * dirToStone * K(2.0),
+          K(2.8),
+          K(1.8),
+          0,
+          0,
+          Math.PI * 2
         );
-        if (h > 0.42) {
-          ctx.fillStyle = h > 0.72 ? '#4C603D' : '#3A4A2E';
-          ctx.fillRect(
-            Math.round(pt.x + nx * dirToStone * K(1.3) - 1),
-            Math.round(pt.y + ny * dirToStone * K(1.3) - 1),
-            3,
-            2
+        ctx.fill();
+        if (h > 0.45) {
+          ctx.fillStyle = h > 0.72 ? 'rgba(76, 96, 61, 0.45)' : 'rgba(58, 74, 46, 0.42)';
+          ctx.beginPath();
+          ctx.ellipse(
+            pt.x + nx * dirToStone * K(1.4),
+            pt.y + ny * dirToStone * K(1.4),
+            K(2.2),
+            K(1.4),
+            0,
+            0,
+            Math.PI * 2
           );
+          ctx.fill();
         }
       } else {
-        ctx.fillStyle = 'rgba(18, 22, 20, 0.36)';
-        ctx.fillRect(
-          Math.round(pt.x + nx * dirToStone * K(1.0) - 2),
-          Math.round(pt.y + ny * dirToStone * K(1.0) - 1),
-          4,
-          2
+        ctx.fillStyle = 'rgba(18, 22, 20, 0.18)';
+        ctx.beginPath();
+        ctx.ellipse(
+          pt.x + nx * dirToStone * K(1.0),
+          pt.y + ny * dirToStone * K(1.0),
+          K(2.5),
+          K(1.5),
+          0,
+          0,
+          Math.PI * 2
         );
-        if (h > 0.54) {
-          ctx.fillStyle = 'rgba(66, 82, 52, 0.52)';
-          ctx.fillRect(
-            Math.round(pt.x + nx * dirToStone * K(1.6) - 1),
-            Math.round(pt.y + ny * dirToStone * K(1.6) - 1),
-            3,
-            2
+        ctx.fill();
+        if (h > 0.56) {
+          ctx.fillStyle = 'rgba(66, 82, 52, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(
+            pt.x + nx * dirToStone * K(1.8),
+            pt.y + ny * dirToStone * K(1.8),
+            K(2.2),
+            K(1.4),
+            0,
+            0,
+            Math.PI * 2
           );
+          ctx.fill();
         }
       }
     }
     ctx.restore();
   } else {
-    // 3. Staggered organic pixel fringe along biome-to-biome borders
+    // 3. Soft rounded organic fringe along biome-to-biome borders
     ctx.save();
     for (let i = 0; i < edgePts.length; i++) {
       const h = unitHash2D(seedX, seedY, (isSouthEdge ? 823 : 757) + i * 29);
-      if (h < 0.36) continue;
+      if (h < 0.42) continue;
       const pt = edgePts[i];
-      ctx.fillStyle = `rgba(${rgbA}, 0.46)`;
-      ctx.fillRect(Math.round(pt.x + nx * K(2.4) - 2), Math.round(pt.y + ny * K(2.4) - 1), 4, 2);
-      ctx.fillStyle = `rgba(${rgbB}, 0.46)`;
-      ctx.fillRect(Math.round(pt.x - nx * K(2.4) - 2), Math.round(pt.y - ny * K(2.4) - 1), 4, 2);
+      ctx.fillStyle = `rgba(${rgbA}, 0.24)`;
+      ctx.beginPath();
+      ctx.ellipse(pt.x + nx * K(2.6), pt.y + ny * K(2.6), K(2.8), K(1.7), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${rgbB}, 0.24)`;
+      ctx.beginPath();
+      ctx.ellipse(pt.x - nx * K(2.6), pt.y - ny * K(2.6), K(2.8), K(1.7), 0, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -2119,7 +2176,8 @@ function renderArchitecturalStructure(
       const shopTheme = BIOME_SPELL_SHOPS[cell.biome] ?? BIOME_SPELL_SHOPS.uk;
       drawStructureShadow(K(18), K(7.5), K(9));
       const sz = Math.round(K(56));
-      if (drawHdEnvSprite(ctx, 'struct_spell_shop', cx - sz * 0.5, cy - sz * 0.65, sz)) {
+      const useEuropeanShopHd = cell.biome === 'uk' || cell.biome === 'europe';
+      if (useEuropeanShopHd && drawHdEnvSprite(ctx, 'struct_spell_shop', cx - sz * 0.5, cy - sz * 0.65, sz)) {
         const pulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.0045) * 0.28;
         ctx.fillStyle = `rgba(56, 189, 248, ${(0.18 * pulse).toFixed(3)})`;
         ctx.beginPath();
@@ -2286,8 +2344,25 @@ function renderArchitecturalStructure(
     case 'stone_circle': {
       drawStructureShadow(K(19), K(8), K(9));
       const sz = Math.round(K(60));
-      const dungeonHere = findDungeonAt(cell.x, cell.y, cell.biome, cell.tile);
-      if (cell.biome === 'uk' && (!dungeonHere || dungeonHere.id === 'dungeon_stonehenge_sarsen')) {
+      const dungeonPortalNode = activeNodes.find(
+        (n) => n.kind === 'portal' && n.x === cell.x && n.y === cell.y && Boolean(n.dungeonId)
+      );
+      const dungeonHere = findDungeonAt(
+        cell.x,
+        cell.y,
+        cell.biome,
+        cell.tile,
+        dungeonPortalNode?.dungeonId
+      );
+      const themeMetaHere = dungeonHere
+        ? getDungeonThemeMeta(dungeonHere.themeKind, dungeonHere)
+        : null;
+      if (
+        cell.biome === 'uk' &&
+        (!dungeonHere ||
+          dungeonHere.id === 'dungeon_stonehenge_sarsen' ||
+          dungeonHere.id === 'dungeon_act1_stonehenge')
+      ) {
         const barrowFrame = prefersReducedMotion ? 0 : Math.floor(nowMs / 240) % 4;
         const barrowCanvas = getWhisperingBarrowsNodeCanvas(barrowFrame);
         if (barrowCanvas) {
@@ -2323,13 +2398,17 @@ function renderArchitecturalStructure(
         ctx.lineWidth = Math.max(1, K(1.3));
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(52, 211, 153, ${(0.55 * pulse).toFixed(3)})`;
+        ctx.strokeStyle = themeMetaHere
+          ? themeMetaHere.strokeRgba
+          : `rgba(52, 211, 153, ${(0.55 * pulse).toFixed(3)})`;
         ctx.lineWidth = Math.max(1, K(1.1));
         ctx.beginPath();
         ctx.ellipse(cx, cy + K(1), K(10.5), K(4.6), 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = `rgba(74, 222, 128, ${(0.24 * pulse).toFixed(3)})`;
+        ctx.fillStyle = themeMetaHere
+          ? `${themeMetaHere.accentHex}3D`
+          : `rgba(74, 222, 128, ${(0.24 * pulse).toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(cx, cy + K(1), K(7.2), K(3.5), 0, 0, Math.PI * 2);
         ctx.fill();
@@ -2728,18 +2807,20 @@ function renderArchitecturalStructure(
     }
     case 'town': {
       drawStructureShadow(K(23), K(9.5), K(9));
+      const townPal = getBiomeArchPalette64(cell.biome);
       const pulse = prefersReducedMotion ? 1 : 0.78 + Math.sin(nowMs * 0.004) * 0.22;
       const halo = ctx.createRadialGradient(cx, cy - K(4), K(3), cx, cy - K(4), K(26));
-      halo.addColorStop(0, `rgba(16, 185, 129, ${(0.28 * pulse).toFixed(3)})`);
-      halo.addColorStop(0.65, `rgba(212, 162, 76, ${(0.12 * pulse).toFixed(3)})`);
+      halo.addColorStop(0, `${townPal.banner}44`);
+      halo.addColorStop(0.65, `${townPal.trim}22`);
       halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(cx, cy - K(4), K(26), 0, Math.PI * 2);
       ctx.fill();
 
+      const useEuropeanTownHd = cell.biome === 'uk' || cell.biome === 'europe';
       const townSz = Math.round(K(62));
-      if (!drawHdEnvSprite(ctx, 'struct_town_citadel', cx - townSz * 0.5, cy - townSz * 0.66, townSz)) {
+      if (!useEuropeanTownHd || !drawHdEnvSprite(ctx, 'struct_town_citadel', cx - townSz * 0.5, cy - townSz * 0.66, townSz)) {
         drawBakedTownStructure(ctx, cx, cy, Math.round(K(56)), cell.biome, isNight, flamePhase);
       }
 
@@ -3396,7 +3477,9 @@ function renderArchitecturalStructure(
               ? 0.52
               : 0.56
             : 0.64;
+        const useEuropeanTownInteriorHd = cell.biome === 'uk' || cell.biome === 'europe';
         if (
+          !useEuropeanTownInteriorHd ||
           !drawHdEnvSprite(
             ctx,
             townHdKeyMap[tKind],
@@ -3487,7 +3570,8 @@ function renderArchitecturalStructure(
             : wKind === 'citadel_rampart'
               ? Math.round(K(52))
               : Math.round(K(56));
-        if (!drawHdEnvSprite(ctx, citadelHdKey, cx - citadelHdSz * 0.5, cy - citadelHdSz * 0.64, citadelHdSz)) {
+        const useEuropeanCitadelHd = cell.biome === 'uk' || cell.biome === 'europe';
+        if (!useEuropeanCitadelHd || !drawHdEnvSprite(ctx, citadelHdKey, cx - citadelHdSz * 0.5, cy - citadelHdSz * 0.64, citadelHdSz)) {
           drawBakedWorldBuilding(
             ctx,
             wKind,
@@ -3533,13 +3617,16 @@ function renderArchitecturalStructure(
                 : 'bldg_cottage';
       drawStructureShadow(K(21), K(8.5), K(9));
       const worldHdSz = Math.round(K(56));
-      const drewWorldHd = drawHdEnvSprite(
-        ctx,
-        worldHdKey,
-        cx - worldHdSz * 0.5,
-        cy - worldHdSz * 0.64,
-        worldHdSz
-      );
+      const useEuropeanWorldBldgHd = cell.biome === 'uk' || cell.biome === 'europe';
+      const drewWorldHd =
+        useEuropeanWorldBldgHd &&
+        drawHdEnvSprite(
+          ctx,
+          worldHdKey,
+          cx - worldHdSz * 0.5,
+          cy - worldHdSz * 0.64,
+          worldHdSz
+        );
       if (!drewWorldHd) {
         drawBakedWorldBuilding(ctx, wType, cx, cy, Math.round(K(51)), cell.biome, isNight, flamePhase);
 
@@ -3956,9 +4043,9 @@ function renderOverworldWeatherParticles(
         ctx.fillRect(px, py, 2, 3);
       }
     }
-  } else if (wId === 'blood_moon' || wId === 'blood_eclipse') {
-    // Rising scarlet embers & blood-moon mist motes across the overworld
-    const count = wId === 'blood_moon' ? 48 : 42;
+  } else if (wId === 'blood_eclipse') {
+    // Rising scarlet embers & eclipse mist motes across the overworld
+    const count = 42;
     for (let i = 0; i < count; i++) {
       const seedX = (i * 211 + 37) % 2048;
       const seedY = (i * 283 + 59) % 2048;
@@ -4538,24 +4625,6 @@ export function OverworldCanvas({
             ? 3.4
             : PROXIMITY_INTERACT_RADIUS * viewInfo.multiplier;
 
-      if (!s.isGreeceMap && !s.isTownMap && !s.isGauntletFloor && !s.isThemedZone) {
-        const horsemanLoc = TIER_HORSEMAN_LOCATIONS[s.hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
-        if (distTo(TAWERET_LOC.x, TAWERET_LOC.y) <= interactRadius) {
-          soundFx.playObelisk();
-          s.onOpenTaweretGuide?.();
-          return;
-        }
-        if (distTo(horsemanLoc.x, horsemanLoc.y) <= interactRadius) {
-          soundFx.playObelisk();
-          s.onOpenHorsemanModal?.();
-          return;
-        }
-        if (distTo(VAN_HELSING_LOC.x, VAN_HELSING_LOC.y) <= interactRadius) {
-          soundFx.playObelisk();
-          s.onOpenVanHelsingModal?.();
-          return;
-        }
-      }
       if (s.isTownMap || s.isThemedZone) {
         const nearTownNpc = s.activeNodes
           .filter((n) => n.kind === 'npc' && n.townNpcRole && distTo(n.x, n.y) <= interactRadius)
@@ -4771,7 +4840,10 @@ export function OverworldCanvas({
             const c = s.mapGrid[cy]?.[cx];
             if (!c) continue;
             if (!isDungeonEntranceTile(c.tile, c.biome)) continue;
-            if (!findDungeonAt(cx, cy, c.biome, c.tile)) continue;
+            const dNode = s.activeNodes.find(
+              (n) => n.kind === 'portal' && n.x === cx && n.y === cy && Boolean(n.dungeonId)
+            );
+            if (!findDungeonAt(cx, cy, c.biome, c.tile, dNode?.dungeonId)) continue;
             const d = distTo(cx, cy);
             if (d <= interactRadius && (!nearestDungeonCell || d < nearestDungeonCell.d)) {
               nearestDungeonCell = { x: cx, y: cy, biome: c.biome, tile: c.tile, d };
@@ -4882,6 +4954,8 @@ export function OverworldCanvas({
             s.isGauntletFloor || s.isThemedZone || s.isPaleBastionRealm || s.isAstralSpireRealm
           ),
           isTownMap: s.isTownMap,
+          heroTier: s.hero.tier,
+          heroLevel: s.hero.level,
         });
         s.onTriggerCombat(primaryCombatEnt, nearbyAdds);
       }
@@ -5017,6 +5091,11 @@ export function OverworldCanvas({
 
     const unsubSpriteInvalidation = SpriteManager.subscribeInvalidation(() => {
       cachedHeroRef = null;
+      forceModalRepaint = true;
+    });
+
+    const unsubHdEnvLoad = subscribeHdEnvLoad(() => {
+      terrainChunkCacheRef.current.clear();
       forceModalRepaint = true;
     });
 
@@ -5491,6 +5570,8 @@ export function OverworldCanvas({
               s.isGauntletFloor || s.isThemedZone || s.isPaleBastionRealm || s.isAstralSpireRealm
             ),
             isTownMap: s.isTownMap,
+            heroTier: s.hero.tier,
+            heroLevel: s.hero.level,
           });
           s.onTriggerCombat(primaryCombatEnt, nearbyAdds);
         }
@@ -5880,6 +5961,15 @@ export function OverworldCanvas({
         return { baseFill, hdTerrainPat };
       };
 
+      const themedDungeonCoordSet = new Set<number>();
+      if (s.isThemedZone) {
+        for (const n of s.activeNodes) {
+          if (n.kind === 'portal' && (n.dungeonId || n.id.startsWith('zone-dungeon-'))) {
+            themedDungeonCoordSet.add((Math.round(n.y) << 12) | Math.round(n.x));
+          }
+        }
+      }
+
       // PASS 1A: Out-of-bounds coastal/abyssal border tiles & visible entity/prop collection
       for (let y = startRow; y <= endRow; y++) {
         for (let x = startCol; x <= endCol; x++) {
@@ -5904,7 +5994,8 @@ export function OverworldCanvas({
                 : getHdTerrainPattern('water', ctx);
             if (oobPat) {
               ctx.save();
-              ctx.imageSmoothingEnabled = false;
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
               if (
                 terrainMatrix &&
                 !syncedTerrainPatterns.has(oobPat) &&
@@ -5959,7 +6050,8 @@ export function OverworldCanvas({
             visiblePorts.push({ cell, center, fog, dist: distFromHero });
           } else if (
             STRUCTURE_TILES.has(cell.tile) &&
-            !((s.isThemedZone || s.isGauntletFloor) && THEMED_ZONE_COURTYARD_TILES.has(cell.tile))
+            (themedDungeonCoordSet.has((y << 12) | x) ||
+              !((s.isThemedZone || s.isGauntletFloor) && THEMED_ZONE_COURTYARD_TILES.has(cell.tile)))
           ) {
             visibleStructures.push({ cell, center, fog, dist: distFromHero });
           }
@@ -5975,10 +6067,11 @@ export function OverworldCanvas({
         }
       }
 
-      // PASS 1A-CHUNK: LRU Offscreen Static Terrain Chunk Cache (eliminates per-frame polygon rasterization & subpixel tile shimmer)
+      // PASS 1A-CHUNK: 3x Oversampled LRU Offscreen Terrain Chunk Cache (crisp floor textures & zero subpixel tile shimmer)
       if (typeof document !== 'undefined' && visibleLandCells.length > 0) {
-        const CHUNK_TILES = 16;
+        const CHUNK_TILES = 12;
         const CHUNK_PAD = 12;
+        const CHUNK_RES_SCALE = 3;
         const MAX_CHUNKS = 24;
         const patVer = getTerrainPatternVersion();
         const chunkCache = terrainChunkCacheRef.current;
@@ -5995,7 +6088,9 @@ export function OverworldCanvas({
         );
 
         const prevSmooth = ctx.imageSmoothingEnabled;
-        ctx.imageSmoothingEnabled = false;
+        const prevQuality = ctx.imageSmoothingQuality;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
 
         for (let cy = minChunkY; cy <= maxChunkY; cy++) {
           for (let cx = minChunkX; cx <= maxChunkX; cx++) {
@@ -6007,7 +6102,7 @@ export function OverworldCanvas({
             const innerH = (tileEndY - tileStartY) * TILE_PX;
             if (innerW <= 0 || innerH <= 0) continue;
 
-            const chunkKey = `${s.mapIdentityKey}:${s.hero.tier >= 10 ? 1 : 0}:${isNight ? 'n' : 'd'}:${patVer}:${cx},${cy}`;
+            const chunkKey = `${s.mapIdentityKey}:${s.hero.tier >= 10 ? 1 : 0}:${isNight ? 'n' : 'd'}:${patVer}:r${CHUNK_RES_SCALE}:${cx},${cy}`;
             let chunkCanvas = chunkCache.get(chunkKey);
             if (chunkCanvas) {
               // Refresh LRU insertion order
@@ -6015,26 +6110,20 @@ export function OverworldCanvas({
               chunkCache.set(chunkKey, chunkCanvas);
             } else {
               chunkCanvas = document.createElement('canvas');
-              chunkCanvas.width = innerW + CHUNK_PAD * 2;
-              chunkCanvas.height = innerH + CHUNK_PAD * 2;
+              chunkCanvas.width = Math.round((innerW + CHUNK_PAD * 2) * CHUNK_RES_SCALE);
+              chunkCanvas.height = Math.round((innerH + CHUNK_PAD * 2) * CHUNK_RES_SCALE);
               const cctx = chunkCanvas.getContext('2d');
               if (cctx) {
-                cctx.imageSmoothingEnabled = false;
+                cctx.setTransform(CHUNK_RES_SCALE, 0, 0, CHUNK_RES_SCALE, 0, 0);
+                cctx.imageSmoothingEnabled = true;
+                cctx.imageSmoothingQuality = 'high';
                 const chunkCamX = tileStartX * TILE_PX - CHUNK_PAD;
                 const chunkCamY = tileStartY * TILE_PX - CHUNK_PAD;
-                const CHUNK_VARIANT_OFFSETS: readonly [number, number][] = [
-                  [0, 0],
-                  [47, 73],
-                  [113, 29],
-                  [179, 101],
-                ];
-                const chunkVariantMatrices =
+                const chunkWorldMatrix =
                   typeof DOMMatrix !== 'undefined'
-                    ? CHUNK_VARIANT_OFFSETS.map(([ox, oy]) =>
-                        new DOMMatrix()
-                          .translate(-chunkCamX + ox, -chunkCamY + oy)
-                          .scale(HD_TERRAIN_PATTERN_SCALE)
-                      )
+                    ? new DOMMatrix()
+                        .translate(-chunkCamX, -chunkCamY)
+                        .scale(HD_TERRAIN_PATTERN_SCALE)
                     : null;
                 const chunkSyncedPats = new Set<CanvasPattern>();
 
@@ -6043,18 +6132,17 @@ export function OverworldCanvas({
                 const minTileX = Math.max(0, tileStartX - 1);
                 const maxTileX = Math.min(s.mapCols - 1, tileEndX);
 
-                // Bake static base fills & 4 seeded world-locked HD terrain variants to break repetition
+                // Bake continuous world-locked terrain fills with zero per-tile UV seams
                 for (let ty = minTileY; ty <= maxTileY; ty++) {
                   for (let tx = minTileX; tx <= maxTileX; tx++) {
                     const cell = s.mapGrid[ty]?.[tx];
                     if (!cell) continue;
                     const effectiveTile = getEffectiveGroundTile(cell.tile, s.hero.tier);
-                    const variantIdx = Math.floor(unitHash2D(tx, ty, 311) * 4);
                     const { baseFill, hdTerrainPat } = resolveTerrainFillAndPat(
                       cctx,
                       cell,
                       effectiveTile,
-                      variantIdx
+                      0
                     );
 
                     if (isSquareGridMap) {
@@ -6074,15 +6162,15 @@ export function OverworldCanvas({
 
                     if (hdTerrainPat) {
                       cctx.save();
-                      cctx.imageSmoothingEnabled = false;
+                      cctx.imageSmoothingEnabled = true;
+                      cctx.imageSmoothingQuality = 'high';
                       cctx.globalAlpha = 1.0;
-                      const variantMatrix = chunkVariantMatrices?.[variantIdx] ?? null;
                       if (
-                        variantMatrix &&
+                        chunkWorldMatrix &&
                         !chunkSyncedPats.has(hdTerrainPat) &&
                         typeof hdTerrainPat.setTransform === 'function'
                       ) {
-                        hdTerrainPat.setTransform(variantMatrix);
+                        hdTerrainPat.setTransform(chunkWorldMatrix);
                         chunkSyncedPats.add(hdTerrainPat);
                       }
                       cctx.fillStyle = hdTerrainPat;
@@ -6242,10 +6330,10 @@ export function OverworldCanvas({
 
             ctx.drawImage(
               chunkCanvas,
-              CHUNK_PAD,
-              CHUNK_PAD,
-              innerW,
-              innerH,
+              CHUNK_PAD * CHUNK_RES_SCALE,
+              CHUNK_PAD * CHUNK_RES_SCALE,
+              innerW * CHUNK_RES_SCALE,
+              innerH * CHUNK_RES_SCALE,
               tileStartX * TILE_PX - camX,
               tileStartY * TILE_PX - camY,
               innerW,
@@ -6254,6 +6342,7 @@ export function OverworldCanvas({
           }
         }
         ctx.imageSmoothingEnabled = prevSmooth;
+        ctx.imageSmoothingQuality = prevQuality;
       }
 
       // PASS 1B-DYNAMIC: Animated Water Ripples, Swaying Grass Tufts & Biome Micro-Landmarks
@@ -6377,7 +6466,9 @@ export function OverworldCanvas({
         const { cell, fog, dist } = vc;
         const groundShadow = getTileShadowAlpha(fog, dist);
         const treatAsFloorShadow =
-          (s.isThemedZone || s.isGauntletFloor) && THEMED_ZONE_COURTYARD_TILES.has(cell.tile);
+          (s.isThemedZone || s.isGauntletFloor) &&
+          THEMED_ZONE_COURTYARD_TILES.has(cell.tile) &&
+          !themedDungeonCoordSet.has((cell.y << 12) | cell.x);
         if (groundShadow > 0 && (!STRUCTURE_TILES.has(cell.tile) || treatAsFloorShadow)) {
           traceGroundCell(cell.x, cell.y);
           const shadowFill = isNight
@@ -6624,14 +6715,14 @@ export function OverworldCanvas({
         actorQueue.push({
           sortY: treeSortY,
           draw: () => {
-            const txPos = item.tree.wx - camX;
-            const tyPos = item.tree.wy - camY;
-            ctx.save();
-            ctx.translate(txPos, tyPos);
-            ctx.scale(1, uprightScaleY);
-            drawTreeBase(ctx, item.tree, 0, 0);
-            drawTreeCrown(ctx, item.tree, 0, 0, overhangAlpha);
-            ctx.restore();
+            drawCachedTree(
+              ctx,
+              item.tree,
+              item.tree.wx - camX,
+              item.tree.wy - camY,
+              uprightScaleY,
+              overhangAlpha
+            );
           },
         });
       }
@@ -7735,8 +7826,8 @@ export function OverworldCanvas({
         }
       }
 
-      // Quest Giver NPCs & Regional Duelists
-      const horsemanLoc = TIER_HORSEMAN_LOCATIONS[s.hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
+      // Quest Giver NPCs & Regional Duelists (Town-bound non-combat NPCs)
+      const horsemanTrack = getHorsemanTrackingInfo(s.hero);
       const taweretMarkerState = getTaweretIndicatorState(s.hero);
       const horsemanMarkerState = getHorsemanIndicatorState(s.hero);
       const vanHelsingMarkerState = getVanHelsingIndicatorState(s.hero);
@@ -7756,49 +7847,6 @@ export function OverworldCanvas({
         auraColor: string;
         questMarkerState?: QuestIndicatorState;
       }[] = [
-        ...(!s.isGreeceMap && !s.isTownMap && !s.isGauntletFloor && !s.isThemedZone
-          ? [
-              {
-                x: TAWERET_LOC.x,
-                y: TAWERET_LOC.y,
-                sprite: 'taweret_hippo_goddess' as SpriteKey,
-                badgeIcon: (taweretMarkerState === 'completed' ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
-                label: 'Taweret',
-                textColor: '#5EEAD4',
-                borderColor: 'rgba(45, 212, 191, 0.85)',
-                auraColor: 'rgba(45, 212, 191, 0.24)',
-                questMarkerState: taweretMarkerState,
-              },
-              {
-                x: horsemanLoc.x,
-                y: horsemanLoc.y,
-                sprite: 'death_fourth_horseman' as SpriteKey,
-                badgeIcon: (horsemanMarkerState === 'completed' ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
-                label: '4th Horseman',
-                textColor: '#FDE68A',
-                borderColor: 'rgba(212, 162, 76, 0.9)',
-                auraColor: 'rgba(212, 162, 76, 0.24)',
-                questMarkerState: horsemanMarkerState,
-              },
-              {
-                x: VAN_HELSING_LOC.x,
-                y: VAN_HELSING_LOC.y,
-                sprite: 'npc_van_helsing' as SpriteKey,
-                badgeIcon: (vanHelsingMarkerState === 'completed' ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
-                label: 'Van Helsing',
-                textColor: vanHelsingMarkerState === 'ready_to_turn_in' ? '#6EE7B7' : '#FCA5A5',
-                borderColor:
-                  vanHelsingMarkerState === 'ready_to_turn_in'
-                    ? 'rgba(52, 211, 153, 0.96)'
-                    : 'rgba(220, 38, 38, 0.92)',
-                auraColor:
-                  vanHelsingMarkerState === 'ready_to_turn_in'
-                    ? 'rgba(16, 185, 129, 0.34)'
-                    : 'rgba(220, 38, 38, 0.26)',
-                questMarkerState: vanHelsingMarkerState,
-              },
-            ]
-          : []),
         ...(s.isTownMap || s.isThemedZone
           ? s.activeNodes
               .filter((n) => n.kind === 'npc' && n.id === 'van-helsing-quest')
@@ -7910,12 +7958,36 @@ export function OverworldCanvas({
                 questMarkerState: taweretMarkerState,
               };
             }
+            if (n.townNpcRole === 'horseman_envoy') {
+              const isCurrentTrackTown = horsemanTrack.townId === n.townId;
+              return {
+                x: n.x,
+                y: n.y,
+                sprite: (n.npcSprite ?? 'death_fourth_horseman') as SpriteKey,
+                isWaystone: false,
+                badgeIcon: (horsemanMarkerState === 'completed' ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
+                label: isCurrentTrackTown ? 'Death · 4th Horseman (Active)' : 'Death · 4th Horseman',
+                textColor: isCurrentTrackTown ? '#FDE68A' : '#E2D6B5',
+                borderColor: isCurrentTrackTown ? 'rgba(251, 191, 36, 0.98)' : 'rgba(212, 162, 76, 0.78)',
+                auraColor: isCurrentTrackTown ? 'rgba(251, 191, 36, 0.34)' : 'rgba(212, 162, 76, 0.2)',
+                questMarkerState: horsemanMarkerState,
+              };
+            }
             if (n.townNpcRole === 'bastion_death_throne') {
-              const questDone = Boolean(
-                s.hero.paleBastionQuest?.completed ||
+              const bastionQuestDone = Boolean(
+                s.hero.paleBastionQuest?.ascensionTrialCompleted ||
+                  s.hero.paleBastionQuest?.completed ||
                   s.hero.ascensionId ||
                   s.hero.classAscensions?.[s.hero.archetype]
               );
+              const bastionDeathMarkerState: QuestIndicatorState = bastionQuestDone
+                ? 'completed'
+                : s.hero.paleBastionQuest?.visitedWings &&
+                    s.hero.paleBastionQuest?.visitedCrafting
+                  ? 'ready_to_turn_in'
+                  : s.hero.paleBastionQuest?.spokeToDeath
+                    ? 'completed'
+                    : 'available';
               return {
                 x: n.x,
                 y: n.y,
@@ -7923,12 +7995,14 @@ export function OverworldCanvas({
                 isWaystone: false,
                 hdPropKey: 'bastion_death_throne' as HdEnvPropKey,
                 hdPropSize: 48,
-                badgeIcon: (questDone ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
+                badgeIcon: (bastionDeathMarkerState === 'completed'
+                  ? 'check'
+                  : 'exclamation') as CanvasPixelBadgeKind,
                 label: 'Death · 4th Horseman',
                 textColor: '#A7F3D0',
                 borderColor: 'rgba(45, 212, 191, 0.96)',
                 auraColor: 'rgba(16, 185, 129, 0.34)',
-                questMarkerState: questDone ? 'completed' : horsemanMarkerState,
+                questMarkerState: bastionDeathMarkerState,
               };
             }
             if (n.townNpcRole === 'bastion_conquest_wing') {
@@ -8121,20 +8195,23 @@ export function OverworldCanvas({
               };
             }
             if (n.townNpcRole === 'thingvellir_rift') {
-              const ascChosen = Boolean(
-                s.hero.ascensionId || s.hero.classAscensions?.[s.hero.archetype]
-              );
+              const ascUnlocked = isEndgameAscensionUnlocked(s.hero);
+              const ascChosen = Boolean(getEffectiveAscensionId(s.hero));
               return {
                 x: n.x,
                 y: n.y,
                 sprite: 'mage_t10_pangaean' as SpriteKey,
                 isWaystone: false,
-                badgeIcon: (ascChosen ? 'check' : 'diamond') as CanvasPixelBadgeKind,
-                label: ascChosen ? 'Tectonic Rift · Ascended' : 'Tectonic Rift · Ascension',
-                textColor: '#99F6E4',
-                borderColor: 'rgba(45, 212, 191, 0.98)',
-                auraColor: 'rgba(45, 212, 191, 0.38)',
-                questMarkerState: (ascChosen ? 'completed' : 'available') as QuestIndicatorState,
+                badgeIcon: (ascChosen ? 'check' : ascUnlocked ? 'diamond' : 'lock') as CanvasPixelBadgeKind,
+                label: !ascUnlocked
+                  ? 'Tectonic Rift · Sealed'
+                  : ascChosen
+                    ? 'Tectonic Rift · Ascended'
+                    : 'Tectonic Rift · Ascension',
+                textColor: ascUnlocked ? '#99F6E4' : '#94A3B8',
+                borderColor: ascUnlocked ? 'rgba(45, 212, 191, 0.98)' : 'rgba(100, 116, 139, 0.75)',
+                auraColor: ascUnlocked ? 'rgba(45, 212, 191, 0.38)' : 'rgba(100, 116, 139, 0.14)',
+                questMarkerState: (ascChosen ? 'completed' : ascUnlocked ? 'available' : 'locked') as QuestIndicatorState,
               };
             }
             return {
@@ -9509,7 +9586,7 @@ export function OverworldCanvas({
             const dDef = dNode.dungeonId ? STONEHENGE_DUNGEONS[dNode.dungeonId] : undefined;
             if (!dDef) continue;
             const inProx = dDist <= proximityRadius;
-            const themeMeta = getDungeonThemeMeta(dDef.themeKind);
+            const themeMeta = getDungeonThemeMeta(dDef.themeKind, dDef);
             const dCenter = getCellCentroid(dNode.x, dNode.y, TILE_PX);
             const isCleared = completedSet.has(dDef.id);
             const label = isCleared ? `${dDef.name} ✓` : dDef.name;
@@ -9531,10 +9608,13 @@ export function OverworldCanvas({
             if (!isDungeonEntranceTile(st.cell.tile, st.cell.biome)) continue;
             if (st.fog === 0) continue;
             if (st.dist > maxViewRadius) continue;
-            const dungeonDef = findDungeonAt(st.cell.x, st.cell.y, st.cell.biome, st.cell.tile);
+            const dNode = s.activeNodes.find(
+              (n) => n.kind === 'portal' && n.x === st.cell.x && n.y === st.cell.y && Boolean(n.dungeonId)
+            );
+            const dungeonDef = findDungeonAt(st.cell.x, st.cell.y, st.cell.biome, st.cell.tile, dNode?.dungeonId);
             if (!dungeonDef) continue;
             const inProx = st.dist <= proximityRadius;
-            const themeMeta = getDungeonThemeMeta(dungeonDef.themeKind);
+            const themeMeta = getDungeonThemeMeta(dungeonDef.themeKind, dungeonDef);
             const rawTag =
               dungeonDef.id === 'dungeon_ur_ziggurat'
                 ? 'Ziggurat'
@@ -9622,15 +9702,15 @@ export function OverworldCanvas({
           const inProx = st.dist <= proximityRadius;
           drawFloatingPixelBadgeWithIcon(ctx, {
             cx: Math.round(st.center.x - camX),
-            boxY: Math.round(st.center.y - camY - 26),
-            boxH: 5.4,
-            label: safeTown.name,
+            boxY: Math.round(st.center.y - camY - 27),
+            boxH: 5.8,
+            label: `SAFE TOWN · ${safeTown.name}`,
             icon: 'shield',
             iconPrimaryHex: inProx ? '#34D399' : '#10B981',
-            iconHighlightHex: '#D1FAE5',
-            bgColor: inProx ? 'rgba(6, 20, 16, 0.94)' : 'rgba(6, 12, 14, 0.74)',
-            borderColor: inProx ? 'rgba(52, 211, 153, 0.95)' : 'rgba(52, 211, 153, 0.42)',
-            textColor: inProx ? '#A7F3D0' : '#6EE7B7',
+            iconHighlightHex: '#ECFDF5',
+            bgColor: inProx ? 'rgba(6, 26, 20, 0.96)' : 'rgba(6, 18, 16, 0.86)',
+            borderColor: inProx ? 'rgba(52, 211, 153, 0.98)' : 'rgba(52, 211, 153, 0.65)',
+            textColor: inProx ? '#D1FAE5' : '#A7F3D0',
           });
         } else if (st.cell.tile === 'astral_spire' && s.hero.tier >= 10 && !s.isTownMap && !s.isThemedZone && !s.isGauntletFloor) {
           const inProx = st.dist <= proximityRadius;
@@ -9674,94 +9754,111 @@ export function OverworldCanvas({
             s.isThemedZone && Boolean(portalNode?.id.startsWith('zone-waypoint-'));
           const isZoneExit =
             s.isThemedZone && Boolean(portalNode?.id.startsWith('zone-exit-'));
+          const isTownExitPortal = isZoneExit && portalNode?.portalTheme === 'town';
           const isOtherThemedPortal = s.isThemedZone && !isZoneWaypoint && !isZoneExit;
+          const townGateName = portalNode?.label
+            ?.replace(/^Enter\s+/i, '')
+            .replace(/^Return\s*→\s*/i, '')
+            .trim();
           drawFloatingPixelBadgeWithIcon(ctx, {
             cx: Math.round(st.center.x - camX),
-            boxY: Math.round(st.center.y - camY - (s.isPaleBastionRealm ? 28 : 26)),
-            boxH: 5.4,
+            boxY: Math.round(st.center.y - camY - (s.isPaleBastionRealm ? 28 : isTownExitPortal ? 28 : 26)),
+            boxH: isTownExitPortal ? 5.8 : 5.4,
             label: isZoneWaypoint
               ? 'Zone Waypoint · Fast Travel'
-              : isZoneExit || isOtherThemedPortal
-                ? portalNode?.label ?? 'Zone Gate'
-                : isGauntletStairs
-                  ? s.gauntletStairsUnlocked
-                    ? 'Ascendant Stairs · Open'
-                    : 'Stairs Sealed (Defeat Guardian)'
-                  : isGauntletReturn
-                    ? 'Exit Spire'
-                    : s.isPaleBastionRealm
-                      ? 'Pale Bastion Gate'
-                      : s.isAstralSpireRealm
-                        ? 'Return to Japan'
-                        : 'Exit Town Gate',
-            icon: isZoneWaypoint ? 'diamond' : 'door',
-            iconPrimaryHex: isZoneWaypoint
-              ? '#38BDF8'
-              : isZoneExit
-                ? s.themedZoneAccentHex ?? '#FBBF24'
-                : isOtherThemedPortal
-                  ? '#C084FC'
+              : isTownExitPortal
+                ? `SAFE TOWN · ${townGateName || 'Sanctuary'}`
+                : isZoneExit || isOtherThemedPortal
+                  ? portalNode?.label ?? 'Zone Gate'
                   : isGauntletStairs
                     ? s.gauntletStairsUnlocked
-                      ? '#FACC15'
-                      : '#FB7185'
-                    : s.isPaleBastionRealm
-                      ? '#34D399'
-                      : s.isAstralSpireRealm || isGauntletReturn
-                        ? '#C084FC'
-                        : '#5EEAD4',
+                      ? 'Ascendant Stairs · Open'
+                      : 'Stairs Sealed (Defeat Guardian)'
+                    : isGauntletReturn
+                      ? 'Exit Spire'
+                      : s.isPaleBastionRealm
+                        ? 'Pale Bastion Gate'
+                        : s.isAstralSpireRealm
+                          ? 'Return to Japan'
+                          : 'Exit Town Gate',
+            icon: isZoneWaypoint ? 'diamond' : isTownExitPortal ? 'shield' : 'door',
+            iconPrimaryHex: isZoneWaypoint
+              ? '#38BDF8'
+              : isTownExitPortal
+                ? '#34D399'
+                : isZoneExit
+                  ? s.themedZoneAccentHex ?? '#FBBF24'
+                  : isOtherThemedPortal
+                    ? '#C084FC'
+                    : isGauntletStairs
+                      ? s.gauntletStairsUnlocked
+                        ? '#FACC15'
+                        : '#FB7185'
+                      : s.isPaleBastionRealm
+                        ? '#34D399'
+                        : s.isAstralSpireRealm || isGauntletReturn
+                          ? '#C084FC'
+                          : '#5EEAD4',
             iconHighlightHex: isZoneWaypoint
               ? '#E0F2FE'
-              : isZoneExit
-                ? '#FEF3C7'
-                : isGauntletStairs
-                  ? s.gauntletStairsUnlocked
-                    ? '#FEF9C3'
-                    : '#FFE4E6'
-                  : s.isPaleBastionRealm
-                    ? '#F7F2C6'
-                    : s.isAstralSpireRealm || isGauntletReturn
-                      ? '#F3E8FF'
-                      : '#FDE68A',
+              : isTownExitPortal
+                ? '#ECFDF5'
+                : isZoneExit
+                  ? '#FEF3C7'
+                  : isGauntletStairs
+                    ? s.gauntletStairsUnlocked
+                      ? '#FEF9C3'
+                      : '#FFE4E6'
+                    : s.isPaleBastionRealm
+                      ? '#F7F2C6'
+                      : s.isAstralSpireRealm || isGauntletReturn
+                        ? '#F3E8FF'
+                        : '#FDE68A',
             bgColor: isZoneWaypoint
               ? 'rgba(8, 22, 34, 0.94)'
-              : isZoneExit
-                ? 'rgba(20, 14, 8, 0.94)'
-                : isGauntletStairs
-                  ? s.gauntletStairsUnlocked
-                    ? 'rgba(28, 22, 8, 0.94)'
-                    : 'rgba(34, 10, 22, 0.94)'
-                  : s.isPaleBastionRealm
-                    ? 'rgba(11, 18, 22, 0.94)'
-                    : s.isAstralSpireRealm || isGauntletReturn
-                      ? 'rgba(20, 12, 38, 0.94)'
-                      : 'rgba(6, 20, 16, 0.94)',
+              : isTownExitPortal
+                ? 'rgba(6, 26, 20, 0.96)'
+                : isZoneExit
+                  ? 'rgba(20, 14, 8, 0.94)'
+                  : isGauntletStairs
+                    ? s.gauntletStairsUnlocked
+                      ? 'rgba(28, 22, 8, 0.94)'
+                      : 'rgba(34, 10, 22, 0.94)'
+                    : s.isPaleBastionRealm
+                      ? 'rgba(11, 18, 22, 0.94)'
+                      : s.isAstralSpireRealm || isGauntletReturn
+                        ? 'rgba(20, 12, 38, 0.94)'
+                        : 'rgba(6, 20, 16, 0.94)',
             borderColor: isZoneWaypoint
               ? 'rgba(56, 189, 248, 0.95)'
-              : isZoneExit
-                ? 'rgba(251, 191, 36, 0.92)'
-                : isGauntletStairs
-                  ? s.gauntletStairsUnlocked
-                    ? 'rgba(250, 204, 21, 0.95)'
-                    : 'rgba(244, 63, 94, 0.92)'
-                  : s.isPaleBastionRealm
-                    ? 'rgba(52, 211, 153, 0.95)'
-                    : s.isAstralSpireRealm || isGauntletReturn
-                      ? 'rgba(168, 85, 247, 0.94)'
-                      : 'rgba(45, 212, 191, 0.95)',
+              : isTownExitPortal
+                ? 'rgba(52, 211, 153, 0.98)'
+                : isZoneExit
+                  ? 'rgba(251, 191, 36, 0.92)'
+                  : isGauntletStairs
+                    ? s.gauntletStairsUnlocked
+                      ? 'rgba(250, 204, 21, 0.95)'
+                      : 'rgba(244, 63, 94, 0.92)'
+                    : s.isPaleBastionRealm
+                      ? 'rgba(52, 211, 153, 0.95)'
+                      : s.isAstralSpireRealm || isGauntletReturn
+                        ? 'rgba(168, 85, 247, 0.94)'
+                        : 'rgba(45, 212, 191, 0.95)',
             textColor: isZoneWaypoint
               ? '#BAE6FD'
-              : isZoneExit
-                ? '#FEF08A'
-                : isGauntletStairs
-                  ? s.gauntletStairsUnlocked
-                    ? '#FEF08A'
-                    : '#FDA4AF'
-                  : s.isPaleBastionRealm
-                    ? '#D1FAE5'
-                    : s.isAstralSpireRealm || isGauntletReturn
-                      ? '#F3E8FF'
-                      : '#99F6E4',
+              : isTownExitPortal
+                ? '#D1FAE5'
+                : isZoneExit
+                  ? '#FEF08A'
+                  : isGauntletStairs
+                    ? s.gauntletStairsUnlocked
+                      ? '#FEF08A'
+                      : '#FDA4AF'
+                    : s.isPaleBastionRealm
+                      ? '#A7F3D0'
+                      : s.isAstralSpireRealm || isGauntletReturn
+                        ? '#E9D5FF'
+                        : '#99F6E4',
           });
         }
       }
@@ -10363,6 +10460,107 @@ export function OverworldCanvas({
         ctx.restore();
       }
 
+      // PASS 9B: 4th Horseman (Death) Directional Compass Edge Indicator
+      if (!s.isGauntletFloor && !s.isGreeceMap) {
+        const trackInfo = getHorsemanTrackingInfo(s.hero);
+        let targetTileX: number | null = null;
+        let targetTileY: number | null = null;
+        let compassLabel = `4th Horseman · ${trackInfo.townName}`;
+
+        if (s.isTownMap) {
+          const envoy = s.activeNodes.find(
+            (n) =>
+              n.kind === 'npc' &&
+              (n.townNpcRole === 'horseman_envoy' || n.townNpcRole === 'bastion_death_throne')
+          );
+          if (envoy) {
+            targetTileX = envoy.x;
+            targetTileY = envoy.y;
+            compassLabel = 'Death · 4th Horseman';
+          }
+        } else if (s.isThemedZone) {
+          const townGate = s.activeNodes.find(
+            (n) => n.kind === 'portal' && n.id.startsWith('zone-exit-') && n.portalTheme === 'town'
+          );
+          if (townGate) {
+            targetTileX = townGate.x;
+            targetTileY = townGate.y;
+            compassLabel = `Death → ${trackInfo.townName}`;
+          }
+        } else {
+          targetTileX = trackInfo.worldX;
+          targetTileY = trackInfo.worldY;
+        }
+
+        if (targetTileX !== null && targetTileY !== null) {
+          const targetWorld = getContinuousWorldPos(targetTileX + 0.5, targetTileY + 0.5, TILE_PX);
+          const tvx = (targetWorld.x - camX) * effZoom;
+          const tvy = (targetWorld.y - camY) * effZoom * tiltY;
+          const marginX = 30;
+          const marginY = 64;
+          const offScreen =
+            tvx < marginX ||
+            tvx > s.viewport.width - marginX ||
+            tvy < marginY ||
+            tvy > s.viewport.height - marginY;
+
+          if (offScreen) {
+            const cx = s.viewport.width / 2;
+            const cy = s.viewport.height / 2;
+            const ang = Math.atan2(tvy - cy, tvx - cx);
+            const maxRx = Math.max(40, cx - marginX - 48);
+            const maxRy = Math.max(40, cy - marginY - 22);
+            const cosA = Math.cos(ang);
+            const sinA = Math.sin(ang);
+            const scaleEdge = Math.min(
+              Math.abs(cosA) > 0.001 ? maxRx / Math.abs(cosA) : Infinity,
+              Math.abs(sinA) > 0.001 ? maxRy / Math.abs(sinA) : Infinity
+            );
+            const ix = cx + cosA * scaleEdge;
+            const iy = cy + sinA * scaleEdge + (rp && sameRemoteScope ? 26 : 0);
+            const distTiles = Math.max(
+              1,
+              Math.round(Math.hypot(targetTileX + 0.5 - heroFloatX, targetTileY + 0.5 - heroFloatY))
+            );
+            const fullLabel = `${compassLabel} (${distTiles}t)`;
+
+            ctx.save();
+            ctx.font = '700 10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+            const tw = ctx.measureText(fullLabel).width;
+            const bw = Math.ceil(tw) + 22;
+            const bh = 21;
+            const bx = Math.max(12, Math.min(s.viewport.width - bw - 12, ix - bw / 2));
+            const by = Math.max(58, Math.min(s.viewport.height - bh - 58, iy - bh / 2));
+
+            ctx.fillStyle = 'rgba(20, 14, 7, 0.92)';
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bw, bh, 5);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.save();
+            ctx.translate(bx + 10, by + bh / 2);
+            ctx.rotate(ang);
+            ctx.fillStyle = '#FBBF24';
+            ctx.beginPath();
+            ctx.moveTo(5, 0);
+            ctx.lineTo(-4, -3.8);
+            ctx.lineTo(-4, 3.8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            ctx.fillStyle = '#FDE68A';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(fullLabel, bx + 18, by + bh / 2 + 0.5);
+            ctx.restore();
+          }
+        }
+      }
+
       // PASS 10: Cached Corner Exploration Minimap in PoE2-Style Themed Zones & Shattered Gauntlet
       if ((s.isThemedZone || s.isGauntletFloor) && s.mapCols > 0 && s.mapRows > 0 && typeof document !== 'undefined') {
         const isSmallScreen = s.viewport.width < 640;
@@ -10597,6 +10795,7 @@ export function OverworldCanvas({
     rafId = requestAnimationFrame(loop);
     return () => {
       unsubSpriteInvalidation();
+      unsubHdEnvLoad();
       cancelAnimationFrame(rafId);
     };
   }, []);
@@ -10730,35 +10929,7 @@ export function OverworldCanvas({
       heroVelRef.current = { vx: 0, vy: 0 };
     };
 
-    // 1. Quest NPCs & Town Specialists
-    const horsemanLoc = TIER_HORSEMAN_LOCATIONS[s.hero.tier] ?? TIER_HORSEMAN_LOCATIONS[1];
-    if (!s.isGreeceMap && !s.isTownMap && !s.isGauntletFloor && !s.isThemedZone) {
-      const tawScore = scoreTileOrSpriteHit(TAWERET_LOC.x, TAWERET_LOC.y, 15, 22, 11);
-      if (tawScore !== null) {
-        registerCandidate(TAWERET_LOC.x, TAWERET_LOC.y, tawScore, () => {
-          clearMotion();
-          soundFx.playObelisk();
-          s.onOpenTaweretGuide?.();
-        });
-      }
-      const hmScore = scoreTileOrSpriteHit(horsemanLoc.x, horsemanLoc.y, 15, 22, 11);
-      if (hmScore !== null) {
-        registerCandidate(horsemanLoc.x, horsemanLoc.y, hmScore, () => {
-          clearMotion();
-          soundFx.playObelisk();
-          s.onOpenHorsemanModal?.();
-        });
-      }
-      const vhScore = scoreTileOrSpriteHit(VAN_HELSING_LOC.x, VAN_HELSING_LOC.y, 15, 22, 11);
-      if (vhScore !== null) {
-        registerCandidate(VAN_HELSING_LOC.x, VAN_HELSING_LOC.y, vhScore, () => {
-          clearMotion();
-          soundFx.playObelisk();
-          s.onOpenVanHelsingModal?.();
-        });
-      }
-    }
-
+    // 1. Quest NPCs & Town Specialists (Town-bound)
     if (s.isTownMap || s.isThemedZone) {
       for (const n of s.activeNodes) {
         if (n.kind === 'npc' && n.id === 'van-helsing-quest') {
@@ -11066,6 +11237,8 @@ export function OverworldCanvas({
                 s.isGauntletFloor || s.isThemedZone || s.isPaleBastionRealm || s.isAstralSpireRealm
               ),
               isTownMap: s.isTownMap,
+              heroTier: s.hero.tier,
+              heroLevel: s.hero.level,
             });
             s.onTriggerCombat(primaryCombatEnt, nearbyAdds);
           },
@@ -11182,7 +11355,13 @@ export function OverworldCanvas({
             !s.isPaleBastionRealm &&
             !s.isAstralSpireRealm &&
             isDungeonEntranceTile(cell.tile, cell.biome) &&
-            findDungeonAt(cxTile, cyTile, cell.biome, cell.tile)
+            findDungeonAt(
+              cxTile,
+              cyTile,
+              cell.biome,
+              cell.tile,
+              s.activeNodes.find((n) => n.kind === 'portal' && n.x === cxTile && n.y === cyTile)?.dungeonId
+            )
           ) {
             registerCandidate(cxTile, cyTile, sc, () => {
               clearMotion();

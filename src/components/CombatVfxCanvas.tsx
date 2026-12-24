@@ -5958,7 +5958,7 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
           }
           ringsRef.current = nextRings;
 
-          // 8. Hexagonal Refractive Energy Barriers (Ward / Pet Intercept)
+          // 8. Spherical Translucent Energy Bubbles (Ward / Pet Intercept)
           const nextHex: HexBarrierEffect[] = [];
           for (const hx of hexBarriersRef.current) {
             hx.life += dt;
@@ -5966,40 +5966,46 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
             nextHex.push(hx);
             const p = hx.life / hx.maxLife;
             const env = p < 0.2 ? p / 0.2 : 1 - (p - 0.2) / 0.8;
-            const r = hx.radius * (p < 0.22 ? lerp(0.55, 1.05, p / 0.22) : lerp(1.05, 1.16, (p - 0.22) / 0.78));
+            const r = hx.radius * (p < 0.22 ? lerp(0.55, 1.05, p / 0.22) : lerp(1.05, 1.15, (p - 0.22) / 0.78));
 
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
             ctx.translate(hx.x, hx.y);
 
-            const domeGrad = ctx.createRadialGradient(0, -r * 0.2, r * 0.1, 0, 0, r);
-            domeGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
-            domeGrad.addColorStop(0.65, rgbaStr(hx.color, 0.22 * env));
-            domeGrad.addColorStop(1, rgbaStr(hx.color, 0.55 * env));
+            const domeGrad = ctx.createRadialGradient(-r * 0.26, -r * 0.28, r * 0.08, 0, 0, r);
+            domeGrad.addColorStop(0, `rgba(255,255,255,${(0.24 * env).toFixed(3)})`);
+            domeGrad.addColorStop(0.38, rgbaStr(hx.color, 0.14 * env));
+            domeGrad.addColorStop(0.76, rgbaStr(hx.color, 0.28 * env));
+            domeGrad.addColorStop(1, rgbaStr(hx.color, 0.62 * env));
 
             ctx.beginPath();
-            for (let k = 0; k < 6; k++) {
-              const a = (k * Math.PI) / 3 - Math.PI / 6;
-              const vx = Math.cos(a) * r;
-              const vy = Math.sin(a) * r;
-              if (k === 0) ctx.moveTo(vx, vy);
-              else ctx.lineTo(vx, vy);
-            }
-            ctx.closePath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
             ctx.fillStyle = domeGrad;
             ctx.fill();
             ctx.strokeStyle = rgbaStr(hx.color, 0.88 * env);
-            ctx.lineWidth = 2.2;
+            ctx.lineWidth = 2.4;
             ctx.stroke();
 
-            ctx.strokeStyle = rgbaStr({ r: 255, g: 255, b: 255 }, 0.45 * env);
+            // Inner fresnel membrane
+            ctx.strokeStyle = rgbaStr({ r: 224, g: 242, b: 254 }, 0.5 * env);
             ctx.lineWidth = 1.1;
             ctx.beginPath();
-            for (let k = 0; k < 3; k++) {
-              const a = (k * Math.PI) / 3 - Math.PI / 6;
-              ctx.moveTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9);
-              ctx.lineTo(Math.cos(a + Math.PI) * r * 0.9, Math.sin(a + Math.PI) * r * 0.9);
-            }
+            ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Upper-left glossy specular highlight arc
+            ctx.strokeStyle = rgbaStr({ r: 255, g: 255, b: 255 }, 0.78 * env);
+            ctx.lineWidth = Math.max(2, r * 0.06);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(0, 0, r * 0.74, Math.PI * 1.12, Math.PI * 1.48);
+            ctx.stroke();
+
+            // Lower-right subtle bounce glint
+            ctx.strokeStyle = rgbaStr({ r: 186, g: 230, b: 253 }, 0.45 * env);
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(0, 0, r * 0.78, Math.PI * 0.12, Math.PI * 0.36);
             ctx.stroke();
 
             ctx.restore();
@@ -7263,48 +7269,56 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
                   }
                 }
               } else {
-                // Procedural octagonal protective ward with orbiting pixel runes
-                const wardR = Math.round(44 * aScale * (0.9 + Math.sin(p * Math.PI) * 0.14));
-                const bobY = Math.round(Math.sin(tr.elapsedTime * 7.5) * 3);
+                // Spherical translucent protective Ward Bubble with glossy sheen & orbiting droplets
+                const wardR = Math.round(46 * aScale * (0.9 + Math.sin(p * Math.PI) * 0.14));
+                const bobY = Math.round(Math.sin(tr.elapsedTime * 6.2) * 2.5);
+                const bubbleColor = parseHexRgb('#38BDF8');
                 ctx.translate(Math.round(cx), Math.round(cy + bobY));
                 ctx.globalAlpha = Math.max(0, Math.min(1, tr.alpha));
-                ctx.fillStyle = rgbaStr(accentRgb, 0.16);
-                ctx.strokeStyle = rgbaStr(pal.ink, 0.85);
-                ctx.lineWidth = 5;
+
+                const bGrad = ctx.createRadialGradient(
+                  -wardR * 0.28,
+                  -wardR * 0.28,
+                  wardR * 0.08,
+                  0,
+                  0,
+                  wardR
+                );
+                bGrad.addColorStop(0, 'rgba(255, 255, 255, 0.26)');
+                bGrad.addColorStop(0.45, rgbaStr(bubbleColor, 0.14));
+                bGrad.addColorStop(0.84, rgbaStr(bubbleColor, 0.34));
+                bGrad.addColorStop(1, rgbaStr(bubbleColor, 0.62));
+
+                ctx.fillStyle = bGrad;
                 ctx.beginPath();
-                for (let k = 0; k < 8; k++) {
-                  const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-                  const px = Math.cos(a) * wardR;
-                  const py = Math.sin(a) * wardR;
-                  if (k === 0) ctx.moveTo(px, py);
-                  else ctx.lineTo(px, py);
-                }
-                ctx.closePath();
+                ctx.arc(0, 0, wardR, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.strokeStyle = rgbaStr(bubbleColor, 0.92);
+                ctx.lineWidth = 2.6;
                 ctx.stroke();
-                ctx.strokeStyle = rgbaStr(pal.mid, 0.94);
-                ctx.lineWidth = 2.4;
+
+                ctx.strokeStyle = 'rgba(224, 242, 254, 0.56)';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.arc(0, 0, wardR * 0.92, 0, Math.PI * 2);
                 ctx.stroke();
-                // 4 orbiting dark-inked engraved rune diamonds
-                for (let r = 0; r < 4; r++) {
-                  const a = tr.elapsedTime * 3.6 + (r * Math.PI) / 2;
-                  const rx = Math.round(Math.cos(a) * (wardR + 4));
-                  const ry = Math.round(Math.sin(a) * (wardR + 4));
-                  ctx.save();
-                  ctx.translate(rx, ry);
-                  ctx.rotate(a + Math.PI * 0.25);
-                  ctx.fillStyle = rgbaStr(pal.ink, 0.92);
+
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+                ctx.lineWidth = 2.6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.arc(0, 0, wardR * 0.74, Math.PI * 1.12, Math.PI * 1.48);
+                ctx.stroke();
+
+                // Orbiting tiny luminous bubble motes
+                for (let r = 0; r < 3; r++) {
+                  const a = tr.elapsedTime * 3.1 + (r * Math.PI * 2) / 3;
+                  const rx = Math.cos(a) * (wardR + 5);
+                  const ry = Math.sin(a) * (wardR + 5);
+                  ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
                   ctx.beginPath();
-                  ctx.moveTo(0, -6);
-                  ctx.lineTo(5, 0);
-                  ctx.lineTo(0, 6);
-                  ctx.lineTo(-5, 0);
-                  ctx.closePath();
+                  ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
                   ctx.fill();
-                  ctx.strokeStyle = rgbaStr(pal.core, 0.98);
-                  ctx.lineWidth = 1.6;
-                  ctx.stroke();
-                  ctx.restore();
                 }
               }
             }
@@ -7315,6 +7329,58 @@ export const CombatVfxCanvas = forwardRef<CombatVfxCanvasHandle, CombatVfxCanvas
             nextTravel.push(...spawnedImpacts);
           }
           travelSpritesRef.current = nextTravel;
+
+          // 11B. Persistent Ambient Ward Bubble around Hero / Enemy whenever Ward is active
+          if (activeEffects) {
+            const drawAmbientWardBubble = (anchor: AnchorBox, phaseShift: number) => {
+              const r = Math.max(44, Math.max(anchor.w, anchor.h) * 0.58);
+              const pulse = 0.5 + 0.5 * Math.sin(now * 0.0042 + phaseShift);
+              const bobY = Math.sin(now * 0.0034 + phaseShift) * 1.8;
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              ctx.translate(anchor.cx, anchor.cy + bobY);
+
+              const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.08, 0, 0, r);
+              g.addColorStop(0, `rgba(255, 255, 255, ${(0.08 + pulse * 0.04).toFixed(3)})`);
+              g.addColorStop(0.55, `rgba(56, 189, 248, ${(0.07 + pulse * 0.03).toFixed(3)})`);
+              g.addColorStop(0.86, `rgba(14, 165, 233, ${(0.18 + pulse * 0.08).toFixed(3)})`);
+              g.addColorStop(1, `rgba(125, 211, 252, ${(0.42 + pulse * 0.14).toFixed(3)})`);
+
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.arc(0, 0, r, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = `rgba(56, 189, 248, ${(0.52 + pulse * 0.18).toFixed(3)})`;
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+              ctx.strokeStyle = `rgba(255, 255, 255, ${(0.48 + pulse * 0.18).toFixed(3)})`;
+              ctx.lineWidth = 2.2;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.arc(0, 0, r * 0.76, Math.PI * 1.12, Math.PI * 1.46);
+              ctx.stroke();
+
+              ctx.restore();
+            };
+
+            if (
+              heroAliveRef.current &&
+              (heroAuraFlagsRef.current.hasWard ||
+                heroStatusRef.current.some((s) => s.id === 'shielded'))
+            ) {
+              drawAmbientWardBubble(getAnchor('hero'), 0);
+            }
+            if (
+              enemyAliveRef.current &&
+              !enemyBastionRef.current &&
+              (enemyAuraFlagsRef.current.hasWard ||
+                enemyStatusRef.current.some((s) => s.id === 'shielded'))
+            ) {
+              drawAmbientWardBubble(getAnchor('enemy'), 1.8);
+            }
+          }
 
           // 12. Yule Goliath Procedural Rime-Plate Bastion & Shatter-and-Reform Glowing Coal-Core Overlays
           if (enemyAliveRef.current && (enemyBastionRef.current || enemyCoreCollapsedRef.current)) {

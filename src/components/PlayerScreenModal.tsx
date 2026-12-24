@@ -586,79 +586,79 @@ export function PlayerScreenModal({
             </div>
           </div>
 
-          {/* Balanced Real-Time Gold, Souls, Aether Marks, Runes & Reaped Souls Strip */}
-          <div className="mt-1.5 pt-1.5 border-t border-[#9E7636]/25 grid grid-cols-2 gap-x-2.5 gap-y-0.5 sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-x-2.5 sm:gap-y-1 text-[10.5px] sm:text-[11px] font-mono tabular-nums">
-            <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold min-w-0">
-              <PixelGoldCoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="truncate">{hero.gold.toLocaleString()}</span>
-              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-[#D4A24C]/85 font-semibold shrink-0">
-                Gold
-              </span>
-            </span>
-            <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1.5 text-[#E9D5FF] font-bold min-w-0">
-              <PixelSoulFlameIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="truncate">{(hero.souls ?? 150).toLocaleString()}</span>
-              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-[#C084FC]/85 font-semibold shrink-0">
-                Souls
-              </span>
-            </span>
-            <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
-            <span
-              title="Aether Marks — Spend at the Aether Reliquary in Wing of Famine (The Pale Bastion)"
-              className="inline-flex items-center gap-1.5 font-bold text-rose-200 cursor-help min-w-0"
-            >
-              <PixelAetherMarkIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="truncate">{(hero.eventCurrency ?? 0).toLocaleString()}</span>
-              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold truncate">
-                {WORLD_EVENT_CURRENCY_NAME}
-              </span>
-            </span>
-            <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setActiveTab('item_bag')}
-              title="Open Item Bag (Boss & Raid Runes)"
-              className="inline-flex items-center gap-1.5 text-amber-200 hover:underline font-bold cursor-pointer min-w-0 text-left"
-            >
-              <PixelRuneCrestIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>{hero.bossRunes ?? 0}/{hero.raidRunes ?? 0}</span>
-              <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-amber-300/85 font-semibold">
-                Runes
-              </span>
-            </button>
-            {hero.tier >= 10 && (
-              <>
-                <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenDeathsLedger?.();
-                  }}
-                  title="Open Death's Soul-Reaping Ledger"
-                  className="inline-flex items-center gap-1.5 text-slate-200 hover:underline font-bold cursor-pointer min-w-0 text-left"
-                >
-                  <PixelSoulFlameIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  <span className="truncate">{(forgeEndgame?.reapedSouls ?? 0).toLocaleString()}</span>
-                  <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-slate-300/90 font-semibold">
-                    Reaped
-                  </span>
-                </button>
-                <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
-                <span
-                  title="Stygian Shards — Earned from Tier 10+ Endgame Rifts & Bosses"
-                  className="inline-flex items-center gap-1.5 font-bold text-fuchsia-200 min-w-0"
-                >
-                  <PixelStygianRiftIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  <span className="truncate">{(forgeEndgame?.stygianShards ?? 0).toLocaleString()}</span>
-                  <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-fuchsia-300/90 font-semibold">
-                    Shards
-                  </span>
+          {/* Real-Time Gold, Souls, Aether Marks, Runes & Reaped Souls Strip — Inventory Only */}
+          {activeTab === 'item_bag' && (
+            <div className="mt-1.5 pt-1.5 border-t border-[#9E7636]/25 grid grid-cols-2 gap-x-2.5 gap-y-0.5 sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-x-2.5 sm:gap-y-1 text-[10.5px] sm:text-[11px] font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-[#F6E2B3] font-bold min-w-0">
+                <PixelGoldCoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="truncate">{hero.gold.toLocaleString()}</span>
+                <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-[#D4A24C]/85 font-semibold shrink-0">
+                  Gold
                 </span>
-              </>
-            )}
-          </div>
+              </span>
+              <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5 text-[#E9D5FF] font-bold min-w-0">
+                <PixelSoulFlameIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="truncate">{(hero.souls ?? 150).toLocaleString()}</span>
+                <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-[#C084FC]/85 font-semibold shrink-0">
+                  Souls
+                </span>
+              </span>
+              <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+              <span
+                title="Aether Marks — Spend at the Aether Reliquary in Wing of Famine (The Pale Bastion)"
+                className="inline-flex items-center gap-1.5 font-bold text-rose-200 cursor-help min-w-0"
+              >
+                <PixelAetherMarkIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="truncate">{(hero.eventCurrency ?? 0).toLocaleString()}</span>
+                <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold truncate">
+                  {WORLD_EVENT_CURRENCY_NAME}
+                </span>
+              </span>
+              <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+              <span
+                title="Boss & Raid Summoning Runes"
+                className="inline-flex items-center gap-1.5 text-amber-200 font-bold min-w-0 text-left"
+              >
+                <PixelRuneCrestIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{hero.bossRunes ?? 0}/{hero.raidRunes ?? 0}</span>
+                <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-amber-300/85 font-semibold">
+                  Runes
+                </span>
+              </span>
+              {hero.tier >= 10 && (
+                <>
+                  <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenDeathsLedger?.();
+                    }}
+                    title="Open Death's Soul-Reaping Ledger"
+                    className="inline-flex items-center gap-1.5 text-slate-200 hover:underline font-bold cursor-pointer min-w-0 text-left"
+                  >
+                    <PixelSoulFlameIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">{(forgeEndgame?.reapedSouls ?? 0).toLocaleString()}</span>
+                    <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-slate-300/90 font-semibold">
+                      Reaped
+                    </span>
+                  </button>
+                  <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+                  <span
+                    title="Stygian Shards — Earned from Tier 10+ Endgame Rifts & Bosses"
+                    className="inline-flex items-center gap-1.5 font-bold text-fuchsia-200 min-w-0"
+                  >
+                    <PixelStygianRiftIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">{(forgeEndgame?.stygianShards ?? 0).toLocaleString()}</span>
+                    <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-fuchsia-300/90 font-semibold">
+                      Shards
+                    </span>
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Focused Section Content Body */}
@@ -904,6 +904,7 @@ export function PlayerScreenModal({
 
           {activeTab === 'atlas' && (
             <WorldAtlasView
+              hero={hero}
               heroTier={hero.tier}
               heroLevel={hero.level}
               unlockedAct={hero.unlockedAct ?? 1}
