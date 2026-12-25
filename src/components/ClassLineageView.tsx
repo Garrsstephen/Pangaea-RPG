@@ -89,6 +89,7 @@ const ARCH_TAB_ORDER: ArchetypeId[] = [
   'sword_dancer',
   'exorcist',
   ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
+  'skald',
 ];
 const BRACKET_ORDER: SpecialisationBracket[] = ['T1', 'T3', 'T5', 'T7', 'T9'];
 
@@ -102,6 +103,7 @@ const ARCH_SHORT_LABELS: Record<ArchetypeId, string> = {
   sword_dancer: 'Sword-Dancer',
   blood_mage: 'Blood Mage',
   exorcist: 'Exorcist',
+  skald: 'Skald',
 };
 
 function formatSoulCostLabel(tier: number, soulCost: number): string {
@@ -157,6 +159,7 @@ export const ClassLineageView = memo(function ClassLineageView({
           'monk_1',
           'sword_dancer_1',
           'exorcist_1',
+          'skald_1',
         ]
       ),
     [hero.unlockedSubClasses]
@@ -196,6 +199,7 @@ export const ClassLineageView = memo(function ClassLineageView({
       sword_dancer: { unlockedCount: 0, maxTier: 1, totalCount: 10 },
       blood_mage: { unlockedCount: 0, maxTier: 7, totalCount: 4 },
       exorcist: { unlockedCount: 0, maxTier: 1, totalCount: 10 },
+      skald: { unlockedCount: 0, maxTier: 1, totalCount: 10 },
     };
     for (const arch of ARCH_TAB_ORDER) {
       const ms = getAllArchetypeMilestones(arch);
@@ -818,6 +822,7 @@ export const ClassLineageView = memo(function ClassLineageView({
                   ...(CRIMSON_MOON_DLC_ENABLED
                     ? [{ id: 'blood_mage' as const, label: 'Blood Mage' }]
                     : []),
+                  { id: 'skald', label: 'Skald' },
                   { id: 'hybrid', label: 'Hybrid' },
                 ] as { id: PlaystyleFilter; label: string }[]
               ).map((f) => (

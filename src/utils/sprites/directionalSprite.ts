@@ -40,6 +40,8 @@ const ARCHETYPE_BASE_KEYS = new Set<string>([
   'shadowmancer',
   'monk',
   'sword_dancer',
+  'exorcist',
+  'skald',
 ]);
 
 function resolveDirectionalEffectiveKey(

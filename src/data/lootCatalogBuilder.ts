@@ -20,6 +20,8 @@ const CLASSES: ArchetypeId[] = [
   'monk',
   'sword_dancer',
   'blood_mage',
+  'exorcist',
+  'skald',
 ];
 const SLOTS: EquipmentSlot[] = [
   'Weapon',
@@ -102,6 +104,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Legendary: 'item_leg_xibalba_twin_fangs',
       Ornate: 'item_orn_crimson_labrys',
     },
+    skald: {
+      Basic: 'item_basic_copper_khopesh',
+      Standard: 'item_std_bronze_cleaver',
+      Advanced: 'item_adv_vajra_spear',
+      Legendary: 'item_leg_marduk_cleaver',
+      Ornate: 'item_orn_crimson_labrys',
+    },
   },
   'Off-Hand': {
     warrior: {
@@ -167,6 +176,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Legendary: 'item_leg_veda_yantra_wheel',
       Ornate: 'item_orn_obsidian_heart_vessel',
     },
+    skald: {
+      Basic: 'item_basic_reed_buckler',
+      Standard: 'item_std_hoplon_rim',
+      Advanced: 'item_adv_bullhorn_shield',
+      Legendary: 'item_leg_phalanx_mirror',
+      Ornate: 'item_orn_caldera_tower',
+    },
   },
   Helmet: {
     warrior: {
@@ -226,6 +242,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Ornate: 'item_orn_helmet',
     },
     exorcist: {
+      Basic: 'item_basic_helmet',
+      Standard: 'item_std_helmet',
+      Advanced: 'item_adv_helmet',
+      Legendary: 'item_leg_helmet',
+      Ornate: 'item_orn_helmet',
+    },
+    skald: {
       Basic: 'item_basic_helmet',
       Standard: 'item_std_helmet',
       Advanced: 'item_adv_helmet',
@@ -297,6 +320,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Legendary: 'item_leg_duat_star_mantle',
       Ornate: 'item_orn_crimson_shinobi_garb',
     },
+    skald: {
+      Basic: 'item_basic_linen_cuirass',
+      Standard: 'item_std_phalanx_breastplate',
+      Advanced: 'item_adv_zhou_scale_mail',
+      Legendary: 'item_leg_terracotta_lamellar',
+      Ornate: 'item_orn_warlord_mantle',
+    },
   },
   Legs: {
     warrior: {
@@ -356,6 +386,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Ornate: 'item_orn_legs',
     },
     exorcist: {
+      Basic: 'item_basic_legs',
+      Standard: 'item_std_legs',
+      Advanced: 'item_adv_legs',
+      Legendary: 'item_leg_legs',
+      Ornate: 'item_orn_legs',
+    },
+    skald: {
       Basic: 'item_basic_legs',
       Standard: 'item_std_legs',
       Advanced: 'item_adv_legs',
@@ -427,6 +464,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Legendary: 'item_leg_feet',
       Ornate: 'item_orn_feet',
     },
+    skald: {
+      Basic: 'item_basic_feet',
+      Standard: 'item_std_feet',
+      Advanced: 'item_adv_feet',
+      Legendary: 'item_leg_feet',
+      Ornate: 'item_orn_feet',
+    },
   },
   Amulet: {
     warrior: {
@@ -486,6 +530,13 @@ const ICON_BY_SLOT_CLASS_RARITY: Record<
       Ornate: 'item_orn_obsidian_heart_vessel',
     },
     exorcist: {
+      Basic: 'item_basic_clay_seal',
+      Standard: 'item_std_carnelian_beads',
+      Advanced: 'item_adv_stepwell_astrolabe',
+      Legendary: 'item_leg_jade_seal_haojing',
+      Ornate: 'item_orn_obsidian_heart_vessel',
+    },
+    skald: {
       Basic: 'item_basic_clay_seal',
       Standard: 'item_std_carnelian_beads',
       Advanced: 'item_adv_stepwell_astrolabe',
@@ -587,6 +638,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Scimitar', 'Khopesh', 'Shamshir', 'Sabre', 'Tulwar', 'Runeblade'],
     blood_mage: ['Wand', 'Scythe', 'Athame', 'Scepter', 'Spellwand', 'Staff'],
     exorcist: ['Wand', 'Scythe', 'Athame', 'Scepter', 'Spellwand', 'Staff'],
+    skald: ['Hand-Axe', 'Seax', 'War-Axe', 'Bearded Axe', 'Great-Axe', 'Halberd'],
   },
   'Off-Hand': {
     warrior: ['Buckler', 'Hoplon', 'Targe', 'Tower', 'Aegis', 'Shield'],
@@ -598,6 +650,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Katar', 'Focus', 'Orb', 'Buckler', 'Seal', 'Disc'],
     blood_mage: ['Chalice', 'Grimoire', 'Blood-Vessel', 'Phial', 'Censer', 'Reliquary'],
     exorcist: ['Chalice', 'Grimoire', 'Blood-Vessel', 'Phial', 'Censer', 'Reliquary'],
+    skald: ['War-Horn', 'Targe', 'War-Drum', 'Shield', 'Iron Horn', 'Banner-Shield'],
   },
   Helmet: {
     warrior: ['Helm', 'Casque', 'Barbute', 'Browplate', 'Greathelm', 'Cap'],
@@ -609,6 +662,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Turban', 'Circlet', 'Veil', 'Diadem', 'Headscarf', 'Crown'],
     blood_mage: ['Coronet', 'Crown', 'Diadem', 'Cowl', 'Visor', 'Mitre'],
     exorcist: ['Coronet', 'Crown', 'Diadem', 'Cowl', 'Visor', 'Mitre'],
+    skald: ['Spangenhelm', 'Winged Helm', 'Wolf-Hood', 'Crested Helm', 'War-Brow', 'Crown'],
   },
   Armor: {
     warrior: ['Scalemail', 'Cuirass', 'Lamellar', 'Brigandine', 'Breastplate', 'Harness'],
@@ -620,6 +674,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Silkmail', 'Vestments', 'Coat', 'Cuirass', 'Mantle', 'Brigandine'],
     blood_mage: ['Vestments', 'Shroud', 'Raiment', 'Greatcoat', 'Mantle', 'Robe'],
     exorcist: ['Vestments', 'Shroud', 'Raiment', 'Greatcoat', 'Mantle', 'Robe'],
+    skald: ['Fur-Mantle', 'Chainmail', 'Lamellar', 'Byrnie', 'Scale-Mail', 'Runic Plate'],
   },
   Legs: {
     warrior: ['Greaves', 'Tassets', 'Cuisses', 'Chausses', 'Guards', 'Plates'],
@@ -631,6 +686,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Sarouel', 'Greaves', 'Chausses', 'Tassets', 'Legwraps', 'Trousers'],
     blood_mage: ['Chausses', 'Wraps', 'Breeches', 'Greaves', 'Tassets', 'Legwraps'],
     exorcist: ['Chausses', 'Wraps', 'Breeches', 'Greaves', 'Tassets', 'Legwraps'],
+    skald: ['Greaves', 'Wolf-Wraps', 'Chausses', 'Legplates', 'Mail-Hose', 'Tassets'],
   },
   Feet: {
     warrior: ['Sabatons', 'Treads', 'Boots', 'Caligae', 'Greaves', 'Stompers'],
@@ -642,6 +698,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Striders', 'Treads', 'Sandals', 'Boots', 'Greaves', 'Buskins'],
     blood_mage: ['Boots', 'Buskins', 'Treads', 'Sabatons', 'Striders', 'Heels'],
     exorcist: ['Boots', 'Buskins', 'Treads', 'Sabatons', 'Striders', 'Heels'],
+    skald: ['Fur-Boots', 'Treads', 'Sabatons', 'Iron Boots', 'Striders', 'War-Boots'],
   },
   Amulet: {
     warrior: ['Torc', 'Medallion', 'Seal', 'Collar', 'Pendant', 'Gorget'],
@@ -653,6 +710,7 @@ const SLOT_NOUNS: Record<EquipmentSlot, Record<ArchetypeId, string[]>> = {
     sword_dancer: ['Prism', 'Seal', 'Pendant', 'Scarab', 'Signet', 'Medallion'],
     blood_mage: ['Bloodstone', 'Phial', 'Chalice-Seal', 'Rosary', 'Heartstone', 'Signet'],
     exorcist: ['Bloodstone', 'Phial', 'Chalice-Seal', 'Rosary', 'Heartstone', 'Signet'],
+    skald: ['Rune-Torc', 'Amber Charm', 'Valknut Seal', 'Song-Stone', 'Oath-Ring', 'Skald-Torc'],
   },
 };
 
@@ -670,6 +728,7 @@ const TWO_HANDED_WEAPON_NOUNS = new Set<string>([
   'Crossbow',
   'Arbalest',
   'Ballista',
+  'Great-Axe',
 ]);
 
 function boostTwoHandedStats(stats: LootStatTemplate): LootStatTemplate {
@@ -759,6 +818,16 @@ function makeSlotStats(
             crit: 3 + r * 2 + (seedIdx % 2),
             hpBonus: 5 + r * 4,
           }
+        : cls === 'skald'
+        ? {
+            atk: 6 + r * 4 + jitter,
+            mag: 3 + r * 2 + (seedIdx % 2),
+            def: 2 + r,
+            spd: 2 + r + (seedIdx % 2),
+            crit: 2 + r + (seedIdx % 2),
+            hpBonus: 7 + r * 7,
+            wardBonus: 5 + r * 5,
+          }
         : {
             atk: 5 + r * 4 + jitter,
             mag: 1 + (seedIdx % 3),
@@ -818,6 +887,17 @@ function makeSlotStats(
         spd: 2 + r,
         crit: 2 + r + (seedIdx % 2),
         hpBonus: 4 + r * 4,
+      };
+    }
+    if (cls === 'skald') {
+      return {
+        atk: 2 + r * 2,
+        mag: 2 + r * 2 + (seedIdx % 2),
+        def: 4 + r * 3 + jitter,
+        spd: 1 + r,
+        crit: 1 + r,
+        hpBonus: 7 + r * 6,
+        wardBonus: 8 + r * 7,
       };
     }
     return {
@@ -884,6 +964,17 @@ function makeSlotStats(
         crit: 2 + r,
         hpBonus: 6 + r * 6,
         wardBonus: 5 + r * 5,
+      };
+    }
+    if (cls === 'skald') {
+      return {
+        atk: 1 + Math.floor(r * 0.8),
+        mag: 1 + Math.floor(r * 0.8),
+        def: 3 + r * 2 + jitter,
+        spd: 1 + r,
+        crit: 1 + r,
+        hpBonus: 8 + r * 7,
+        wardBonus: 6 + r * 6,
       };
     }
     return {
@@ -954,6 +1045,17 @@ function makeSlotStats(
         wardBonus: 10 + r * 10,
       };
     }
+    if (cls === 'skald') {
+      return {
+        atk: 2 + Math.floor(r * 1.1),
+        mag: 1 + Math.floor(r * 0.9),
+        def: 6 + r * 4 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 16 + r * 14 + (seedIdx % 4),
+        wardBonus: 11 + r * 10,
+      };
+    }
     return {
       atk: 2 + Math.floor(r * 1.2),
       mag: 1 + (seedIdx % 2),
@@ -1020,6 +1122,17 @@ function makeSlotStats(
         crit: 2 + r,
         hpBonus: 11 + r * 10,
         wardBonus: 9 + r * 8,
+      };
+    }
+    if (cls === 'skald') {
+      return {
+        atk: 1 + Math.floor(r * 0.9),
+        mag: 1 + Math.floor(r * 0.8),
+        def: 5 + r * 3 + jitter,
+        spd: 1 + r,
+        crit: 1 + Math.floor(r * 0.8),
+        hpBonus: 13 + r * 12,
+        wardBonus: 9 + r * 9,
       };
     }
     return {
@@ -1090,6 +1203,17 @@ function makeSlotStats(
         wardBonus: 4 + r * 4,
       };
     }
+    if (cls === 'skald') {
+      return {
+        atk: 1 + Math.floor(r * 0.6),
+        mag: 1 + Math.floor(r * 0.6),
+        def: 2 + r * 2 + jitter,
+        spd: 2 + r + (seedIdx % 2),
+        crit: 1 + r,
+        hpBonus: 6 + r * 6,
+        wardBonus: 5 + r * 5,
+      };
+    }
     return {
       atk: 1 + Math.floor(r * 0.6),
       mag: 0,
@@ -1149,6 +1273,17 @@ function makeSlotStats(
       spd: 2 + r,
       crit: 2 + Math.floor(r * 1.5),
       hpBonus: r * 4,
+    };
+  }
+  if (cls === 'skald') {
+    return {
+      atk: 2 + r * 2,
+      mag: 2 + r * 2 + jitter,
+      def: 2 + r,
+      spd: 2 + r,
+      crit: 1 + Math.floor(r * 1.2),
+      hpBonus: 5 + r * 5,
+      wardBonus: 6 + r * 6,
     };
   }
   return {
@@ -2639,6 +2774,7 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
       ...(weaponHandedness ? { weaponHandedness } : {}),
       ...(weaponType ? { weaponType } : {}),
       rarity,
+      minTier: Math.max(1, Math.min(10, enemy.tier)),
       allowedClasses,
       icon,
       lore,
@@ -2668,8 +2804,9 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
     shadowmancer: pool.filter((item) => !item.allowedClasses || item.allowedClasses.includes('shadowmancer')).length,
     monk: pool.filter((item) => !item.allowedClasses || item.allowedClasses.includes('monk')).length,
     sword_dancer: pool.filter((item) => !item.allowedClasses || item.allowedClasses.includes('sword_dancer')).length,
-    blood_mage: pool.filter((item) => !item.allowedClasses || item.allowedClasses.includes('blood_mage')).length,
+    blood_mage: pool.length,
     exorcist: pool.filter((item) => !item.allowedClasses || item.allowedClasses.includes('exorcist')).length,
+    skald: pool.length,
   };
 
   return {

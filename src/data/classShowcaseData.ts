@@ -527,6 +527,23 @@ export const CLASS_BASICS_PRIMERS: Record<ArchetypeId, ClassBasicsPrimer> = {
     coreScalingNote:
       'Primary Scaling: MAG (Occult Conviction) + RES (Sanctified Ward & Reflect).',
   },
+  skald: {
+    archetype: 'skald',
+    classTitle: 'Skald',
+    roleIdentity: 'Frontline Rhythm & Melody Bruiser · Rolling FIFO Note Buffer',
+    weaponPairing:
+      'Bearded Axes, War-Axes, or Halberds paired with Wooden Shields or War-Horns stacking ATK, DEF, HP & MAG.',
+    resourceFlow:
+      'Notes I–IV (Iron Strike D3, Horn Call F3, Steel Ring A3, Battle Cry C4) emit Web Audio pitches, apply baseline melee effects, fill a 3-slot FIFO buffer (4-slot on Harmonic Skald), auto-trigger free Songs at turn end (with 1T Echoed anti-spam), and charge 3/3 Resonance for Crescendo.',
+    synergiesSummary:
+      'Chain War-Hymn (I→II→IV), Shield-Wall Saga (I→III→III), Sunder Dirge (II→II→I), Blood-Oath Chant (IV→II→III), and Storm-Refrain (III→IV→II) into Crescendo (I→II→III→IV).',
+    loadoutBlueprint:
+      'Always keep Notes I–IV (Iron Strike, Horn Call, Steel Ring, Battle Cry) plus Crescendo and War-Drum/Shield-Wall skills on your bar.',
+    flexSwapAdvice:
+      'Overlap ending notes (e.g., I→II→IV then III) to flow quickly between War-Hymn, Storm-Refrain, and Blood-Oath Chant without hitting 1T Echoed locks.',
+    coreScalingNote:
+      'Primary Scaling: ATK + DEF + MAG (Melee Notes & Sonic/Thunder Storm-Refrain Payoffs).',
+  },
 };
 
 export interface TierBasicsPrimer {
@@ -775,16 +792,27 @@ export const ASCENSION_SHOWCASE_PRIMERS: Record<ClassAscensionId, AscensionShowc
     loadoutBlueprint: 'Astral Blade-Surge, Starlight Mana-Cleaver, Celestial Orbit-Ward, Nova-Prism Atom Split.',
     flexSwapAdvice: 'Pair high Max Mana & MAG with Astral sword-forms and Starlight Ward generation.',
   },
-  blood_mage_crimson_lord: {
-    ascensionId: 'blood_mage_crimson_lord',
+  blood_mage_elder: {
+    ascensionId: 'blood_mage_elder',
     archetype: 'blood_mage',
     signatureMechanic:
-      '+75% HP, 55% hit->Bleed conversion (70% DR cap), 100% Bleed tick heal/overflow, (300% MAG + 120% Ward) × 3.0× True Blood Detonation with 30% heal, 0 self-stun, 50% Ward kept & Crimson Chalice.',
-    weaponGearPairing: 'Max HP, MAG, RES & Ward gear.',
-    siblingContrast: 'Versus Reaver Mage: Crimson Lord builds Blood-Ward & 3.0× Detonation with Crimson Chalice; Reaver Mage uses 1 HP Immunity Shield.',
-    sacrificeRule: 'Replaces Health Potions with Crimson Chalice (2 charges/battle); 0 self-stun on detonation.',
-    loadoutBlueprint: 'Sanguine Dominion, Hemorrhage Exsanguination, Crimson Lord’s Cataclysm, Blood-Throne Ascension.',
-    flexSwapAdvice: 'Use Crimson Chalice charges without spending a turn when HP or Blood-Ward runs low.',
+      'Sanguine Overflow converts excess Bleed-to-Ward into stacking Crimson Charge (up to 5) to empower Siphon Pulse & Exsanguinate (Crimson Rupture); Blood-Bound Grace reduces Mist Form Turn-1 HP drain below ~30% HP; Deep Mist raises mitigation ceiling; Crimson Ambush stacks extra Hemorrhage on Lash Out.',
+    weaponGearPairing: 'Max HP, MAG, Crit Chance & Bleed Potency gear.',
+    siblingContrast: 'Versus Blood Ward Mage: Elder Blood Mage pushes HP-as-mana low-HP thresholds into Crimson Charge overflow bursts & Deep Mist.',
+    sacrificeRule: 'Sanguine Bastion stays locked (0 Ward from standard Ward skills/items/pets). HP costs stop at 1 HP.',
+    loadoutBlueprint: 'Bloodletting (Open Vein), Sanguine Bolt, Scarlet Mist, Siphon Pulse, Mist Form (Deep Mist), Exsanguinate (Crimson Rupture).',
+    flexSwapAdvice: 'Cross below 30% HP before entering Deep Mist to minimize Turn-1 HP drain and ambush with bonus Hemorrhage stacks.',
+  },
+  blood_mage_ward_mage: {
+    ascensionId: 'blood_mage_ward_mage',
+    archetype: 'blood_mage',
+    signatureMechanic:
+      'Resource Shift moves spells from HP-as-mana to standard MP; Universal Bleed applies Hemorrhage on every damaging skill; Bloodward actively regenerates dark-crimson Ward by absorbing enemy Bleed stacks; Thin Veil still rewards deliberate low-HP positioning.',
+    weaponGearPairing: 'MAG, Max MP, Mana Sustain & Bleed Potency gear.',
+    siblingContrast: 'Versus Elder Blood Mage: Blood Ward Mage casts with standard MP and spreads Bleed on every skill to feed Bloodward.',
+    sacrificeRule: 'Standard Ward skills/items/pets remain locked out; Mist Form uses light MP drain instead of steep HP drain.',
+    loadoutBlueprint: 'Bloodletting (Amplifier), Sanguine Bolt, Scarlet Mist, Siphon Pulse (Ward + MP Surge), Mist Form, Exsanguinate.',
+    flexSwapAdvice: 'Blanket multiple targets with Scarlet Mist, amplify absorption with Bloodletting, and cash out stacks via Siphon Pulse.',
   },
   exorcist_grace: {
     ascensionId: 'exorcist_grace',
@@ -808,15 +836,48 @@ export const ASCENSION_SHOWCASE_PRIMERS: Record<ClassAscensionId, AscensionShowc
     loadoutBlueprint: 'Hexed Chalk Sigil, Brimstone Flare, Ironbound Chain, Silver-Dusted Shot, Infernal Tithe, Condemnation Engine.',
     flexSwapAdvice: 'Stack Cursed + Burning before Infernal Tithe to extend both DoTs and launch a 5-Sigil Condemnation Engine.',
   },
-  blood_mage_reaver: {
-    ascensionId: 'blood_mage_reaver',
+  blood_mage_crimson_lord: {
+    ascensionId: 'blood_mage_elder',
     archetype: 'blood_mage',
     signatureMechanic:
-      '2× Reave charge speed (25–35%/action), 3.6× True Blood Reave Execution + Stagger + 5 Bleed, 2-Turn 1 HP Immunity Shield, +95% Blood Skill DMG at <=15% HP & 35% Max HP Bleed siphon on shield end.',
-    weaponGearPairing: 'MAG, HP & Bleed gear.',
-    siblingContrast: 'Versus Crimson Lord: Reaver Mage cycles rapid Reave executions and 2T 1 HP Immunity.',
-    sacrificeRule: '0 summons; triggers a 35% Max HP siphon from active Bleeds when the 2T shield expires.',
-    loadoutBlueprint: 'Ravenous Soul-Reave, Death’s Edge Frenzy, Reave Execution, Crimson Oblivion Scythe.',
-    flexSwapAdvice: 'Keep Bleed active so Reave charges rapidly and fuels your post-shield HP siphon.',
+      'Sanguine Overflow converts excess Bleed-to-Ward into stacking Crimson Charge (up to 5) to empower Siphon Pulse & Exsanguinate (Crimson Rupture); Blood-Bound Grace reduces Mist Form Turn-1 HP drain below ~30% HP; Deep Mist raises mitigation ceiling.',
+    weaponGearPairing: 'Max HP, MAG, Crit Chance & Bleed Potency gear.',
+    siblingContrast: 'Versus Blood Ward Mage: Elder Blood Mage pushes HP-as-mana low-HP thresholds into Crimson Charge overflow bursts & Deep Mist.',
+    sacrificeRule: 'Sanguine Bastion stays locked (0 Ward from standard Ward skills/items/pets). HP costs stop at 1 HP.',
+    loadoutBlueprint: 'Bloodletting (Open Vein), Sanguine Bolt, Scarlet Mist, Siphon Pulse, Mist Form (Deep Mist), Exsanguinate (Crimson Rupture).',
+    flexSwapAdvice: 'Cross below 30% HP before entering Deep Mist to minimize Turn-1 HP drain and ambush with bonus Hemorrhage stacks.',
+  },
+  blood_mage_reaver: {
+    ascensionId: 'blood_mage_ward_mage',
+    archetype: 'blood_mage',
+    signatureMechanic:
+      'Resource Shift moves spells from HP-as-mana to standard MP; Universal Bleed applies Hemorrhage on every damaging skill; Bloodward actively regenerates dark-crimson Ward by absorbing enemy Bleed stacks; Thin Veil still rewards deliberate low-HP positioning.',
+    weaponGearPairing: 'MAG, Max MP, Mana Sustain & Bleed Potency gear.',
+    siblingContrast: 'Versus Elder Blood Mage: Blood Ward Mage casts with standard MP and spreads Bleed on every skill to feed Bloodward.',
+    sacrificeRule: 'Standard Ward skills/items/pets remain locked out; Mist Form uses light MP drain instead of steep HP drain.',
+    loadoutBlueprint: 'Bloodletting (Amplifier), Sanguine Bolt, Scarlet Mist, Siphon Pulse (Ward + MP Surge), Mist Form, Exsanguinate.',
+    flexSwapAdvice: 'Blanket multiple targets with Scarlet Mist, amplify absorption with Bloodletting, and cash out stacks via Siphon Pulse.',
+  },
+  skald_harmonic: {
+    ascensionId: 'skald_harmonic',
+    archetype: 'skald',
+    signatureMechanic:
+      '4-Slot FIFO Buffer & Dual-Voice Synthesis (Web Audio plays a 5th harmony + bonus Harmonic Echo damage); Chord-Triggering fires overlapping 3-note melodies back-to-back on the same turn; unlocks Twin-Tongue Saga (I→II→III→II) & Endless Chorus (IV→III→IV→I); Crescendo upgrades to Symphony of Blood & Iron (last 3 unique songs cascade).',
+    weaponGearPairing: 'ATK, MAG, SPD, and Crit Chance gear with War-Horns or Rune-Axes.',
+    siblingContrast: 'Versus Iron-Horn Skald: Harmonic Skald builds 4-note chords, overlapping double-song turns, and +2T buff/debuff extensions.',
+    sacrificeRule: 'Trades out-of-turn Enemy Echo interrupts and taunting War-Banners for polyphonic chord cascades.',
+    loadoutBlueprint: 'Notes I–IV, Crescendo (Symphony of Blood & Iron), Thunder Drum, Valkyrie Cleave.',
+    flexSwapAdvice: 'Line up III→IV→II→III to fire Storm-Refrain and Blood-Oath Chant back-to-back on the same turn.',
+  },
+  skald_iron_horn: {
+    ascensionId: 'skald_iron_horn',
+    archetype: 'skald',
+    signatureMechanic:
+      'Reverse Tempo adds a 2-slot Enemy Echo bar that automatically blows free out-of-turn Counter-Chants when foes attack or buff; unlocks Horn of Shattering (III→II→II) & Dirge of the Fallen (III→I→III, 2T taunt + War-Hymn stacks); Crescendo upgrades to sub-bass Death-Horn (wipes enemy buffs/Ward, Staggers field, resets initiative/turn bar).',
+    weaponGearPairing: 'DEF, Max HP, ATK & Ward Shields/War-Horns for frontline tanking.',
+    siblingContrast: 'Versus Harmonic Skald: Iron-Horn Skald weaponizes enemy aggression via Counter-Chants, War-Banner taunt, and Death-Horn control.',
+    sacrificeRule: 'Keeps the 3-slot friendly buffer and draws concentrated enemy hits while Dirge of the Fallen taunts.',
+    loadoutBlueprint: 'Notes I–IV, Crescendo (Death-Horn), Skaldic Guard, Thunder Drum.',
+    flexSwapAdvice: 'Open with III→I→III (Dirge of the Fallen) to soak hits for War-Hymn stacks, then detonate Enemy Echoes with III→II→II (Horn of Shattering).',
   },
 };

@@ -1269,6 +1269,11 @@ const SPECIAL_BOSS_HD_VARIANTS = new Map<string, HdVariantSeed>([
   ['nurarihyon_boss', { id: 'nurarihyon_boss', baseSprite: 'yamato_tengu_duelist', palette: { P: '#A855F7', G: '#F59E0B', D: '#090D16' } }],
   ['min_min_wraith_boss', { id: 'min_min_wraith_boss', baseSprite: 'will_o_wisp_spirit', palette: { G: '#4ADE80', C: '#38BDF8', D: '#090D16' } }],
   ['nyx_erebus_boss', { id: 'nyx_erebus_boss', baseSprite: 'ghost_astral_sovereign', palette: { P: '#A855F7', C: '#38BDF8', D: '#090D16' } }],
+  ['erlking_boss', { id: 'erlking_boss', baseSprite: 'leshy_hercynian_stalker', palette: { G: '#1E293B', P: '#9333EA', C: '#38BDF8', D: '#090D16' } }],
+  ['prague_golem_boss', { id: 'prague_golem_boss', baseSprite: 'clay_golem', palette: { G: '#B45309', Y: '#FDE047', C: '#38BDF8' } }],
+  ['lusca_caribbean_boss', { id: 'lusca_caribbean_boss', baseSprite: 'abyssal_trench_kraken', palette: { K: '#0E7490', E: '#22D3EE', W: '#67E8F9' } }],
+  ['guabancex_boss', { id: 'guabancex_boss', baseSprite: 'abyssal_sea_siren', palette: { G: '#0284C7', E: '#C084FC', B: '#38BDF8' } }],
+  ['supay_andean_boss', { id: 'supay_andean_boss', baseSprite: 'chernobog_boss', palette: { R: '#DC2626', G: '#F59E0B', D: '#1C1917' } }],
   // Hades Final Story Arc & Post-Hades Stygian Soul-Rift Bosses / Adds
   ['hades_underworld_boss', { id: 'hades_underworld_boss', baseSprite: 'hades_raid_boss', palette: { P: '#A855F7', R: '#E11D48', G: '#FBBF24' } }],
   ['charon_ferryman_boss', { id: 'charon_ferryman_boss', baseSprite: 'koschei_deathless_lich', palette: { C: '#22D3EE', B: '#0F766E', G: '#D4A24C' } }],

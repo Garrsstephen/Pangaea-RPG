@@ -85,6 +85,12 @@ export const LINEAGE_SKIN_MAP: Record<ArchetypeId, { skinId: HeroSpriteSkinId; t
     { tier: 10, skinId: 'warden_t10_gaia_avatar', milestoneId: 'warden_10' },
   ],
   blood_mage: [
+    { tier: 1, skinId: 'blood_mage_t1_acolyte', milestoneId: 'blood_mage_1' },
+    { tier: 2, skinId: 'blood_mage_t2_initiate', milestoneId: 'blood_mage_2' },
+    { tier: 3, skinId: 'blood_mage_t3_crimson_adept', milestoneId: 'blood_mage_3' },
+    { tier: 4, skinId: 'blood_mage_t4_sanguine_scholar', milestoneId: 'blood_mage_4' },
+    { tier: 5, skinId: 'blood_mage_t5_hematic_binder', milestoneId: 'blood_mage_5' },
+    { tier: 6, skinId: 'blood_mage_t6_vesper_mage', milestoneId: 'blood_mage_6' },
     { tier: 7, skinId: 'blood_mage_t7_sanguimancer', milestoneId: 'blood_mage_7' },
     { tier: 8, skinId: 'blood_mage_t8_hemomancer', milestoneId: 'blood_mage_8' },
     { tier: 9, skinId: 'blood_mage_t9_revenant_lord', milestoneId: 'blood_mage_9' },
@@ -101,6 +107,18 @@ export const LINEAGE_SKIN_MAP: Record<ArchetypeId, { skinId: HeroSpriteSkinId; t
     { tier: 8, skinId: 'exorcist_t8_covenant_arbiter', milestoneId: 'exorcist_8' },
     { tier: 9, skinId: 'exorcist_t9_arch_banisher', milestoneId: 'exorcist_9' },
     { tier: 10, skinId: 'exorcist_t10_sovereign_of_the_veil', milestoneId: 'exorcist_10' },
+  ],
+  skald: [
+    { tier: 1, skinId: 'skald_t1_rhymer', milestoneId: 'skald_1' },
+    { tier: 2, skinId: 'skald_t2_chanter', milestoneId: 'skald_2' },
+    { tier: 3, skinId: 'skald_t3_skald', milestoneId: 'skald_3' },
+    { tier: 4, skinId: 'skald_t4_drum_bearer', milestoneId: 'skald_4' },
+    { tier: 5, skinId: 'skald_t5_runesinger', milestoneId: 'skald_5' },
+    { tier: 6, skinId: 'skald_t6_battle_skald', milestoneId: 'skald_6' },
+    { tier: 7, skinId: 'skald_t7_saga_weaver', milestoneId: 'skald_7' },
+    { tier: 8, skinId: 'skald_t8_storm_chanter', milestoneId: 'skald_8' },
+    { tier: 9, skinId: 'skald_t9_high_skald', milestoneId: 'skald_9' },
+    { tier: 10, skinId: 'skald_t10_master_skald', milestoneId: 'skald_10' },
   ],
   shadowmancer: [
     { tier: 1, skinId: 'shadowmancer_t1_acolyte', milestoneId: 'shadowmancer_1' },
@@ -755,7 +773,7 @@ export function formatSkinDisplayName(skinId: HeroSpriteSkinId): string {
   if (storeSkin) return storeSkin.name;
   const ach = ACHIEVEMENTS_CATALOG.find((a) => a.spriteId === skinId);
   if (ach) return ach.spriteName;
-  for (const arch of ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage'] as ArchetypeId[]) {
+  for (const arch of ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage', 'exorcist', 'skald'] as ArchetypeId[]) {
     const match = getLineageSkinEntries(arch).find((e) => e.skinId === skinId);
     if (match) return `T${match.tier} ${match.title}`;
   }

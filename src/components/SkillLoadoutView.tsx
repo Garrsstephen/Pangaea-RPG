@@ -153,6 +153,7 @@ const CLASS_FILTER_OPTIONS: Array<{ id: 'all' | ArchetypeId; label: string }> = 
   { id: 'sword_dancer', label: 'Sword-Dancer' },
   { id: 'exorcist', label: 'Exorcist' },
   ...(CRIMSON_MOON_DLC_ENABLED ? [{ id: 'blood_mage' as const, label: 'Blood Mage' }] : []),
+  { id: 'skald', label: 'Skald' },
 ];
 
 const CLASS_SECTION_ORDER: ArchetypeId[] = [
@@ -165,6 +166,7 @@ const CLASS_SECTION_ORDER: ArchetypeId[] = [
   'sword_dancer',
   'exorcist',
   ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
+  'skald',
 ];
 
 const ELEMENT_FILTER_OPTIONS: Array<{ id: ElementType; label: string }> = [
@@ -305,6 +307,8 @@ export function SkillLoadoutView({
     'shadowmancer_1',
     'monk_1',
     'sword_dancer_1',
+    'exorcist_1',
+    'skald_1',
   ];
   const unlockedSet = new Set(unlockedSubClassesList);
   const unlockedSpecSet = new Set(hero.unlockedSpecialisationIds ?? []);
@@ -317,11 +321,11 @@ export function SkillLoadoutView({
     () => getActiveSpecialisationSkills(hero),
     [hero]
   );
-  const resourceUnitLabel = getActiveResourceUnitLabel(hero.archetype);
+  const effectiveAscId = getEffectiveAscensionId(hero);
+  const resourceUnitLabel = getActiveResourceUnitLabel(hero.archetype, effectiveAscId);
   const activeLineage = LINEAGE_PROFICIENCIES[hero.archetype];
   const lineageTheme = LINEAGE_THEME_CLASSES[hero.archetype];
   const wardenRoll = getWardenStartSummonRoll(hero.tier);
-  const effectiveAscId = getEffectiveAscensionId(hero);
   const maxActiveSummons = getMaxActiveSummons(hero.archetype, hero.tier, effectiveAscId);
 
   const skillLookup = useMemo(() => {
@@ -403,8 +407,8 @@ export function SkillLoadoutView({
       return a.tierUnlock - b.tierUnlock || a.name.localeCompare(b.name);
     }
     if (mode === 'cost_asc') {
-      const aCost = getAdaptedSkillCost(a, hero.archetype, hasCostReduction);
-      const bCost = getAdaptedSkillCost(b, hero.archetype, hasCostReduction);
+      const aCost = getAdaptedSkillCost(a, hero.archetype, hasCostReduction, effectiveAscId);
+      const bCost = getAdaptedSkillCost(b, hero.archetype, hasCostReduction, effectiveAscId);
       return aCost - bCost || a.tierUnlock - b.tierUnlock;
     }
     if (mode === 'name_asc') return a.name.localeCompare(b.name);
@@ -537,7 +541,7 @@ export function SkillLoadoutView({
     ascensionIdOverride?: ClassAscensionId | null
   ) => {
     const isEquipped = equippedIdSet.has(skill.id);
-    const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId);
+    const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
     const isUnlocked =
       skill.source === 'shop'
         ? purchasedSkillSet.has(skill.id) &&
@@ -738,8 +742,8 @@ export function SkillLoadoutView({
             {(() => {
               const renderEquippedSlotCard = (skill: SkillDefinition, isFlexEchoSlot: boolean) => {
                 const skillInfo = getSkillClassification(skill, effectiveAscId);
-                const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction);
-                const baseAdaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction);
+                const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
+                const baseAdaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId);
                 const supportCostMult = getSkillSupportResourceMultiplier(hero, skill.id);
                 const adaptedCost = Math.round(baseAdaptedCost * supportCostMult);
                 const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
@@ -1058,13 +1062,13 @@ export function SkillLoadoutView({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {activeSpecSkills.map((skill) => {
                   const isEquipped = (hero.equippedActiveSkillIds ?? []).includes(skill.id);
-                  const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId);
+                  const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
                   const atCap =
                     !isEquipped && (hero.equippedActiveSkillIds ?? []).length >= activeSlotCap;
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill, effectiveAscId);
-                  const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction);
-                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction);
+                  const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
+                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId);
                   const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
 
                   return (
@@ -1280,7 +1284,7 @@ export function SkillLoadoutView({
             const renderSkillCard = (skill: SkillDefinition, showOriginInCard: boolean) => {
               const isUnlocked = true;
               const isEquipped = equippedIdSet.has(skill.id);
-              const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId);
+              const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
               const partition = getSkillEquipPartition(
                 skill,
                 hero.archetype,
@@ -1312,8 +1316,8 @@ export function SkillLoadoutView({
                 playerSouls >= upgradeCost;
               const elVis = ELEMENT_VISUALS[skill.element];
               const skillInfo = getSkillClassification(rankedSkill, effectiveAscId);
-              const hpCost = getSkillHpCost(rankedSkill, hero.archetype, hero.maxHp, hasCostReduction);
-              const adaptedCost = getAdaptedSkillCost(rankedSkill, hero.archetype, hasCostReduction);
+              const hpCost = getSkillHpCost(rankedSkill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
+              const adaptedCost = getAdaptedSkillCost(rankedSkill, hero.archetype, hasCostReduction, effectiveAscId);
               const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
               const lineageBadges = getSkillLineageSynergyBadges(rankedSkill, hero.archetype);
               const originName = getOriginLabel(skill);
@@ -2630,6 +2634,7 @@ export function SkillLoadoutView({
                   <option value="sword_dancer">Sword-Dancer</option>
                   <option value="exorcist">Exorcist</option>
                   {CRIMSON_MOON_DLC_ENABLED && <option value="blood_mage">Blood Mage</option>}
+                  <option value="skald">Skald</option>
                 </select>
 
                 <select
@@ -2707,13 +2712,13 @@ export function SkillLoadoutView({
                   const isEquipped = (hero.equippedActiveSkillIds ?? []).includes(skill.id);
                   const isArchetypeLocked =
                     skill.archetype !== 'universal' && !isSkillAllowedForClass(skill, hero.archetype);
-                  const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId);
+                  const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
                   const atCap =
                     !isEquipped && (hero.equippedActiveSkillIds ?? []).length >= activeSlotCap;
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill, effectiveAscId);
-                  const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction);
-                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction);
+                  const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
+                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId);
                   const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
                   const lineageBadges = getSkillLineageSynergyBadges(skill, hero.archetype);
 

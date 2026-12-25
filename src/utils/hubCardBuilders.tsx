@@ -375,7 +375,7 @@ export function buildBossRuneCardData(
   return {
     id: 'inv_boss_rune',
     title: 'Boss Summoning Rune',
-    subtitle: `Automated Tier-Scaled Encounter · ${tierLabel}`,
+    subtitle: `Act Summoning Pad Offering · ${tierLabel}`,
     romanTier: toRomanNumeral(isAscended ? 12 : heroTier),
     gemTheme: 'blood',
     statusText: `Owned: ×${ownedCount}`,
@@ -387,21 +387,21 @@ export function buildBossRuneCardData(
     ],
     frontBullets: [
       {
-        label: isAscended ? 'Ascension Tier 12 Summon' : 'Auto-Scaled Summon',
+        label: isAscended ? 'Ascension Tier 12 Summon' : 'Act Summoning Pad',
         text: isAscended
-          ? 'Ascension Awakening scales every Boss Rune summon to Apex Tier 12 (Level 300) adjacent to you.'
-          : `Computes your Character Tier (T${heroTier}) and manifests a Regional or Common Boss within Tier ${minT}–${maxT} adjacent to you.`,
+          ? 'Spend at any Act Summoning Pad to bind a chosen zone boss scaled to Apex Tier 12 (Level 300) onto the dais.'
+          : 'Spend at any Act Summoning Pad to choose and summon an Act or zone boss onto the dais.',
       },
       {
-        label: 'Reward Balancing',
-        text: 'Grants 50% of standard XP, Gold, Souls, and Material rewards; loot table excludes Mythic rarity.',
+        label: 'Persistent Until Killed',
+        text: 'A summoned boss stays bound on the Act Summoning Pad until slain. Grants 50% XP, Gold, Souls, and Material rewards; excludes Mythics.',
       },
     ],
     backSections: [
       {
         heading: 'Boss Rune Rules',
         items: [
-          { title: 'Spawn Location', detail: 'Adjacent walkable tile on the active map' },
+          { title: 'Spawn Location', detail: 'Act Summoning Pad inside any campaign zone' },
           { title: 'Mythic Exclusion', detail: 'Seek natural overworld bosses or Raids for Mythic drops' },
         ],
       },
@@ -422,7 +422,7 @@ export function buildRaidRuneCardData(
   return {
     id: 'inv_raid_rune',
     title: 'Pantheon Raid Summoning Rune',
-    subtitle: `Automated Pantheon Siege · ${tierLabel}`,
+    subtitle: `Act Summoning Pad Siege · ${tierLabel}`,
     romanTier: toRomanNumeral(Math.max(1, minT)),
     gemTheme: 'astral',
     statusText: `Owned: ×${ownedCount}`,
@@ -434,10 +434,10 @@ export function buildRaidRuneCardData(
     ],
     frontBullets: [
       {
-        label: isAscended ? 'Ascension Apex Siege (Tier 12)' : 'Automated Siege',
+        label: isAscended ? 'Ascension Apex Siege (Tier 12)' : 'Act Summoning Pad Siege',
         text: isAscended
-          ? 'Playing an Ascension class elevates all summoned Pantheon Raids to Tier 12 (Level 300) with massively empowered stats and extra Ornate spoils.'
-          : `Computes your Tier (${heroTier}) automatically and summons a Pantheon Raid Boss within Tier ${minT}–${maxT}.`,
+          ? 'Spend at any Act Summoning Pad to bind a chosen Pantheon Raid Boss at Tier 12 (Level 300) onto the pad until defeated.'
+          : 'Spend at any Act Summoning Pad to choose and summon an Act Pantheon Raid Boss onto the pad until defeated.',
       },
       {
         label: `Active Mode: ${cfg.label}`,
@@ -448,8 +448,8 @@ export function buildRaidRuneCardData(
       {
         heading: 'Persistent Siege Mechanics',
         items: [
-          { title: 'Persistent HP', detail: 'Damage dealt carries across attempts until the Raid Boss falls' },
-          { title: 'Intensity Modifier', detail: 'Change Raid Intensity anytime in Runes & Raids before summoning' },
+          { title: 'Stays on Pad', detail: 'Remains bound on the Act Summoning Pad and keeps Raid HP across attempts until slain' },
+          { title: 'Intensity Modifier', detail: 'Change Raid Intensity in Runes & Tomes or at the Act Summoning Pad' },
         ],
       },
     ],

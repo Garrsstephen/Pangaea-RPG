@@ -53,6 +53,7 @@ export const ASTRAL_LOOM_SKY_DOMAINS: AstralLoomSkyDomainDef[] = [
       { archetype: 'rogue', label: 'Rogue', anchorConstellation: 'gemini', anchorNodeName: 'Physical Domain Origin Anchor' },
       { archetype: 'monk', label: 'Monk', anchorConstellation: 'aries', anchorNodeName: 'Physical Domain Origin Anchor' },
       { archetype: 'sword_dancer', label: 'Sword-Dancer', anchorConstellation: 'cancer', anchorNodeName: 'Physical Domain Origin Anchor' },
+      { archetype: 'skald', label: 'Skald', anchorConstellation: 'taurus', anchorNodeName: 'Physical Domain Origin Anchor' },
     ],
     focusSummary:
       'Houses Aries, Taurus, Gemini, and Cancer on the western celestial arch. Governs martial vanguard might, Ironclad Bastion guard, twin tempo, and carapace resilience.',

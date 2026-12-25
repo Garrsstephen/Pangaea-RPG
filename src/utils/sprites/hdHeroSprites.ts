@@ -22,6 +22,16 @@ import {
   stripWhiteHaloAndSnapAlpha,
 } from './spriteEdgeCleaner';
 import { renderAntleredSpiritBearCanvas } from './spiritBearRenderer';
+import {
+  isBloodMageProceduralSpriteKey,
+  renderBloodMageSpriteCanvas,
+  type BloodMageProceduralSpriteKey,
+} from './bloodMageCanvasSprites';
+import {
+  isSkaldProceduralSpriteKey,
+  renderSkaldSpriteCanvas,
+  type SkaldProceduralSpriteKey,
+} from './skaldCanvasSprites';
 import { preloadMidwinterSnowmanAssets } from './midwinterSnowmanSprites';
 import { preloadElementalVfxAtlas } from './elementalVfxAtlas';
 import { EXORCIST_SPRITE_MAP } from '../../data/exorcistSprites';
@@ -49,6 +59,8 @@ export function isHdHeroSpriteKey(key: string): boolean {
   return (
     key === 'summon_spirit_bear' ||
     key === 'warden_spirit_bear' ||
+    isBloodMageProceduralSpriteKey(key) ||
+    isSkaldProceduralSpriteKey(key) ||
     key in HD_HERO_SPRITE_URLS ||
     key in HD_PRIMARY_BOSS_URLS ||
     isHdMobOrBossKey(key)
@@ -340,6 +352,22 @@ export function getHdHeroSpriteCanvas(key: string): HTMLCanvasElement | null {
     processedCache.set('__procedural_spirit_bear__', bearCanvas);
     return bearCanvas;
   }
+  if (isBloodMageProceduralSpriteKey(key)) {
+    const cacheId = `__procedural_bm_${key}__`;
+    const cachedBm = processedCache.get(cacheId);
+    if (cachedBm) return cachedBm;
+    const bmCanvas = renderBloodMageSpriteCanvas(key as BloodMageProceduralSpriteKey, 320);
+    processedCache.set(cacheId, bmCanvas);
+    return bmCanvas;
+  }
+  if (isSkaldProceduralSpriteKey(key)) {
+    const cacheId = `__procedural_skald_${key}__`;
+    const cachedSkald = processedCache.get(cacheId);
+    if (cachedSkald) return cachedSkald;
+    const skaldCanvas = renderSkaldSpriteCanvas(key as SkaldProceduralSpriteKey, 320);
+    processedCache.set(cacheId, skaldCanvas);
+    return skaldCanvas;
+  }
 
   const url = HD_HERO_SPRITE_URLS[key] ?? HD_PRIMARY_BOSS_URLS[key];
   if (!url) {
@@ -393,7 +421,7 @@ export function preloadCoreHdSpriteSheets(): void {
     return;
   }
   preloadedCoreHd = true;
-  const baseKeys = ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage', 'exorcist'];
+  const baseKeys = ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword_dancer', 'blood_mage', 'exorcist', 'skald'];
   for (const key of baseKeys) {
     getHdHeroSpriteCanvas(key);
   }

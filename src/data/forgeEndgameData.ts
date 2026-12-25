@@ -29,19 +29,19 @@ export interface RarityScalingRange {
 
 /**
  * Fixed-drop rarity scaling relative to item base stats:
- * - Basic (White / Common): 0% - 50%
- * - Standard (Green / Uncommon): 65% - 90%
- * - Advanced (Blue / Rare): 100% - 125%
- * - Legendary (Purple / Epic): 140% - 170%
- * - Ornate (Red / Legendary-Ancient): 171% - 200% (starts 1% above highest Purple)
- * - Mythic (+300% over Red): 800% (4x Red; Ultra-Mythic scales 2x Mythic = 8x Red)
+ * - Basic (White / Common): 80% - 100%
+ * - Standard (Green / Uncommon): 110% - 135%
+ * - Advanced (Blue / Rare): 145% - 175%
+ * - Legendary (Purple / Epic): 190% - 230%
+ * - Ornate (Red / Legendary-Ancient): 245% - 295%
+ * - Mythic / Ultra-Mythic: Scaled dynamically over Red max in scaleLootStats (stored rollPct badge = 800%)
  */
 export const RARITY_STAT_SCALING_RANGES: Record<LootRarity, RarityScalingRange> = {
-  Basic: { minPct: 0, maxPct: 50, tierLabel: 'Common (White)', colorName: 'White', salvageYieldCount: 1 },
-  Standard: { minPct: 65, maxPct: 90, tierLabel: 'Uncommon (Green)', colorName: 'Green', salvageYieldCount: 2 },
-  Advanced: { minPct: 100, maxPct: 125, tierLabel: 'Rare (Blue)', colorName: 'Blue', salvageYieldCount: 3 },
-  Legendary: { minPct: 140, maxPct: 170, tierLabel: 'Epic (Purple)', colorName: 'Purple', salvageYieldCount: 5 },
-  Ornate: { minPct: 171, maxPct: 200, tierLabel: 'Legendary (Red)', colorName: 'Red', salvageYieldCount: 8 },
+  Basic: { minPct: 80, maxPct: 100, tierLabel: 'Common (White)', colorName: 'White', salvageYieldCount: 1 },
+  Standard: { minPct: 110, maxPct: 135, tierLabel: 'Uncommon (Green)', colorName: 'Green', salvageYieldCount: 2 },
+  Advanced: { minPct: 145, maxPct: 175, tierLabel: 'Rare (Blue)', colorName: 'Blue', salvageYieldCount: 3 },
+  Legendary: { minPct: 190, maxPct: 230, tierLabel: 'Epic (Purple)', colorName: 'Purple', salvageYieldCount: 5 },
+  Ornate: { minPct: 245, maxPct: 295, tierLabel: 'Legendary (Red)', colorName: 'Red', salvageYieldCount: 8 },
   Mythic: { minPct: 800, maxPct: 800, tierLabel: 'Mythic', colorName: 'Mythic', salvageYieldCount: 15 },
 };
 
@@ -1013,9 +1013,9 @@ export const CUSTOM_ENDGAME_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'earth',
     signatureSkill: {
       name: 'Curse Lash',
-      element: 'blood',
+      element: 'curse',
       multiplier: 1.65,
-      appliesStatus: 'armor_break',
+      appliesStatus: 'cursed',
     },
   },
   echo_of_hades_boss: {
@@ -1038,7 +1038,7 @@ export const CUSTOM_ENDGAME_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'wind',
     signatureSkill: {
       name: 'Void Nova',
-      element: 'astral',
+      element: 'curse',
       multiplier: 1.75,
       appliesStatus: 'cursed',
     },

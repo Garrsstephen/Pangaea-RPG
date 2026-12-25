@@ -66,7 +66,9 @@ const ARCHETYPE_ORDER: ArchetypeId[] = [
   'shadowmancer',
   'monk',
   'sword_dancer',
+  'exorcist',
   'blood_mage',
+  'skald',
 ];
 
 const BIOME_WARP_OPTIONS: { id: BiomeId; label: string }[] = [

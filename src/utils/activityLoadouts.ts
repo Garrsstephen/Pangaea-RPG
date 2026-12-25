@@ -48,7 +48,9 @@ const BASE_UNLOCKED_SUBCLASSES = [
   'shadowmancer_1',
   'monk_1',
   'sword_dancer_1',
+  'exorcist_1',
   'blood_mage_7',
+  'skald_1',
 ];
 
 const MONK_STARTER_SKILL_KIT = [
@@ -433,7 +435,7 @@ function buildValidActiveSkillIdSet(hero: HeroBuildState): {
     if (
       unlockedSet.has(s.milestoneId) &&
       hero.level >= (s.levelReq ?? 1) &&
-      !isSkillForbiddenByAscension(s, ascId).forbidden
+      !isSkillForbiddenByAscension(s, ascId, destArch).forbidden
     ) {
       validIds.add(s.id);
     }
@@ -443,7 +445,7 @@ function buildValidActiveSkillIdSet(hero: HeroBuildState): {
     if (
       owned &&
       (s.archetype === 'universal' || s.archetype === destArch) &&
-      !isSkillForbiddenByAscension(s, ascId).forbidden
+      !isSkillForbiddenByAscension(s, ascId, destArch).forbidden
     ) {
       validIds.add(s.id);
     }
@@ -459,7 +461,7 @@ function buildValidActiveSkillIdSet(hero: HeroBuildState): {
       equippedSpecialisationId: hero.equippedSpecialisationId,
       unlockedSpecialisationIds: hero.unlockedSpecialisationIds,
     })) {
-      if (!isSkillForbiddenByAscension(s, ascId).forbidden) {
+      if (!isSkillForbiddenByAscension(s, ascId, destArch).forbidden) {
         validIds.add(s.id);
       }
     }
@@ -610,6 +612,7 @@ export function applyActivityLoadoutToHero(
     shadowmancer: { ...(hero.classEquipmentLoadouts?.shadowmancer ?? {}) },
     monk: { ...(hero.classEquipmentLoadouts?.monk ?? {}) },
     sword_dancer: { ...(hero.classEquipmentLoadouts?.sword_dancer ?? {}) },
+    skald: { ...(hero.classEquipmentLoadouts?.skald ?? {}) },
   };
   nextEquipLoadouts[hero.archetype] = nextSlots;
 
@@ -621,11 +624,25 @@ export function applyActivityLoadoutToHero(
     mage: normSkillList(hero.classSkillLoadouts?.mage, ['omnimancer_cinder_lance']),
     rogue: normSkillList(hero.classSkillLoadouts?.rogue, ['rogue_decoy_feint']),
     warden: normSkillList(hero.classSkillLoadouts?.warden, ['warden_spirit_hound_lunge']),
-    blood_mage: normSkillList(hero.classSkillLoadouts?.blood_mage, ['bm_nosferatu_fang']),
+    blood_mage: normSkillList(hero.classSkillLoadouts?.blood_mage, [
+      'bm_bloodletting',
+      'bm_sanguine_bolt',
+      'bm_scarlet_mist',
+      'bm_siphon_pulse',
+      'bm_mist_form',
+      'bm_exsanguinate',
+    ]),
       exorcist: normSkillList(hero.classSkillLoadouts?.exorcist, ['exorcist_hexed_chalk_sigil']),
     shadowmancer: normSkillList(hero.classSkillLoadouts?.shadowmancer, ['shadowmancer_rift_edge_slash']),
     monk: normSkillList(hero.classSkillLoadouts?.monk, MONK_STARTER_SKILL_KIT),
     sword_dancer: normSkillList(hero.classSkillLoadouts?.sword_dancer, SWORD_DANCER_STARTER_SKILL_KIT),
+    skald: normSkillList(hero.classSkillLoadouts?.skald, [
+      'skald_iron_strike',
+      'skald_horn_call',
+      'skald_steel_ring',
+      'skald_battle_cry',
+      'skald_crescendo',
+    ]),
   };
   nextSkillLoadouts[hero.archetype] = nextActiveSkills;
 

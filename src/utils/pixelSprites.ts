@@ -66,6 +66,14 @@ export type BaseSpriteKey =
   | 'warden_t3_spiritbinder'
   | 'warden_t4_packlord'
   | 'warden_t5_worldtree'
+  | 'blood_mage_t1_acolyte'
+  | 'blood_mage_t2_initiate'
+  | 'blood_mage_t3_crimson_adept'
+  | 'blood_mage_t4_sanguine_scholar'
+  | 'blood_mage_t5_hematic_binder'
+  | 'blood_mage_t6_vesper_mage'
+  | 'blood_mage_mist_form'
+  | 'blood_mage_deep_mist'
   | 'exorcist'
   | 'exorcist_t1_hedge_initiate'
   | 'exorcist_t2_salt_circle_acolyte'
@@ -77,6 +85,17 @@ export type BaseSpriteKey =
   | 'exorcist_t8_covenant_arbiter'
   | 'exorcist_t9_arch_banisher'
   | 'exorcist_t10_sovereign_of_the_veil'
+  | 'skald'
+  | 'skald_t1_rhymer'
+  | 'skald_t2_chanter'
+  | 'skald_t3_skald'
+  | 'skald_t4_drum_bearer'
+  | 'skald_t5_runesinger'
+  | 'skald_t6_battle_skald'
+  | 'skald_t7_saga_weaver'
+  | 'skald_t8_storm_chanter'
+  | 'skald_t9_high_skald'
+  | 'skald_t10_master_skald'
   | 'gilgamesh'
   | 'jaguar_avatar'
   | 'vajra_ascendant'
@@ -476,7 +495,12 @@ export type HdSummonBeastSpriteKey =
   | 'raid_t5_bunyip_billabong'
   | 'raid_t9_valkyrie_freyja'
   | 'raid_t10_odin_allfather'
-  | 'raid_t10_huitzilopochtli';
+  | 'raid_t10_huitzilopochtli'
+  | 'erlking_boss'
+  | 'prague_golem_boss'
+  | 'lusca_caribbean_boss'
+  | 'guabancex_boss'
+  | 'supay_andean_boss';
 
 export type SpriteKey =
   | BaseSpriteKey
@@ -764,10 +788,29 @@ const RAW_BASE_MOBS_24: Record<string, SpriteDef> = {
 
 const EASTERN_EUROPE_AND_REVENANT_FALLBACKS_24: Record<
   | 'blood_mage'
+  | 'blood_mage_t1_acolyte'
+  | 'blood_mage_t2_initiate'
+  | 'blood_mage_t3_crimson_adept'
+  | 'blood_mage_t4_sanguine_scholar'
+  | 'blood_mage_t5_hematic_binder'
+  | 'blood_mage_t6_vesper_mage'
+  | 'blood_mage_mist_form'
+  | 'blood_mage_deep_mist'
   | 'blood_mage_t7_sanguimancer'
   | 'blood_mage_t8_hemomancer'
   | 'blood_mage_t9_revenant_lord'
   | 'blood_mage_t10_nosferatu_archon'
+  | 'skald'
+  | 'skald_t1_rhymer'
+  | 'skald_t2_chanter'
+  | 'skald_t3_skald'
+  | 'skald_t4_drum_bearer'
+  | 'skald_t5_runesinger'
+  | 'skald_t6_battle_skald'
+  | 'skald_t7_saga_weaver'
+  | 'skald_t8_storm_chanter'
+  | 'skald_t9_high_skald'
+  | 'skald_t10_master_skald'
   | 'npc_van_helsing'
   | 'npc_card_duelist'
   | 'duelist_avalon_herald'
@@ -869,10 +912,29 @@ const EASTERN_EUROPE_AND_REVENANT_FALLBACKS_24: Record<
   SpriteDef
 > = {
   blood_mage: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_t1_acolyte: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_t2_initiate: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_t3_crimson_adept: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_t4_sanguine_scholar: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_t5_hematic_binder: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_t6_vesper_mage: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_mist_form: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
+  blood_mage_deep_mist: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
   blood_mage_t7_sanguimancer: TIER6_TO_10_SPRITES_24.blood_mage_t7_sanguimancer,
   blood_mage_t8_hemomancer: TIER6_TO_10_SPRITES_24.blood_mage_t8_hemomancer,
   blood_mage_t9_revenant_lord: TIER6_TO_10_SPRITES_24.blood_mage_t9_revenant_lord,
   blood_mage_t10_nosferatu_archon: TIER6_TO_10_SPRITES_24.blood_mage_t10_nosferatu_archon,
+  skald: TIER6_TO_10_SPRITES_24.warrior_t6_spartan,
+  skald_t1_rhymer: TIER6_TO_10_SPRITES_24.warrior_t6_spartan,
+  skald_t2_chanter: TIER6_TO_10_SPRITES_24.warrior_t6_spartan,
+  skald_t3_skald: TIER6_TO_10_SPRITES_24.warrior_t6_spartan,
+  skald_t4_drum_bearer: TIER6_TO_10_SPRITES_24.warrior_t7_berserker,
+  skald_t5_runesinger: TIER6_TO_10_SPRITES_24.warrior_t7_berserker,
+  skald_t6_battle_skald: TIER6_TO_10_SPRITES_24.warrior_t7_berserker,
+  skald_t7_saga_weaver: TIER6_TO_10_SPRITES_24.warrior_t8_paladin,
+  skald_t8_storm_chanter: TIER6_TO_10_SPRITES_24.warrior_t8_paladin,
+  skald_t9_high_skald: TIER6_TO_10_SPRITES_24.warrior_t9_conqueror,
+  skald_t10_master_skald: TIER6_TO_10_SPRITES_24.warrior_t10_deicide,
   npc_van_helsing: TIER6_TO_10_SPRITES_24.rogue_t7_corsair,
   npc_card_duelist: {
     ...TIER6_TO_10_SPRITES_24.mage_t6_chronomancer,
@@ -5248,6 +5310,11 @@ export const PIXEL_SPRITES: Record<SpriteKey, SpriteDef> = {
   raid_t9_valkyrie_freyja: BASE_PIXEL_SPRITES.valkyrie_shieldmaiden,
   raid_t10_odin_allfather: BASE_PIXEL_SPRITES.bronze_colossus,
   raid_t10_huitzilopochtli: BASE_PIXEL_SPRITES.jaguar_avatar,
+  erlking_boss: BASE_PIXEL_SPRITES.leshy_hercynian_stalker,
+  prague_golem_boss: BASE_PIXEL_SPRITES.clay_golem,
+  lusca_caribbean_boss: BASE_PIXEL_SPRITES.billabong_bunyip,
+  guabancex_boss: BASE_PIXEL_SPRITES.astral_naga,
+  supay_andean_boss: BASE_PIXEL_SPRITES.chernobog_boss,
   // HD-first Midwinter Snowman & Yule Goliath 5-weapon keys (rendered directly via midwinterSnowmanSprites.ts)
   yule_goliath: BASE_PIXEL_SPRITES.torngarsuk_boss,
   rime_bruiser: BASE_PIXEL_SPRITES.glacier_wight,
@@ -5469,6 +5536,8 @@ const BASE_ARCHETYPE_PIXEL_KEYS = new Set<string>([
   'shadowmancer',
   'monk',
   'sword_dancer',
+  'exorcist',
+  'skald',
 ]);
 
 function resolveEffectivePixelSpriteKey(

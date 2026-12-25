@@ -386,6 +386,9 @@ export function classifyBasicAttackVfx(opts: {
   if (opts.archetype === 'rogue') {
     return { variant: 'multi_flurry', hitCount: 2, skillKind: 'skill' };
   }
+  if (opts.archetype === 'skald') {
+    return { variant: 'heavy_cleave', hitCount: 1, skillKind: 'skill' };
+  }
   return { variant: 'heavy_cleave', hitCount: 1, skillKind: 'skill' };
 }
 

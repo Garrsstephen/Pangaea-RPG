@@ -38,6 +38,8 @@ import {
   getVanHelsingIndicatorState,
   getZoneQuestIndicatorState,
   getZoneQuestState,
+  isHorsemanQuestId,
+  resolveTrackedQuestCompassTarget,
 } from '../data/questData';
 import { STONEHENGE_DUNGEONS, findDungeonAt, getDungeonThemeMeta, isDungeonEntranceTile } from '../data/dungeonData';
 import { NPC_DUELISTS_BY_ID } from '../data/duelistCardData';
@@ -251,6 +253,7 @@ interface OverworldCanvasProps {
   onInteractGatesTartarus?: () => void;
   onInteractColosseum?: (arenaId: ColosseumArenaDef['id']) => void;
   onInteractStygianRift?: () => void;
+  onInteractSummoningPad?: (zoneId: string, label: string) => void;
   remotePlayer?: RemotePlayerPresence | null;
   remotePeerSummons?: SyncedPeerSummon[];
   currentMapScopeId?: string;
@@ -431,6 +434,7 @@ const STRUCTURE_TILES = new Set<TileType>([
   'pale_bastion',
   'gates_tartarus',
   'colosseum',
+  'summoning_pad',
 ]);
 
 // Tiles used as decorative courtyard/sanctum floors inside PoE2-style themed zones & Gauntlet floors
@@ -2223,6 +2227,54 @@ function renderArchitecturalStructure(
       ctx.fillRect(px + K(19), py + K(12), K(10), K(11));
       ctx.fillStyle = '#38BDF8';
       ctx.fillRect(px + K(22), py + K(15), K(4), K(5));
+      break;
+    }
+    case 'summoning_pad': {
+      drawStructureShadow(K(20), K(10), K(12));
+      const padPulse = prefersReducedMotion ? 1 : 0.72 + Math.sin(nowMs * 0.0042 + cell.x) * 0.28;
+      // Outer stone ritual plinth
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + K(2), K(18), K(10.5), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + K(1), K(16.5), K(9.2), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1E1B4B';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + K(0.5), K(13.5), K(7.5), 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Gilded bronze ring & inner glowing summoning sigil
+      ctx.strokeStyle = '#D4A24C';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + K(0.5), K(13.5), K(7.5), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(192, 132, 252, ${(0.55 + 0.35 * padPulse).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + K(0.5), K(9.5), K(5.2), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Glowing arcane core & 4 cardinal runestones
+      const coreGrad = ctx.createRadialGradient(cx, cy, K(1), cx, cy, K(9));
+      coreGrad.addColorStop(0, `rgba(216, 180, 254, ${(0.52 * padPulse).toFixed(3)})`);
+      coreGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + K(0.5), K(11), K(6), 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (const [ox, oy] of [
+        [-13, -4],
+        [13, -4],
+        [-11, 6],
+        [11, 6],
+      ]) {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(cx + K(ox) - 2, cy + K(oy) - 4, 4, 6);
+        ctx.fillStyle = flamePhase === 1 ? '#FDE68A' : '#C084FC';
+        ctx.fillRect(cx + K(ox) - 1, cy + K(oy) - 5, 2.2, 2.4);
+      }
       break;
     }
     case 'shrine': {
@@ -4127,6 +4179,7 @@ export function OverworldCanvas({
   onInteractGatesTartarus,
   onInteractColosseum,
   onInteractStygianRift,
+  onInteractSummoningPad,
   remotePlayer = null,
   remotePeerSummons = [],
   currentMapScopeId = 'world',
@@ -4459,6 +4512,7 @@ export function OverworldCanvas({
     onInteractGatesTartarus,
     onInteractColosseum,
     onInteractStygianRift,
+    onInteractSummoningPad,
     activeWeather,
     onOpenChest,
     onEnterDungeon,
@@ -4541,6 +4595,7 @@ export function OverworldCanvas({
     onInteractGatesTartarus,
     onInteractColosseum,
     onInteractStygianRift,
+    onInteractSummoningPad,
     activeWeather,
     onOpenChest,
     onEnterDungeon,
@@ -4748,6 +4803,16 @@ export function OverworldCanvas({
       if (nearObelisk) {
         soundFx.playObelisk();
         s.onActivateObelisk(nearObelisk.id, nearObelisk.x, nearObelisk.y, nearObelisk.label);
+        return;
+      }
+
+      const nearSummoningPad = s.activeNodes.find(
+        (n) => n.kind === 'summoning_pad' && distTo(n.x, n.y) <= interactRadius
+      );
+      if (nearSummoningPad) {
+        soundFx.playObelisk();
+        const padZoneId = nearSummoningPad.id.replace(/^zone-pad-/, '');
+        s.onInteractSummoningPad?.(padZoneId, nearSummoningPad.label);
         return;
       }
 
@@ -7052,6 +7117,7 @@ export function OverworldCanvas({
             node.kind === 'shrine' ||
             node.kind === 'obelisk' ||
             node.kind === 'portal' ||
+            node.kind === 'summoning_pad' ||
             (node.kind === 'chest' && !(s.hero.openedChestIds ?? []).includes(node.id));
           if (!isPoi) continue;
 
@@ -7062,16 +7128,23 @@ export function OverworldCanvas({
           const nScreenX = nCenter.x - camX;
           const nScreenY = nCenter.y - camY;
           const pulse = s.prefersReducedMotion ? 0.85 : 0.65 + 0.35 * Math.sin(nowMs * 0.004 + node.x);
+          const isPadOccupied =
+            node.kind === 'summoning_pad' &&
+            s.entities.some((e) => !e.defeated && e.isPadSummon && e.x === node.x && e.y === node.y);
           const runeColor =
-            node.kind === 'portal'
-              ? node.id.startsWith('gauntlet-stairs-')
-                ? '196, 181, 253'
-                : '56, 189, 248'
-              : node.kind === 'shrine'
-                ? '52, 211, 153'
-                : node.kind === 'chest'
-                  ? '251, 191, 36'
-                  : '167, 139, 250';
+            node.kind === 'summoning_pad'
+              ? isPadOccupied
+                ? '244, 63, 94'
+                : '192, 132, 252'
+              : node.kind === 'portal'
+                ? node.id.startsWith('gauntlet-stairs-')
+                  ? '196, 181, 253'
+                  : '56, 189, 248'
+                : node.kind === 'shrine'
+                  ? '52, 211, 153'
+                  : node.kind === 'chest'
+                    ? '251, 191, 36'
+                    : '167, 139, 250';
 
           ctx.save();
           ctx.strokeStyle = `rgba(${runeColor}, ${(0.42 * pulse).toFixed(3)})`;
@@ -7959,14 +8032,15 @@ export function OverworldCanvas({
               };
             }
             if (n.townNpcRole === 'horseman_envoy') {
-              const isCurrentTrackTown = horsemanTrack.townId === n.townId;
+              const isCurrentTrackTown =
+                isHorsemanQuestId(s.hero.trackedQuestId) && horsemanTrack.townId === n.townId;
               return {
                 x: n.x,
                 y: n.y,
                 sprite: (n.npcSprite ?? 'death_fourth_horseman') as SpriteKey,
                 isWaystone: false,
                 badgeIcon: (horsemanMarkerState === 'completed' ? 'check' : 'exclamation') as CanvasPixelBadgeKind,
-                label: isCurrentTrackTown ? 'Death · 4th Horseman (Active)' : 'Death · 4th Horseman',
+                label: isCurrentTrackTown ? 'Death · 4th Horseman (Pinned)' : 'Death · 4th Horseman',
                 textColor: isCurrentTrackTown ? '#FDE68A' : '#E2D6B5',
                 borderColor: isCurrentTrackTown ? 'rgba(251, 191, 36, 0.98)' : 'rgba(212, 162, 76, 0.78)',
                 auraColor: isCurrentTrackTown ? 'rgba(251, 191, 36, 0.34)' : 'rgba(212, 162, 76, 0.2)',
@@ -9726,6 +9800,24 @@ export function OverworldCanvas({
             borderColor: inProx ? 'rgba(192, 132, 252, 0.95)' : 'rgba(192, 132, 252, 0.45)',
             textColor: inProx ? '#F3E8FF' : '#C084FC',
           });
+        } else if (s.isThemedZone && st.cell.tile === 'summoning_pad') {
+          const padOccupied = s.entities.some(
+            (e) => !e.defeated && e.isPadSummon && e.x === st.cell.x && e.y === st.cell.y
+          );
+          if (!padOccupied) {
+            drawFloatingPixelBadgeWithIcon(ctx, {
+              cx: Math.round(st.center.x - camX),
+              boxY: Math.round(st.center.y - camY - 26),
+              boxH: 5.4,
+              label: 'Summoning Pad · Spend Tomes',
+              icon: 'diamond',
+              iconPrimaryHex: '#C084FC',
+              iconHighlightHex: '#F5D0FE',
+              bgColor: 'rgba(24, 10, 42, 0.94)',
+              borderColor: 'rgba(192, 132, 252, 0.95)',
+              textColor: '#F3E8FF',
+            });
+          }
         } else if (s.isTownMap && st.cell.tile === 'spell_shop') {
           drawFloatingPixelBadgeWithIcon(ctx, {
             cx: Math.round(st.center.x - camX),
@@ -10093,6 +10185,9 @@ export function OverworldCanvas({
         } else if (t === 'obelisk') {
           const rad = Math.max(44, 70 * (effZoom / BASE_OVERWORLD_ZOOM)) * lightPulse;
           drawSoftLightPool(sx, sy - 6, rad, '253, 224, 71', 0.22, '245, 158, 11', 0.09);
+        } else if (t === 'summoning_pad') {
+          const rad = Math.max(48, 84 * (effZoom / BASE_OVERWORLD_ZOOM)) * lightPulse;
+          drawSoftLightPool(sx, sy - 4, rad, '192, 132, 252', 0.25, '139, 92, 246', 0.11);
         } else if (t === 'portal' || t === 'astral_spire' || t === 'gates_tartarus') {
           const rad =
             Math.max(48, (t === 'portal' ? 86 : 80) * (effZoom / BASE_OVERWORLD_ZOOM)) * lightPulse;
@@ -10460,36 +10555,73 @@ export function OverworldCanvas({
         ctx.restore();
       }
 
-      // PASS 9B: 4th Horseman (Death) Directional Compass Edge Indicator
-      if (!s.isGauntletFloor && !s.isGreeceMap) {
-        const trackInfo = getHorsemanTrackingInfo(s.hero);
+      // PASS 9B: Pinned Quest Directional Compass Edge Indicator (Activated ONLY when a quest is pinned)
+      const trackedTarget = !s.isGauntletFloor ? resolveTrackedQuestCompassTarget(s.hero) : null;
+      if (trackedTarget) {
         let targetTileX: number | null = null;
         let targetTileY: number | null = null;
-        let compassLabel = `4th Horseman · ${trackInfo.townName}`;
+        let compassLabel = trackedTarget.overworldLabel;
 
         if (s.isTownMap) {
-          const envoy = s.activeNodes.find(
+          const townNpc = s.activeNodes.find(
             (n) =>
               n.kind === 'npc' &&
-              (n.townNpcRole === 'horseman_envoy' || n.townNpcRole === 'bastion_death_throne')
+              ((trackedTarget.zoneQuestId && n.zoneQuestId === trackedTarget.zoneQuestId) ||
+                (trackedTarget.nodeId && n.id === trackedTarget.nodeId) ||
+                (trackedTarget.townNpcRoles &&
+                  n.townNpcRole &&
+                  trackedTarget.townNpcRoles.includes(n.townNpcRole)))
           );
-          if (envoy) {
-            targetTileX = envoy.x;
-            targetTileY = envoy.y;
-            compassLabel = 'Death · 4th Horseman';
+          if (townNpc) {
+            targetTileX = townNpc.x;
+            targetTileY = townNpc.y;
+            compassLabel = trackedTarget.inTownLabel;
+          } else {
+            const exitGate = s.activeNodes.find(
+              (n) => n.kind === 'portal' && n.id.endsWith('_exit') && n.portalTheme === 'town'
+            );
+            if (exitGate) {
+              targetTileX = exitGate.x;
+              targetTileY = exitGate.y;
+              compassLabel = trackedTarget.overworldLabel;
+            }
           }
         } else if (s.isThemedZone) {
-          const townGate = s.activeNodes.find(
-            (n) => n.kind === 'portal' && n.id.startsWith('zone-exit-') && n.portalTheme === 'town'
+          const zoneNpc = s.activeNodes.find(
+            (n) =>
+              n.kind === 'npc' &&
+              ((trackedTarget.zoneQuestId && n.zoneQuestId === trackedTarget.zoneQuestId) ||
+                (trackedTarget.nodeId && n.id === trackedTarget.nodeId))
           );
-          if (townGate) {
-            targetTileX = townGate.x;
-            targetTileY = townGate.y;
-            compassLabel = `Death → ${trackInfo.townName}`;
+          if (zoneNpc) {
+            targetTileX = zoneNpc.x;
+            targetTileY = zoneNpc.y;
+            compassLabel = trackedTarget.inTownLabel;
+          } else {
+            const townGate = s.activeNodes.find(
+              (n) => n.kind === 'portal' && n.id.startsWith('zone-exit-') && n.portalTheme === 'town'
+            );
+            if (townGate) {
+              targetTileX = townGate.x;
+              targetTileY = townGate.y;
+              compassLabel = trackedTarget.zoneExitLabel;
+            }
           }
-        } else {
-          targetTileX = trackInfo.worldX;
-          targetTileY = trackInfo.worldY;
+        } else if (s.isGreeceMap) {
+          if (trackedTarget.mapKind === 'ancient_greece') {
+            targetTileX = trackedTarget.worldX;
+            targetTileY = trackedTarget.worldY;
+          }
+        } else if (trackedTarget.mapKind === 'world') {
+          targetTileX = trackedTarget.worldX;
+          targetTileY = trackedTarget.worldY;
+        } else if (
+          trackedTarget.overworldPortalX !== undefined &&
+          trackedTarget.overworldPortalY !== undefined
+        ) {
+          targetTileX = trackedTarget.overworldPortalX;
+          targetTileY = trackedTarget.overworldPortalY;
+          compassLabel = `${trackedTarget.giverName} → Atlantis Portal`;
         }
 
         if (targetTileX !== null && targetTileY !== null) {
@@ -10532,8 +10664,8 @@ export function OverworldCanvas({
             const bx = Math.max(12, Math.min(s.viewport.width - bw - 12, ix - bw / 2));
             const by = Math.max(58, Math.min(s.viewport.height - bh - 58, iy - bh / 2));
 
-            ctx.fillStyle = 'rgba(20, 14, 7, 0.92)';
-            ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
+            ctx.fillStyle = trackedTarget.fillRgba;
+            ctx.strokeStyle = trackedTarget.borderHex;
             ctx.lineWidth = 1.4;
             ctx.beginPath();
             ctx.roundRect(bx, by, bw, bh, 5);
@@ -10543,7 +10675,7 @@ export function OverworldCanvas({
             ctx.save();
             ctx.translate(bx + 10, by + bh / 2);
             ctx.rotate(ang);
-            ctx.fillStyle = '#FBBF24';
+            ctx.fillStyle = trackedTarget.arrowHex;
             ctx.beginPath();
             ctx.moveTo(5, 0);
             ctx.lineTo(-4, -3.8);
@@ -10552,7 +10684,7 @@ export function OverworldCanvas({
             ctx.fill();
             ctx.restore();
 
-            ctx.fillStyle = '#FDE68A';
+            ctx.fillStyle = trackedTarget.textHex;
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             ctx.fillText(fullLabel, bx + 18, by + bh / 2 + 0.5);
@@ -10646,6 +10778,12 @@ export function OverworldCanvas({
               } else if (node.kind === 'shrine' || node.kind === 'obelisk') {
                 mctx.fillStyle = '#38BDF8';
                 mctx.fillRect(Math.round(node.x * sx) - 1, Math.round(node.y * sy) - 1, 2.5, 2.5);
+              } else if (node.kind === 'summoning_pad') {
+                const isOcc = s.entities.some(
+                  (e) => !e.defeated && e.isPadSummon && e.x === node.x && e.y === node.y
+                );
+                mctx.fillStyle = isOcc ? '#F43F5E' : '#C084FC';
+                mctx.fillRect(Math.round(node.x * sx) - 1.5, Math.round(node.y * sy) - 1.5, 4, 4);
               } else if (node.kind === 'portal') {
                 const isExit = node.id.startsWith('zone-exit-') || node.id.startsWith('gauntlet-stairs-');
                 mctx.fillStyle = isExit ? '#FACC15' : '#C084FC';
@@ -11046,6 +11184,19 @@ export function OverworldCanvas({
             clearMotion();
             soundFx.playObelisk();
             s.onActivateObelisk(n.id, n.x, n.y, n.label);
+          });
+        }
+      } else if (n.kind === 'summoning_pad') {
+        const sc = scoreTileOrSpriteHit(n.x, n.y, 18, 22, 13);
+        if (sc !== null) {
+          const padOcc = s.entities.some(
+            (e) => !e.defeated && e.isPadSummon && e.x === n.x && e.y === n.y
+          );
+          registerCandidate(n.x, n.y, padOcc ? sc + 8 : sc, () => {
+            clearMotion();
+            soundFx.playObelisk();
+            const padZoneId = n.id.replace(/^zone-pad-/, '');
+            s.onInteractSummoningPad?.(padZoneId, n.label);
           });
         }
       } else if (n.kind === 'shrine') {

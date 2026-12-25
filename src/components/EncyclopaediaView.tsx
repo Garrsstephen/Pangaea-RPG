@@ -2,11 +2,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
-  ChevronRight,
   Search,
   X,
 } from '@/src/components/LucideIcons';
-import type { ThroneRealmId } from '../data/realmThemes';
 import { RoadmapRealmPortalsSection } from './RoadmapRealmPortalsSection';
 import { PangaeaLogo } from './PangaeaLogo';
 import {
@@ -28,7 +26,6 @@ import {
 import { STATUS_TAXONOMY_MAP } from '../data/combatTaxonomy';
 import { ALL_SKILLS } from '../data/shopSkillsData';
 import {
-  ARCHETYPE_TREES,
   ArchetypeId,
   MONK_STANCES,
   SkillDefinition,
@@ -55,9 +52,7 @@ import {
 import { BIOMES, BiomeId } from '../data/worldData';
 import {
   SPECIALISATIONS,
-  SPECIALISATION_BRACKET_META,
   SPECIALISATION_BY_ID,
-  SPECIALISATION_SKILL_BY_ID,
   SpecialisationDefinition,
 } from '../data/specialisationData';
 import {
@@ -113,7 +108,7 @@ import {
   SkillTypeGlyph,
   getSkillClassification,
 } from '../utils/elementVisuals';
-import { SpriteManager, PlayableClassEncyclopaediaEntry } from '../utils/SpriteManager';
+import { SpriteManager } from '../utils/SpriteManager';
 import {
   PixelBossSkullIcon,
   PixelCompassMapIcon,
@@ -121,7 +116,6 @@ import {
   PixelDeckCardsIcon,
   PixelDropletTearIcon,
   PixelEncyclopaediaIcon,
-  PixelGoldCoinIcon,
   PixelLandmarkPillarIcon,
   PixelLayersDeckIcon,
   PixelLightningBoltIcon,
@@ -269,7 +263,6 @@ interface EncyclopaediaViewProps {
   claimedRealmBlessings?: string[];
   icelandRealmRoomUnlocked?: boolean;
   isDevRealmsUnlocked?: boolean;
-  onQuickLaunchRealmPortal?: (realmId: ThroneRealmId) => void;
   onOpenTaweretGuide?: () => void;
 }
 
@@ -330,6 +323,7 @@ const LINEAGE_ORDER: ArchetypeId[] = [
   'sword_dancer',
   'exorcist',
   ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
+  'skald',
 ];
 
 const LINEAGE_META: Record<
@@ -390,9 +384,15 @@ const LINEAGE_META: Record<
     accentHex: '#EAB308',
     icon: <PixelXpSparkleIcon className="w-4 h-4" />,
   },
+  skald: {
+    short: 'Skald',
+    tagline: 'Nordic Rhythm Bruiser · Rolling Note Buffer, War-Hymns & Crescendo',
+    accentHex: '#FBBF24',
+    icon: <PixelRuneCrestIcon className="w-4 h-4" />,
+  },
 };
 
-interface TierRoadmapEntry {
+interface TierFocusGuideEntry {
   tier: number;
   levelReq: number;
   soulCost: number;
@@ -403,7 +403,7 @@ interface TierRoadmapEntry {
   nextTierPrep: string[];
 }
 
-const TIER_ROADMAP_GUIDE: TierRoadmapEntry[] = [
+const TIER_FOCUS_GUIDE: TierFocusGuideEntry[] = [
   {
     tier: 1,
     levelReq: 1,
@@ -585,7 +585,6 @@ export function EncyclopaediaView({
   claimedRealmBlessings,
   icelandRealmRoomUnlocked,
   isDevRealmsUnlocked,
-  onQuickLaunchRealmPortal,
   onOpenTaweretGuide,
 }: EncyclopaediaViewProps) {
   const seasonalEvents = useSeasonalEventsState();
@@ -611,7 +610,7 @@ export function EncyclopaediaView({
   const [weaponClassFilter, setWeaponClassFilter] = useState<'all' | ArchetypeId>('all');
   const [armorySortBy, setArmorySortBy] = useState<'default' | 'rarity_desc' | 'rarity_asc' | 'tier_desc' | 'name_asc'>('default');
   const [weaponVisibleCount, setWeaponVisibleCount] = useState(48);
-  const [armoryGuideOpen, setArmoryGuideOpen] = useState(true);
+  const [armoryGuideOpen, setArmoryGuideOpen] = useState(false);
   const [petUnlockFilter, setPetUnlockFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
   const [petRoleFilter, setPetRoleFilter] = useState<PetRole | 'all'>('all');
   const [petTypeFilter, setPetTypeFilter] = useState<PetType | 'all'>('all');
@@ -803,6 +802,8 @@ export function EncyclopaediaView({
           'shadowmancer_1',
           'monk_1',
           'sword_dancer_1',
+          'exorcist_1',
+          'skald_1',
         ]
       ),
     [hero.unlockedSubClasses]
@@ -1420,7 +1421,7 @@ export function EncyclopaediaView({
         setSelectedClassId(target.kind === 'class' ? target.id : null);
         setSelectedSpecId(target.kind === 'spec' ? target.id : null);
       };
-      const bloodMageUnlocked = CRIMSON_MOON_DLC_ENABLED && isBloodMageAccountUnlocked();
+      const bloodMageUnlocked = true;
 
       if (selectedClassId) {
         const entry = playableClasses.find((c) => c.id === selectedClassId);
@@ -1576,42 +1577,42 @@ export function EncyclopaediaView({
       items: [
         {
           id: 'guide',
-          label: 'Game Basics & How to Play',
-          countLabel: 'Start Here',
+          label: 'Start Here & Manual',
+          countLabel: 'Wiki',
           accentHex: '#FBBF24',
           icon: <PixelEncyclopaediaIcon className="w-4 h-4" />,
         },
         {
           id: 'tiers',
-          label: 'World & Level Roadmap',
-          countLabel: `Lv. ${hero.level}`,
+          label: 'Tier Focus Guide',
+          countLabel: `T${hero.tier}`,
           accentHex: '#38BDF8',
           icon: <PixelTrophyIcon className="w-4 h-4" />,
         },
         {
           id: 'classes',
-          label: 'Classes & Specialisations',
-          countLabel: `${playableClasses.length + SPECIALISATIONS.length}`,
+          label: 'Classes & Progression',
+          countLabel: '8',
           accentHex: '#C084FC',
           icon: <PixelShieldGuardIcon className="w-4 h-4" />,
         },
         {
           id: 'skills',
-          label: 'Skills, Echoes & Runes',
+          label: 'Skills & Runes',
           countLabel: `${ALL_SKILLS.length + ANCESTRAL_ECHO_CATALOG.length}`,
           accentHex: '#38BDF8',
           icon: <PixelWandStaffIcon className="w-4 h-4" />,
         },
         {
           id: 'damage_types',
-          label: 'Damage Types & Synergies',
-          countLabel: `${DAMAGE_TYPES_CODEX.length} Types`,
+          label: 'Damage Types',
+          countLabel: `${DAMAGE_TYPES_CODEX.length}`,
           accentHex: '#F97316',
           icon: <PixelSoulFlameIcon className="w-4 h-4" />,
         },
         {
           id: 'effects',
-          label: 'Buffs, Debuffs & Statuses',
+          label: 'Status Matrix',
           countLabel: `${allEffects.length}`,
           accentHex: '#34D399',
           icon: <PixelXpSparkleIcon className="w-4 h-4" />,
@@ -1619,25 +1620,25 @@ export function EncyclopaediaView({
       ],
     },
     {
-      groupLabel: 'Arsenal & Companions',
+      groupLabel: 'Gear & Build',
       items: [
         {
           id: 'weapons',
-          label: 'Armory, Sets & Crafting',
+          label: 'Armory & Crafting',
           countLabel: allWeapons.length.toLocaleString(),
           accentHex: '#A855F7',
           icon: <PixelSwordSlashIcon className="w-4 h-4" />,
         },
         {
           id: 'constellation',
-          label: 'Zodiac Astral Loom',
-          countLabel: '12 Signs · 12 Slots',
+          label: 'Astral Loom',
+          countLabel: '12 Signs',
           accentHex: '#7DD3FC',
           icon: <PixelRuneCrestIcon className="w-4 h-4" />,
         },
         {
           id: 'pets',
-          label: 'Pets & Companions',
+          label: 'Companions',
           countLabel: `${unlockedPetCount}/${PET_CATALOG.length}`,
           accentHex: '#F59E0B',
           icon: <PixelPetIcon className="w-4 h-4" />,
@@ -1649,11 +1650,11 @@ export function EncyclopaediaView({
       items: [
         {
           id: 'live_events',
-          label: 'Live Events & Seasons',
+          label: 'Live Events',
           countLabel:
             seasonalEvents.activeEvents.length > 0
               ? `${seasonalEvents.activeEvents.length} Live`
-              : `${seasonalEvents.resolvedEvents.length} Seasons`,
+              : `${seasonalEvents.resolvedEvents.length}`,
           accentHex: '#22D3EE',
           icon: <PixelXpSparkleIcon className="w-4 h-4" />,
         },
@@ -1666,15 +1667,15 @@ export function EncyclopaediaView({
         },
         {
           id: 'landmarks',
-          label: 'World, Dungeons & Endgame',
-          countLabel: `${REGIONAL_LORE_OBELISKS.length} Obelisks`,
+          label: 'World & Landmarks',
+          countLabel: `${obeliskTotals.discoveredCount}/${REGIONAL_LORE_OBELISKS.length}`,
           accentHex: '#38BDF8',
           icon: <PixelLandmarkPillarIcon className="w-4 h-4" />,
         },
         {
           id: 'card_game',
-          label: 'Card Clash Rules',
-          countLabel: `${CARD_GAME_RULE_ENTRIES.length} Chapters`,
+          label: 'Card Clash',
+          countLabel: `${CARD_GAME_RULE_ENTRIES.length}`,
           accentHex: '#10B981',
           icon: <PixelDeckCardsIcon className="w-4 h-4" />,
         },
@@ -1686,7 +1687,6 @@ export function EncyclopaediaView({
   const currentChapterMeta = allChaptersFlat.find((c) => c.id === activeTab) ?? allChaptersFlat[0];
 
   const hasSearchFilterBar =
-    activeTab === 'classes' ||
     activeTab === 'skills' ||
     activeTab === 'weapons' ||
     activeTab === 'bestiary' ||
@@ -1694,159 +1694,92 @@ export function EncyclopaediaView({
     activeTab === 'effects' ||
     activeTab === 'card_game';
 
-  const renderClassCard = (c: PlayableClassEncyclopaediaEntry) => (
-    <button
-      key={c.id}
-      type="button"
-      onClick={() => {
-        setSelectedSpecId(null);
-        setSelectedClassId(c.id);
-      }}
-      onMouseMove={handleEncyclopaediaTiltMove}
-      onMouseLeave={handleEncyclopaediaTiltLeave}
-      className="encyclopaedia-tilt-card bg-[#141822] border border-[#C084FC]/30 rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-3.5 hover:border-[#C084FC] shadow-lg text-left cursor-pointer"
-    >
-      <div className="flex items-start gap-3.5 w-full">
-        <div className="w-16 h-16 rounded-xl bg-[#0B0E14] border border-white/15 flex items-center justify-center shrink-0 shadow-inner">
-          <PixelSprite sprite={c.spriteKey} size={48} />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-            <span className="text-[#C084FC] uppercase tracking-wider font-semibold">
-              {c.name} · Tier {c.tier}
-            </span>
-            <span className="text-[#9AA4B2]">Lv. {c.levelReq}</span>
-          </div>
-          <h3 className="text-base font-bold text-[#F3F4F6] leading-snug break-words">{c.subClassName}</h3>
-          <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-sky-300">
-            <PixelSoulFlameIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>{c.soulCost === 0 ? 'Free / Story Unlock' : `${c.soulCost.toLocaleString()} Souls`}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-2.5 text-xs text-[#C8D0DC] w-full">
-        <p className="text-xs text-[#A3ACB9] leading-relaxed">{c.fantasy}</p>
-
-        <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1 font-mono">
-          <p className="text-[#F6E2B3] font-semibold">Skill: {c.unlockedSkillName}</p>
-          <p className="text-[#38BDF8] text-[11px] leading-snug">{c.signaturePassive}</p>
-        </div>
-
-        <div className="bg-[#0D1017] border border-white/10 rounded-xl p-2 grid grid-cols-3 gap-2 text-center font-mono tabular-nums text-[11px]">
-          <div>
-            <span className="text-[#8892A0] block text-[9px]">ATK</span>
-            <strong className="text-emerald-400">{c.baseStats.atk}</strong>
-          </div>
-          <div>
-            <span className="text-[#8892A0] block text-[9px]">MAG</span>
-            <strong className="text-sky-400">{c.baseStats.mag}</strong>
-          </div>
-          <div>
-            <span className="text-[#8892A0] block text-[9px]">DEF</span>
-            <strong className="text-amber-400">{c.baseStats.def}</strong>
-          </div>
-        </div>
-      </div>
-    </button>
-  );
-
   return (
     <div ref={topAnchorRef} className="space-y-4 min-w-0 max-w-full overflow-x-hidden">
-      {/* Return Navigation Bar when deep-linked via a Book Icon */}
-      {focusTarget?.returnTo && onReturnFromFocus && (
-        <div className="bg-[#141822] border border-[#D4A24C]/45 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onReturnFromFocus(focusTarget.returnTo!)}
-            className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#0D1017] text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Return to {focusTarget.returnTo.label}</span>
-          </button>
-          <span className="text-xs font-mono text-[#9AA4B2] break-words">
-            Encyclopaedia Reference · {currentChapterMeta.label}
-          </span>
-        </div>
-      )}
-
-      {/* Universal First-Stop Fuzzy Search Bar (Always Available Across Every Encyclopedia Tab) */}
-      <UniversalEncyclopediaSearchBar
-        query={universalQuery}
-        onQueryChange={setUniversalQuery}
-        onOpenArticle={(articleId) => {
-          const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[articleId];
-          setActiveTab('guide');
-          clearCardSelection();
-          setActiveManualArticleId(articleId);
-          if (art) setActiveManualChapterId(art.chapterId);
-          topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }}
-        onJumpToCatalog={(target) => {
-          setActiveTab(target.tab);
-          clearCardSelection();
-          if (target.classArchetype) setClassViewFilter(target.classArchetype);
-          if (target.skillId) setSelectedSkillId(target.skillId);
-          if (target.effectId) setSelectedEffectId(target.effectId);
-          if (target.damageTypeId) setSelectedDamageTypeId(target.damageTypeId);
-          if (target.enemyId && ENEMY_BESTIARY[target.enemyId]) {
-            setSelectedEnemy(ENEMY_BESTIARY[target.enemyId]);
-          }
-          if (target.templateId) {
-            const w = EQUIPMENT_LOOT_POOL.find((x) => x.templateId === target.templateId);
-            if (w) setSelectedWeapon(w);
-          }
-          if (target.petId) {
-            const p = PET_CATALOG.find((x) => x.id === target.petId);
-            if (p) setSelectedPet(p);
-          }
-          topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }}
-      />
-
-      {/* Grand Archive Masthead */}
-      <div className="bg-[#121621] border border-[#D4A24C]/30 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <PangaeaLogo size="header" className="hidden sm:block" />
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[#D4A24C]">
-              <PixelEncyclopaediaIcon className="w-4 h-4 shrink-0" />
-              <span className="truncate">Pangaea Aeterna Encyclopaedia</span>
+      {/* Unified Archive Header & Global Search */}
+      <div className="bg-[#121622] border border-white/12 rounded-xl p-3.5 sm:p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {focusTarget?.returnTo && onReturnFromFocus ? (
+              <button
+                type="button"
+                onClick={() => onReturnFromFocus(focusTarget.returnTo!)}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#0D1017] text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>{focusTarget.returnTo.label}</span>
+              </button>
+            ) : (
+              <PangaeaLogo size="header" className="hidden sm:block shrink-0" />
+            )}
+            <div className="min-w-0">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C] truncate">
+                Pangaea Aeterna Encyclopaedia
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-[#F3F4F6] truncate">
+                {currentChapterMeta.label}
+              </h2>
             </div>
-            <h2 className="text-lg sm:text-xl font-bold text-[#F3F4F6] break-words">
-              {currentChapterMeta.label}
-            </h2>
-            <p className="text-xs text-[#9AA4B2] break-words">
-              Complete guide to the Zodiac Astral Loom, Live Events, classes, skills, enemies, items, pets, and tier milestones.
-            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-[#9AA4B2] shrink-0">
+            <span>
+              Enemies <strong className="text-[#FDE047]">{totalSlainSpecies}/{allEnemies.length}</strong>
+            </span>
+            <span className="text-white/20">·</span>
+            <span>
+              Pets <strong className="text-[#F59E0B]">{unlockedPetCount}/{PET_CATALOG.length}</strong>
+            </span>
+            <span className="text-white/20">·</span>
+            <span>
+              Obelisks <strong className="text-[#38BDF8]">{obeliskTotals.discoveredCount}/{REGIONAL_LORE_OBELISKS.length}</strong>
+            </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums shrink-0 min-w-0">
-          <div className="bg-[#0B0E14] border border-white/10 rounded-lg px-2 sm:px-3 py-2 min-w-0">
-            <span className="text-[10px] text-[#8892A0] block truncate">Enemies</span>
-            <strong className="text-[#FDE047]">{totalSlainSpecies}/{allEnemies.length}</strong>
-          </div>
-          <div className="bg-[#0B0E14] border border-white/10 rounded-lg px-2 sm:px-3 py-2 min-w-0">
-            <span className="text-[10px] text-[#8892A0] block truncate">Pets</span>
-            <strong className="text-[#F59E0B]">{unlockedPetCount}/{PET_CATALOG.length}</strong>
-          </div>
-          <div className="bg-[#0B0E14] border border-white/10 rounded-lg px-2 sm:px-3 py-2 min-w-0">
-            <span className="text-[10px] text-[#8892A0] block truncate">Obelisks</span>
-            <strong className="text-[#38BDF8]">{obeliskTotals.discoveredCount}/{REGIONAL_LORE_OBELISKS.length}</strong>
-          </div>
-        </div>
+        <UniversalEncyclopediaSearchBar
+          query={universalQuery}
+          onQueryChange={setUniversalQuery}
+          onOpenArticle={(articleId) => {
+            const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[articleId];
+            setActiveTab('guide');
+            clearCardSelection();
+            setActiveManualArticleId(articleId);
+            if (art) setActiveManualChapterId(art.chapterId);
+            topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          onJumpToCatalog={(target) => {
+            setActiveTab(target.tab);
+            clearCardSelection();
+            if (target.classArchetype) setClassViewFilter(target.classArchetype);
+            if (target.skillId) setSelectedSkillId(target.skillId);
+            if (target.effectId) setSelectedEffectId(target.effectId);
+            if (target.damageTypeId) setSelectedDamageTypeId(target.damageTypeId);
+            if (target.enemyId && ENEMY_BESTIARY[target.enemyId]) {
+              setSelectedEnemy(ENEMY_BESTIARY[target.enemyId]);
+            }
+            if (target.templateId) {
+              const w = EQUIPMENT_LOOT_POOL.find((x) => x.templateId === target.templateId);
+              if (w) setSelectedWeapon(w);
+            }
+            if (target.petId) {
+              const p = PET_CATALOG.find((x) => x.id === target.petId);
+              if (p) setSelectedPet(p);
+            }
+            topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
       </div>
 
-      {/* Unified Split Workspace: Grouped Chapter Directory + Content Pane */}
-      <div className="grid grid-cols-1 lg:grid-cols-[264px_minmax(0,1fr)] gap-4 items-start min-w-0">
-        <aside className="bg-[#11151E] border border-white/12 rounded-2xl p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3.5 lg:sticky lg:top-2 min-w-0">
+      {/* Unified Split Workspace: Clean Chapter Sidebar + Content Pane */}
+      <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-4 items-start min-w-0">
+        <aside className="bg-[#11151E] border border-white/10 rounded-xl p-2.5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3 lg:sticky lg:top-2 min-w-0">
           {chapterGroups.map((group) => (
-            <div key={group.groupLabel} className="space-y-1.5 min-w-0">
-              <p className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#8892A0] font-semibold">
+            <div key={group.groupLabel} className="space-y-1 min-w-0">
+              <p className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
                 {group.groupLabel}
               </p>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = activeTab === item.id;
                   return (
@@ -1854,20 +1787,19 @@ export function EncyclopaediaView({
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectTab(item.id)}
-                      className={`w-full min-h-[40px] px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer min-w-0 ${
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer min-w-0 ${
                         active
-                          ? 'bg-[#1B2232] text-[#F8FAFC]'
+                          ? 'bg-[#1B2232] border-white/15 text-[#F8FAFC]'
                           : 'bg-transparent border-transparent text-[#9AA4B2] hover:bg-white/[0.04] hover:text-[#E2E8F0]'
                       }`}
-                      style={active ? { borderColor: `${item.accentHex}88` } : undefined}
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <span style={{ color: item.accentHex }} className="shrink-0">
                           {item.icon}
                         </span>
-                        <span className="text-xs font-semibold truncate">{item.label}</span>
+                        <span className="text-xs font-medium truncate">{item.label}</span>
                       </span>
-                      <span className="text-[10px] font-mono tabular-nums text-[#8892A0] shrink-0">
+                      <span className="text-[10px] font-mono tabular-nums text-[#64748B] shrink-0">
                         {item.countLabel}
                       </span>
                     </button>
@@ -1879,31 +1811,29 @@ export function EncyclopaediaView({
         </aside>
 
         <div className="min-w-0 max-w-full space-y-4">
-          {/* Search & Contextual Filters (when viewing searchable catalogs) */}
+          {/* Compact Contextual Filter Bar */}
           {hasSearchFilterBar && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#141822] border border-white/10 rounded-xl p-3 sm:p-4 min-w-0">
-              <div className="relative w-full sm:flex-1 min-w-0">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8892A0]" />
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#121622] border border-white/10 rounded-xl p-2.5 min-w-0">
+              <div className="relative w-full sm:flex-1 min-w-[200px]">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#8892A0]" />
                 <input
                   type="text"
                   placeholder={
                     activeTab === 'skills'
-                      ? 'Search skills, spells, echoes, or elements...'
+                      ? 'Filter skills, spells, echoes, or elements...'
                       : activeTab === 'bestiary'
-                      ? 'Search mobs by name, lore, biome, or faction...'
+                      ? 'Filter bestiary by name, biome, or faction...'
                       : activeTab === 'pets'
-                      ? 'Search pets by name, specialization, type, biome, or tamable enemy...'
+                      ? 'Filter pets by name, role, type, or biome...'
                       : activeTab === 'effects'
-                      ? 'Search permanent/temp buffs, debuffs, status effects, or spells...'
-                      : activeTab === 'classes'
-                      ? 'Search classes, subclasses, specialisations, or passives...'
+                      ? 'Filter buffs, debuffs, or status effects...'
                       : activeTab === 'card_game'
-                      ? 'Search card clash rules, aether, kill stacks, ward, or duelist rewards...'
-                      : 'Search gear by name, slot, rarity, or lore...'
+                      ? 'Filter card clash rules...'
+                      : 'Filter armory by name, slot, rarity, or lore...'
                   }
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full min-h-[40px] bg-[#0D1017] border border-white/15 rounded-lg pl-10 pr-8 py-2 text-xs text-[#F3F4F6] placeholder-[#6B7280] focus:outline-none focus:border-[#D4A24C]"
+                  className="w-full min-h-[36px] bg-[#0B0F17] border border-white/12 rounded-lg pl-8 pr-8 py-1.5 text-xs text-[#F3F4F6] placeholder-[#64748B] focus:outline-none focus:border-[#D4A24C]"
                 />
                 {searchQuery && (
                   <button
@@ -1918,12 +1848,12 @@ export function EncyclopaediaView({
               </div>
 
               {activeTab === 'skills' && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <select
                     value={skillSourceFilter}
                     onChange={(e) => setSkillSourceFilter(e.target.value as SkillSourceFilter)}
                     aria-label="Filter Skills by Source"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">Source: All</option>
                     <option value="class">Class Skills</option>
@@ -1936,7 +1866,7 @@ export function EncyclopaediaView({
                     value={skillClassFilter}
                     onChange={(e) => setSkillClassFilter(e.target.value as 'all' | ArchetypeId)}
                     aria-label="Filter Skills and Fragments by Class"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Classes</option>
                     {LINEAGE_ORDER.map((id) => (
@@ -1952,26 +1882,26 @@ export function EncyclopaediaView({
                       setSkillSortBy(e.target.value as 'default' | 'tier_asc' | 'tier_desc' | 'name_asc')
                     }
                     aria-label="Sort Skills and Echoes"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#F6E2B3]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#F6E2B3]"
                   >
-                    <option value="default">Sort By: Catalog Order</option>
-                    <option value="tier_asc">Sort By: Tier (Low → High)</option>
-                    <option value="tier_desc">Sort By: Tier (High → Low)</option>
-                    <option value="name_asc">Sort By: Name (A–Z)</option>
+                    <option value="default">Sort: Catalog</option>
+                    <option value="tier_asc">Sort: Tier ↑</option>
+                    <option value="tier_desc">Sort: Tier ↓</option>
+                    <option value="name_asc">Sort: Name A–Z</option>
                   </select>
                 </div>
               )}
 
               {activeTab === 'bestiary' && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <select
                     value={slainFilter}
                     onChange={(e) => setSlainFilter(e.target.value as SlainFilter)}
                     aria-label="Filter Bestiary by Discovery"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Species</option>
-                    <option value="slain">Discovered (Slain &gt; 0)</option>
+                    <option value="slain">Discovered</option>
                     <option value="unslain">Undiscovered</option>
                   </select>
 
@@ -1979,7 +1909,7 @@ export function EncyclopaediaView({
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value as CategoryFilter)}
                     aria-label="Filter Bestiary by Category"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Categories</option>
                     <option value="Myth">Myth</option>
@@ -1992,7 +1922,7 @@ export function EncyclopaediaView({
                     value={bossFilter}
                     onChange={(e) => setBossFilter(e.target.value as BossFilter)}
                     aria-label="Filter Bestiary by Rank"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Ranks</option>
                     <option value="bosses">Bosses Only</option>
@@ -2007,25 +1937,25 @@ export function EncyclopaediaView({
                       )
                     }
                     aria-label="Sort Bestiary Entries"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#F6E2B3]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#F6E2B3]"
                   >
-                    <option value="kills_desc">Sort By: Most Slain</option>
-                    <option value="level_asc">Sort By: Level (Low → High)</option>
-                    <option value="level_desc">Sort By: Level (High → Low)</option>
-                    <option value="name_asc">Sort By: Name (A–Z)</option>
+                    <option value="kills_desc">Sort: Most Slain</option>
+                    <option value="level_asc">Sort: Level ↑</option>
+                    <option value="level_desc">Sort: Level ↓</option>
+                    <option value="name_asc">Sort: Name A–Z</option>
                   </select>
                 </div>
               )}
 
               {activeTab === 'effects' && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <select
                     value={effectFilter}
                     onChange={(e) => setEffectFilter(e.target.value as EffectFilter)}
                     aria-label="Filter Effects by Type"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
-                    <option value="all">Type: All Effects ({allEffects.length})</option>
+                    <option value="all">All Effects ({allEffects.length})</option>
                     <option value="perm_buff">Permanent Buffs (∞)</option>
                     <option value="temp_buff">Temporary Buffs</option>
                     <option value="perm_debuff">Permanent Debuffs (∞)</option>
@@ -2036,7 +1966,7 @@ export function EncyclopaediaView({
               )}
 
               {activeTab === 'weapons' && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <select
                     value={gearSlotFilter}
                     onChange={(e) => {
@@ -2044,7 +1974,7 @@ export function EncyclopaediaView({
                       setWeaponVisibleCount(48);
                     }}
                     aria-label="Filter Gear by Slot"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="All">All 7 Slots</option>
                     {EQUIPMENT_SLOTS.map((s) => (
@@ -2061,7 +1991,7 @@ export function EncyclopaediaView({
                       setWeaponVisibleCount(48);
                     }}
                     aria-label="Filter Gear by Class"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Classes</option>
                     {LINEAGE_ORDER.map((id) => (
@@ -2080,24 +2010,24 @@ export function EncyclopaediaView({
                       setWeaponVisibleCount(48);
                     }}
                     aria-label="Sort Armory Gear"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#F6E2B3]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#F6E2B3]"
                   >
-                    <option value="default">Sort By: Catalog Order</option>
-                    <option value="rarity_desc">Sort By: Rarity (Highest First)</option>
-                    <option value="rarity_asc">Sort By: Rarity (Lowest First)</option>
-                    <option value="tier_desc">Sort By: Tier (Highest First)</option>
-                    <option value="name_asc">Sort By: Name (A–Z)</option>
+                    <option value="default">Sort: Catalog</option>
+                    <option value="rarity_desc">Sort: Rarity ↓</option>
+                    <option value="rarity_asc">Sort: Rarity ↑</option>
+                    <option value="tier_desc">Sort: Tier ↓</option>
+                    <option value="name_asc">Sort: Name A–Z</option>
                   </select>
                 </div>
               )}
 
               {activeTab === 'pets' && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <select
                     value={petUnlockFilter}
                     onChange={(e) => setPetUnlockFilter(e.target.value as 'all' | 'unlocked' | 'locked')}
                     aria-label="Filter Pets by Unlock Status"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Pets ({PET_CATALOG.length})</option>
                     <option value="unlocked">Unlocked ({unlockedPetCount})</option>
@@ -2108,9 +2038,9 @@ export function EncyclopaediaView({
                     value={petRoleFilter}
                     onChange={(e) => setPetRoleFilter(e.target.value as PetRole | 'all')}
                     aria-label="Filter Pets by Specialization"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
-                    <option value="all">All Specializations</option>
+                    <option value="all">All Roles</option>
                     {(Object.keys(PET_ROLE_META) as PetRole[]).map((role) => (
                       <option key={role} value={role}>
                         {PET_ROLE_META[role].label}
@@ -2122,7 +2052,7 @@ export function EncyclopaediaView({
                     value={petTypeFilter}
                     onChange={(e) => setPetTypeFilter(e.target.value as PetType | 'all')}
                     aria-label="Filter Pets by Type"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Types</option>
                     {(Object.keys(PET_TYPE_META) as PetType[]).map((t) => (
@@ -2136,7 +2066,7 @@ export function EncyclopaediaView({
                     value={petRarityFilter}
                     onChange={(e) => setPetRarityFilter(e.target.value as LootRarity | 'all')}
                     aria-label="Filter Pets by Rarity"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
                   >
                     <option value="all">All Rarities</option>
                     {RARITY_ORDER.map((r) => (
@@ -2150,7 +2080,7 @@ export function EncyclopaediaView({
                     value={petSortBy}
                     onChange={(e) => setPetSortBy(e.target.value as 'rarity' | 'type' | 'tier' | 'name')}
                     aria-label="Sort Pets"
-                    className="min-h-[40px] max-w-full min-w-0 bg-[#0D1017] border border-white/15 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs text-[#C8D0DC]"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#F6E2B3]"
                   >
                     <option value="rarity">Sort: Rarity</option>
                     <option value="type">Sort: Type</option>
@@ -2162,176 +2092,63 @@ export function EncyclopaediaView({
             </div>
           )}
 
-          {/* CHAPTER 1: FIRST-STOP WIKI DASHBOARD (7 Chapters + A-Z Index + Cross-Links + Taweret Review) */}
+          {/* CHAPTER 1: FIRST-STOP WIKI DASHBOARD */}
           {activeTab === 'guide' && (
-            <div className="space-y-5">
-              <EncyclopediaManualDashboard
-                hero={hero}
-                activeChapterId={activeManualChapterId}
-                activeArticleId={activeManualArticleId}
-                onSelectChapter={setActiveManualChapterId}
-                onSelectArticle={setActiveManualArticleId}
-                onJumpToCatalog={(target) => {
-                  setActiveTab(target.tab);
-                  clearCardSelection();
-                  if (target.classArchetype) setClassViewFilter(target.classArchetype);
-                  if (target.effectId) setSelectedEffectId(target.effectId);
-                  if (target.enemyId && ENEMY_BESTIARY[target.enemyId]) {
-                    setSelectedEnemy(ENEMY_BESTIARY[target.enemyId]);
-                  }
-                  if (target.templateId) {
-                    const w = EQUIPMENT_LOOT_POOL.find((x) => x.templateId === target.templateId);
-                    if (w) setSelectedWeapon(w);
-                  }
-                  if (target.petId) {
-                    const p = PET_CATALOG.find((x) => x.id === target.petId);
-                    if (p) setSelectedPet(p);
-                  }
-                  topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                onOpenTaweretGuide={onOpenTaweretGuide}
-              />
-
-              {/* Simple 4-Step Game Loop */}
-              <div className="bg-[#141822] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                  <h3 className="text-sm sm:text-base font-bold text-[#FBBF24]">
-                    How To Play (The Core Loop)
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedGuideTier(Math.max(1, Math.min(10, hero.tier)));
-                      handleSelectTab('tiers');
-                    }}
-                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/45 text-xs font-semibold text-[#7DD3FC] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <span>See Advice for Your Tier (T{hero.tier})</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-[#38BDF8]">1. Explore &amp; Fight Monsters</p>
-                    <p className="text-[#CBD5E1] leading-relaxed">
-                      Walk around the map to fight creatures, claim chests, and discover towns and Obelisks. Every fight earns XP, Gold, Souls, and equipment drops.
-                    </p>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-[#FBBF24]">2. Level Up Skills with Souls</p>
-                    <p className="text-[#CBD5E1] leading-relaxed">
-                      All 8 Lineages, 16 Ascensions, and 9 active slots are unlocked immediately. Spend collected Souls in Spells &amp; Skills to rank up Exclusive Lineage &amp; Beast Morph skills from Rank 1 to Rank 10.
-                    </p>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-[#34D399]">3. Gear Up &amp; Pick Skills</p>
-                    <p className="text-[#CBD5E1] leading-relaxed">
-                      Equip better weapons and armor across all 7 slots, buy extra spells at regional Spell Shops, and equip a Companion Pet to fight alongside you.
-                    </p>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-[#C084FC]">4. Conquer Bosses, Dungeons &amp; Endgame</p>
-                    <p className="text-[#CBD5E1] leading-relaxed">
-                      Take on Regional Dungeons, Raids, the Shattered Gauntlet, and the Astral Spire as you grow. Check the Chapters on the left whenever you want details on a specific system.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Combat Basics */}
-              <div className="bg-[#141822] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-3">
-                <h3 className="text-sm sm:text-base font-bold text-[#38BDF8] flex items-center gap-2 border-b border-white/10 pb-2.5">
-                  <PixelSwordSlashIcon className="w-4 h-4" />
-                  <span>Combat Basics</span>
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-white">Defend &amp; Recover</p>
-                    <p className="text-[#B7C0CE] leading-relaxed">
-                      Choosing <strong className="text-white">Defend</strong> reduces incoming attack damage by 45%, halves burn/bleed/poison ticks, and restores some Class Resource so you can cast big skills next turn.
-                    </p>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-white">Weaknesses &amp; Elements</p>
-                    <p className="text-[#B7C0CE] leading-relaxed">
-                      Look at the element icons under an enemy&apos;s name. Hitting a <strong className="text-emerald-300">Weakness</strong> deals heavy extra damage and charges your Echo meter faster.
-                    </p>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-1">
-                    <p className="font-bold text-white">Pets &amp; Summons</p>
-                    <p className="text-[#B7C0CE] leading-relaxed">
-                      Your <strong className="text-white">Pet</strong> cannot be killed, boosts your stats, and acts automatically after your turn. Field <strong className="text-white">Summons</strong> fight beside you (up to 3 active at once).
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Simple Currency Overview */}
-              <div className="bg-[#141822] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-3">
-                <h3 className="text-sm sm:text-base font-bold text-[#F6E2B3]">
-                  What Each Currency Does
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-[#CBD5E1] leading-relaxed">
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-2.5">
-                    <PixelGoldCoinIcon className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-[#FDE047]">Gold</p>
-                      <p className="text-[#9AA4B2]">Used at Spell Shops for spells, pets, potions, and resting at camp.</p>
-                    </div>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-2.5">
-                    <PixelSoulFlameIcon className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-sky-300">Souls</p>
-                      <p className="text-[#9AA4B2]">Earned from fights and bounties to level up Exclusive Lineage &amp; Beast Morph skills (Ranks 1–10) and Specialisations.</p>
-                    </div>
-                  </div>
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 flex items-start gap-2.5">
-                    <PixelSoulFlameIcon className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-fuchsia-300">Reaped Souls</p>
-                      <p className="text-[#9AA4B2]">Endgame currency from Death&apos;s Ledger used for Tartarus, Pale Bastion wings, and skill sockets.</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <EncyclopediaManualDashboard
+              hero={hero}
+              activeChapterId={activeManualChapterId}
+              activeArticleId={activeManualArticleId}
+              onSelectChapter={setActiveManualChapterId}
+              onSelectArticle={setActiveManualArticleId}
+              onJumpToCatalog={(target) => {
+                setActiveTab(target.tab);
+                clearCardSelection();
+                if (target.classArchetype) setClassViewFilter(target.classArchetype);
+                if (target.effectId) setSelectedEffectId(target.effectId);
+                if (target.enemyId && ENEMY_BESTIARY[target.enemyId]) {
+                  setSelectedEnemy(ENEMY_BESTIARY[target.enemyId]);
+                }
+                if (target.templateId) {
+                  const w = EQUIPMENT_LOOT_POOL.find((x) => x.templateId === target.templateId);
+                  if (w) setSelectedWeapon(w);
+                }
+                if (target.petId) {
+                  const p = PET_CATALOG.find((x) => x.id === target.petId);
+                  if (p) setSelectedPet(p);
+                }
+                topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              onOpenTaweretGuide={onOpenTaweretGuide}
+            />
           )}
 
-          {/* CHAPTER 2: WORLD & LEVEL PROGRESSION ROADMAP */}
+          {/* CHAPTER 2: TIER FOCUS GUIDE */}
           {activeTab === 'tiers' && (() => {
             const currentTierInfo =
-              TIER_ROADMAP_GUIDE.find((t) => t.tier === selectedGuideTier) ?? TIER_ROADMAP_GUIDE[0];
+              TIER_FOCUS_GUIDE.find((t) => t.tier === selectedGuideTier) ?? TIER_FOCUS_GUIDE[0];
             const heroClampedTier = Math.max(1, Math.min(10, hero.tier));
             const isHeroCurrentTier = currentTierInfo.tier === heroClampedTier;
 
             return (
               <div className="space-y-4">
-                {/* Milestone Selector Bar */}
-                <div className="bg-[#141822] border border-[#38BDF8]/35 rounded-2xl p-4 space-y-3">
+                <div className="bg-[#121622] border border-white/12 rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm sm:text-base font-bold text-[#7DD3FC]">
-                        World &amp; Level Progression Roadmap
-                      </h3>
-                      <p className="text-xs text-[#9AA4B2]">
-                        Explore every level milestone from Albion to the Astral Spire and Pale Bastion.
-                      </p>
-                    </div>
+                    <h3 className="text-sm sm:text-base font-bold text-[#F6E2B3]">
+                      Tier Focus Guide
+                    </h3>
                     {selectedGuideTier !== heroClampedTier && (
                       <button
                         type="button"
                         onClick={() => setSelectedGuideTier(heroClampedTier)}
-                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#38BDF8] text-[#0B0E14] text-xs font-bold cursor-pointer"
+                        className="min-h-[32px] px-3 py-1 rounded-lg bg-[#38BDF8] text-[#0B0E14] text-xs font-bold cursor-pointer"
                       >
-                        Jump to Your Tier (T{heroClampedTier})
+                        Your Tier (T{heroClampedTier})
                       </button>
                     )}
                   </div>
 
                   <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
-                    {TIER_ROADMAP_GUIDE.map((entry) => {
+                    {TIER_FOCUS_GUIDE.map((entry) => {
                       const active = entry.tier === selectedGuideTier;
                       const isCurrent = entry.tier === heroClampedTier;
                       return (
@@ -2339,12 +2156,12 @@ export function EncyclopaediaView({
                           key={`tier-btn-${entry.tier}`}
                           type="button"
                           onClick={() => setSelectedGuideTier(entry.tier)}
-                          className={`min-h-[42px] px-2 py-1.5 rounded-lg border text-center font-mono transition-colors cursor-pointer ${
+                          className={`min-h-[40px] px-2 py-1 rounded-lg border text-center font-mono transition-colors cursor-pointer ${
                             active
                               ? 'bg-[#38BDF8] border-[#BAE6FD] text-[#0B0E14] font-bold'
                               : isCurrent
-                                ? 'bg-[#172538] border-[#38BDF8]/70 text-[#E0F2FE]'
-                                : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white hover:border-white/25'
+                                ? 'bg-[#172538] border-[#38BDF8]/60 text-[#E0F2FE]'
+                                : 'bg-[#0B0F17] border-white/10 text-[#9AA4B2] hover:text-white hover:border-white/25'
                           }`}
                         >
                           <span className="text-xs font-bold block">T{entry.tier}</span>
@@ -2357,345 +2174,242 @@ export function EncyclopaediaView({
                   </div>
                 </div>
 
-                {/* Selected Tier Breakdown */}
-                <div className="bg-[#141822] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-4">
+                {/* Selected Tier Breakdown (Flattened, Zero Nested Cards) */}
+                <div className="bg-[#131823] border border-white/12 rounded-xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
                     <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                        <span className="text-[#38BDF8] font-bold">
-                          Tier {currentTierInfo.tier}
-                        </span>
+                      <p className="text-[11px] font-mono">
+                        <span className="text-[#38BDF8] font-bold">Tier {currentTierInfo.tier}</span>
                         {isHeroCurrentTier && (
-                          <span className="text-emerald-300 font-semibold">· Your Current Tier</span>
+                          <span className="text-emerald-300 font-semibold"> · Your Current Tier</span>
                         )}
-                      </div>
+                      </p>
                       <h4 className="text-base sm:text-lg font-bold text-[#F3F4F6]">
                         {currentTierInfo.phaseTitle}
                       </h4>
                       <p className="text-xs text-[#CBD5E1]">{currentTierInfo.headline}</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
-                      <div className="bg-[#0D1017] border border-white/10 rounded-lg px-3 py-1.5">
-                        <span className="text-[10px] text-[#8892A0] block">Level Needed</span>
-                        <strong className="text-[#FDE047]">Lv. {currentTierInfo.levelReq}</strong>
-                      </div>
-                      <div className="bg-[#0D1017] border border-white/10 rounded-lg px-3 py-1.5">
-                        <span className="text-[10px] text-[#8892A0] block">Class Unlock</span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-[#9AA4B2]">
+                      <span>
+                        Req <strong className="text-[#FDE047]">Lv. {currentTierInfo.levelReq}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        Unlock{' '}
                         <strong className="text-sky-300 inline-flex items-center gap-1">
                           <PixelSoulFlameIcon className="w-3 h-3 shrink-0" />
                           {currentTierInfo.soulCost === 0
                             ? 'Free'
                             : currentTierInfo.soulCost.toLocaleString()}
                         </strong>
-                      </div>
-                      <div className="bg-[#0D1017] border border-white/10 rounded-lg px-3 py-1.5">
-                        <span className="text-[10px] text-[#8892A0] block">Skill Slots</span>
-                        <strong className="text-emerald-300">{currentTierInfo.skillSlots} Active</strong>
-                      </div>
+                      </span>
+                      <span>
+                        Slots <strong className="text-emerald-300">{currentTierInfo.skillSlots}</strong>
+                      </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-[#0D1017] border border-emerald-400/25 rounded-xl p-4 space-y-2.5">
-                      <p className="text-xs font-bold text-emerald-300 uppercase tracking-wide font-mono">
-                        What Matters Most at Tier {currentTierInfo.tier}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider font-mono">
+                        Focus at Tier {currentTierInfo.tier}
                       </p>
-                      <ul className="space-y-2 text-xs text-[#CBD5E1] leading-relaxed list-disc pl-4">
+                      <ul className="space-y-1.5 text-xs text-[#CBD5E1] leading-relaxed list-disc pl-4">
                         {currentTierInfo.importantNow.map((point) => (
                           <li key={point}>{point}</li>
                         ))}
                       </ul>
                     </div>
 
-                    <div className="bg-[#0D1017] border border-amber-400/25 rounded-xl p-4 space-y-2.5">
-                      <p className="text-xs font-bold text-[#FBBF24] uppercase tracking-wide font-mono">
+                    <div className="space-y-2 md:border-l md:border-white/10 md:pl-5">
+                      <p className="text-[11px] font-bold text-[#FBBF24] uppercase tracking-wider font-mono">
                         {currentTierInfo.tier < 10
-                          ? `Getting Ready for Tier ${currentTierInfo.tier + 1}`
-                          : 'Endgame Goals at Tier 10'}
+                          ? `Next: Tier ${currentTierInfo.tier + 1}`
+                          : 'Tier 10 Endgame'}
                       </p>
-                      <ul className="space-y-2 text-xs text-[#CBD5E1] leading-relaxed list-disc pl-4">
+                      <ul className="space-y-1.5 text-xs text-[#CBD5E1] leading-relaxed list-disc pl-4">
                         {currentTierInfo.nextTierPrep.map((point) => (
                           <li key={point}>{point}</li>
                         ))}
                       </ul>
                     </div>
                   </div>
-
-                  {/* Realm Portals & Quick-Launch Pantheon */}
-                  <RoadmapRealmPortalsSection
-                    hero={hero}
-                    selectedGuideTier={currentTierInfo.tier}
-                    defeatedStandardRealms={
-                      defeatedStandardRealms ?? hero.defeatedStandardRealms ?? []
-                    }
-                    claimedRealmBlessings={
-                      claimedRealmBlessings ?? hero.claimedRealmBlessings ?? []
-                    }
-                    icelandRealmRoomUnlocked={Boolean(
-                      icelandRealmRoomUnlocked || hero.icelandRealmRoomUnlocked
-                    )}
-                    isDevRealmsUnlocked={isDevRealmsUnlocked}
-                    onQuickLaunchRealmPortal={onQuickLaunchRealmPortal}
-                    onSelectTier10={() => setSelectedGuideTier(10)}
-                  />
-
-                  {/* Clean Reference Table for Level & World Milestones */}
-                  <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3.5 space-y-2">
-                    <p className="text-[11px] font-mono font-bold text-[#C084FC]">
-                      World Scaling &amp; Level Benchmarks
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono tabular-nums text-[#CBD5E1]">
-                      {TIER_ROADMAP_GUIDE.map((row) => (
-                        <button
-                          key={`cost-row-${row.tier}`}
-                          type="button"
-                          onClick={() => setSelectedGuideTier(row.tier)}
-                          className={`rounded-lg px-2.5 py-1.5 border text-left transition-colors cursor-pointer ${
-                            row.tier === selectedGuideTier
-                              ? 'bg-[#1B2232] border-[#38BDF8]/60 text-white'
-                              : 'bg-[#141822] border-white/10 hover:border-white/25'
-                          }`}
-                        >
-                          <span className="text-[#9AA4B2] block">Milestone {row.tier} · Lv.{row.levelReq}</span>
-                          <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
-                            9 Slots Open
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[11px] text-[#9AA4B2] pt-1">
-                      All 8 Lineages (including Blood Mage) and 16 Ascensions are unlocked from creation—spend Souls directly to level Exclusive &amp; Morph skills up to Rank 10.
-                    </p>
-                  </div>
                 </div>
+
+                {/* Realm Portals Reference */}
+                <RoadmapRealmPortalsSection
+                  hero={hero}
+                  selectedGuideTier={currentTierInfo.tier}
+                  defeatedStandardRealms={
+                    defeatedStandardRealms ?? hero.defeatedStandardRealms ?? []
+                  }
+                  claimedRealmBlessings={
+                    claimedRealmBlessings ?? hero.claimedRealmBlessings ?? []
+                  }
+                  icelandRealmRoomUnlocked={Boolean(
+                    icelandRealmRoomUnlocked || hero.icelandRealmRoomUnlocked
+                  )}
+                  isDevRealmsUnlocked={isDevRealmsUnlocked}
+                  onSelectTier10={() => setSelectedGuideTier(10)}
+                />
               </div>
             );
           })()}
 
-          {/* CHAPTER 3: CLASSES & SPECIALISATIONS */}
-          {activeTab === 'classes' && (() => {
-            const isSearching = searchQuery.trim().length > 0;
-            const visibleLineages = isSearching
-              ? LINEAGE_ORDER.filter((id) => filteredClasses.some((c) => c.archetype === id))
-              : classViewFilter === 'specialisations'
-              ? []
-              : classViewFilter === 'all'
-              ? LINEAGE_ORDER
-              : [classViewFilter];
+          {/* CHAPTER 3: CLASSES & PROGRESSION */}
+          {activeTab === 'classes' && (
+            <article className="bg-[#131824] border border-white/12 rounded-xl p-4 sm:p-6 space-y-5">
+              <div className="pb-3.5 border-b border-white/10 space-y-1">
+                <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#C084FC] font-semibold">
+                  Encyclopedia Entry
+                </p>
+                <h3 className="text-lg sm:text-xl font-display font-bold text-[#F6E2B3] leading-snug">
+                  Classes &amp; Progression
+                </h3>
+              </div>
 
-            return (
-              <div className="space-y-4">
-                {/* Lineage & Specialisation Selector Bar */}
-                <div className="bg-[#141822] border border-white/12 rounded-xl p-2 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setClassViewFilter('all')}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                      classViewFilter === 'all'
-                        ? 'bg-[#C084FC] border-[#C084FC] text-[#0D1017]'
-                        : 'bg-[#0D1017] border-white/10 text-[#9AA4B2] hover:text-white'
-                    }`}
-                  >
-                    All Lineages ({playableClasses.length})
-                  </button>
-                  {LINEAGE_ORDER.map((archId) => {
-                    const meta = LINEAGE_META[archId];
-                    const active = classViewFilter === archId;
+              <section className="space-y-2">
+                <h4 className="text-sm sm:text-base font-display font-bold text-[#F3F4F6]">
+                  Sprite &amp; Tier Progression
+                </h4>
+                <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
+                  Every character follows a unified progression from{' '}
+                  <strong className="text-[#F8FAFC] font-semibold">Level 1 to Level 250</strong> (
+                  <strong className="text-[#F8FAFC] font-semibold">25 levels per tier</strong> across{' '}
+                  <strong className="text-[#F8FAFC] font-semibold">Tiers 1–10</strong>) alongside{' '}
+                  <strong className="text-[#F8FAFC] font-semibold">ascension</strong>. As your character
+                  advances through tiers and ascends, their visual sprite evolves to reflect their growing
+                  mastery—giving you a clear, readable sense of power.
+                </p>
+              </section>
+
+              <hr className="border-white/10" />
+
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm sm:text-base font-display font-bold text-[#F3F4F6]">
+                    Playable Classes
+                  </h4>
+                </div>
+
+                <ul className="divide-y divide-white/[0.08] border border-white/10 rounded-xl bg-[#0D111B]/70">
+                  {[
+                    {
+                      archId: 'warrior' as ArchetypeId,
+                      name: 'Warrior',
+                      description:
+                        'Disciplined frontline tank and sustain fighter built to hold aggro, absorb punishment, and anchor fights with heavy strikes and defensive guard.',
+                    },
+                    {
+                      archId: 'mage' as ArchetypeId,
+                      name: 'Omnimancer',
+                      description:
+                        'Multi-elemental caster focused on broad area-of-effect damage, elemental bursts, and chaining spells across groups of enemies.',
+                    },
+                    {
+                      archId: 'rogue' as ArchetypeId,
+                      name: 'Rogue',
+                      description:
+                        'High-mobility single-target striker specializing in precision burst, critical hits, and evasive turn-based tempo.',
+                    },
+                    {
+                      archId: 'warden' as ArchetypeId,
+                      name: 'Warden',
+                      description:
+                        'Nature-bound controller and durable hybrid who blends crowd control, lockdown, and steady survivability.',
+                    },
+                    {
+                      archId: 'shadowmancer' as ArchetypeId,
+                      name: 'Shadowmancer',
+                      description:
+                        'Void and affliction specialist dealing damage-over-time, curses, and debilitating debuffs that wear targets down.',
+                    },
+                    {
+                      archId: 'exorcist' as ArchetypeId,
+                      name: 'Exorcist',
+                      description:
+                        'Warding and banishment caster tuned for protective barriers, cleansing, and punishing undead or corrupted foes.',
+                    },
+                    {
+                      archId: 'sword_dancer' as ArchetypeId,
+                      name: 'Sword Dancer',
+                      description:
+                        'Fluid, combo-driven blademaster centered on multi-hit chains, agile positioning, and escalating momentum.',
+                    },
+                    {
+                      archId: 'monk' as ArchetypeId,
+                      name: 'Monk',
+                      description:
+                        'Close-quarters brawler and tempo disruptor pairing rapid martial strikes with stuns, stagger, and shockwave finishers.',
+                    },
+                    {
+                      archId: 'blood_mage' as ArchetypeId,
+                      name: 'Blood Mage',
+                      description:
+                        'High-risk Eastern European gothic sanguine caster sacrificing HP instead of MP, fueling Ward exclusively through Hemorrhage bleed ticks, riding low HP, and weaving Mist Form.',
+                    },
+                    {
+                      archId: 'skald' as ArchetypeId,
+                      name: 'Skald',
+                      description:
+                        'Frontline Nordic rhythm and melody bruiser wielding monotone battle notes in a rolling FIFO buffer to weave War-Hymns, Shield-Wall Sagas, Dissonance refrains, and Resonance Crescendos.',
+                    },
+                  ].map((cls) => {
+                    const meta = LINEAGE_META[cls.archId];
                     return (
-                      <button
-                        key={`cls-tab-${archId}`}
-                        type="button"
-                        onClick={() => setClassViewFilter(archId)}
-                        style={
-                          active
-                            ? { backgroundColor: meta.accentHex, borderColor: meta.accentHex }
-                            : undefined
-                        }
-                        className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
-                          active
-                            ? 'text-[#0B0E14]'
-                            : 'bg-[#0D1017] border-white/10 text-[#CBD5E1] hover:border-white/25'
-                        }`}
-                      >
-                        <span style={{ color: active ? '#0B0E14' : meta.accentHex }}>{meta.icon}</span>
-                        <span>{meta.short}</span>
-                        {hero.archetype === archId && (
-                          <span className="text-[10px] font-mono opacity-80">★</span>
-                        )}
-                      </button>
+                      <li key={cls.archId} className="px-4 py-3 flex items-start gap-3">
+                        <span
+                          style={{ color: meta.accentHex }}
+                          className="mt-0.5 shrink-0"
+                          aria-hidden="true"
+                        >
+                          {meta.icon}
+                        </span>
+                        <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
+                          <strong className="text-[#F8FAFC] font-semibold">{cls.name}</strong> —{' '}
+                          {cls.description}
+                        </p>
+                      </li>
                     );
                   })}
-                  <button
-                    type="button"
-                    onClick={() => setClassViewFilter('specialisations')}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                      classViewFilter === 'specialisations'
-                        ? 'bg-[#D4A24C] border-[#D4A24C] text-[#0D1017]'
-                        : 'bg-[#0D1017] border-white/10 text-[#F6E2B3] hover:border-[#D4A24C]/50'
-                    }`}
-                  >
-                    Specialisations ({SPECIALISATIONS.length})
-                  </button>
-                </div>
-
-                {/* Selected Lineage Tiers */}
-                {visibleLineages.map((archId) => {
-                  const meta = LINEAGE_META[archId];
-                  const tree = ARCHETYPE_TREES[archId];
-                  const prof = LINEAGE_PROFICIENCIES[archId];
-                  const archClasses = filteredClasses.filter((c) => c.archetype === archId);
-                  if (archClasses.length === 0) return null;
-
-                  return (
-                    <div
-                      key={`lineage-block-${archId}`}
-                      className="bg-[#11151E] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-4"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span style={{ color: meta.accentHex }}>{meta.icon}</span>
-                            <h3 className="text-base font-bold" style={{ color: meta.accentHex }}>
-                              {tree.title}
-                            </h3>
-                            {hero.archetype === archId && (
-                              <span className="text-[10px] font-mono uppercase text-sky-300">
-                                · Current Class
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-[#C8D0DC]">{tree.fantasy}</p>
-                          <p className="text-[11px] font-mono text-[#9AA4B2]">
-                            Resource: {tree.resourceName} · {prof.statBoostSummary}
-                          </p>
-                        </div>
-                        <span className="text-xs font-mono text-[#9AA4B2] tabular-nums">
-                          {archClasses.length} Tiers
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {archClasses.map(renderClassCard)}
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {/* Universal Sub-Class Specialisations */}
-                {filteredSpecialisations.length > 0 && (
-                  <div className="bg-[#11151E] border border-[#D4A24C]/30 rounded-2xl p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                      <div>
-                        <h3 className="text-base font-bold text-[#D4A24C]">
-                          Universal Sub-Class Specialisations ({filteredSpecialisations.length})
-                        </h3>
-                        <p className="text-[11px] font-mono text-[#9AA4B2]">
-                          T1 (3) · T3 (5) · T5 (7) · T7 (7) · T9 (7) — Unlocked by any Lineage with Souls
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {filteredSpecialisations.map((sp) => {
-                        const spSkills = sp.skillIds
-                          .map((id) => SPECIALISATION_SKILL_BY_ID[id]?.name)
-                          .filter(Boolean);
-                        return (
-                          <button
-                            key={sp.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedClassId(null);
-                              setSelectedSpecId(sp.id);
-                            }}
-                            onMouseMove={handleEncyclopaediaTiltMove}
-                            onMouseLeave={handleEncyclopaediaTiltLeave}
-                            className="encyclopaedia-tilt-card bg-[#141822] border border-white/15 rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-3.5 hover:border-[#D4A24C] shadow-lg text-left cursor-pointer"
-                          >
-                            <div className="flex items-start gap-3.5 w-full">
-                              <div
-                                className="w-14 h-14 rounded-xl bg-[#0B0E14] border flex items-center justify-center shrink-0"
-                                style={{ borderColor: `${sp.accentHex}66` }}
-                              >
-                                <PixelSprite sprite={sp.sprite} size={42} />
-                              </div>
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                                  <span style={{ color: sp.accentHex }} className="uppercase tracking-wider font-bold">
-                                    {SPECIALISATION_BRACKET_META[sp.bracket].tierRangeLabel} · Req T{sp.minTier}
-                                  </span>
-                                  <span className="text-sky-300 inline-flex items-center gap-1">
-                                    <PixelSoulFlameIcon className="w-3 h-3" />
-                                    {sp.soulCost.toLocaleString()}
-                                  </span>
-                                </div>
-                                <h3 className="text-sm sm:text-base font-bold text-[#F3F4F6] leading-snug break-words">
-                                  {sp.name}
-                                </h3>
-                                <p className="text-[11px] font-mono text-[#9AA4B2] leading-snug break-words">
-                                  {sp.flavorLabel} · Universal Sub-Class
-                                </p>
-                              </div>
-                            </div>
-                            <p className="text-xs text-[#A3ACB9] leading-relaxed w-full">{sp.lore}</p>
-                            <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1 font-mono text-[11px] w-full">
-                              <p className="text-[#F6E2B3] font-semibold leading-snug break-words">
-                                Passive: {sp.passiveName}
-                              </p>
-                              <p className="text-[#9AA4B2] leading-relaxed">{sp.passiveDescription}</p>
-                              <p className="text-[#38BDF8] leading-snug break-words pt-1">
-                                3 Skills: {spSkills.join(' · ')}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+                </ul>
+              </section>
+            </article>
+          )}
 
           {/* CHAPTER 3: SKILLS, SPELLS, ANCESTRAL ECHOES & SUPPORT RUNES */}
           {activeTab === 'skills' && (
             <div className="space-y-4">
-              {/* Support Rune & Socket Overview Toggle */}
-              <div className="bg-[#141822] border border-fuchsia-400/35 rounded-2xl p-4 space-y-3">
+              {/* Compact Support Runes Toggle Strip */}
+              <div className="bg-[#121622] border border-white/10 rounded-xl px-3.5 py-2.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-fuchsia-200 flex items-center gap-2">
-                      <PixelRuneCrestIcon className="w-4 h-4" />
-                      <span>Skill Support Sockets &amp; {SUPPORT_RUNE_CATALOG.length} Support Runes</span>
-                    </h3>
-                    <p className="text-[11px] text-[#9AA4B2]">
-                      Every active skill starts with 1 Support Socket (up to 3 max: Socket 2 costs{' '}
-                      {getSupportSocketUnlockCost(1)?.stygianShards} Stygian Shards / {getSupportSocketUnlockCost(1)?.reapedSouls} Reaped Souls; Socket 3 costs{' '}
-                      {getSupportSocketUnlockCost(2)?.stygianShards} Stygian Shards / {getSupportSocketUnlockCost(2)?.reapedSouls} Reaped Souls).
-                    </p>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+                    <span className="font-semibold text-fuchsia-200 inline-flex items-center gap-1.5">
+                      <PixelRuneCrestIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Support Runes ({SUPPORT_RUNE_CATALOG.length})</span>
+                    </span>
+                    <span className="text-[#8892A0] text-[11px] font-mono">
+                      1 Base Socket · +2 via {getSupportSocketUnlockCost(1)?.stygianShards}/{getSupportSocketUnlockCost(2)?.stygianShards} Shards
+                    </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowSupportReference((v) => !v)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0D1017] border border-white/15 text-xs font-semibold text-fuchsia-200 hover:bg-white/[0.05] cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-medium text-fuchsia-200 hover:text-white cursor-pointer"
                   >
-                    {showSupportReference ? 'Hide Support Runes' : 'Inspect All 6 Support Runes'}
+                    {showSupportReference ? 'Hide Runes' : 'Inspect Runes'}
                   </button>
                 </div>
 
                 {showSupportReference && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-white/10">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/10">
                     {SUPPORT_RUNE_CATALOG.map((sr) => (
-                      <div
-                        key={sr.id}
-                        className="rounded-xl bg-[#0D1017] border border-white/10 p-3 space-y-1"
-                      >
+                      <div key={sr.id} className="space-y-0.5 py-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold" style={{ color: sr.accentHex }}>
                             {sr.name}
                           </span>
-                          <span className="text-[10px] font-mono text-[#9AA4B2]">
+                          <span className="text-[10px] font-mono text-[#8892A0]">
                             {sr.rarityLabel} · {sr.shortTag}
                           </span>
                         </div>
@@ -2826,45 +2540,43 @@ export function EncyclopaediaView({
           {/* CHAPTER 4: ARMORY, SETS, AFFIXES & RUNE FORGE */}
           {activeTab === 'weapons' && (
             <div className="space-y-4">
-              {/* Crafting, Sets, Affixes & Rune Forge Reference Accordion */}
-              <div className="bg-[#141822] border border-amber-400/35 rounded-2xl p-4 space-y-3">
+              {/* Compact Crafting, Sets & Rune Forge Toggle Strip */}
+              <div className="bg-[#121622] border border-white/10 rounded-xl px-3.5 py-2.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#FBBF24]">
-                      Affix Crafting, Regional Sets &amp; Rune Forge Reference
-                    </h3>
-                    <p className="text-[11px] font-mono text-[#9AA4B2]">
-                      {PREFIX_DEFS.length} Prefixes · {SUFFIX_DEFS.length} Suffixes · {Object.keys(REGIONAL_SETS).length} Regional Sets · {RUNE_FORGE_CATALOG.length} Equipment Runes
-                    </p>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+                    <span className="font-semibold text-[#FBBF24]">Crafting, Sets &amp; Runes</span>
+                    <span className="text-[11px] font-mono text-[#8892A0]">
+                      {PREFIX_DEFS.length} Prefixes · {SUFFIX_DEFS.length} Suffixes · {Object.keys(REGIONAL_SETS).length} Sets · {RUNE_FORGE_CATALOG.length} Runes
+                    </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setArmoryGuideOpen((v) => !v)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0D1017] border border-white/15 text-xs font-semibold text-[#F6E2B3] cursor-pointer"
+                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-medium text-[#F6E2B3] hover:text-white cursor-pointer"
                   >
-                    {armoryGuideOpen ? 'Hide Crafting Guide' : 'Show Crafting Guide'}
+                    {armoryGuideOpen ? 'Hide Reference' : 'Show Reference'}
                   </button>
                 </div>
 
                 {armoryGuideOpen && (
-                  <div className="space-y-3 pt-2 border-t border-white/10 text-xs">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1.5">
-                        <p className="text-[11px] font-mono uppercase text-sky-300 font-bold">
-                          Procedural Item Affixes (Max {AFFIX_SLOT_LIMITS.Mythic.maxPrefixes}+{AFFIX_SLOT_LIMITS.Mythic.maxSuffixes} on Mythic)
+                  <div className="space-y-3 pt-2.5 border-t border-white/10 text-xs">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-mono uppercase text-sky-300 font-semibold">
+                          Procedural Affixes (Max {AFFIX_SLOT_LIMITS.Mythic.maxPrefixes}+{AFFIX_SLOT_LIMITS.Mythic.maxSuffixes} Mythic)
                         </p>
-                        <p className="text-[#CBD5E1]">
+                        <p className="text-[#CBD5E1] leading-relaxed">
                           <strong className="text-white">Prefixes ({PREFIX_DEFS.length}):</strong>{' '}
                           {PREFIX_DEFS.map((p) => p.label).join(', ')}.
                         </p>
-                        <p className="text-[#CBD5E1]">
+                        <p className="text-[#CBD5E1] leading-relaxed">
                           <strong className="text-white">Suffixes ({SUFFIX_DEFS.length}):</strong>{' '}
-                          {SUFFIX_DEFS.map((s) => s.label).join(', ')}. Lock your favorite stats and reroll or add new modifiers at the Pale Bastion Crafting Bench!
+                          {SUFFIX_DEFS.map((s) => s.label).join(', ')}. Reroll or lock affixes at the Pale Bastion Bench.
                         </p>
                       </div>
 
-                      <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-1.5">
-                        <p className="text-[11px] font-mono uppercase text-emerald-300 font-bold">
+                      <div className="space-y-1 md:border-l md:border-white/10 md:pl-4">
+                        <p className="text-[11px] font-mono uppercase text-emerald-300 font-semibold">
                           Rune Forge ({RUNE_FORGE_CATALOG.length} Socketable Runes)
                         </p>
                         <p className="text-[#CBD5E1] leading-relaxed">
@@ -2877,9 +2589,9 @@ export function EncyclopaediaView({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-white/[0.08]">
                       {Object.values(REGIONAL_SETS).map((setDef) => (
-                        <div key={setDef.id} className="rounded-xl bg-[#0D1017] border border-white/10 p-3 space-y-1">
+                        <div key={setDef.id} className="space-y-0.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold" style={{ color: setDef.accentHex }}>
                               {setDef.name}
@@ -2895,11 +2607,14 @@ export function EncyclopaediaView({
                 )}
               </div>
 
-              <p className="text-xs font-mono text-[#9AA4B2] tabular-nums">
-                Showing {visibleWeapons.length.toLocaleString()} of {filteredWeapons.length.toLocaleString()} matching gear items ({allWeapons.length.toLocaleString()} base items, Mythics &amp; Ultra-Mythic relics across 7 slots)
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#8892A0] tabular-nums">
+                <span>
+                  Showing {visibleWeapons.length.toLocaleString()} of {filteredWeapons.length.toLocaleString()} items ({allWeapons.length.toLocaleString()} total)
+                </span>
+                <span>Click any item to inspect full stats &amp; drops</span>
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {visibleWeapons.map((weapon) => {
                   const rStyle = getLootRarityDisplay(weapon);
                   const rarityTag = rStyle.isUltraMythic
@@ -2915,24 +2630,24 @@ export function EncyclopaediaView({
                       onMouseLeave={handleEncyclopaediaTiltLeave}
                       className={`encyclopaedia-tilt-card ${
                         rStyle.isUltraMythic
-                          ? 'ultra-mythic-card border-[#E5988E]/75'
-                          : 'bg-[#141822] border-white/15'
-                      } border rounded-2xl p-5 flex flex-col justify-between space-y-4 cursor-pointer hover:border-[#38BDF8]`}
+                          ? 'ultra-mythic-card border-[#E5988E]/70'
+                          : 'bg-[#131823] border-white/12'
+                      } border rounded-xl p-4 flex flex-col justify-between gap-3 cursor-pointer hover:border-[#38BDF8] transition-colors`}
                     >
-                      <div className="flex items-start gap-4">
+                      <div className="flex items-start gap-3">
                         <div
-                          className={`w-16 h-16 rounded-xl bg-[#0B0E14] border ${
-                            rStyle.isUltraMythic ? 'border-[#E5988E]/70' : 'border-white/15'
-                          } flex items-center justify-center shrink-0 shadow-inner`}
+                          className={`w-14 h-14 rounded-lg bg-[#0B0E14] border ${
+                            rStyle.isUltraMythic ? 'border-[#E5988E]/65' : 'border-white/12'
+                          } flex items-center justify-center shrink-0`}
                         >
-                          <PixelSprite sprite={(weapon.icon in PIXEL_SPRITES ? weapon.icon : 'warrior') as SpriteKey} size={48} />
+                          <PixelSprite sprite={(weapon.icon in PIXEL_SPRITES ? weapon.icon : 'warrior') as SpriteKey} size={42} />
                         </div>
-                        <div className="min-w-0 space-y-1">
-                          <span className={`text-[10px] font-mono uppercase tracking-wider ${rStyle.textClass}`}>
+                        <div className="min-w-0 space-y-0.5">
+                          <span className={`text-[10px] font-mono uppercase tracking-wider block ${rStyle.textClass}`}>
                             {rarityTag} · {weapon.slot} · {formatClassRestriction(weapon)}
                           </span>
                           <h3
-                            className={`text-base font-bold leading-snug break-words ${
+                            className={`text-sm sm:text-base font-bold leading-snug break-words ${
                               rStyle.isUltraMythic ? 'text-rose-gold' : 'text-[#F3F4F6]'
                             }`}
                           >
@@ -2941,10 +2656,10 @@ export function EncyclopaediaView({
                         </div>
                       </div>
 
-                      <p className="text-xs text-[#9AA4B2] leading-relaxed">{weapon.lore}</p>
+                      <p className="text-xs text-[#9AA4B2] leading-relaxed line-clamp-2">{weapon.lore}</p>
                       {weapon.mythicAbility && (
                         <p
-                          className={`text-[11px] font-mono leading-snug ${
+                          className={`text-[11px] font-mono leading-snug line-clamp-2 pt-2 border-t border-white/[0.07] ${
                             rStyle.isUltraMythic ? 'text-[#FAD4CA]' : 'text-pink-300/95'
                           }`}
                         >
@@ -2956,11 +2671,11 @@ export function EncyclopaediaView({
                 })}
               </div>
               {visibleWeapons.length < filteredWeapons.length && (
-                <div className="flex justify-center pt-2">
+                <div className="flex justify-center pt-1">
                   <button
                     type="button"
                     onClick={() => setWeaponVisibleCount((c) => c + 48)}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-[#141822] hover:bg-[#1E2535] border border-white/15 text-xs font-semibold text-[#F3F4F6] transition-colors whitespace-nowrap cursor-pointer"
+                    className="min-h-[38px] px-4 py-1.5 rounded-lg bg-[#131823] hover:bg-[#1E2535] border border-white/15 text-xs font-semibold text-[#F3F4F6] transition-colors whitespace-nowrap cursor-pointer"
                   >
                     Show More ({(filteredWeapons.length - visibleWeapons.length).toLocaleString()} remaining)
                   </button>
@@ -3010,119 +2725,81 @@ export function EncyclopaediaView({
 
           {/* CHAPTER 6: BESTIARY */}
           {activeTab === 'bestiary' && (
-            <div className="space-y-4">
-              <div className="bg-[#141822] border border-[#D4A24C]/30 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <div className="space-y-0.5">
-                  <p className="font-bold text-[#FBBF24]">Unlock Entries by Defeating Foes</p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Every species you defeat reveals its name, sprite, home region, lore, and elemental weaknesses here.
-                  </p>
-                </div>
-                <div className="space-y-0.5">
-                  <p className="font-bold text-emerald-300">Kill Count &amp; Card Clash Stacks</p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Defeating a monster grants copies of its Creature card for Chronicles of Aether (up to 4 regular, 3 bosses, or 1 raid card).
-                  </p>
-                </div>
-                <div className="space-y-0.5">
-                  <p className="font-bold text-sky-300">Previously Slain Bonus</p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Species you have already defeated reward +10% extra XP when hunted again—use filters to find undiscovered foes.
-                  </p>
-                </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#8892A0] tabular-nums">
+                <span>
+                  Showing {filteredEnemies.length} of {allEnemies.length} species ({totalSlainSpecies} discovered)
+                </span>
+                <span>Defeating a species unlocks drops, +10% hunt XP &amp; Card Clash stacks</span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredEnemies.map((enemy) => {
-                const kills = killCounts[enemy.id] ?? 0;
-                const discovered = kills > 0;
-                const biomeInfo = BIOMES[enemy.biome];
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredEnemies.map((enemy) => {
+                  const kills = killCounts[enemy.id] ?? 0;
+                  const discovered = kills > 0;
+                  const biomeInfo = BIOMES[enemy.biome];
 
-                return (
-                  <div
-                    key={enemy.id}
-                    onClick={() => setSelectedEnemy(enemy)}
-                    onMouseMove={handleEncyclopaediaTiltMove}
-                    onMouseLeave={handleEncyclopaediaTiltLeave}
-                    className={`encyclopaedia-tilt-card bg-[#141822] border rounded-2xl p-5 flex flex-col justify-between space-y-4 cursor-pointer hover:border-[#D4A24C] ${
-                      discovered ? 'border-white/15' : 'border-dashed border-white/10 opacity-75'
-                    }`}
-                  >
-                    <div className="flex items-start gap-4">
-                      <div className="w-16 h-16 rounded-xl bg-[#0B0E14] border border-white/15 flex items-center justify-center shrink-0 shadow-inner">
-                        {discovered ? (
-                          <PixelSprite
-                            sprite={resolveBestiarySpriteKey(enemy.id)}
-                            size={48}
-                          />
-                        ) : (
-                          <PixelLockPadlockIcon className="w-6 h-6 text-[#6B7280]" />
-                        )}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <span className="text-[10px] font-mono text-[#D4A24C] uppercase tracking-wider block">
-                          {enemy.category}
-                          {enemy.isBoss && (
-                            <span className="text-amber-400 font-semibold"> · Boss</span>
+                  return (
+                    <div
+                      key={enemy.id}
+                      onClick={() => setSelectedEnemy(enemy)}
+                      onMouseMove={handleEncyclopaediaTiltMove}
+                      onMouseLeave={handleEncyclopaediaTiltLeave}
+                      className={`encyclopaedia-tilt-card bg-[#131823] border rounded-xl p-4 flex flex-col justify-between gap-3 cursor-pointer hover:border-[#D4A24C] transition-colors ${
+                        discovered ? 'border-white/12' : 'border-dashed border-white/10 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="w-14 h-14 rounded-lg bg-[#0B0E14] border border-white/12 flex items-center justify-center shrink-0">
+                          {discovered ? (
+                            <PixelSprite
+                              sprite={resolveBestiarySpriteKey(enemy.id)}
+                              size={42}
+                            />
+                          ) : (
+                            <PixelLockPadlockIcon className="w-5 h-5 text-[#6B7280]" />
                           )}
-                        </span>
-                        <h3 className="text-base font-bold text-[#F3F4F6] leading-snug break-words">
-                          {discovered ? enemy.name : 'Undiscovered Entity'}
-                        </h3>
-                        <p className="text-[11px] font-mono text-[#8892A0]">
-                          {biomeInfo?.countryLabel ?? 'Unknown Region'} · Lv. {enemy.level}
-                        </p>
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="text-[10px] font-mono text-[#D4A24C] uppercase tracking-wider block">
+                            {enemy.category}
+                            {enemy.isBoss && (
+                              <span className="text-amber-400 font-semibold"> · Boss</span>
+                            )}
+                          </span>
+                          <h3 className="text-sm sm:text-base font-bold text-[#F3F4F6] leading-snug break-words">
+                            {discovered ? enemy.name : 'Undiscovered Entity'}
+                          </h3>
+                          <p className="text-[11px] font-mono text-[#8892A0]">
+                            {biomeInfo?.countryLabel ?? 'Unknown Region'} · Lv. {enemy.level}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-white/[0.08] flex items-center justify-between text-xs font-mono">
+                        <span className="text-[#8892A0]">Slain</span>
+                        <strong className={`tabular-nums ${discovered ? 'text-emerald-400' : 'text-gray-500'}`}>
+                          {kills.toLocaleString()}
+                        </strong>
                       </div>
                     </div>
-
-                    <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs font-mono">
-                      <span className="text-[#8892A0]">Species Slain:</span>
-                      <strong className={`tabular-nums ${discovered ? 'text-emerald-400' : 'text-gray-500'}`}>
-                        {kills.toLocaleString()}
-                      </strong>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
               </div>
             </div>
           )}
 
           {/* CHAPTER 7: COMPANION PETS COMPENDIUM */}
           {activeTab === 'pets' && (
-            <div className="space-y-4">
-              <div className="bg-[#141822] border border-[#F59E0B]/30 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <div className="space-y-0.5">
-                  <p className="font-mono uppercase text-[11px] text-[#FBBF24] font-semibold">
-                    5 Balanced Specializations
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Pets specialize in Damage, Buffing, Debuffing, Ward Mgmt, or Support. Healer/Support &amp; Ward companions deal lower strike damage to keep roles balanced.
-                  </p>
-                </div>
-                <div className="space-y-0.5">
-                  <p className="font-mono uppercase text-[11px] text-[#38BDF8] font-semibold">
-                    Invulnerable &amp; Live Stat Scaling
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Pets cannot be targeted by enemies, block up to 8% of incoming strikes, and adopt your live Base Stats &amp; active T. Buffs.
-                  </p>
-                </div>
-                <div className="space-y-0.5">
-                  <p className="font-mono uppercase text-[11px] text-[#C4B5FD] font-semibold">
-                    0.5% Wild Tame &amp; Ghost Pact
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Buy companions at Biome Spell Shops or tame them at a 0.5% roll when defeating linked mobs. Shadowmancers boost Ghost pets by +{SHADOWMANCER_GHOST_PET_BUFF_PCT}%.
-                  </p>
-                </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#8892A0] tabular-nums">
+                <span>
+                  Showing {filteredPets.length} of {PET_CATALOG.length} companions ({unlockedPetCount} unlocked)
+                </span>
+                <span>Invulnerable · 0.5% wild tame · Shadowmancers boost Ghost pets +{SHADOWMANCER_GHOST_PET_BUFF_PCT}%</span>
               </div>
 
-              <p className="text-xs font-mono text-[#9AA4B2] tabular-nums">
-                Showing {filteredPets.length} of {PET_CATALOG.length} companions ({unlockedPetCount} unlocked)
-              </p>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {filteredPets.map((pet) => {
                   const isUnlocked = ownedPetSet.has(pet.id);
                   const rStyle = RARITY_CONFIG[pet.rarity];
@@ -3133,12 +2810,12 @@ export function EncyclopaediaView({
                   const biomeLabel = pet.biome ? BIOMES[pet.biome]?.countryLabel ?? pet.biome : 'Pangaea';
 
                   const abilityBits: string[] = [`${vals.attackPowerPct}% Strike`];
-                  if (vals.auraBuff) abilityBits.push(`+${vals.auraBuff.pct}% ${vals.auraBuff.stat.toUpperCase()} Aura`);
+                  if (vals.auraBuff) abilityBits.push(`+${vals.auraBuff.pct}% ${vals.auraBuff.stat.toUpperCase()}`);
                   if (vals.tempBuff) abilityBits.push(`T.+${vals.tempBuff.pct}% ${vals.tempBuff.stat.toUpperCase()}`);
                   if (vals.startWardAmount > 0) abilityBits.push(`+${vals.startWardAmount} Start Ward`);
                   if (vals.wardPerTurnAmount > 0) abilityBits.push(`+${vals.wardPerTurnAmount} Ward/T`);
                   if (vals.healPerTurnAmount > 0) abilityBits.push(`+${vals.healPerTurnAmount} HP/T`);
-                  if (vals.enemyDebuff) abilityBits.push(`-${vals.enemyDebuff.pct}% Enemy ${vals.enemyDebuff.stat.toUpperCase()}`);
+                  if (vals.enemyDebuff) abilityBits.push(`-${vals.enemyDebuff.pct}% ${vals.enemyDebuff.stat.toUpperCase()}`);
                   if (pet.statusOnHit) abilityBits.push(`${Math.round(pet.statusOnHit.chance * 100)}% ${pet.statusOnHit.id.toUpperCase()}`);
 
                   return (
@@ -3148,31 +2825,31 @@ export function EncyclopaediaView({
                       onClick={() => setSelectedPet(pet)}
                       onMouseMove={handleEncyclopaediaTiltMove}
                       onMouseLeave={handleEncyclopaediaTiltLeave}
-                      className={`encyclopaedia-tilt-card bg-[#141822] border rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-3 text-left cursor-pointer transition-colors ${
+                      className={`encyclopaedia-tilt-card bg-[#131823] border rounded-xl p-4 flex flex-col justify-between gap-3 text-left cursor-pointer transition-colors ${
                         isUnlocked
                           ? `${rStyle.borderClass} hover:border-[#FBBF24]`
                           : 'border-white/12 hover:border-[#38BDF8]'
                       }`}
                     >
-                      <div className="space-y-3 w-full">
+                      <div className="space-y-2.5 w-full">
                         <div className="flex items-start gap-3">
                           <div
-                            className={`w-14 h-14 rounded-xl bg-[#0B0E14] border ${rStyle.borderClass} flex items-center justify-center shrink-0 shadow-inner`}
+                            className={`w-13 h-13 rounded-lg bg-[#0B0E14] border ${rStyle.borderClass} flex items-center justify-center shrink-0`}
                           >
                             <PixelSprite
                               sprite={pet.sprite}
-                              size={44}
+                              size={40}
                               showAura={vals.synergyActive || pet.rarity === 'Legendary' || pet.rarity === 'Mythic'}
                             />
                           </div>
-                          <div className="min-w-0 flex-1 space-y-1">
+                          <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center justify-between gap-2">
                               <span className={`text-[10px] font-mono uppercase tracking-wider ${rStyle.textClass}`}>
                                 T{pet.tier} · {pet.rarity}
                               </span>
                               {isUnlocked ? (
                                 <span className="text-[10px] font-mono text-emerald-300 inline-flex items-center gap-1 shrink-0">
-                                  <Check className="w-3 h-3" /> Unlocked
+                                  <Check className="w-3 h-3" /> Owned
                                 </span>
                               ) : (
                                 <span className="text-[10px] font-mono text-[#6B7280] inline-flex items-center gap-1 shrink-0">
@@ -3183,29 +2860,25 @@ export function EncyclopaediaView({
                             <h3 className={`text-sm sm:text-base font-bold leading-snug break-words ${rStyle.textClass}`}>
                               {displayName}
                             </h3>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                              <span style={{ color: typeMeta.accentHex }} className="font-semibold">
-                                {typeMeta.label}
-                              </span>
-                              <span className="text-white/25">·</span>
-                              <span style={{ color: roleMeta.accentHex }} className="font-semibold">
-                                {roleMeta.label}
-                              </span>
-                              <span className="text-white/25">·</span>
+                            <p className="text-[10.5px] font-mono truncate">
+                              <span style={{ color: typeMeta.accentHex }}>{typeMeta.label}</span>
+                              <span className="text-white/25"> · </span>
+                              <span style={{ color: roleMeta.accentHex }}>{roleMeta.label}</span>
+                              <span className="text-white/25"> · </span>
                               <span className="text-sky-300">BLK {vals.blockChancePct}%</span>
-                            </div>
+                            </p>
                           </div>
                         </div>
 
-                        <p className="text-[11px] font-mono text-[#E2E8F0] leading-snug tabular-nums">
-                          {abilityBits.join(' · ')}
+                        <p className="text-[11px] font-mono text-[#E2E8F0] leading-snug tabular-nums line-clamp-1">
+                          {abilityBits.slice(0, 3).join(' · ')}
                         </p>
-                        <p className="text-xs text-[#9AA4B2] leading-relaxed">{pet.lore}</p>
+                        <p className="text-xs text-[#9AA4B2] leading-relaxed line-clamp-2">{pet.lore}</p>
                       </div>
 
-                      <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[#9AA4B2] w-full">
-                        <span className="leading-snug break-words min-w-0">
-                          {biomeLabel} · {pet.shopPriceGold ? `${pet.shopPriceGold.toLocaleString()}g Shop` : 'Wild Tame Only'}
+                      <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[10.5px] font-mono text-[#8892A0] w-full">
+                        <span className="truncate">
+                          {biomeLabel} · {pet.shopPriceGold ? `${pet.shopPriceGold.toLocaleString()}g` : 'Wild Tame'}
                         </span>
                         <span className="text-[#FBBF24] shrink-0">Inspect</span>
                       </div>
@@ -3218,35 +2891,15 @@ export function EncyclopaediaView({
 
           {/* CHAPTER 8: BUFFS, DEBUFFS & STATUS EFFECTS */}
           {activeTab === 'effects' && (
-            <div className="space-y-6">
-              <div className="bg-[#141822] border border-white/10 rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="space-y-1">
-                  <p className="font-mono uppercase text-[11px] text-[#FDE68A] font-semibold">
-                    Permanent Modifiers (∞)
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Last for the entire battle until it ends. Enemy permanent debuffs on your hero can still be removed with a Cleansing Potion.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-mono uppercase text-[11px] text-[#BAE6FD] font-semibold">
-                    Temporary Modifiers (3 Turns)
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Strong short-term boosts or penalties lasting 3 turns. Temporary effects add onto Permanent modifiers of the same stat.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-mono uppercase text-[11px] text-[#6EE7B7] font-semibold">
-                    Status Effects &amp; Element Combos
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Statuses cause damage over time, skip turns (Stun), or set up bonus damage combos when struck with matching elements (like Oil + Fire or Drench + Storm).
-                  </p>
-                </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#8892A0] tabular-nums">
+                <span>
+                  Showing {filteredEffects.length} of {allEffects.length} effects
+                </span>
+                <span>Permanent (∞) &amp; Temporary (3T) modifiers stack · Click any card for sources</span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {filteredEffects.map((eff) => (
                   <button
                     key={eff.id}
@@ -3254,65 +2907,39 @@ export function EncyclopaediaView({
                     onClick={() => setSelectedEffectId(eff.id)}
                     onMouseMove={handleEncyclopaediaTiltMove}
                     onMouseLeave={handleEncyclopaediaTiltLeave}
-                    className="encyclopaedia-tilt-card bg-[#141822] border border-white/12 hover:border-[#34D399]/65 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg text-left cursor-pointer"
+                    className="encyclopaedia-tilt-card bg-[#131823] border border-white/12 hover:border-[#34D399]/60 rounded-xl p-4 flex flex-col justify-between gap-3 text-left cursor-pointer transition-colors"
                   >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-[#0B0E14] border border-white/12 flex items-center justify-center shrink-0">
-                            {getEncyclopaediaEffectIcon(eff)}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-mono uppercase tracking-wider text-[#9AA4B2]">
-                              {eff.groupLabel}
-                            </p>
-                            <h3 className="text-sm font-bold text-[#F3F4F6] leading-snug break-words">{eff.title}</h3>
-                          </div>
+                    <div className="space-y-2.5 w-full">
+                      <div className="flex items-start gap-2.5">
+                        <div className="w-10 h-10 rounded-lg bg-[#0B0E14] border border-white/12 flex items-center justify-center shrink-0">
+                          {getEncyclopaediaEffectIcon(eff)}
                         </div>
-
-                        <span
-                          className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase shrink-0 ${eff.badgeClass}`}
-                        >
-                          {eff.shortBadge}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
+                            <span className="text-[#8892A0] truncate">{eff.groupLabel}</span>
+                            <span className="text-[#7DD3FC] shrink-0">{eff.shortBadge}</span>
+                          </div>
+                          <h3 className="text-sm font-bold text-[#F3F4F6] leading-snug break-words">
+                            {eff.title}
+                          </h3>
+                        </div>
                       </div>
 
                       <p className="text-[11px] font-mono text-[#F6E2B3] tabular-nums">
                         {eff.durationSummary}
                       </p>
 
-                      <p className="text-xs text-[#C8D0DC] leading-relaxed">{eff.description}</p>
-
-                      <div className="pt-2 border-t border-white/10 space-y-1.5 text-[11px] text-[#9AA4B2]">
-                        <p>
-                          <strong className="text-[#C8D0DC] font-mono">Stacking:</strong> {eff.stackingRule}
-                        </p>
-                        <p>
-                          <strong className="text-[#C8D0DC] font-mono">Expiration / Cleanse:</strong> {eff.cleanseRule}
-                        </p>
-                      </div>
+                      <p className="text-xs text-[#CBD5E1] leading-relaxed line-clamp-2">
+                        {eff.description}
+                      </p>
                     </div>
 
-                    {eff.sources.length > 0 && (
-                      <div className="pt-3 border-t border-white/10 space-y-1.5 w-full">
-                        <p className="text-[10px] font-mono uppercase text-[#8892A0]">
-                          Granted / Inflicted By ({eff.sources.length})
-                        </p>
-                        <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
-                          {eff.sources.map((src) => (
-                            <div
-                              key={`${eff.id}-${src.id}`}
-                              className="flex items-center justify-between gap-2 text-[11px] font-mono"
-                            >
-                              <span className="text-[#F3F4F6] leading-snug break-words min-w-0">{src.name}</span>
-                              <span className="text-[#8892A0] shrink-0">
-                                {src.kind} · {src.detail}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    <div className="pt-2.5 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[10.5px] font-mono text-[#8892A0] w-full">
+                      <span className="truncate">{eff.cleanseRule}</span>
+                      <span className="text-emerald-300 shrink-0 tabular-nums">
+                        {eff.sources.length > 0 ? `${eff.sources.length} sources` : 'Inspect'}
+                      </span>
+                    </div>
                   </button>
                 ))}
               </div>
@@ -3328,105 +2955,92 @@ export function EncyclopaediaView({
             const passiveTotals = obeliskTotals;
 
             return (
-              <div className="space-y-6">
-                <div className="bg-[#141822] border border-[#38BDF8]/35 rounded-2xl p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-6 gap-3 text-center font-mono tabular-nums">
-                  <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-2.5">
-                    <span className="text-[10px] text-[#9AA4B2] block">Obelisks Discovered</span>
-                    <strong className="text-sm text-[#FDE047]">{passiveTotals.discoveredCount}/{REGIONAL_LORE_OBELISKS.length}</strong>
-                  </div>
-                  <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-2.5">
-                    <span className="text-[10px] text-[#9AA4B2] block">Dodge Bonus</span>
-                    <strong className="text-sm text-[#34D399]">+{passiveTotals.dodgePct}%</strong>
-                  </div>
-                  <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-2.5">
-                    <span className="text-[10px] text-[#9AA4B2] block">Max Ward Bonus</span>
-                    <strong className="text-sm text-[#C084FC]">+{passiveTotals.maxWardPct}%</strong>
-                  </div>
-                  <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-2.5">
-                    <span className="text-[10px] text-[#9AA4B2] block">Crit Bonus</span>
-                    <strong className="text-sm text-[#F59E0B]">+{passiveTotals.critPct}%</strong>
-                  </div>
-                  <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-2.5">
-                    <span className="text-[10px] text-[#9AA4B2] block">Max HP Bonus</span>
-                    <strong className="text-sm text-[#F87171]">+{passiveTotals.maxHpPct}%</strong>
-                  </div>
-                  <div className="bg-[#0B0E14] border border-white/10 rounded-xl p-2.5">
-                    <span className="text-[10px] text-[#9AA4B2] block">Damage Bonus</span>
-                    <strong className="text-sm text-[#38BDF8]">+{passiveTotals.damagePct}%</strong>
+              <div className="space-y-5">
+                {/* Single-Row Tabular Obelisk Bonus Summary */}
+                <div className="bg-[#121622] border border-white/12 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono tabular-nums">
+                  <span className="text-[#8892A0]">
+                    Obelisks <strong className="text-[#FDE047]">{passiveTotals.discoveredCount}/{REGIONAL_LORE_OBELISKS.length}</strong>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#9AA4B2]">
+                    <span>Dodge <strong className="text-[#34D399]">+{passiveTotals.dodgePct}%</strong></span>
+                    <span>Ward <strong className="text-[#C084FC]">+{passiveTotals.maxWardPct}%</strong></span>
+                    <span>Crit <strong className="text-[#F59E0B]">+{passiveTotals.critPct}%</strong></span>
+                    <span>HP <strong className="text-[#F87171]">+{passiveTotals.maxHpPct}%</strong></span>
+                    <span>DMG <strong className="text-[#38BDF8]">+{passiveTotals.damagePct}%</strong></span>
                   </div>
                 </div>
 
-                {/* Endgame Realms & Strongholds (Visible at any Tier for Whole-Game Reference) */}
-                <div className="space-y-3">
+                {/* Endgame Realms & Strongholds */}
+                <div className="space-y-2.5">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-fuchsia-300">
-                    Endgame Trials, Strongholds, Raids &amp; Death&apos;s Ledger
+                    Endgame Trials, Strongholds &amp; Raids
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                    <div className="rounded-2xl bg-[#1A1228] border border-[#C084FC]/50 p-4 flex items-start gap-3.5">
-                      <AstralSpireSvg64 className="w-14 h-14 shrink-0" />
-                      <div className="space-y-1">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3">
+                      <AstralSpireSvg64 className="w-12 h-12 shrink-0" />
+                      <div className="space-y-1 min-w-0">
                         <p className="text-[10px] font-mono uppercase text-[#C084FC]">
-                          Japan Gate ({ASTRAL_SPIRE_COORDS.x}, {ASTRAL_SPIRE_COORDS.y}) · Tier 10 Unlock
+                          Japan Gate ({ASTRAL_SPIRE_COORDS.x}, {ASTRAL_SPIRE_COORDS.y}) · T10
                         </p>
                         <h4 className="text-sm font-bold text-[#F3F4F6]">{ASTRAL_SPIRE_COORDS.label}</h4>
-                        <p className="text-xs text-[#C8D0DC]">
-                          Step through the Japan Teleport Gate (unlocked at Hero Tier 10) into the Astral Archive cosmic realm presided over by Aquarius. Houses the Celestial Spire Endless Shattered Gauntlet (Floors 1–100+), Zodiac Constellation Observatory, and Star-Rift Orrery.
+                        <p className="text-xs text-[#9AA4B2] leading-relaxed">
+                          Houses the Celestial Spire Endless Shattered Gauntlet (Floors 1–100+), Zodiac Observatory, and Star-Rift Orrery.
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#141822] border border-[#E6DC96]/50 p-4 flex items-start gap-3.5">
-                      <PaleBastionSvg64 className="w-14 h-14 shrink-0" />
-                      <div className="space-y-1">
+                    <div className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3">
+                      <PaleBastionSvg64 className="w-12 h-12 shrink-0" />
+                      <div className="space-y-1 min-w-0">
                         <p className="text-[10px] font-mono uppercase text-[#E6DC96]">
-                          Iceland Gate ({PALE_BASTION_COORDS.x}, {PALE_BASTION_COORDS.y}) · Tier 10 Unlock
+                          Iceland Gate ({PALE_BASTION_COORDS.x}, {PALE_BASTION_COORDS.y}) · T10
                         </p>
                         <h4 className="text-sm font-bold text-[#F7F2C6]">{PALE_BASTION_COORDS.label}</h4>
-                        <p className="text-xs text-[#C8D0DC]">
-                          Step through the secluded Iceland Teleport Gate (unlocked at Hero Tier 10) into a walkable pale sulfur-yellow Gothic Sanctum Realm housing the Stronghold Wings, Affix Crafting Bench, and the Pale Altar.
+                        <p className="text-xs text-[#9AA4B2] leading-relaxed">
+                          Gothic Sanctum Realm housing Stronghold Wings, the Affix Crafting Bench, Soul-Crucible, and Pale Altar.
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#191124] border border-purple-400/45 p-4 flex items-start gap-3.5">
+                    <div className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3">
                       <TartarusGateSvg64
-                        className="w-14 h-14 shrink-0"
+                        className="w-12 h-12 shrink-0"
                         unlocked={(forgeEndgame?.reapedSouls ?? 0) >= 500}
                       />
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <p className="text-[10px] font-mono uppercase text-purple-300 inline-flex items-center gap-1">
                           <PixelSoulFlameIcon className="w-3 h-3" />
                           <span>Gates of Tartarus ({GATES_OF_TARTARUS_COORDS.x}, {GATES_OF_TARTARUS_COORDS.y})</span>
                         </p>
                         <h4 className="text-sm font-bold text-[#F3F4F6]">Hades Final Boss Sanctum</h4>
-                        <p className="text-xs text-[#C8D0DC]">
-                          Unlocks at 500 Reaped Souls ({SOUL_LEDGER_MILESTONES.map((m) => `${m.soulsRequired}`).join(' / ')} milestones in Death&apos;s Ledger). Defeating Hades unseals Stygian Soul-Rifts across Europe.
+                        <p className="text-xs text-[#9AA4B2] leading-relaxed">
+                          Unlocks at 500 Reaped Souls ({SOUL_LEDGER_MILESTONES.map((m) => `${m.soulsRequired}`).join(' / ')} Ledger milestones). Defeating Hades unseals Stygian Soul-Rifts.
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#181026] border border-fuchsia-400/50 p-4 flex items-start gap-3.5">
-                      <StygianRiftSvg64 className="w-14 h-14 shrink-0" />
-                      <div className="space-y-1">
+                    <div className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3">
+                      <StygianRiftSvg64 className="w-12 h-12 shrink-0" />
+                      <div className="space-y-1 min-w-0">
                         <p className="text-[10px] font-mono uppercase text-fuchsia-300">
                           Post-Hades Endgame Event
                         </p>
                         <h4 className="text-sm font-bold text-[#F3F4F6]">Stygian Soul-Rifts</h4>
-                        <p className="text-xs text-[#C8D0DC]">
-                          Timed portals spawning after Hades falls: purge Stage 1 Rift Shades to summon Charon, Cerberus, Megaera, or Echo of Hades for Stygian Shards &amp; Support Runes.
+                        <p className="text-xs text-[#9AA4B2] leading-relaxed">
+                          Purge Rift Shades to summon Charon, Cerberus, Megaera, or Echo of Hades for Stygian Shards &amp; Support Runes.
                         </p>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#1A1512] border border-amber-400/45 p-4 flex items-start gap-3.5 md:col-span-2">
-                      <ColosseumArenaSvg64 className="w-14 h-14 shrink-0" />
-                      <div className="space-y-1">
+                    <div className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3 md:col-span-2">
+                      <ColosseumArenaSvg64 className="w-12 h-12 shrink-0" />
+                      <div className="space-y-1 min-w-0">
                         <p className="text-[10px] font-mono uppercase text-amber-300">
-                          4-Round Elimination Arenas · 20-Wave Regional Dungeons · Pantheon Raids
+                          Arenas · 20-Wave Dungeons · Shattered Gauntlet
                         </p>
-                        <h4 className="text-sm font-bold text-[#F3F4F6]">Colosseums, Dungeons &amp; Shattered Gauntlet</h4>
-                        <p className="text-xs text-[#C8D0DC]">
-                          {EUROPEAN_COLOSSEUMS.map((c) => `${c.name} (${c.x},${c.y})`).join(' · ')} — Wager Gold or Reaped Souls vs AI Class Champions, delve 20-wave Regional Dungeons, or scale the Shattered Gauntlet for Mythic chests.
+                        <h4 className="text-sm font-bold text-[#F3F4F6]">Colosseums, Dungeons &amp; Gauntlet</h4>
+                        <p className="text-xs text-[#9AA4B2] leading-relaxed">
+                          {EUROPEAN_COLOSSEUMS.map((c) => `${c.name} (${c.x},${c.y})`).join(' · ')} — Wager vs AI Champions, delve Regional Dungeons, or climb the Shattered Gauntlet.
                         </p>
                       </div>
                     </div>
@@ -3434,41 +3048,35 @@ export function EncyclopaediaView({
                 </div>
 
                 {/* Regional Lore Obelisks */}
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-[#FDE047] flex items-center gap-1.5">
-                    <PixelCompassMapIcon className="w-4 h-4" /> Regional Lore Obelisks (Permanent Passives)
+                    <PixelCompassMapIcon className="w-4 h-4" /> Regional Lore Obelisks
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {REGIONAL_LORE_OBELISKS.map((ob) => {
                       const unlocked = discoveredSet.has(ob.nodeId);
                       return (
                         <div
                           key={ob.nodeId}
-                          className={`rounded-2xl border p-4 flex items-start gap-3.5 ${
+                          className={`rounded-xl border p-4 flex items-start gap-3 ${
                             unlocked
-                              ? 'bg-[#171A24] border-[#F59E0B]/55'
+                              ? 'bg-[#131823] border-[#F59E0B]/45'
                               : 'bg-[#10131B] border-white/10 opacity-75'
                           }`}
                         >
-                          <ObeliskSvg64 className="w-14 h-14 shrink-0" activated={unlocked} />
+                          <ObeliskSvg64 className="w-12 h-12 shrink-0" activated={unlocked} />
                           <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[10px] font-mono uppercase text-[#38BDF8]">
-                                {ob.regionLabel}
-                              </span>
-                              <span className="text-[10px] font-mono text-[#9AA4B2]">
-                                {unlocked ? 'Discovered' : 'Uncharted'}
-                              </span>
-                            </div>
+                            <p className="text-[10px] font-mono uppercase text-[#38BDF8]">
+                              {ob.regionLabel} · <span className="text-[#9AA4B2]">{unlocked ? 'Discovered' : 'Uncharted'}</span>
+                            </p>
                             <h4 className="text-sm font-bold text-[#F3F4F6]">{ob.name}</h4>
-                            <p className="text-[11px] font-mono text-[#A69C96]">{ob.era}</p>
-                            <p className="text-xs text-[#C8D0DC] leading-relaxed">
+                            <p className="text-xs text-[#9AA4B2] leading-relaxed">
                               {unlocked
                                 ? ob.loreText
-                                : 'Locate and attune this monolithic landmark on the Overworld map to unlock its historical chronicle.'}
+                                : 'Attune this obelisk on the Overworld map to unlock its chronicle.'}
                             </p>
-                            <p className="text-[11px] font-mono font-bold text-[#34D399] pt-0.5">
-                              Permanent Bonus: {ob.bonusLabel}
+                            <p className="text-[11px] font-mono font-semibold text-[#34D399]">
+                              {ob.bonusLabel}
                             </p>
                           </div>
                         </div>
@@ -3478,23 +3086,23 @@ export function EncyclopaediaView({
                 </div>
 
                 {/* Astral & Mythic Shrines */}
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-[#38BDF8]">
-                    Astral &amp; Mythic Shrine Blessings (10m Timed Buffs)
+                    Shrine Blessings (10m Timed Buffs)
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {SHRINE_BLESSING_CATALOG.map((sh) => (
                       <div
                         key={sh.id}
-                        className="rounded-2xl bg-[#141822] border border-white/12 p-4 flex items-start gap-3"
+                        className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3"
                       >
-                        <ShrineSvg64 className="w-12 h-12 shrink-0" />
-                        <div className="space-y-1">
+                        <ShrineSvg64 className="w-10 h-10 shrink-0" />
+                        <div className="space-y-0.5 min-w-0">
                           <h4 className="text-sm font-bold" style={{ color: sh.accentHex }}>
                             {sh.name}
                           </h4>
-                          <p className="text-[11px] font-mono text-[#FDE047]">Offering: {sh.costLabel}</p>
-                          <p className="text-xs text-[#C8D0DC]">{sh.effectSummary}</p>
+                          <p className="text-[10.5px] font-mono text-[#FDE047]">{sh.costLabel}</p>
+                          <p className="text-xs text-[#9AA4B2] leading-snug">{sh.effectSummary}</p>
                         </div>
                       </div>
                     ))}
@@ -3502,24 +3110,24 @@ export function EncyclopaediaView({
                 </div>
 
                 {/* Safe Towns */}
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-[#34D399]">
                     Safe-Zone Towns &amp; Fast Travel Ports
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {SAFE_TOWNS.map((t) => (
                       <div
                         key={t.id}
-                        className="rounded-2xl bg-[#141822] border border-[#34D399]/35 p-4 flex items-start gap-3.5"
+                        className="rounded-xl bg-[#131823] border border-white/12 p-4 flex items-start gap-3"
                       >
-                        <TownBannerSvg64 className="w-14 h-14 shrink-0" />
-                        <div className="space-y-1">
+                        <TownBannerSvg64 className="w-12 h-12 shrink-0" />
+                        <div className="space-y-0.5 min-w-0">
                           <p className="text-[10px] font-mono uppercase text-[#34D399]">
-                            Safe Zone ({t.centerX}, {t.centerY}) · Radius {t.safeRadius}
+                            ({t.centerX}, {t.centerY}) · Radius {t.safeRadius}
                           </p>
                           <h4 className="text-sm font-bold text-[#F3F4F6]">{t.name}</h4>
-                          <p className="text-[11px] font-mono text-[#A69C96]">{t.subtitle}</p>
-                          <p className="text-xs text-[#C8D0DC]">{t.loreSummary}</p>
+                          <p className="text-[11px] font-mono text-[#8892A0]">{t.subtitle}</p>
+                          <p className="text-xs text-[#9AA4B2] leading-relaxed">{t.loreSummary}</p>
                         </div>
                       </div>
                     ))}
@@ -3527,7 +3135,7 @@ export function EncyclopaediaView({
                 </div>
 
                 {/* Salvage Material Drop Zones */}
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <h3 className="text-xs font-mono uppercase tracking-wider text-amber-300">
                     Salvage Material Drop Zones
                   </h3>
@@ -3535,7 +3143,7 @@ export function EncyclopaediaView({
                     {SALVAGE_MATERIAL_IDS.map((mId) => {
                       const mat = SALVAGE_MATERIALS[mId];
                       return (
-                        <div key={mId} className="rounded-xl bg-[#10131B] border border-white/10 p-3 space-y-1">
+                        <div key={mId} className="rounded-xl bg-[#131823] border border-white/10 p-3 space-y-1">
                           <p className="text-xs font-bold" style={{ color: mat.accentHex }}>{mat.name}</p>
                           <p className="text-[10px] font-mono text-sky-300">{mat.europeanDropZones}</p>
                           <p className="text-[11px] text-[#9AA4B2]">{mat.description}</p>
@@ -3550,35 +3158,13 @@ export function EncyclopaediaView({
 
           {/* CHAPTER 10: CARD CLASH RULES & NPC DUELIST GUIDE */}
           {activeTab === 'card_game' && (
-            <div className="space-y-5">
-              <div className="bg-[#141822] border border-[#10B981]/35 rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="space-y-1">
-                  <p className="font-mono uppercase text-[11px] text-[#34D399] font-semibold">
-                    Chronicles of Aether: Soulbound · 6 Prize Cards
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Deploy an Active Creature and up to 5 Bench cards, attach 1 Energy per turn, play Trainers, exploit Weakness ×2, and claim all 6 Prize Cards!
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-mono uppercase text-[11px] text-[#FBBF24] font-semibold">
-                    42-Card Deck, Pets &amp; Kill Stacks
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Bought or wild-tamed Pets unlock collectible Creature cards (max 4/deck). Slain monsters grant stacks (max 4); Bosses cap at 3/deck and Raids at 1/deck alongside Trainers &amp; Energy.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-mono uppercase text-[11px] text-[#C084FC] font-semibold">
-                    14 Biome Champions &amp; Spoils
-                  </p>
-                  <p className="text-[#9AA4B2] leading-relaxed">
-                    Defeat Soulbound Chronicles Champions near each biome’s Spell Shop to unlock unique Cosmetic Skins &amp; Crowns plus timed 20–30m stat buffs.
-                  </p>
-                </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#8892A0]">
+                <span>Chronicles of Aether · 6 Prize Cards · 42-card decks</span>
+                <span>Click any chapter to inspect the full rulebook dossier</span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {filteredCardRules.map((rule) => (
                   <button
                     key={rule.id}
@@ -3586,20 +3172,20 @@ export function EncyclopaediaView({
                     onClick={() => setSelectedCardRuleId(rule.id)}
                     onMouseMove={handleEncyclopaediaTiltMove}
                     onMouseLeave={handleEncyclopaediaTiltLeave}
-                    className="encyclopaedia-tilt-card bg-[#141822] border border-white/12 hover:border-[#34D399]/70 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg text-left cursor-pointer"
+                    className="encyclopaedia-tilt-card bg-[#131823] border border-white/12 hover:border-[#34D399]/65 rounded-xl p-4 flex flex-col justify-between gap-3 text-left cursor-pointer transition-colors"
                   >
-                    <div className="space-y-3 w-full">
+                    <div className="space-y-2.5 w-full">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <div
-                            className="w-12 h-12 rounded-xl bg-[#0B0E14] border flex items-center justify-center shrink-0"
-                            style={{ borderColor: `${rule.accentHex}66` }}
+                            className="w-11 h-11 rounded-lg bg-[#0B0E14] border flex items-center justify-center shrink-0"
+                            style={{ borderColor: `${rule.accentHex}55` }}
                           >
-                            <PixelSprite sprite={rule.sprite} size={38} />
+                            <PixelSprite sprite={rule.sprite} size={34} />
                           </div>
                           <div className="min-w-0">
                             <p
-                              className="text-[10px] font-mono uppercase tracking-wider leading-snug break-words"
+                              className="text-[10px] font-mono uppercase tracking-wider truncate"
                               style={{ color: rule.accentHex }}
                             >
                               Section {rule.romanTier} · {rule.subtitle}
@@ -3614,20 +3200,20 @@ export function EncyclopaediaView({
                         </span>
                       </div>
 
-                      <p className="text-xs text-[#C8D0DC] leading-relaxed">{rule.summary}</p>
+                      <p className="text-xs text-[#CBD5E1] leading-relaxed">{rule.summary}</p>
 
-                      <div className="bg-[#0D1017] border border-white/10 rounded-xl p-3 space-y-2 text-[11px]">
-                        {rule.keyPoints.map((kp) => (
+                      <div className="pt-2 border-t border-white/[0.08] space-y-1 text-[11px]">
+                        {rule.keyPoints.slice(0, 3).map((kp) => (
                           <div key={kp.label} className="leading-snug text-[#9AA4B2]">
-                            <strong className="text-[#F6E2B3] font-semibold">{kp.label}: </strong>
+                            <strong className="text-[#F6E2B3] font-medium">{kp.label}: </strong>
                             <span>{kp.text}</span>
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-[#34D399] w-full">
-                      <span>Click card to inspect &amp; flip rulebook dossier</span>
+                    <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between text-[10.5px] font-mono text-[#34D399] w-full">
+                      <span>Inspect rulebook dossier</span>
                       <span>Section {rule.romanTier}</span>
                     </div>
                   </button>

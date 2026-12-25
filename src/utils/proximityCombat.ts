@@ -155,6 +155,7 @@ export function collectNearbyOverworldCombatAdds(
   if (
     isTownMap ||
     primaryEntity.isRaid ||
+    primaryEntity.isPadSummon ||
     primaryEntity.isDungeonEncounter ||
     primaryEntity.id.startsWith('bastion-training-') ||
     primaryEntity.id.startsWith('colosseum-') ||
@@ -182,7 +183,7 @@ export function collectNearbyOverworldCombatAdds(
     if (!cand || !cand.id || seen.has(cand.id)) continue;
     seen.add(cand.id);
     if (cand.defeated || inBattleSet.has(cand.id)) continue;
-    if (cand.isRaid || cand.isDungeonEncounter) continue;
+    if (cand.isRaid || cand.isDungeonEncounter || cand.isPadSummon) continue;
 
     const ai = monsterAiMap?.get(cand.id);
     const candFx = ai ? ai.fx : cand.x + 0.5;

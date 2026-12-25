@@ -18,7 +18,6 @@ interface RoadmapRealmPortalsSectionProps {
   claimedRealmBlessings: string[];
   icelandRealmRoomUnlocked: boolean;
   isDevRealmsUnlocked?: boolean;
-  onQuickLaunchRealmPortal?: (realmId: ThroneRealmId) => void;
   onSelectTier10?: () => void;
 }
 
@@ -63,7 +62,6 @@ export function RoadmapRealmPortalsSection({
   claimedRealmBlessings,
   icelandRealmRoomUnlocked,
   isDevRealmsUnlocked = false,
-  onQuickLaunchRealmPortal,
   onSelectTier10,
 }: RoadmapRealmPortalsSectionProps) {
   const [filter, setFilter] = useState<PortalFilter>('all');
@@ -93,43 +91,28 @@ export function RoadmapRealmPortalsSection({
   }, [filter, defeatedStandardRealms, claimedRealmBlessings]);
 
   return (
-    <div className="bg-[#141822] border border-[#D4A24C]/35 rounded-2xl p-4 sm:p-5 space-y-3.5">
+    <div className="bg-[#131823] border border-white/12 rounded-xl p-4 sm:p-5 space-y-3.5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 border-b border-white/10 pb-3">
         <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono uppercase tracking-wider">
-            <span className="text-[#FBBF24] font-bold">
-              Realm Portals · Quick-Launch Pantheon ({standardBestedCount}/{STANDARD_THRONE_REALM_IDS.length} Standard Bested)
-            </span>
-            <span className="text-slate-500">·</span>
+          <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#9AA4B2]">
+            <span className="text-[#FBBF24] font-semibold">
+              {standardBestedCount}/{STANDARD_THRONE_REALM_IDS.length} Standard Bested
+            </span>{' '}
+            ·{' '}
             <span className="text-emerald-300 font-semibold">
               {claimedRealmBlessings.length}/{ALL_THRONE_REALM_IDS.length} Shrines Active
             </span>
-          </div>
+          </p>
           <h4 className="text-sm sm:text-base font-display font-bold text-[#F6E2B3]">
             {viewingTier10
               ? 'Tier 10 Realm Portals · Damage-Push Trials & Mythological Artifacts'
-              : `Realm Portals at Tier ${selectedGuideTier} · Standard Battles Open Early`}
+              : `Realm Portals Reference (Tier ${selectedGuideTier})`}
           </h4>
-          <p className="text-xs text-[#CBD5E1] leading-relaxed">
-            {viewingTier10 ? (
-              <>
-                At <strong className="text-sky-300">Tier 10</strong>, every Realm Throne Room
-                unlocks its infinite-HP <strong className="text-amber-300">Damage-Push Trial</strong>{' '}
-                and <strong className="text-purple-300">Mythological Artifact</strong> drop table.
-                Best all 17 Standard Realm Gods to unseal{' '}
-                <strong className="text-sky-200">Iceland (Thor)</strong>.
-              </>
-            ) : (
-              <>
-                All 17 Standard Realm Portals can be entered{' '}
-                <strong className="text-emerald-300">before Tier 10</strong> for Standard Realm
-                Battles (1% HP yield) and permanent{' '}
-                <strong className="text-emerald-300">+5% Shrine Blessings</strong>. Only the{' '}
-                <strong className="text-amber-300">Damage-Push Trial</strong> inside each Throne Room
-                requires Tier 10.
-              </>
-            )}
+          <p className="text-xs text-[#9AA4B2] leading-relaxed">
+            {viewingTier10
+              ? 'Damage-Push Trials & Mythological Artifact drops are active in all Throne Rooms. Enter Realm Portals from their physical gates in the world, or via the World Atlas once unlocked. Best all 17 Standard Realm Gods to unseal Iceland (Thor).'
+              : 'Enter Realm Portals through their gates within the world—or via the World Atlas once unlocked—for Standard Battles and permanent +5% Shrine Blessings. Damage-Push Trials unlock at Tier 10.'}
           </p>
         </div>
 
@@ -137,9 +120,9 @@ export function RoadmapRealmPortalsSection({
           <button
             type="button"
             onClick={onSelectTier10}
-            className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#1B2335] hover:bg-[#25304A] border border-[#D4A24C]/45 text-[11px] font-semibold text-[#FDE68A] whitespace-nowrap shrink-0 cursor-pointer self-start"
+            className="min-h-[32px] px-3 py-1 rounded-lg bg-[#1B2335] hover:bg-[#25304A] border border-[#D4A24C]/45 text-[11px] font-semibold text-[#FDE68A] whitespace-nowrap shrink-0 cursor-pointer self-start"
           >
-            Preview Tier 10 Unlock
+            Preview Tier 10
           </button>
         )}
       </div>
@@ -149,7 +132,7 @@ export function RoadmapRealmPortalsSection({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: 'all', label: `All Portals (${REALM_SHRINE_CATALOG.length})` },
+              { id: 'all', label: `All (${REALM_SHRINE_CATALOG.length})` },
               { id: 'open', label: 'Unbested' },
               { id: 'bested', label: `Bested (${defeatedStandardRealms.length})` },
               { id: 'shrine_active', label: `Shrine +5% (${claimedRealmBlessings.length})` },
@@ -161,10 +144,10 @@ export function RoadmapRealmPortalsSection({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#D4A24C]/22 border-[#D4A24C] text-[#FDE68A]'
-                    : 'bg-[#0C1018] border-white/10 text-slate-400 hover:text-slate-100'
+                    ? 'bg-[#D4A24C]/20 border-[#D4A24C]/70 text-[#FDE68A]'
+                    : 'bg-[#0B0F17] border-white/10 text-slate-400 hover:text-slate-100'
                 }`}
               >
                 {tab.label}
@@ -175,12 +158,12 @@ export function RoadmapRealmPortalsSection({
 
         <p className="text-[11px] font-mono text-slate-400">
           {heroHasTier10
-            ? 'Your Hero (T10): Standard Battle + Damage-Push Trial Ready'
-            : `Your Hero (T${hero.tier}): Standard Battle Open · Damage-Push unlocks at T10`}
+            ? 'Hero (T10): Standard + Trial Ready'
+            : `Hero (T${hero.tier}): Standard Open · Trial at T10`}
         </p>
       </div>
 
-      {/* Realm Portals Grid */}
+      {/* Realm Portals Reference Grid */}
       {filteredRealms.length === 0 ? (
         <div className="rounded-xl bg-[#0D1017] border border-white/10 p-4 text-center text-xs text-slate-400">
           No Realm Portals match this filter yet.
@@ -201,7 +184,7 @@ export function RoadmapRealmPortalsSection({
                     ? 'bg-[#0B0E16]/90 border-slate-700/60 opacity-85'
                     : isShrineClaimed
                       ? 'bg-[#0D141C] border-emerald-400/35'
-                      : 'bg-[#0D1017] border-white/12 hover:border-[#D4A24C]/45'
+                      : 'bg-[#0D1017] border-white/12'
                 }`}
               >
                 <div className="flex items-start gap-2.5">
@@ -234,7 +217,7 @@ export function RoadmapRealmPortalsSection({
                   ) : (
                     <>
                       <span className={isBested ? 'text-emerald-300 font-semibold' : 'text-slate-300'}>
-                        {isBested ? 'Standard Bested' : 'Standard Open'}
+                        {isBested ? 'Standard Bested' : 'World Portal'}
                       </span>
                       <span>·</span>
                       <span className={heroHasTier10 ? 'text-amber-300' : 'text-slate-400'}>
@@ -244,23 +227,26 @@ export function RoadmapRealmPortalsSection({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8">
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/8">
                   <span className="text-[10px] text-slate-400 truncate inline-flex items-center gap-1 min-w-0">
                     <Sparkles className="w-3 h-3 text-amber-300/85 shrink-0" />
                     <span className="truncate">{realm.mythicArtifactName}</span>
                   </span>
-                  <button
-                    type="button"
-                    disabled={isLocked || !onQuickLaunchRealmPortal}
-                    onClick={() => onQuickLaunchRealmPortal?.(realm.realmId)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-md text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
+                  <span
+                    className={`text-[10px] font-mono whitespace-nowrap shrink-0 ${
                       isLocked
-                        ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
-                        : 'bg-[#1C2436] hover:bg-[#27334D] border-[#D4A24C]/55 text-[#FDE68A] cursor-pointer'
+                        ? 'text-slate-500'
+                        : isShrineClaimed
+                          ? 'text-emerald-300'
+                          : 'text-[#9AA4B2]'
                     }`}
                   >
-                    {isLocked ? 'Locked' : 'Enter Portal'}
-                  </button>
+                    {isLocked
+                      ? 'Sealed'
+                      : isIceland
+                        ? 'Atlas / Iceland'
+                        : 'Atlas / World'}
+                  </span>
                 </div>
               </div>
             );

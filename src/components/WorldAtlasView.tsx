@@ -47,7 +47,7 @@ import {
   StoryReliquaryState,
 } from '../types/game';
 import { checkTierTravelGate } from '../data/campaignZonesData';
-import { getHorsemanTrackingInfo } from '../data/questData';
+import { resolveTrackedQuestCompassTarget } from '../data/questData';
 import { ActiveWorldMapId } from '../utils/saveSystem';
 import { getRealmPortalCanvas, type CustomRealmPortalId } from '../utils/sprites/realmPortalSprites';
 import { getLocalRealmPersonalBest } from '../leaderboardService';
@@ -204,6 +204,7 @@ const TILE_COLORS: Record<TileType, string> = {
   colosseum: '#876B3C',
   gates_tartarus: '#682123',
   pale_bastion: '#636A73',
+  summoning_pad: '#7E22CE',
 };
 
 const FILTER_OPTIONS: { id: AtlasFilterLayer; label: string }[] = [
@@ -538,10 +539,11 @@ export function WorldAtlasView({
             ? OUTER_REALM_MAP[node.outerRealmId as OuterRealmId]
             : OUTER_REALM_DEFS.find((r) => r.portalNodeId === node.id);
         if (matchedRealm) {
-          const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(matchedRealm.id);
+          const isAttuned =
+            isDevRealmsUnlocked ||
+            attunedRealmsSet.has(matchedRealm.id) ||
+            defeatedStandardRealms.includes(matchedRealm.id);
           const sealBroken = brokenSealsSet.has(matchedRealm.immortalId);
-          const pinnacleLocked = false;
-          const tierLocked = false;
           const standardBested = defeatedStandardRealms.includes(matchedRealm.id);
           list.push({
             id: `node:${node.id}`,
@@ -550,13 +552,13 @@ export function WorldAtlasView({
             y: node.y,
             biome: node.biome,
             title: `${matchedRealm.name} Portal`,
-            subtitle: standardBested
-              ? `Realm Leader Bested · Throne Room Open${sealBroken ? ' · Seal Shattered' : ''}`
-              : isAttuned
-                ? `Throne Room Open · Standard Battle Ready (Damage-Push at Tier 10)`
-                : 'Realm Portal Open · Visit Anchor or Enter Throne Room',
+            subtitle: !isAttuned
+              ? 'Portal Unattuned · Enter this portal in the world to unlock Atlas travel'
+              : standardBested
+                ? `Realm Leader Bested · Throne Room Open${sealBroken ? ' · Seal Shattered' : ''}`
+                : 'Portal Attuned · Throne Room Open (Damage-Push at Tier 10)',
             realmId: matchedRealm.id,
-            isLocked: tierLocked || pinnacleLocked,
+            isLocked: !isAttuned,
           });
         } else {
           list.push({
@@ -645,18 +647,23 @@ export function WorldAtlasView({
       }
     }
 
-    if (!isViewingGreece && hero) {
-      const horsemanTrack = getHorsemanTrackingInfo(hero);
-      const horsemanBiome = viewMapGrid[horsemanTrack.worldY]?.[horsemanTrack.worldX]?.biome ?? 'uk';
+    const trackedTarget = hero ? resolveTrackedQuestCompassTarget(hero) : null;
+    if (
+      trackedTarget &&
+      (isViewingGreece ? trackedTarget.mapKind === 'ancient_greece' : trackedTarget.mapKind === 'world')
+    ) {
+      const targetBiome =
+        viewMapGrid[trackedTarget.worldY]?.[trackedTarget.worldX]?.biome ??
+        (isViewingGreece ? 'ancient_greece' : 'uk');
       list.push({
-        id: 'quest:fourth_horseman',
+        id: trackedTarget.kind === 'horseman' ? 'quest:fourth_horseman' : 'quest:pinned_target',
         kind: 'npc',
-        x: horsemanTrack.worldX,
-        y: horsemanTrack.worldY,
-        biome: horsemanBiome,
-        title: `Death · 4th Horseman (${horsemanTrack.townName})`,
-        subtitle: `${horsemanTrack.questTitle} — ${horsemanTrack.objectiveText} (${horsemanTrack.regionName})`,
-        townId: horsemanTrack.townId,
+        x: trackedTarget.worldX,
+        y: trackedTarget.worldY,
+        biome: targetBiome,
+        title: trackedTarget.title,
+        subtitle: trackedTarget.subtitle,
+        townId: trackedTarget.townId,
       });
     }
 
@@ -1441,8 +1448,8 @@ export function WorldAtlasView({
         ctx.fillStyle = '#190B0C';
         ctx.fillRect(cx - 2, cy - 1.2, 1.4, 1.4);
         ctx.fillRect(cx + 0.6, cy - 1.2, 1.4, 1.4);
-      } else if (pin.id === 'quest:fourth_horseman') {
-        // Highlighted 4th Horseman (Death) Tracking Pin
+      } else if (pin.id === 'quest:fourth_horseman' || pin.id === 'quest:pinned_target') {
+        // Highlighted Pinned Quest Tracking Pin
         ctx.fillStyle = '#2A1D08';
         ctx.beginPath();
         ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
@@ -1456,7 +1463,7 @@ export function WorldAtlasView({
         ctx.font = `700 ${Math.max(8, Math.round(innerR * 1.6))}px Georgia, serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('IV', cx, cy + 0.5);
+        ctx.fillText(pin.id === 'quest:fourth_horseman' ? 'IV' : '★', cx, cy + 0.5);
       } else {
         // Quest NPC / Spell Shop: dark bronze core with bone-gold emblem
         ctx.fillStyle = pin.kind === 'shop' ? '#241B2D' : '#262018';
@@ -2546,10 +2553,13 @@ export function WorldAtlasView({
                     const cy = tileToCanvasY(ry);
                     const leftPct = (cx / CANVAS_W) * 100;
                     const topPct = (cy / CANVAS_H) * 100;
-                    const isAttuned = isDevRealmsUnlocked || attunedRealmsSet.has(realm.id);
+                    const isAttuned =
+                      isDevRealmsUnlocked ||
+                      attunedRealmsSet.has(realm.id) ||
+                      defeatedStandardRealms.includes(realm.id);
                     const sealBroken = brokenSealsSet.has(realm.immortalId);
                     const standardBested = defeatedStandardRealms.includes(realm.id);
-                    const isLocked = false;
+                    const isLocked = !isAttuned;
                     const isSelected = selectedOuterRealmId === realm.id;
                     const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
                     const localPb = getLocalRealmPersonalBest(realm.id);
@@ -2558,7 +2568,11 @@ export function WorldAtlasView({
                       localPb?.maxDamage ?? 0
                     );
                     const tooltipText = `${realm.name} · ${imm.name} (${imm.title})${
-                      standardBested ? ' · Standard Bested ✓' : ' · Standard Battle Open'
+                      !isAttuned
+                        ? ' · Unattuned (Visit World Portal to Unlock)'
+                        : standardBested
+                          ? ' · Standard Bested ✓'
+                          : ' · Attuned (Ready)'
                     }${bestPushDmg > 0 ? ` · Push PB: ${formatNumber(bestPushDmg)}` : ''}`;
 
                     return (
@@ -2570,8 +2584,10 @@ export function WorldAtlasView({
                           setSelectedOuterRealmId(realm.id);
                           setSelectedPinId(null);
                           setTooltipDismissed(false);
-                          if (onEnterOuterRealm) {
+                          if (isAttuned && onEnterOuterRealm) {
                             onEnterOuterRealm(realm.id, 'overview');
+                          } else {
+                            focusMapCoord(realm.anchorX, realm.anchorY, 2.2);
                           }
                         }}
                         style={{
@@ -2703,6 +2719,10 @@ export function WorldAtlasView({
             {selectedOuterRealmId ? (() => {
               const realm = OUTER_REALM_MAP[selectedOuterRealmId];
               const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
+              const isAttuned =
+                isDevRealmsUnlocked ||
+                attunedRealmsSet.has(realm.id) ||
+                defeatedStandardRealms.includes(realm.id);
               const sealBroken = brokenSealsSet.has(realm.immortalId);
               const standardBested = defeatedStandardRealms.includes(realm.id);
               const shrineClaimed = claimedRealmBlessings.includes(realm.id);
@@ -2735,9 +2755,11 @@ export function WorldAtlasView({
                           </>
                         ) : null}
                         {' · '}
-                        {standardBested
-                          ? `Standard Bested ✓${shrineClaimed ? ' · +5% Shrine Active' : ' · Shrine Ready to Claim'}${sealBroken ? ' · Seal Shattered' : ''}`
-                          : `Throne Room Open · Standard Battle Ready`}
+                        {!isAttuned
+                          ? 'Portal Locked on Atlas · Step into its world portal to unlock'
+                          : standardBested
+                            ? `Standard Bested ✓${shrineClaimed ? ' · +5% Shrine Active' : ' · Shrine Ready to Claim'}${sealBroken ? ' · Seal Shattered' : ''}`
+                            : 'Portal Attuned · Throne Room Open'}
                       </p>
                     </div>
                   </div>
@@ -2745,10 +2767,17 @@ export function WorldAtlasView({
                     {onEnterOuterRealm && (
                       <button
                         type="button"
-                        onClick={() => onEnterOuterRealm(realm.id, 'overview')}
-                        className="min-h-[42px] px-3.5 py-1.5 rounded-sm bg-[#292016] hover:bg-[#362A1C] border border-[#C5A059]/75 text-xs font-semibold text-[#F1DFBA] cursor-pointer"
+                        disabled={!isAttuned}
+                        onClick={() => {
+                          if (isAttuned) onEnterOuterRealm(realm.id, 'overview');
+                        }}
+                        className={`min-h-[42px] px-3.5 py-1.5 rounded-sm border text-xs font-semibold ${
+                          isAttuned
+                            ? 'bg-[#292016] hover:bg-[#362A1C] border-[#C5A059]/75 text-[#F1DFBA] cursor-pointer'
+                            : 'bg-[#14161B] border-white/10 text-[#7D7568] cursor-not-allowed'
+                        }`}
                       >
-                        Enter Throne Room
+                        {isAttuned ? 'Enter Throne Room' : 'Locked (Find in World)'}
                       </button>
                     )}
                     <button
@@ -2789,7 +2818,7 @@ export function WorldAtlasView({
                           : 'bg-[#292016] hover:bg-[#362A1C] border-[#C5A059]/75 text-[#F1DFBA]'
                       }`}
                     >
-                      {selectedPin.isLocked ? 'Realm Sealed' : 'Enter Realm'}
+                      {selectedPin.isLocked ? 'Locked (Find in World)' : 'Enter Realm'}
                     </button>
                   )}
                   {selectedPin.townId && onTeleportToTown && (

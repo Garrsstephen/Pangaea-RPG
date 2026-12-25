@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calendar, Clock, Compass, Crown, Gift, Snowflake, Sparkles, Swords } from '@/src/components/LucideIcons';
+import { Compass, Crown, Swords } from '@/src/components/LucideIcons';
 import {
   MIDWINTER_RIME_VARIANTS,
   SEASONAL_BOSS_COOLDOWN_MS,
@@ -64,53 +64,39 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
   }, [isMidwinter]);
 
   return (
-    <div className="space-y-4 sm:space-y-5 min-w-0">
-      {/* Live Auto-Synced Seasonal Directory */}
-      <div className="bg-[#0F1826] border border-cyan-400/35 rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300 font-bold flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span>Auto-Synced Seasonal Almanac · Calendar + Firebase Remote Config</span>
-            </p>
-            <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] break-words">
-              Live Events &amp; Seasonal Festivals
-            </h3>
-          </div>
-          <span className="text-[10.5px] font-mono text-cyan-200 bg-cyan-950/60 border border-cyan-400/40 rounded-lg px-2.5 py-1 shrink-0">
+    <div className="space-y-4 min-w-0">
+      {/* Live Auto-Synced Seasonal Selector */}
+      <div className="bg-[#121622] border border-white/12 rounded-xl p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3]">
+            Live Events &amp; Seasonal Festivals
+          </h3>
+          <span className="text-[11px] font-mono text-cyan-300 shrink-0">
             {seasonalState.activeEvents.length > 0
               ? `${seasonalState.activeEvents.length} Active Now`
               : `${seasonalState.resolvedEvents.length} Annual Seasons`}
           </span>
         </div>
 
-        <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">
-          Every seasonal event below reads live from Pangaea&apos;s seasonal calendar and Remote
-          Config engine—remaining 100% playable offline. All unlocked event weapons, companion pets,
-          titles, booster cards, and currencies save permanently to your local slots and Firestore
-          cloud save.
-        </p>
-
-        {/* Responsive Event Selector Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 min-w-0">
           {seasonalState.resolvedEvents.map((ev) => {
             const isSelected = ev.def.id === def.id;
             const statusText = ev.isActive
               ? ev.daysRemaining
-                ? `LIVE · ${ev.daysRemaining}d left`
-                : 'LIVE NOW'
+                ? `LIVE · ${ev.daysRemaining}d`
+                : 'LIVE'
               : ev.daysUntilStart
-                ? `Starts in ${ev.daysUntilStart}d`
+                ? `In ${ev.daysUntilStart}d`
                 : 'Scheduled';
             return (
               <button
                 key={ev.def.id}
                 type="button"
                 onClick={() => setSelectedEventId(ev.def.id)}
-                className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer min-w-0 space-y-1 ${
+                className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer min-w-0 space-y-0.5 ${
                   isSelected
-                    ? 'bg-[#15243A] border-cyan-300 shadow-md'
-                    : 'bg-[#09101B] border-white/10 hover:border-white/25'
+                    ? 'bg-[#172336] border-cyan-300/70'
+                    : 'bg-[#0B0F17] border-white/10 hover:border-white/25'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
@@ -118,17 +104,15 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
                     {ev.def.iconGlyph} {ev.def.shortLabel}
                   </span>
                   <span
-                    className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${
-                      ev.isActive
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                        : 'bg-slate-900 border-white/10 text-slate-300'
+                    className={`text-[10px] font-mono shrink-0 ${
+                      ev.isActive ? 'text-emerald-300 font-semibold' : 'text-[#8892A0]'
                     }`}
                   >
                     {statusText}
                   </span>
                 </div>
-                <p className="text-[11px] font-semibold text-white truncate">{ev.def.name}</p>
-                <p className="text-[10px] font-mono text-[#94A3B8] truncate">
+                <p className="text-[11px] font-medium text-white truncate">{ev.def.name}</p>
+                <p className="text-[10px] font-mono text-[#8892A0] truncate">
                   {ev.calendarWindowLabel} · {ev.def.currencyName}
                 </p>
               </button>
@@ -137,96 +121,65 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
         </div>
       </div>
 
-      {/* Selected Event Full Guide Banner */}
-      <div
-        className={`rounded-2xl border p-4 sm:p-5 space-y-3 min-w-0 ${
-          isMidwinter
-            ? 'bg-gradient-to-br from-[#07182B] via-[#0B223C] to-[#0D1A2B] border-cyan-400/50'
-            : 'bg-[#121825] border-white/15'
-        }`}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded border"
-                style={{
-                  borderColor: `${def.accentHex}88`,
-                  color: def.accentHex,
-                  backgroundColor: '#07111F',
-                }}
-              >
-                {selectedResolved?.calendarWindowLabel}
-              </span>
-              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded border border-amber-400/45 bg-amber-950/50 text-amber-200">
-                Currency: {def.currencyName}
-              </span>
-              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded border border-white/15 bg-black/30 text-[#CBD5E1]">
-                Weather: {def.weatherLabel}
-              </span>
-            </div>
-            <h4 className="text-lg sm:text-xl font-display font-bold text-[#F6E2B3] break-words">
-              {def.iconGlyph} {def.name}
-            </h4>
-            <p className="text-xs text-[#DCE7F5] leading-relaxed break-words">{def.description}</p>
-          </div>
+      {/* Selected Event Summary */}
+      <div className="rounded-xl bg-[#131823] border border-white/12 p-4 space-y-3 min-w-0">
+        <div className="space-y-1">
+          <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#8892A0]">
+            <span style={{ color: def.accentHex }} className="font-semibold">
+              {selectedResolved?.calendarWindowLabel}
+            </span>{' '}
+            · {def.currencyName} · {def.weatherLabel}
+          </p>
+          <h4 className="text-lg font-display font-bold text-[#F6E2B3] break-words">
+            {def.iconGlyph} {def.name}
+          </h4>
+          <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">{def.description}</p>
         </div>
 
-        {/* Atmosphere & Chest Spawns */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
-          <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-1 min-w-0">
-            <p className="text-[11px] font-mono font-bold text-cyan-300 flex items-center gap-1.5">
-              <Snowflake className="w-3.5 h-3.5 shrink-0" />
-              <span>Overworld Atmosphere</span>
-            </p>
-            <p className="text-[11.5px] text-[#CBD5E1] leading-snug break-words">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2.5 border-t border-white/[0.08] text-[11.5px]">
+          <div className="space-y-0.5 min-w-0">
+            <p className="font-mono font-semibold text-cyan-300">Atmosphere</p>
+            <p className="text-[#9AA4B2] leading-snug">
               {isMidwinter
-                ? 'Gentle falling snow particle overlay sweeps across every biome while Midwinter is active, accompanied by icy lantern highlights.'
-                : `${def.weatherLabel} sweeps across Pangaea with seasonal world accents while this festival is active.`}
+                ? 'Falling snow particle overlay and icy lantern highlights across every biome.'
+                : `${def.weatherLabel} seasonal accents across Pangaea while active.`}
             </p>
           </div>
 
-          <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-1 min-w-0">
-            <p className="text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5">
-              <Gift className="w-3.5 h-3.5 shrink-0" />
-              <span>{def.chestLabel}s</span>
-            </p>
-            <p className="text-[11.5px] text-[#CBD5E1] leading-snug break-words">
+          <div className="space-y-0.5 min-w-0 md:border-l md:border-white/[0.08] md:pl-3">
+            <p className="font-mono font-semibold text-amber-300">{def.chestLabel}s</p>
+            <p className="text-[#9AA4B2] leading-snug">
               {isMidwinter
-                ? `Frostbound Treasure Chests spawn across biomes via the dynamic chest spawner, awarding +${def.frostboundChestBonusCurrency ?? 18} Frost Shards (regular chests award +${def.chestBonusCurrency}) plus +10% bonus with Frost-Fox Pup.`
-                : `Opening overworld chests awards +${def.chestBonusCurrency} ${def.currencyName} alongside normal gold, souls, and equipment rolls.`}
+                ? `+${def.frostboundChestBonusCurrency ?? 18} Frost Shards from Frostbound Chests (+${def.chestBonusCurrency} regular; +10% with Frost-Fox Pup).`
+                : `+${def.chestBonusCurrency} ${def.currencyName} from overworld chests.`}
             </p>
           </div>
 
-          <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-1 min-w-0">
-            <p className="text-[11px] font-mono font-bold text-emerald-300 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>{lockoutMinutes}-Minute Lockout Timer</span>
-            </p>
-            <p className="text-[11.5px] text-[#CBD5E1] leading-snug break-words">
-              Event Boss and Event Raid encounters share a safe {lockoutMinutes}-minute lockout timer
-              between the Event Hub and overworld spawns, displayed live inside the HUD status drawer.
+          <div className="space-y-0.5 min-w-0 md:border-l md:border-white/[0.08] md:pl-3">
+            <p className="font-mono font-semibold text-emerald-300">{lockoutMinutes}m Shared Lockout</p>
+            <p className="text-[#9AA4B2] leading-snug">
+              Event Boss and Raid share a {lockoutMinutes}-minute timer tracked live in the HUD.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Event Boss Guide Card (Abilities, Phases, Loot Table, Lockout) */}
-      <div className="bg-[#121826] border border-cyan-400/35 rounded-2xl p-4 sm:p-5 space-y-3.5 min-w-0">
+      {/* Event Boss Guide Card */}
+      <div className="bg-[#131823] border border-white/12 rounded-xl p-4 space-y-3.5 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-16 h-16 rounded-xl bg-[#07111F] border border-cyan-400/45 flex items-center justify-center shrink-0">
-              <PixelSprite sprite={def.bossEncounter.sprite} size={48} />
+            <div className="w-14 h-14 rounded-lg bg-[#0B0F17] border border-cyan-400/35 flex items-center justify-center shrink-0">
+              <PixelSprite sprite={def.bossEncounter.sprite} size={42} />
             </div>
-            <div className="min-w-0 space-y-1">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold flex items-center gap-1">
-                <Crown className="w-3.5 h-3.5 shrink-0" />
-                <span>Event Boss · {lockoutMinutes}-Minute Shared Lockout</span>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-semibold flex items-center gap-1">
+                <Crown className="w-3 h-3 shrink-0" />
+                <span>Event Boss · {lockoutMinutes}m Lockout</span>
               </p>
-              <h4 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] break-words">
+              <h4 className="text-base font-display font-bold text-[#F6E2B3] break-words">
                 {def.bossEncounter.title}
               </h4>
-              <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">
+              <p className="text-xs text-[#9AA4B2] leading-relaxed break-words">
                 {bossTemplate?.lore ?? def.bossEncounter.subtitle}
               </p>
             </div>
@@ -235,75 +188,60 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
           {bossTemplate && (
             <button
               type="button"
-              onClick={() =>
-                onJumpToCatalog({ tab: 'bestiary', enemyId: bossTemplate.id })
-              }
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#D4A24C] hover:bg-[#E0B15E] text-[#090D16] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              onClick={() => onJumpToCatalog({ tab: 'bestiary', enemyId: bossTemplate.id })}
+              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#090D16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Compass className="w-3.5 h-3.5 shrink-0" />
-              <span>Inspect in Bestiary</span>
+              <span>Bestiary</span>
             </button>
           )}
         </div>
 
-        {/* Boss Combat Profile & Telegraphed Phases */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 min-w-0">
-          <div className="rounded-xl bg-[#0A101C] border border-white/10 p-3.5 space-y-2 min-w-0">
-            <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#FDE68A] font-bold">
-              Signature Skill &amp; Telegraphed Phases
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-white/[0.08] min-w-0">
+          <div className="space-y-2 min-w-0">
+            <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#FDE68A] font-semibold">
+              Signature Skill &amp; Phases
             </p>
             {bossTemplate && (
-              <div className="flex flex-wrap gap-1.5 text-[10.5px] font-mono">
+              <p className="text-[11px] font-mono text-[#CBD5E1]">
                 {bossTemplate.weakness && (
-                  <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-400/45 text-emerald-200">
-                    Weakness: {bossTemplate.weakness.toUpperCase()}
-                  </span>
+                  <span className="text-emerald-300">Weak: {bossTemplate.weakness.toUpperCase()} · </span>
                 )}
                 {bossAffinities && bossAffinities.resistantElements.length > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-400/45 text-sky-200">
-                    Resists:{' '}
-                    {bossAffinities.resistantElements.map((el) => el.toUpperCase()).join(' / ')}
+                  <span className="text-sky-300">
+                    Resists: {bossAffinities.resistantElements.map((el) => el.toUpperCase()).join('/')} ·{' '}
                   </span>
                 )}
-                <span className="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-400/45 text-amber-200">
-                  +{def.bossEncounter.rewardCurrency} {def.currencyName}
+                <span className="text-amber-200">
+                  +{def.bossEncounter.rewardCurrency} {def.currencyName} · +{def.bossEncounter.rewardAetherMarks} Marks
                 </span>
-                <span className="px-2 py-0.5 rounded bg-purple-950/60 border border-purple-400/45 text-purple-200">
-                  +{def.bossEncounter.rewardAetherMarks} Aether Marks
-                </span>
-              </div>
+              </p>
             )}
 
             {bossTemplate?.signatureSkill && (
-              <div className="rounded-lg bg-[#121D30] border border-cyan-400/30 p-2.5 space-y-0.5">
-                <p className="text-xs font-bold text-cyan-200">
-                  Signature: {bossTemplate.signatureSkill.name}
-                </p>
-                <p className="text-[11px] text-[#CBD5E1] leading-snug break-words">
-                  {bossTemplate.signatureSkill.element.toUpperCase()} Strike ·{' '}
-                  {Math.round(bossTemplate.signatureSkill.multiplier * 100)}% Power Scaling
+              <p className="text-xs text-cyan-200">
+                <strong>{bossTemplate.signatureSkill.name}:</strong>{' '}
+                <span className="text-[#CBD5E1]">
+                  {bossTemplate.signatureSkill.element.toUpperCase()} ·{' '}
+                  {Math.round(bossTemplate.signatureSkill.multiplier * 100)}% Power
                   {bossTemplate.signatureSkill.appliesStatus
-                    ? ` · Inflicts ${
+                    ? ` · ${
                         STATUS_EFFECT_CATALOG[bossTemplate.signatureSkill.appliesStatus]?.label ??
                         bossTemplate.signatureSkill.appliesStatus
                       }`
                     : ''}
-                </p>
-              </div>
+                </span>
+              </p>
             )}
 
             {bossTemplate?.bossPhases && bossTemplate.bossPhases.length > 0 ? (
-              <div className="space-y-1.5">
+              <div className="divide-y divide-white/[0.06]">
                 {bossTemplate.bossPhases.map((phase) => (
-                  <div
-                    key={phase.phase}
-                    className="rounded-lg bg-[#0E1524] border border-white/8 p-2 space-y-0.5 min-w-0"
-                  >
-                    <p className="text-[11px] font-mono font-bold text-amber-200 break-words">
-                      Phase {phase.phase} (≤{phase.hpThresholdPct}% HP): {phase.title}
-                      {' '}· +{phase.atkBoostPct}% ATK / +{phase.spdBoost} SPD
+                  <div key={phase.phase} className="py-1.5 first:pt-0 last:pb-0 space-y-0.5 min-w-0">
+                    <p className="text-[11px] font-mono font-semibold text-amber-200 break-words">
+                      P{phase.phase} (≤{phase.hpThresholdPct}%): {phase.title} · +{phase.atkBoostPct}% ATK / +{phase.spdBoost} SPD
                     </p>
-                    <p className="text-[11px] text-[#B7C0CE] leading-snug break-words">
+                    <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
                       {phase.mechanic}
                     </p>
                   </div>
@@ -311,72 +249,56 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
               </div>
             ) : (
               <p className="text-xs text-[#9AA4B2]">
-                Scales dynamically to your Hero Tier (+{def.bossEncounter.tierBonus}) with stepped
-                Boss Ultimate telegraphs.
+                Scales dynamically to your Hero Tier (+{def.bossEncounter.tierBonus}).
               </p>
             )}
           </div>
 
-          {/* Boss Loot Table & Rare Relic Drops */}
-          <div className="rounded-xl bg-[#0A101C] border border-white/10 p-3.5 space-y-2.5 min-w-0">
-            <p className="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300 font-bold">
-              Loot Table &amp; Rare Relic Drops
+          <div className="space-y-2.5 lg:border-l lg:border-white/[0.08] lg:pl-4 min-w-0">
+            <p className="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
+              Loot Table &amp; Relic Drops
             </p>
             <ul className="space-y-1 text-xs text-[#CBD5E1] leading-snug">
               <li>
-                • Guaranteed <strong className="text-cyan-200">+{def.bossEncounter.rewardCurrency} {def.currencyName}</strong> &amp;{' '}
-                <strong className="text-amber-200">+{def.bossEncounter.rewardAetherMarks} Aether Marks</strong> per clear.
-              </li>
-              <li>
-                • Shared <strong className="text-white">{lockoutMinutes}-minute lockout</strong> across Event Hub summon and overworld boss tile.
+                • +{def.bossEncounter.rewardCurrency} {def.currencyName} &amp; +{def.bossEncounter.rewardAetherMarks} Aether Marks per clear
               </li>
               {def.bossEncounter.relicDropChance && (
                 <li>
-                  • <strong className="text-amber-300">{Math.round(def.bossEncounter.relicDropChance * 100)}% Rare Midwinter Relic/Weapon Drop</strong> (prioritizes unowned items first; 45% in Event Raid).
+                  • {Math.round(def.bossEncounter.relicDropChance * 100)}% Rare Relic Drop (45% in Raid, unowned prioritized)
                 </li>
               )}
             </ul>
 
             {relicItems.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <p className="text-[10px] font-mono uppercase tracking-wider text-[#94A3B8]">
-                  Relic &amp; Frost Weapon Drop Pool (Tap to Inspect)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {relicItems.map((tpl) => (
-                    <button
-                      key={tpl.templateId}
-                      type="button"
-                      onClick={() =>
-                        onJumpToCatalog({ tab: 'weapons', templateId: tpl.templateId })
-                      }
-                      className="rounded-lg bg-[#111B2E] hover:bg-[#192842] border border-cyan-400/30 hover:border-cyan-300 px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0"
-                    >
-                      <p className="text-xs font-bold text-[#F6E2B3] truncate">{tpl.name}</p>
-                      <p className="text-[10px] font-mono text-cyan-200 truncate">
-                        {tpl.rarity} · {tpl.slot}
-                      </p>
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                {relicItems.map((tpl) => (
+                  <button
+                    key={tpl.templateId}
+                    type="button"
+                    onClick={() =>
+                      onJumpToCatalog({ tab: 'weapons', templateId: tpl.templateId })
+                    }
+                    className="rounded-lg bg-[#0B0F17] hover:bg-[#172336] border border-white/10 hover:border-cyan-300/60 px-2.5 py-1.5 text-left transition-colors cursor-pointer min-w-0"
+                  >
+                    <p className="text-xs font-semibold text-[#F6E2B3] truncate">{tpl.name}</p>
+                    <p className="text-[10px] font-mono text-cyan-300 truncate">
+                      {tpl.rarity} · {tpl.slot}
+                    </p>
+                  </button>
+                ))}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Rime-Touched Roaming Enemies (Midwinter) */}
+      {/* Rime-Touched Roaming Enemies */}
       {rimeEntries.length > 0 && (
-        <div className="bg-[#121826] border border-white/12 rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-display font-bold text-cyan-200 flex items-center gap-1.5">
-              <Swords className="w-4 h-4 shrink-0" />
-              <span>Rime-Touched Overworld Roamers ({rimeEntries.length} Variants)</span>
-            </h4>
-            <span className="text-[10.5px] font-mono text-[#9AA4B2]">
-              Spawn near you across biomes during Midwinter
-            </span>
-          </div>
+        <div className="space-y-2.5 min-w-0">
+          <h4 className="text-xs font-mono uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+            <Swords className="w-3.5 h-3.5 shrink-0" />
+            <span>Rime-Touched Overworld Roamers ({rimeEntries.length})</span>
+          </h4>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-w-0">
             {rimeEntries.map(({ variant, bestiary }) => (
@@ -386,22 +308,22 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
                 onClick={() =>
                   bestiary && onJumpToCatalog({ tab: 'bestiary', enemyId: bestiary.id })
                 }
-                className="rounded-xl bg-[#0A101C] hover:bg-[#121C30] border border-cyan-400/25 hover:border-cyan-300/70 p-3 text-left transition-colors cursor-pointer space-y-2 min-w-0"
+                className="rounded-xl bg-[#131823] hover:bg-[#182132] border border-white/12 hover:border-cyan-300/60 p-3.5 text-left transition-colors cursor-pointer space-y-2 min-w-0"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-12 h-12 rounded-lg bg-[#07111F] border border-white/10 flex items-center justify-center shrink-0">
-                    <PixelSprite sprite={variant.sprite} size={36} />
+                  <div className="w-11 h-11 rounded-lg bg-[#0B0F17] border border-white/10 flex items-center justify-center shrink-0">
+                    <PixelSprite sprite={variant.sprite} size={34} />
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#F6E2B3] truncate">{variant.name}</p>
                     <p className="text-[10px] font-mono text-cyan-300">
-                      +{variant.frostShardsReward} Frost Shards ·{' '}
+                      +{variant.frostShardsReward} Shards ·{' '}
                       {bestiary?.weakness ? `Weak: ${bestiary.weakness.toUpperCase()}` : 'Rime-Touched'}
                     </p>
                   </div>
                 </div>
                 {bestiary?.lore && (
-                  <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
+                  <p className="text-[11px] text-[#9AA4B2] leading-snug line-clamp-2 break-words">
                     {bestiary.lore}
                   </p>
                 )}
@@ -411,73 +333,67 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
         </div>
       )}
 
-      {/* Event Story Questline & Daily Bounties */}
+      {/* Event Quests & Daily Bounties */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 min-w-0">
-        <div className="bg-[#121826] border border-white/12 rounded-2xl p-4 space-y-2.5 min-w-0">
-          <h4 className="text-xs font-mono uppercase tracking-wider text-[#FDE68A] font-bold">
-            {isMidwinter ? '3-Part Midwinter Story Questline' : 'Event Quests'} ({storyQuests.length})
+        <div className="bg-[#131823] border border-white/12 rounded-xl p-4 space-y-2.5 min-w-0">
+          <h4 className="text-xs font-mono uppercase tracking-wider text-[#FDE68A] font-semibold">
+            {isMidwinter ? 'Midwinter Story Quests' : 'Event Quests'} ({storyQuests.length})
           </h4>
-          <div className="space-y-2">
+          <div className="divide-y divide-white/[0.06]">
             {storyQuests.map((q, idx) => (
-              <div
-                key={q.id}
-                className="rounded-xl bg-[#0A101C] border border-white/10 p-3 space-y-1 min-w-0"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <p className="text-xs font-bold text-[#F6E2B3] break-words">
+              <div key={q.id} className="py-2 first:pt-0 last:pb-0 space-y-0.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#F6E2B3] break-words">
                     {q.storyStep ? `Part ${q.storyStep}: ` : `${idx + 1}. `}
                     {q.title}
                   </p>
-                  <span className="text-[10px] font-mono font-bold text-cyan-200 shrink-0">
+                  <span className="text-[10px] font-mono font-bold text-cyan-300 shrink-0">
                     +{q.rewardCurrency} {def.currencyName}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#CBD5E1] leading-snug break-words">
+                <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
                   {q.description}
                 </p>
-                <p className="text-[10px] font-mono text-[#8892A0]">
-                  Bonus: +{q.rewardGold}g · +{q.rewardXp} XP · +{q.rewardAetherMarks} Aether Marks
+                <p className="text-[10px] font-mono text-[#64748B]">
+                  +{q.rewardGold}g · +{q.rewardXp} XP · +{q.rewardAetherMarks} Marks
                 </p>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="bg-[#121826] border border-white/12 rounded-2xl p-4 space-y-2.5 min-w-0">
-          <h4 className="text-xs font-mono uppercase tracking-wider text-cyan-300 font-bold">
+        <div className="bg-[#131823] border border-white/12 rounded-xl p-4 space-y-2.5 min-w-0">
+          <h4 className="text-xs font-mono uppercase tracking-wider text-cyan-300 font-semibold">
             {dailyBounties.length > 0
-              ? `Repeatable Daily Bounties (${dailyBounties.length} · Refresh Daily)`
+              ? `Daily Bounties (${dailyBounties.length})`
               : 'Event Raid Encounter'}
           </h4>
           {dailyBounties.length > 0 ? (
-            <div className="space-y-2">
+            <div className="divide-y divide-white/[0.06]">
               {dailyBounties.map((q) => (
-                <div
-                  key={q.id}
-                  className="rounded-xl bg-[#0A101C] border border-cyan-400/25 p-3 space-y-1 min-w-0"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <p className="text-xs font-bold text-[#F6E2B3] break-words">{q.title}</p>
-                    <span className="text-[10px] font-mono font-bold text-cyan-200 shrink-0">
+                <div key={q.id} className="py-2 first:pt-0 last:pb-0 space-y-0.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#F6E2B3] break-words">{q.title}</p>
+                    <span className="text-[10px] font-mono font-bold text-cyan-300 shrink-0">
                       +{q.rewardCurrency} {def.currencyName}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#CBD5E1] leading-snug break-words">
+                  <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
                     {q.description}
                   </p>
-                  <p className="text-[10px] font-mono text-[#8892A0]">
-                    Resets daily at midnight · +{q.rewardGold}g · +{q.rewardXp} XP
+                  <p className="text-[10px] font-mono text-[#64748B]">
+                    Resets midnight · +{q.rewardGold}g · +{q.rewardXp} XP
                   </p>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="rounded-xl bg-[#0A101C] border border-white/10 p-3 space-y-1.5">
-              <p className="text-xs font-bold text-[#F6E2B3]">{def.raidEncounter.title}</p>
-              <p className="text-[11px] text-[#CBD5E1] leading-snug">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#F6E2B3]">{def.raidEncounter.title}</p>
+              <p className="text-[11px] text-[#9AA4B2] leading-snug">
                 {def.raidEncounter.subtitle}
               </p>
-              <p className="text-[10.5px] font-mono text-amber-200">
+              <p className="text-[10.5px] font-mono text-amber-300">
                 +{def.raidEncounter.rewardCurrency} {def.currencyName} · +
                 {def.raidEncounter.rewardAetherMarks} Aether Marks
               </p>
@@ -486,15 +402,14 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
         </div>
       </div>
 
-      {/* Exchange Shop Catalog: 4 Class Frost Weapons, Frost-Fox Pup, Title & Booster Pack */}
-      <div className="bg-[#121826] border border-[#D4A24C]/35 rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
+      {/* Exchange Shop Catalog */}
+      <div className="space-y-2.5 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>{def.shortLabel} Exchange Shop &amp; Permanent Rewards</span>
+          <h4 className="text-xs font-mono uppercase tracking-wider text-[#FDE68A] font-semibold">
+            {def.shortLabel} Exchange Rewards
           </h4>
-          <span className="text-[10.5px] font-mono text-[#9AA4B2]">
-            Tap weapons or pets to open full Codex cards
+          <span className="text-[10.5px] font-mono text-[#8892A0]">
+            Click weapons or pets to inspect in Codex
           </span>
         </div>
 
@@ -515,28 +430,22 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
             return (
               <div
                 key={rew.id}
-                className="rounded-xl bg-[#0A101C] border border-white/12 p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
+                className="rounded-xl bg-[#131823] border border-white/12 p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
               >
                 <div className="space-y-2 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[9.5px] font-mono uppercase font-bold px-1.5 py-0.5 rounded border border-cyan-400/40 bg-cyan-950/60 text-cyan-200">
-                        {rew.badgeLabel}
-                      </span>
-                      {rew.classTag && (
-                        <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded border border-amber-400/40 bg-amber-950/50 text-amber-200">
-                          {rew.classTag}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] font-mono font-bold text-[#FDE68A] shrink-0">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="text-cyan-300 uppercase truncate">
+                      {rew.badgeLabel}
+                      {rew.classTag ? ` · ${rew.classTag}` : ''}
+                    </span>
+                    <span className="font-bold text-[#FDE68A] shrink-0">
                       {rew.costCurrency} {def.currencyName}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2.5 min-w-0">
                     {spriteKey && (
-                      <div className="w-11 h-11 rounded-lg bg-[#07111F] border border-white/10 flex items-center justify-center shrink-0">
+                      <div className="w-11 h-11 rounded-lg bg-[#0B0F17] border border-white/10 flex items-center justify-center shrink-0">
                         <PixelSprite sprite={spriteKey} size={34} />
                       </div>
                     )}
@@ -544,32 +453,24 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
                       <h5 className="text-xs sm:text-sm font-bold text-[#F6E2B3] leading-snug break-words">
                         {rew.name}
                       </h5>
-                      <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
+                      <p className="text-[11px] text-[#8892A0] leading-snug break-words">
                         {rew.subtitle}
                       </p>
                     </div>
                   </div>
 
                   {weaponTpl?.mythicAbility && (
-                    <div className="rounded-lg bg-[#111B2E] border border-cyan-400/25 p-2 space-y-0.5">
-                      <p className="text-[10.5px] font-bold text-cyan-200">
-                        {weaponTpl.mythicAbility.title}
-                      </p>
-                      <p className="text-[10.5px] text-[#CBD5E1] leading-snug break-words">
-                        {weaponTpl.mythicAbility.description}
-                      </p>
-                    </div>
+                    <p className="pt-2 border-t border-white/[0.08] text-[10.5px] text-[#CBD5E1] leading-snug break-words">
+                      <strong className="text-cyan-300">{weaponTpl.mythicAbility.title}:</strong>{' '}
+                      {weaponTpl.mythicAbility.description}
+                    </p>
                   )}
 
                   {petDef && (
-                    <div className="rounded-lg bg-[#111B2E] border border-emerald-400/25 p-2 space-y-0.5">
-                      <p className="text-[10.5px] font-bold text-emerald-200">
-                        {petDef.rarity} {petDef.role} Companion · Overworld Follower
-                      </p>
-                      <p className="text-[10.5px] text-[#CBD5E1] leading-snug break-words">
-                        {petDef.lore}
-                      </p>
-                    </div>
+                    <p className="pt-2 border-t border-white/[0.08] text-[10.5px] text-[#9AA4B2] leading-snug break-words">
+                      <strong className="text-emerald-300">{petDef.rarity} {petDef.role}:</strong>{' '}
+                      {petDef.lore}
+                    </p>
                   )}
                 </div>
 
@@ -583,9 +484,9 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
                         onJumpToCatalog({ tab: 'pets', petId: petDef.id });
                       }
                     }}
-                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#162238] hover:bg-[#1E3152] border border-sky-400/45 text-[11px] font-mono font-bold text-sky-200 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] hover:bg-[#172336] border border-white/12 text-[11px] font-mono text-sky-300 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Compass className="w-3.5 h-3.5 shrink-0" />
+                    <Compass className="w-3 h-3 shrink-0" />
                     <span>{weaponTpl ? 'Inspect in Armory' : 'Inspect in Pets'}</span>
                   </button>
                 )}

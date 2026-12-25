@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Flame, Search, Shield, Sparkles, X } from '@/src/components/LucideIcons';
+import { Compass, Flame, Search, X } from '@/src/components/LucideIcons';
 import {
   DAMAGE_TYPES_CODEX,
   type DamageTypeCodexEntry,
@@ -147,112 +147,77 @@ export function DamageTypesEncyclopediaTab({
 
   return (
     <div className="space-y-4 min-w-0 max-w-full overflow-x-hidden">
-      {/* Header & Mitigation Overview */}
-      <div className="bg-[#121723] border border-[#D4A24C]/35 rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#7DD3FC]">
-              Combat Taxonomy · 10 Damage Types
-            </p>
-            <h3 className="text-lg sm:text-xl font-display font-bold text-[#F6E2B3] break-words">
-              Damage Types, Elemental Synergies &amp; Counterplay
+      {/* Compact Header, Mitigation Rule & Search/Filter Bar */}
+      <div className="bg-[#121622] border border-white/12 rounded-xl p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3]">
+              Damage Types &amp; Elemental Synergies
             </h3>
-            <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed max-w-3xl break-words">
-              Every attack and spell in Pangaea channels one of ten damage disciplines. Pair status primers such as{' '}
-              <strong className="text-[#FDE68A]">Oiled</strong>,{' '}
-              <strong className="text-[#7DD3FC]">Drenched</strong>,{' '}
-              <strong className="text-[#C084FC]">Cursed</strong>, and{' '}
-              <strong className="text-[#FDA4AF]">Bleeding</strong> with matching finishers to trigger massive elemental reactions.
+            <p className="text-xs text-[#9AA4B2] mt-0.5">
+              <strong className="text-[#FDE68A]">DEF</strong> mitigates Physical, Bleeding &amp; Venom ·{' '}
+              <strong className="text-[#BAE6FD]">RES</strong> mitigates Fire, Frost, Earth, Water, Storm, Astral, Hex &amp; Blood.
             </p>
           </div>
+          <span className="text-[11px] font-mono text-[#64748B] shrink-0">
+            10 Disciplines
+          </span>
         </div>
 
-        {/* Crisp Two-Domain Mitigation Bar (Unboxed Typographic Split) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10 text-xs">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <Shield className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="font-bold text-[#FDE68A]">Defense (DEF) Domain</p>
-              <p className="text-[#B8C4D4] leading-relaxed break-words">
-                Mitigates <strong className="text-white">Physical</strong> weapon hits,{' '}
-                <strong className="text-white">Bleeding</strong> wounds, and{' '}
-                <strong className="text-white">Venom / Poison</strong> attrition.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5 min-w-0">
-            <Sparkles className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="font-bold text-[#BAE6FD]">Resistance (RES) Domain</p>
-              <p className="text-[#B8C4D4] leading-relaxed break-words">
-                Mitigates <strong className="text-white">Frost / Ice</strong>,{' '}
-                <strong className="text-white">Fire / Ember</strong>,{' '}
-                <strong className="text-white">Earth</strong>,{' '}
-                <strong className="text-white">Water</strong>,{' '}
-                <strong className="text-white">Astral</strong>,{' '}
-                <strong className="text-white">Storm / Lightning</strong>,{' '}
-                <strong className="text-white">Hex / Curse</strong>, and Sanguine{' '}
-                <strong className="text-white">Blood</strong> spells.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter & Search Bar */}
-      <div className="bg-[#101521] border border-white/12 rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 min-w-0">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by damage type, synergy (Deluge, Oiled, Coal Core), or status..."
-            aria-label="Search Damage Types"
-            className="w-full min-w-0 min-h-[40px] pl-9 pr-9 py-2 rounded-xl bg-[#090D16] border border-white/15 focus:border-sky-400/75 text-xs sm:text-sm text-[#F3F4F6] placeholder:text-[#64748B] outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="Clear Damage Type Search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#9AA4B2] hover:text-white flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {(
-            [
-              { id: 'all', label: `All (${DAMAGE_TYPES_CODEX.length})` },
-              { id: 'defense', label: 'DEF Domain' },
-              { id: 'resistance', label: 'RES Domain' },
-            ] as const
-          ).map((btn) => {
-            const active = domainFilter === btn.id;
-            return (
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-white/[0.08] min-w-0">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-[#8892A0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by damage type, synergy (Deluge, Oiled), or status..."
+              aria-label="Search Damage Types"
+              className="w-full min-w-0 min-h-[36px] pl-8 pr-8 py-1.5 rounded-lg bg-[#0B0F17] border border-white/12 focus:border-sky-400/70 text-xs text-[#F3F4F6] placeholder:text-[#64748B] outline-none"
+            />
+            {query && (
               <button
-                key={btn.id}
                 type="button"
-                onClick={() => setDomainFilter(btn.id)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#1D2840] border-[#FDE68A] text-[#FDE68A]'
-                    : 'bg-[#090D16] border-white/12 text-[#9AA4B2] hover:text-white hover:border-white/25'
-                }`}
+                onClick={() => setQuery('')}
+                aria-label="Clear Damage Type Search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9AA4B2] hover:text-white cursor-pointer"
               >
-                {btn.label}
+                <X className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(
+              [
+                { id: 'all', label: `All (${DAMAGE_TYPES_CODEX.length})` },
+                { id: 'defense', label: 'DEF' },
+                { id: 'resistance', label: 'RES' },
+              ] as const
+            ).map((btn) => {
+              const active = domainFilter === btn.id;
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => setDomainFilter(btn.id)}
+                  className={`min-h-[36px] px-3 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#1D2840] border-[#FDE68A]/70 text-[#FDE68A]'
+                      : 'bg-[#0B0F17] border-white/12 text-[#9AA4B2] hover:text-white'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* Empty Search Guard */}
       {filteredEntries.length === 0 ? (
-        <div className="bg-[#121723] border border-white/12 rounded-2xl p-6 text-center space-y-2">
+        <div className="bg-[#131823] border border-white/12 rounded-xl p-6 text-center space-y-2">
           <p className="text-sm font-semibold text-[#E2E8F0]">
             No damage types matched “{query.trim()}”.
           </p>
@@ -269,8 +234,8 @@ export function DamageTypesEncyclopediaTab({
         </div>
       ) : (
         <>
-          {/* Quick Selector Index Grid (All 10 Types At-a-Glance) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 min-w-0">
+          {/* Compact Selector Strip */}
+          <div className="flex flex-wrap gap-1.5 min-w-0">
             {filteredEntries.map((entry) => {
               const isSelected = activeDetail.id === entry.id;
               return (
@@ -278,38 +243,27 @@ export function DamageTypesEncyclopediaTab({
                   key={entry.id}
                   type="button"
                   onClick={() => setSelectedId(entry.id)}
-                  className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer min-w-0 ${
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-[#1A2234] shadow-md'
-                      : 'bg-[#0E131F] border-white/10 hover:border-white/25'
+                      ? 'bg-[#1A2234] text-[#F6E2B3]'
+                      : 'bg-[#121622] border-white/10 text-[#CBD5E1] hover:border-white/25'
                   }`}
-                  style={
-                    isSelected
-                      ? { borderColor: entry.accentHex }
-                      : undefined
-                  }
+                  style={isSelected ? { borderColor: entry.accentHex } : undefined}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-sm shrink-0"
-                      style={{ backgroundColor: entry.accentHex }}
-                    />
-                    <span className="text-xs sm:text-[13px] font-bold text-[#F3F4F6] truncate">
-                      {entry.name}
-                    </span>
-                  </div>
-                  <p className="text-[10.5px] font-mono text-[#94A3B8] truncate mt-1">
-                    {entry.shortLabel}
-                  </p>
+                  <span
+                    className="w-2 h-2 rounded-sm shrink-0"
+                    style={{ backgroundColor: entry.accentHex }}
+                  />
+                  <span>{entry.name}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Featured Expanded Detail Card for Selected Damage Type */}
+          {/* Flattened Detail Panel for Selected Damage Type */}
           <div
-            className="bg-[#131926] border rounded-2xl p-4 sm:p-5 space-y-4 min-w-0"
-            style={{ borderColor: `${activeDetail.accentHex}66` }}
+            className="bg-[#131823] border rounded-xl p-4 sm:p-5 space-y-4 min-w-0"
+            style={{ borderColor: `${activeDetail.accentHex}55` }}
           >
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-white/10">
               <div className="flex items-start gap-3.5 min-w-0">
@@ -325,7 +279,7 @@ export function DamageTypesEncyclopediaTab({
                     </span>{' '}
                     · {activeDetail.mitigationLabel}
                   </p>
-                  <h4 className="text-xl sm:text-2xl font-display font-bold text-[#F6E2B3] leading-tight break-words">
+                  <h4 className="text-lg sm:text-xl font-display font-bold text-[#F6E2B3] leading-tight break-words">
                     {activeDetail.name}
                   </h4>
                   <p className="text-xs sm:text-sm text-[#E2E8F0] leading-relaxed break-words">
@@ -344,7 +298,7 @@ export function DamageTypesEncyclopediaTab({
                         initialSearch: activeDetail.name.split('/')[0].trim(),
                       })
                     }
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#D4A24C] hover:bg-[#E0B15E] text-[#090D16] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#090D16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Compass className="w-3.5 h-3.5 shrink-0" />
                     <span>Browse Skills</span>
@@ -352,7 +306,7 @@ export function DamageTypesEncyclopediaTab({
                   <button
                     type="button"
                     onClick={() => onJumpToCatalog({ tab: 'effects' })}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B101B] hover:bg-[#162238] border border-white/15 text-[#BAE6FD] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[#0B0F17] hover:bg-[#162238] border border-white/12 text-[#BAE6FD] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Flame className="w-3.5 h-3.5 shrink-0" />
                     <span>Status Matrix</span>
@@ -361,51 +315,44 @@ export function DamageTypesEncyclopediaTab({
               )}
             </div>
 
-            <p className="text-xs sm:text-sm text-[#D6DFEC] leading-relaxed break-words">
+            <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed break-words">
               {activeDetail.overview}
             </p>
 
-            {/* Two-Column Breakdown: Signature Archetypes/Skills + Associated Statuses */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
-              <div className="rounded-xl bg-[#0B101B] border border-white/10 p-3.5 space-y-2 min-w-0">
+            {/* Hairline Two-Column Breakdown */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2 border-t border-white/[0.08] min-w-0">
+              <div className="space-y-2 min-w-0">
                 <p
                   className="text-[11px] font-mono font-bold uppercase tracking-wider"
                   style={{ color: activeDetail.accentHex }}
                 >
                   Signature Classes, Skills &amp; Weapons
                 </p>
-                <ul className="space-y-1.5">
+                <ul className="space-y-1.5 text-xs text-[#DCE3EE]">
                   {activeDetail.signatureSkillsAndArchetypes.map((line, i) => (
-                    <li
-                      key={i}
-                      className="text-xs text-[#DCE3EE] leading-relaxed flex items-start gap-2 break-words"
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-sm mt-1.5 shrink-0"
-                        style={{ backgroundColor: activeDetail.accentHex }}
-                      />
-                      <span className="min-w-0">{line}</span>
+                    <li key={i} className="leading-relaxed break-words">
+                      • {line}
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="rounded-xl bg-[#0B101B] border border-white/10 p-3.5 space-y-2.5 min-w-0">
+              <div className="space-y-2 lg:border-l lg:border-white/[0.08] lg:pl-5 min-w-0">
                 <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#FDE68A]">
                   Associated Status Effects
                 </p>
-                <div className="space-y-2">
+                <div className="divide-y divide-white/[0.06]">
                   {activeDetail.associatedStatuses.map((st) => (
                     <div
                       key={`${activeDetail.id}-${st.id}`}
-                      className="flex items-start gap-2.5 pb-2 last:pb-0 border-b last:border-b-0 border-white/8 min-w-0"
+                      className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0 min-w-0"
                     >
-                      <div className="w-7 h-7 rounded-lg bg-[#080C15] border border-white/12 flex items-center justify-center shrink-0 mt-0.5">
-                        <UnifiedStatusSymbol statusId={st.id} className="w-5 h-5" />
+                      <div className="w-7 h-7 rounded-md bg-[#0B0F17] border border-white/12 flex items-center justify-center shrink-0 mt-0.5">
+                        <UnifiedStatusSymbol statusId={st.id} className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#F3F4F6] break-words">{st.label}</p>
-                        <p className="text-[11.5px] text-[#B8C4D4] leading-snug break-words">
+                        <p className="text-xs font-semibold text-[#F3F4F6] break-words">{st.label}</p>
+                        <p className="text-[11.5px] text-[#9AA4B2] leading-snug break-words">
                           {st.roleNote}
                         </p>
                       </div>
@@ -416,23 +363,20 @@ export function DamageTypesEncyclopediaTab({
             </div>
 
             {/* Key Elemental & Status Synergies */}
-            <div className="rounded-xl bg-[#0B101B] border border-white/10 p-3.5 space-y-2.5 min-w-0">
+            <div className="pt-3 border-t border-white/[0.08] space-y-2 min-w-0">
               <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#7DD3FC]">
-                Key Elemental &amp; Status Interactions
+                Key Interactions
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
                 {activeDetail.interactions.map((ix, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-lg bg-[#12192A] border border-white/8 p-3 space-y-1 min-w-0"
-                  >
+                  <div key={idx} className="space-y-0.5 min-w-0">
                     <p
                       className="text-xs font-bold break-words"
                       style={{ color: activeDetail.accentHex }}
                     >
                       {ix.title}
                     </p>
-                    <p className="text-[11.5px] text-[#D6DFEC] leading-relaxed break-words">
+                    <p className="text-[11.5px] text-[#CBD5E1] leading-relaxed break-words">
                       {ix.detail}
                     </p>
                   </div>
@@ -440,94 +384,89 @@ export function DamageTypesEncyclopediaTab({
               </div>
             </div>
 
-            {/* Strengths & Resistances / Weaknesses */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs min-w-0">
-              <div className="rounded-xl bg-emerald-950/25 border border-emerald-400/30 p-3 space-y-1 min-w-0">
+            {/* Strengths & Weaknesses */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-white/[0.08] text-xs min-w-0">
+              <div className="space-y-0.5 min-w-0">
                 <p className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-emerald-300">
-                  Strengths &amp; Ideal Matchups
+                  Strengths
                 </p>
-                <p className="text-[#D6DFEC] leading-relaxed break-words">
+                <p className="text-[#CBD5E1] leading-relaxed break-words">
                   {activeDetail.strengths}
                 </p>
               </div>
-              <div className="rounded-xl bg-rose-950/25 border border-rose-400/30 p-3 space-y-1 min-w-0">
+              <div className="space-y-0.5 sm:border-l sm:border-white/[0.08] sm:pl-4 min-w-0">
                 <p className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-rose-300">
-                  Resistances &amp; Weaknesses to Watch
+                  Resistances &amp; Weaknesses
                 </p>
-                <p className="text-[#D6DFEC] leading-relaxed break-words">
+                <p className="text-[#CBD5E1] leading-relaxed break-words">
                   {activeDetail.weaknesses}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Complete Scannable 10-Type Reference Directory */}
-          <div className="space-y-2.5 min-w-0">
-            <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#94A3B8]">
-              Full Reference Cards ({filteredEntries.length} of {DAMAGE_TYPES_CODEX.length})
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
-              {filteredEntries.map((entry) => {
-                const isSelected = activeDetail.id === entry.id;
-                return (
-                  <button
-                    key={`card-${entry.id}`}
-                    type="button"
-                    onClick={() => setSelectedId(entry.id)}
-                    className={`rounded-2xl border p-4 text-left transition-all cursor-pointer space-y-2.5 min-w-0 ${
-                      isSelected
-                        ? 'bg-[#171F30]'
-                        : 'bg-[#111622] border-white/10 hover:border-white/25'
-                    }`}
-                    style={isSelected ? { borderColor: `${entry.accentHex}99` } : undefined}
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <AnimatedVfxPreviewCanvas
-                        element={entry.vfxElement}
-                        archetype={entry.vfxPreviewArchetype}
-                        accentHex={entry.accentHex}
-                      />
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center justify-between gap-2 min-w-0">
-                          <h5 className="text-sm sm:text-base font-display font-bold text-[#F6E2B3] truncate">
-                            {entry.name}
-                          </h5>
-                          <span
-                            className="text-[10px] font-mono font-bold uppercase shrink-0"
-                            style={{ color: entry.accentHex }}
-                          >
-                            {entry.mitigationFilter === 'defense' ? 'DEF' : 'RES'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-mono text-[#94A3B8] truncate">
-                          {entry.shortLabel} · {entry.mitigationLabel}
-                        </p>
-                        <p className="text-xs text-[#CBD5E1] leading-snug line-clamp-2 break-words pt-0.5">
-                          {entry.combatRole}
-                        </p>
+          {/* Scannable Directory */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
+            {filteredEntries.map((entry) => {
+              const isSelected = activeDetail.id === entry.id;
+              return (
+                <button
+                  key={`card-${entry.id}`}
+                  type="button"
+                  onClick={() => setSelectedId(entry.id)}
+                  className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer space-y-2 min-w-0 ${
+                    isSelected
+                      ? 'bg-[#171F30]'
+                      : 'bg-[#131823] border-white/10 hover:border-white/25'
+                  }`}
+                  style={isSelected ? { borderColor: `${entry.accentHex}88` } : undefined}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <AnimatedVfxPreviewCanvas
+                      element={entry.vfxElement}
+                      archetype={entry.vfxPreviewArchetype}
+                      accentHex={entry.accentHex}
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <h5 className="text-sm font-display font-bold text-[#F6E2B3] truncate">
+                          {entry.name}
+                        </h5>
+                        <span
+                          className="text-[10px] font-mono font-bold uppercase shrink-0"
+                          style={{ color: entry.accentHex }}
+                        >
+                          {entry.mitigationFilter === 'defense' ? 'DEF' : 'RES'}
+                        </span>
                       </div>
+                      <p className="text-[11px] font-mono text-[#8892A0] truncate">
+                        {entry.shortLabel}
+                      </p>
+                      <p className="text-xs text-[#CBD5E1] leading-snug line-clamp-1 break-words">
+                        {entry.combatRole}
+                      </p>
                     </div>
+                  </div>
 
-                    <div className="pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0">
-                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                        {entry.associatedStatuses.map((st) => (
-                          <span
-                            key={`${entry.id}-chip-${st.id}`}
-                            className="inline-flex items-center gap-1 text-[#DCE3EE] font-mono text-[10.5px]"
-                          >
-                            <UnifiedStatusSymbol statusId={st.id} className="w-3.5 h-3.5" />
-                            <span>{st.label}</span>
-                          </span>
-                        ))}
-                      </div>
-                      <span className="text-[10.5px] font-mono text-[#7DD3FC] shrink-0">
-                        {entry.interactions.length} Synergies →
-                      </span>
+                  <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      {entry.associatedStatuses.map((st) => (
+                        <span
+                          key={`${entry.id}-chip-${st.id}`}
+                          className="inline-flex items-center gap-1 text-[#CBD5E1] font-mono text-[10.5px]"
+                        >
+                          <UnifiedStatusSymbol statusId={st.id} className="w-3.5 h-3.5" />
+                          <span>{st.label}</span>
+                        </span>
+                      ))}
                     </div>
-                  </button>
-                );
-              })}
-            </div>
+                    <span className="text-[10.5px] font-mono text-[#7DD3FC] shrink-0">
+                      {entry.interactions.length} Synergies
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </>
       )}

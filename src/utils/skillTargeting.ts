@@ -89,16 +89,18 @@ const CURATED_SKILL_TARGETING: Record<string, CuratedSkillTargetingOverride> = {
   sd_sovereign_star_tempest: { mode: 'aoe', aoeScale: 0.92 },
 
   // === BLOOD MAGE ===
-  bm_nosferatu_fang: { mode: 'multi_hit', hitCount: 2 },
-  bm_crimson_feast: { mode: 'aoe', aoeScale: 0.85 },
-  bm_nightlords_scythe: { mode: 'cleave', splashPct: 0.6 },
-  bm_hemorrhage_detonation: { mode: 'aoe', aoeScale: 0.88 },
+  bm_scarlet_mist: { mode: 'aoe', aoeScale: 1.0 },
 
   // === EXORCIST ===
   exorcist_brimstone_flare: { mode: 'cleave', splashPct: 0.55 },
   exorcist_ironbound_chain: { mode: 'chain', chainTargets: 3, chainDecayPct: 0.76 },
   exorcist_silver_dusted_shot: { mode: 'multi_hit', hitCount: 2 },
   exorcist_rite_of_banishment: { mode: 'aoe', aoeScale: 0.86 },
+
+  // === SKALD ===
+  skald_crescendo: { mode: 'multi_hit', hitCount: 4 },
+  skald_thunder_drum: { mode: 'aoe', aoeScale: 0.85 },
+  skald_valkyrie_cleave: { mode: 'cleave', splashPct: 0.55 },
 };
 
 const MODE_VISUALS: Record<

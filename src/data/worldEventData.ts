@@ -122,7 +122,7 @@ export const WORLD_EVENTS: WorldEventDefinition[] = [
     currencyReward: 45,
     tierBonus: 1,
     announcement:
-      'A blazing Solar Zenith crowns Australia! Solar Ammit erupts at Uluru!',
+      'A blazing Solar Zenith crowns Australia! Yurlung Sun-Serpent erupts at Uluru!',
   },
 ];
 

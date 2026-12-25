@@ -3919,6 +3919,9 @@ export function isItemUsableByClass(
   ascensionId?: ClassAscensionId | null
 ): boolean {
   const normalizedArch = normalizeEquipArchetype(archetype);
+  if (normalizedArch === 'blood_mage' || normalizedArch === 'skald') {
+    return true;
+  }
   const isAstralSdCasterGear =
     normalizedArch === 'sword_dancer' &&
     ascensionId === 'sword_dancer_astral' &&
@@ -4038,6 +4041,7 @@ export function formatClassRestriction(
     sword_dancer: 'Sword-Dancer',
     blood_mage: 'Blood Mage',
     exorcist: 'Exorcist',
+    skald: 'Skald',
   };
   return allowedClasses.map((c) => labels[c]).join(' / ');
 }
@@ -4464,8 +4468,8 @@ export function getBalancedBaseLootStats(template: LootItemTemplate): LootStatTe
 
 /**
  * Equipment drop rarities are permanent (no rarity upgrades).
- * Standard rarities scale via their rarity roll; Mythic items scale to +300% over Red (4x Red)
- * and Ultra-Mythic items scale to +200% over Mythic (2x Mythic / 8x Red).
+ * Standard rarities scale via rarity roll, item tier (T1–T10), and hero progression;
+ * Mythic and Ultra-Mythic items scale cleanly above Ornate (Red max 295%).
  */
 function computeRawScaledAtRollPct(
   template: LootItemTemplate,
@@ -4474,8 +4478,10 @@ function computeRawScaledAtRollPct(
   rollPct: number
 ): Required<LootStatTemplate> {
   const rarityMult = rollPct / 100;
-  const progressionScale = 1 + (heroTier - 1) * 0.16 + Math.max(0, heroLevel - 1) * 0.015;
-  const totalMult = rarityMult * progressionScale;
+  const itemTier = Math.max(1, Math.min(10, template.minTier ?? 1));
+  const itemTierScale = 1 + (itemTier - 1) * 0.1;
+  const progressionScale = 1.15 + (heroTier - 1) * 0.2 + Math.max(0, heroLevel - 1) * 0.02;
+  const totalMult = rarityMult * progressionScale * itemTierScale;
   const base = getBalancedBaseLootStats(template);
   const armourProfile = getArmourPieceProfile(template);
 
@@ -4494,7 +4500,7 @@ function computeRawScaledAtRollPct(
       template.slot === 'Off-Hand' ||
       template.slot === 'Helmet' ||
       template.slot === 'Amulet')
-      ? Math.min(12, Math.round((template.minTier ?? 5) * 0.9))
+      ? Math.min(14, Math.round((template.minTier ?? 5) * 1.0))
       : 0);
   const slotResourceWeight =
     template.slot === 'Amulet'
@@ -4538,12 +4544,12 @@ function computeRawScaledAtRollPct(
     atk: Math.round(base.atk * totalMult),
     mag: Math.round(base.mag * totalMult),
     def: Math.round(base.def * totalMult),
-    spd: Math.round(base.spd * (0.85 + progressionScale * 0.25) * (0.55 + rarityMult * 0.35)),
-    crit: Math.round(base.crit * (0.5 + rarityMult * 0.38)),
+    spd: Math.round(base.spd * (0.9 + progressionScale * 0.3) * (0.72 + rarityMult * 0.34) * (1 + (itemTier - 1) * 0.04)),
+    crit: Math.round(base.crit * (0.75 + rarityMult * 0.42) * (1 + (itemTier - 1) * 0.03)),
     hpBonus: Math.round((base.hpBonus ?? 0) * totalMult),
-    wardBonus: Math.round(implicitWardBase * (0.8 + progressionScale * 0.22) * (0.55 + rarityMult * 0.35)),
-    resBonus: Math.min(40, Math.round(implicitResBase * (0.55 + rarityMult * 0.3))),
-    resourceBonus: Math.round(implicitResourceBase * (0.72 + progressionScale * 0.28) * (0.58 + rarityMult * 0.38)),
+    wardBonus: Math.round(implicitWardBase * (0.85 + progressionScale * 0.28) * (0.68 + rarityMult * 0.36) * (1 + (itemTier - 1) * 0.08)),
+    resBonus: Math.min(32, Math.round(implicitResBase * (0.7 + rarityMult * 0.35))),
+    resourceBonus: Math.round(implicitResourceBase * (0.78 + progressionScale * 0.32) * (0.68 + rarityMult * 0.38) * (1 + (itemTier - 1) * 0.06)),
     viewDistanceBonusPct: base.viewDistanceBonusPct ?? 0,
   };
 }
@@ -4558,18 +4564,22 @@ export function scaleLootStats(
   }
 ): Required<LootStatTemplate> {
   if (template.rarity === 'Mythic') {
-    const redStats = computeRawScaledAtRollPct(template, heroTier, heroLevel, 200);
-    const mythicMultiplier = isUltraMythicItem(template) ? 8 : 4;
+    const redStats = computeRawScaledAtRollPct(template, heroTier, heroLevel, 295);
+    const isUltra = isUltraMythicItem(template);
+    const coreMult = isUltra ? 3.4 : 1.75;
+    const spdMult = isUltra ? 2.4 : 1.45;
+    const critMult = isUltra ? 1.85 : 1.3;
+    const resMult = isUltra ? 2.0 : 1.35;
     return {
-      atk: redStats.atk * mythicMultiplier,
-      mag: redStats.mag * mythicMultiplier,
-      def: redStats.def * mythicMultiplier,
-      spd: redStats.spd * mythicMultiplier,
-      crit: redStats.crit * mythicMultiplier,
-      hpBonus: redStats.hpBonus * mythicMultiplier,
-      wardBonus: redStats.wardBonus * mythicMultiplier,
-      resBonus: redStats.resBonus * mythicMultiplier,
-      resourceBonus: redStats.resourceBonus * mythicMultiplier,
+      atk: Math.round(redStats.atk * coreMult),
+      mag: Math.round(redStats.mag * coreMult),
+      def: Math.round(redStats.def * coreMult),
+      spd: Math.round(redStats.spd * spdMult),
+      crit: Math.round(redStats.crit * critMult),
+      hpBonus: Math.round(redStats.hpBonus * coreMult),
+      wardBonus: Math.round(redStats.wardBonus * coreMult),
+      resBonus: Math.min(isUltra ? 55 : 36, Math.round(redStats.resBonus * resMult)),
+      resourceBonus: Math.round(redStats.resourceBonus * coreMult),
       viewDistanceBonusPct: redStats.viewDistanceBonusPct,
     };
   }
@@ -5403,6 +5413,7 @@ export function applyAutoEquipForHero(
     sword_dancer: { ...(hero.classEquipmentLoadouts?.sword_dancer ?? {}) },
     blood_mage: { ...(hero.classEquipmentLoadouts?.blood_mage ?? {}) },
     exorcist: { ...(hero.classEquipmentLoadouts?.exorcist ?? {}) },
+    skald: { ...(hero.classEquipmentLoadouts?.skald ?? {}) },
   };
   nextClassEquipmentLoadouts[hero.archetype] = nextEquippedSlots;
 
@@ -6112,21 +6123,43 @@ export function computeHeroStatBreakdown(
         pctPools.mana.class_lineage += 30;
         break;
       }
+      case 'blood_mage_elder':
       case 'blood_mage_crimson_lord': {
-        pctPools.mag.class_lineage += 14;
-        pctPools.hp.class_lineage += 55;
+        pctPools.mag.class_lineage += 16;
+        pctPools.hp.class_lineage += 24;
+        pctPools.ward.class_lineage += 20;
         break;
       }
+      case 'blood_mage_ward_mage':
       case 'blood_mage_reaver': {
         pctPools.mag.class_lineage += 22;
-        pctPools.atk.class_lineage += 16;
-        pctPools.hp.class_lineage += 12;
+        pctPools.mana.class_lineage += 28;
+        pctPools.ward.class_lineage += 26;
+        break;
+      }
+      case 'skald_harmonic': {
+        pctPools.atk.class_lineage += 18;
+        pctPools.mag.class_lineage += 26;
+        pctPools.spd.class_lineage += 16;
+        pctPools.mana.class_lineage += 25;
+        pctPools.ward.class_lineage += 22;
+        break;
+      }
+      case 'skald_iron_horn': {
+        pctPools.atk.class_lineage += 24;
+        pctPools.def.class_lineage += 28;
+        pctPools.hp.class_lineage += 26;
+        pctPools.ward.class_lineage += 30;
         break;
       }
       default:
         break;
     }
-  } else if (hero.archetype === 'warden' && hero.druidForm) {
+  }
+  if (hero.archetype === 'blood_mage') {
+    ensureWardBaseline(0.45, 'class_lineage');
+  }
+  if (!ascId && hero.archetype === 'warden' && hero.druidForm) {
     // Base Warden Shapeshifter also gains active Beast Morph stat bonuses while shifted
     if (hero.druidForm === 'bear') {
       pctPools.def.class_lineage += 35;
@@ -6367,7 +6400,10 @@ export function computeHeroStatBreakdown(
   // Resource source decomposition
   const resourceBuckets: Partial<Record<HeroStatBreakdownSourceKey, number>> = {};
   let resourceBaseVal = 0;
-  if (hero.archetype === 'blood_mage') {
+  const isBloodWardMage =
+    hero.archetype === 'blood_mage' &&
+    (ascId === 'blood_mage_ward_mage' || ascId === 'blood_mage_reaver');
+  if (hero.archetype === 'blood_mage' && !isBloodWardMage) {
     resourceBaseVal = baseHpCore;
     resourceBuckets.base = baseHpCore;
     resourceBuckets.gear = gearHpFlat + hpPctBuckets.gear;
@@ -6731,8 +6767,15 @@ function computeHeroMaxResourceFromComputed(
     : 0;
 
   switch (hero.archetype) {
-    case 'blood_mage':
+    case 'blood_mage': {
+      const asc = hero.classAscensions?.[hero.archetype] ?? hero.ascensionId ?? null;
+      if (asc === 'blood_mage_ward_mage' || asc === 'blood_mage_reaver') {
+        return Math.round(
+          90 + tierDelta * 16 + lvlDelta * 1.2 + boosted.mag * 0.48 + gearResourceBonus * 1.05 + specResBonus * 0.75
+        );
+      }
       return boosted.maxHp;
+    }
     case 'rogue': {
       const hasXbow = isCrossbowWeapon(dualWieldInfo.mainHandTemplate);
       const tierCharges = Math.floor(tierDelta / 3);
@@ -6807,6 +6850,17 @@ function computeHeroMaxResourceFromComputed(
           boosted.mag * 0.45 +
           gearResourceBonus * 1.05 +
           specResBonus * 0.75 +
+          bowQuiverFlatBonus
+      );
+    case 'skald':
+      return Math.round(
+        84 +
+          tierDelta * 14 +
+          lvlDelta * 1.05 +
+          boosted.atk * 0.25 +
+          boosted.mag * 0.28 +
+          gearResourceBonus * 0.95 +
+          specResBonus * 0.7 +
           bowQuiverFlatBonus
       );
   }

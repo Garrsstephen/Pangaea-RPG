@@ -8,11 +8,13 @@ import {
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import {
   RAID_BOSSES,
+  RAID_CONSUMABLES,
   RAID_INTENSITY_CONFIG,
   RAID_INTENSITY_ORDER,
   clampValidRaidEncounterTier,
   getRaidIntensityConfig,
 } from '../data/raidData';
+import { CAMPAIGN_ZONES_BY_ID } from '../data/campaignZonesData';
 import { computeHeroViewDistanceBreakdown, getHeroMaxResource } from '../data/lootData';
 import {
   LocalForgeEndgameSave,
@@ -20,7 +22,7 @@ import {
   SalvageMaterialId,
   createEmptySalvageBag,
 } from '../data/forgeEndgameData';
-import { ActivityLoadoutId, HeroBuildState, RaidIntensity } from '../types/game';
+import { ActivityLoadoutId, HeroBuildState, RaidConsumableTier, RaidIntensity } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
 import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import {
@@ -90,8 +92,6 @@ export function ConsumablesBagView({
   hero,
   forgeEndgame,
   onUseConsumable,
-  onActivateRaidRune,
-  onActivateBossRune,
   onResumeRaid,
   onSetRaidIntensity,
   onSaveActivityLoadout,
@@ -721,6 +721,12 @@ export function ConsumablesBagView({
                     0,
                     Math.min(100, Math.round((siege.currentHp / Math.max(1, siege.maxHp)) * 100))
                   );
+                  const boundOcc = Object.values(hero.summoningPads ?? {}).find(
+                    (occ) => occ.kind === 'raid' && occ.enemyId === siege.bossId
+                  );
+                  const boundZoneName = boundOcc
+                    ? CAMPAIGN_ZONES_BY_ID[boundOcc.zoneId]?.name ?? boundOcc.zoneId
+                    : null;
                   return (
                     <div
                       key={siege.bossId}
@@ -729,11 +735,13 @@ export function ConsumablesBagView({
                       onClick={() =>
                         setInspectedCard({
                           card: buildActiveSiegeCardData(siege, bossDef),
-                          primaryActionLabel: 'Engage Raid Siege',
-                          onPrimaryAction: () => {
-                            onResumeRaid?.(siege.bossId);
-                            setInspectedCard(null);
-                          },
+                          primaryActionLabel: boundOcc ? undefined : 'Engage Raid Siege',
+                          onPrimaryAction: boundOcc
+                            ? undefined
+                            : () => {
+                                onResumeRaid?.(siege.bossId);
+                                setInspectedCard(null);
+                              },
                         })
                       }
                       onKeyDown={(e) => {
@@ -742,11 +750,13 @@ export function ConsumablesBagView({
                           e.preventDefault();
                           setInspectedCard({
                             card: buildActiveSiegeCardData(siege, bossDef),
-                            primaryActionLabel: 'Engage Raid Siege',
-                            onPrimaryAction: () => {
-                              onResumeRaid?.(siege.bossId);
-                              setInspectedCard(null);
-                            },
+                            primaryActionLabel: boundOcc ? undefined : 'Engage Raid Siege',
+                            onPrimaryAction: boundOcc
+                              ? undefined
+                              : () => {
+                                  onResumeRaid?.(siege.bossId);
+                                  setInspectedCard(null);
+                                },
                           });
                         }
                       }}
@@ -775,17 +785,23 @@ export function ConsumablesBagView({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onResumeRaid?.(siege.bossId);
-                        }}
-                        className="min-h-[38px] px-3 py-1.5 rounded-lg rpg-btn-bronze text-xs font-bold shrink-0 whitespace-nowrap flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <PixelEquipmentIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>Engage</span>
-                      </button>
+                      {boundZoneName ? (
+                        <span className="px-2.5 py-1.5 rounded-lg bg-[#241317] border border-rose-400/45 text-[10px] font-mono font-bold text-rose-200 shrink-0 whitespace-nowrap">
+                          Pad · {boundZoneName}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onResumeRaid?.(siege.bossId);
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg rpg-btn-bronze text-xs font-bold shrink-0 whitespace-nowrap flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <PixelEquipmentIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>Engage</span>
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -793,7 +809,61 @@ export function ConsumablesBagView({
             </div>
           )}
 
-          {/* Minimal Boss Rune & Raid Rune Cards */}
+          {/* Act Summoning Pads Info & Bound Pad Locations */}
+          {(() => {
+            const boundPads = Object.values(hero.summoningPads ?? {});
+            return (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-[#C084FC]/40 bg-[#171226]/90 p-3.5 space-y-1">
+                  <p className="text-xs font-bold text-[#E9D5FF] uppercase tracking-wider font-mono flex items-center gap-1.5">
+                    <PixelRuneCrestIcon className="w-4 h-4 shrink-0" />
+                    Act Summoning Pads
+                  </p>
+                  <p className="text-xs text-[#C8BEB4]">
+                    Travel to any Act zone&apos;s Summoning Pad in the world to spend Boss Runes, Pantheon Raid Runes, and Tier 5–10 Raid Tomes. Summoned foes remain bound on that pad until killed.
+                  </p>
+                </div>
+
+                {boundPads.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-rose-300 font-bold">
+                      Bound Summoning Pads ({boundPads.length})
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {boundPads.map((occ) => {
+                        const zDef = CAMPAIGN_ZONES_BY_ID[occ.zoneId];
+                        return (
+                          <div
+                            key={occ.zoneId}
+                            className="rpg-panel-recessed rounded-xl border border-rose-400/50 p-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-11 h-11 rounded-lg bg-[#0B0E14] border border-rose-400/45 flex items-center justify-center shrink-0">
+                                <PixelSprite sprite={occ.sprite} size={34} />
+                              </div>
+                              <div className="min-w-0">
+                                <h5 className="text-xs sm:text-sm font-bold text-[#F6E2B3] truncate">
+                                  {occ.name}
+                                </h5>
+                                <p className="text-[11px] font-mono text-rose-300 truncate tabular-nums">
+                                  {zDef ? `${zDef.actTitle} · ${zDef.name}` : occ.zoneId} · T{occ.tier} Lv.{occ.level}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-md bg-rose-950/60 border border-rose-400/40 text-[10px] font-mono uppercase tracking-wider text-rose-200 shrink-0">
+                              Awaiting on Pad
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Boss Rune & Pantheon Raid Rune Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div
               role="button"
@@ -801,17 +871,6 @@ export function ConsumablesBagView({
               onClick={() =>
                 setInspectedCard({
                   card: buildBossRuneCardData(hero.tier, bossRuneCount, isAscended),
-                  primaryActionLabel:
-                    bossRuneCount > 0 && onActivateBossRune
-                      ? `Invoke Boss Rune (${bossRuneCount})`
-                      : undefined,
-                  onPrimaryAction:
-                    bossRuneCount > 0 && onActivateBossRune
-                      ? () => {
-                          onActivateBossRune();
-                          setInspectedCard(null);
-                        }
-                      : undefined,
                 })
               }
               onKeyDown={(e) => {
@@ -820,17 +879,6 @@ export function ConsumablesBagView({
                   e.preventDefault();
                   setInspectedCard({
                     card: buildBossRuneCardData(hero.tier, bossRuneCount, isAscended),
-                    primaryActionLabel:
-                      bossRuneCount > 0 && onActivateBossRune
-                        ? `Invoke Boss Rune (${bossRuneCount})`
-                        : undefined,
-                    onPrimaryAction:
-                      bossRuneCount > 0 && onActivateBossRune
-                        ? () => {
-                            onActivateBossRune();
-                            setInspectedCard(null);
-                          }
-                        : undefined,
                   });
                 }
               }}
@@ -847,21 +895,13 @@ export function ConsumablesBagView({
                     Boss Summoning Rune
                   </h5>
                   <p className="text-[11px] font-mono text-rose-300 tabular-nums mt-0.5">
-                    Owned: {bossRuneCount} · {isAscended ? 'T12 (Lv.300)' : `T${minBossTier}–T${maxBossTier}`}
+                    Owned: {bossRuneCount} · Spend at Act Pads ({isAscended ? 'T12 (Lv.300)' : `T${minBossTier}–T${maxBossTier}`})
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={bossRuneCount <= 0 || !onActivateBossRune}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onActivateBossRune?.();
-                }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg rpg-btn-stone border-rose-400/60 text-[#F6E2B3] disabled:opacity-45 text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-              >
-                Invoke
-              </button>
+              <span className="px-2.5 py-1 rounded-md bg-rose-950/60 border border-rose-400/35 text-[10px] font-mono uppercase tracking-wider text-rose-200 shrink-0">
+                Act Pad
+              </span>
             </div>
 
             <div
@@ -870,17 +910,6 @@ export function ConsumablesBagView({
               onClick={() =>
                 setInspectedCard({
                   card: buildRaidRuneCardData(hero.tier, raidRuneCount, selectedIntensity, isAscended),
-                  primaryActionLabel:
-                    raidRuneCount > 0 && onActivateRaidRune
-                      ? `Invoke Raid Rune (${raidRuneCount})`
-                      : undefined,
-                  onPrimaryAction:
-                    raidRuneCount > 0 && onActivateRaidRune
-                      ? () => {
-                          onActivateRaidRune();
-                          setInspectedCard(null);
-                        }
-                      : undefined,
                 })
               }
               onKeyDown={(e) => {
@@ -889,17 +918,6 @@ export function ConsumablesBagView({
                   e.preventDefault();
                   setInspectedCard({
                     card: buildRaidRuneCardData(hero.tier, raidRuneCount, selectedIntensity, isAscended),
-                    primaryActionLabel:
-                      raidRuneCount > 0 && onActivateRaidRune
-                        ? `Invoke Raid Rune (${raidRuneCount})`
-                        : undefined,
-                    onPrimaryAction:
-                      raidRuneCount > 0 && onActivateRaidRune
-                        ? () => {
-                            onActivateRaidRune();
-                            setInspectedCard(null);
-                          }
-                        : undefined,
                   });
                 }
               }}
@@ -916,21 +934,48 @@ export function ConsumablesBagView({
                     Pantheon Raid Rune
                   </h5>
                   <p className="text-[11px] font-mono text-[#D4A24C] tabular-nums mt-0.5">
-                    Owned: {raidRuneCount} · {isAscended ? 'T12 (Lv.300)' : `T${minRuneTier}–T${maxRuneTier}`}
+                    Owned: {raidRuneCount} · Spend at Act Pads ({isAscended ? 'T12 (Lv.300)' : `T${minRuneTier}–T${maxRuneTier}`})
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={raidRuneCount <= 0 || !onActivateRaidRune}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onActivateRaidRune?.();
-                }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg rpg-btn-bronze disabled:opacity-45 text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-              >
-                Invoke
-              </button>
+              <span className="px-2.5 py-1 rounded-md bg-amber-950/60 border border-[#D4A24C]/40 text-[10px] font-mono uppercase tracking-wider text-[#F6E2B3] shrink-0">
+                Act Pad
+              </span>
+            </div>
+          </div>
+
+          {/* Tiered Raid Summoning Tomes (T5–T10) */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-[#C084FC] font-bold">
+              Tiered Raid Tomes (T5–T10)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {([5, 6, 7, 8, 9, 10] as RaidConsumableTier[]).map((t) => {
+                const tome = RAID_CONSUMABLES[t];
+                const qty = hero.raidConsumables?.[t] ?? 0;
+                return (
+                  <div
+                    key={t}
+                    className={`rounded-xl border p-3 flex items-center gap-2.5 ${
+                      qty > 0
+                        ? 'bg-[#171324] border-[#C084FC]/50'
+                        : 'bg-[#11141C] border-white/10 opacity-75'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-[#0B0E14] border border-[#C084FC]/35 flex items-center justify-center shrink-0">
+                      <PixelSprite sprite={tome.sprite} size={28} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#F3F4F6] truncate">
+                        T{t} Raid Tome
+                      </div>
+                      <div className="text-[11px] font-mono text-[#C084FC] tabular-nums">
+                        Owned: ×{qty}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

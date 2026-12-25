@@ -18,7 +18,7 @@ import { CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import { BIOME_SPELL_SHOPS, SHOP_SKILLS } from '../data/shopSkillsData';
 import { RARITY_CONFIG, computeHeroTotalStats } from '../data/lootData';
 import { LINEAGE_PROFICIENCIES } from '../data/lineageData';
-import { getEffectiveAscensionId } from '../data/ascensionData';
+import { getEffectiveAscensionId, isSkillForbiddenByAscension } from '../data/ascensionData';
 import {
   PET_ROLE_META,
   PET_TYPE_META,
@@ -30,7 +30,7 @@ import {
 } from '../data/petData';
 import { getSpecCostReductionFraction } from '../data/specialisationData';
 import { BIOMES, BiomeId } from '../data/worldData';
-import { HeroBuildState, PetDefinition } from '../types/game';
+import { ClassAscensionId, HeroBuildState, PetDefinition } from '../types/game';
 import {
   ELEMENT_VISUALS,
   ElementIcon,
@@ -75,14 +75,18 @@ interface SpellShopViewProps {
 function getPreviewResourceCost(
   skill: SkillDefinition,
   archetype: HeroBuildState['archetype'],
-  costReductionFraction: number
+  costReductionFraction: number,
+  ascId?: ClassAscensionId | null
 ): string {
-  if (typeof skill.hpCostPct === 'number' && skill.hpCostPct > 0) {
+  const isWardMage =
+    archetype === 'blood_mage' &&
+    (ascId === 'blood_mage_ward_mage' || ascId === 'blood_mage_reaver');
+  if (!isWardMage && typeof skill.hpCostPct === 'number' && skill.hpCostPct > 0) {
     const pct = costReductionFraction > 0 ? skill.hpCostPct * (1 - costReductionFraction) : skill.hpCostPct;
     return `${Math.round(pct * 100)}% Max HP`;
   }
-  const cost = getAdaptedSkillCost(skill, archetype, costReductionFraction);
-  const unit = getActiveResourceUnitLabel(archetype);
+  const cost = getAdaptedSkillCost(skill, archetype, costReductionFraction, ascId);
+  const unit = getActiveResourceUnitLabel(archetype, ascId);
   return `${cost} ${unit === 'Charges' && cost === 1 ? 'Chg' : unit}`;
 }
 
@@ -270,6 +274,8 @@ export function SpellShopView({
         'shadowmancer_1',
         'monk_1',
         'sword_dancer_1',
+        'exorcist_1',
+        'skald_1',
       ]
     )
   );
@@ -295,12 +301,13 @@ export function SpellShopView({
         : item.allowedArchetypes && item.allowedArchetypes.length > 0
         ? allowedClassLabel
         : '';
-    const isLocked = isAboveTier || isArchetypeLocked;
+    const effectiveAscId = getEffectiveAscensionId(hero);
+    const ascBlock = isSkillForbiddenByAscension(item, effectiveAscId, hero.archetype);
+    const isLocked = isAboveTier || isArchetypeLocked || ascBlock.forbidden;
     const goldCost = item.goldCost ?? 100;
     const canAfford = hero.gold >= goldCost;
     const atSlotCap = !isEquipped && equippedCount >= activeSlotCap;
     const elVis = ELEMENT_VISUALS[item.element];
-    const effectiveAscId = getEffectiveAscensionId(hero);
     const classification = getSkillClassification(item, effectiveAscId);
     const costReductionFraction = getSpecCostReductionFraction(hero);
     const lineageBadges = getSkillLineageSynergyBadges(item, hero.archetype);
@@ -385,13 +392,26 @@ export function SpellShopView({
             <span
               style={!isLocked ? { color: shopTheme.accentHex } : undefined}
               className={`text-[11px] font-mono tabular-nums shrink-0 ${
-                item.hpCostPct ? 'text-red-300 font-semibold' : isLocked ? 'text-[#8892A0]' : ''
+                item.hpCostPct &&
+                !(
+                  hero.archetype === 'blood_mage' &&
+                  (effectiveAscId === 'blood_mage_ward_mage' || effectiveAscId === 'blood_mage_reaver')
+                )
+                  ? 'text-red-300 font-semibold'
+                  : isLocked
+                  ? 'text-[#8892A0]'
+                  : ''
               }`}
             >
-              {getPreviewResourceCost(item, hero.archetype, costReductionFraction)}
+              {getPreviewResourceCost(item, hero.archetype, costReductionFraction, effectiveAscId)}
             </span>
           </div>
 
+          {ascBlock.forbidden && ascBlock.reason && (
+            <p className="text-[11px] font-mono text-rose-300 leading-snug break-words">
+              {ascBlock.reason}
+            </p>
+          )}
           {quickTags.length > 0 && (
             <p className="text-[11px] font-mono text-[#9AA4B2] leading-snug break-words">
               <span className={lineageBadges.length > 0 ? lineageTheme.text : 'text-[#A3ACB9]'}>
@@ -412,17 +432,20 @@ export function SpellShopView({
               </span>
               <button
                 type="button"
-                disabled={atSlotCap || isArchetypeLocked}
+                disabled={atSlotCap || isArchetypeLocked || ascBlock.forbidden}
+                title={ascBlock.forbidden ? ascBlock.reason : undefined}
                 onClick={() => onToggleActiveSkill(item.id)}
                 className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  isEquipped
+                  ascBlock.forbidden
+                    ? 'bg-rose-950/35 text-rose-300/75 border border-rose-500/25 cursor-not-allowed'
+                    : isEquipped
                     ? 'bg-[#38BDF8]/20 border border-[#38BDF8]/60 text-[#E0F2FE] hover:bg-[#38BDF8]/30'
                     : isArchetypeLocked || atSlotCap
                     ? 'bg-[#181E2B] text-[#6B7280] border border-white/10 cursor-not-allowed'
                     : 'bg-[#1E2636] hover:bg-[#2A354B] text-[#F3F4F6] border border-white/15'
                 }`}
               >
-                {isEquipped
+                {ascBlock.forbidden ? 'Blocked' : isEquipped
                   ? 'Equipped'
                   : isArchetypeLocked
                   ? `${requiredArchLabel} Only`
@@ -591,7 +614,7 @@ export function SpellShopView({
                   id: 'boss_rune' as VendorProvisionId,
                   name: 'Boss Summoning Rune',
                   sprite: 'item_boss_rune' as SpriteKey,
-                  desc: 'Auto-summons T−1..T+1 boss (50% rewards, no Mythics).',
+                  desc: 'Spend at any Act Summoning Pad to summon a zone Boss until killed (50% rewards, no Mythics).',
                   ownedLabel: `Owned: ${hero.bossRunes ?? 0}`,
                   baseCost: 240,
                   alreadyUniqueOwned: false,
@@ -740,6 +763,7 @@ export function SpellShopView({
             <option value="sword_dancer">Sword-Dancer</option>
             <option value="exorcist">Exorcist</option>
             {CRIMSON_MOON_DLC_ENABLED && <option value="blood_mage">Blood Mage</option>}
+            <option value="skald">Skald</option>
           </select>
 
           <select

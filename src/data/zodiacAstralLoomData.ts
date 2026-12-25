@@ -64,7 +64,7 @@ export const LOOM_SKY_DOMAINS: AstralLoomDomainMeta[] = [
     originY: 722,
     centerX: 308,
     constellationIds: ['aries', 'taurus', 'gemini', 'cancer'],
-    archetypes: ['warrior', 'rogue', 'monk', 'sword_dancer'],
+    archetypes: ['warrior', 'rogue', 'monk', 'sword_dancer', 'skald'],
   },
   {
     id: 'magic',
@@ -117,6 +117,7 @@ export function getClassOriginDomain(archetype: ArchetypeId): AstralLoomDomainId
     case 'rogue':
     case 'monk':
     case 'sword_dancer':
+    case 'skald':
     default:
       return 'physical';
   }

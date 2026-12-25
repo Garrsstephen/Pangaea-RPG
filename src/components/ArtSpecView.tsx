@@ -232,7 +232,9 @@ export function ArtSpecView() {
                 { id: 'shadowmancer', label: 'Shadowmancer' },
                 { id: 'monk', label: 'Monk' },
                 { id: 'sword_dancer', label: 'Sword-Dancer' },
+                { id: 'exorcist', label: 'Exorcist' },
                 { id: 'blood_mage', label: 'Blood Mage' },
+                { id: 'skald', label: 'Skald' },
               ] as { id: ArchetypeId; label: string }[]
             ).map(({ id, label }) => (
               <button
@@ -704,6 +706,12 @@ export function ArtSpecView() {
                 <td className="py-2.5 pr-4 text-[#38BDF8]">blood_mage_t7_sanguimancer ➔ blood_mage_t10_nosferatu_archon</td>
                 <td className="py-2.5 pr-4">Full-Sprite Idle Float, Blood Surge, Crimson Ward</td>
                 <td className="py-2.5">Crimson collar, obsidian cloak, blood chalice &amp; T7–T10 crest</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-4 text-[#FBBF24] font-bold">Skald</td>
+                <td className="py-2.5 pr-4 text-[#38BDF8]">skald_t1_rhymer ➔ skald_t10_master_skald</td>
+                <td className="py-2.5 pr-4">Full-Sprite Idle Float, Heavy Cleave, Harmonic Surge</td>
+                <td className="py-2.5">Fur mantle, rune-lamellar, bearded battle-axe &amp; grand war-horn</td>
               </tr>
             </tbody>
           </table>

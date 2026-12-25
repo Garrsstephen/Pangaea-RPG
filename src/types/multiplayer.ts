@@ -153,6 +153,8 @@ export interface CoopCombatUnitSnapshot {
   guardTurns: number;
   evadeTurns: number;
   isStunned: boolean;
+  mistFormActive?: boolean;
+  mistFormTurnsHeld?: number;
 }
 
 export interface CoopCombatPlayerAction {
@@ -161,7 +163,9 @@ export interface CoopCombatPlayerAction {
     | 'strike'
     | 'skill'
     | 'defend'
-    | 'blood_ward'
+    | 'mist_enter'
+    | 'mist_stay'
+    | 'mist_leave'
     | 'meditate'
     | 'class_payoff'
     | 'necro_sacrifice'

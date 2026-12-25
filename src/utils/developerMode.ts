@@ -108,6 +108,7 @@ const ALL_ARCHETYPES: ArchetypeId[] = [
   'sword_dancer',
   'exorcist',
   ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
+  'skald',
 ];
 
 const EQUIPMENT_SLOTS_ORDER: EquipmentSlot[] = [
@@ -308,6 +309,7 @@ export function equipBestClassMythicGear(
     shadowmancer: { ...(prevHero.classEquipmentLoadouts?.shadowmancer ?? {}) },
     monk: { ...(prevHero.classEquipmentLoadouts?.monk ?? {}) },
     sword_dancer: { ...(prevHero.classEquipmentLoadouts?.sword_dancer ?? {}) },
+    skald: { ...(prevHero.classEquipmentLoadouts?.skald ?? {}) },
   };
   nextClassEquipLoadouts[archetype] = nextSlots;
 

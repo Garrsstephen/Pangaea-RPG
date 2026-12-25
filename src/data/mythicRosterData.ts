@@ -154,6 +154,7 @@ const ROSTER_CLASSES: ArchetypeId[] = [
   'monk',
   'sword_dancer',
   'blood_mage',
+  'skald',
 ];
 
 const TIERS: Array<7 | 8 | 9 | 10> = [7, 8, 9, 10];
@@ -170,7 +171,8 @@ interface ClassMythicBlueprint {
     | 'monkStanceFlowLoopPct'
     | 'swordDancerSpiritTriggerPct'
     | 'bloodMageHpCastAmplifyPct'
-    | 'omnimancerTriStatStrikePct';
+    | 'omnimancerTriStatStrikePct'
+    | 'skaldSongPowerPct';
   hookVerb: string;
   hookShortDesc: (pct: number) => string;
   slotsCycle: [EquipmentSlot, EquipmentSlot, EquipmentSlot, EquipmentSlot, EquipmentSlot];
@@ -391,6 +393,28 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     ultraTwist:
       'Blood skills surge by +125% power with 30% Lifesteal and 100% Overheal/Bleed-to-Ward.',
   },
+  skald: {
+    label: 'Skald (Rhythm Bruiser)',
+    primaryElem: 'storm',
+    hookField: 'skaldSongPowerPct',
+    hookVerb: 'Runic Song Resonance',
+    hookShortDesc: (pct) => `Auto-triggered Songs & Crescendo deal +${pct}% amplified sonic/physical power.`,
+    slotsCycle: ['Weapon', 'Off-Hand', 'Armor', 'Helmet', 'Amulet'],
+    weaponHandedness: 'one_handed',
+    iconsBySlot: {
+      Weapon: 'item_orn_crimson_labrys',
+      'Off-Hand': 'item_adv_bullhorn_shield',
+      Armor: 'item_orn_warlord_mantle',
+      Helmet: 'item_crown_t7_wyrmcrest_horns',
+      Legs: 'item_orn_legs',
+      Feet: 'item_orn_feet',
+      Amulet: 'item_leg_jade_seal_haojing',
+    },
+    ultraName: 'Gjallarhorn of Endless Polyphony',
+    ultraSlot: 'Off-Hand',
+    ultraIcon: 'item_adv_bullhorn_shield',
+    ultraTwist: 'Notes & Songs surge by +130% harmonic power with echoing sonic strikes.',
+  },
 };
 
 const REALM_EPITHETS: Record<RealmAffinity, [string, string, string, string]> = {
@@ -482,6 +506,15 @@ const SLOT_LABELS_CLASS: Record<ArchetypeId, Record<EquipmentSlot, string>> = {
     Legs: 'Chausses',
     Feet: 'Treads',
     Amulet: 'Bloodstone',
+  },
+  skald: {
+    Weapon: 'War-Axe',
+    'Off-Hand': 'War-Horn',
+    Armor: 'Scale-Mantle',
+    Helmet: 'Winged Helm',
+    Legs: 'Greaves',
+    Feet: 'War-Boots',
+    Amulet: 'Rune-Torc',
   },
 };
 
@@ -613,6 +646,17 @@ function buildTierRedBaselineStats(
         wardBonus: wardSc(isBigArmour ? 215 : 165),
         resBonus: resForSlot(11),
       };
+    case 'skald':
+      return {
+        atk: sc(slot === 'Weapon' ? 56 : isArmourSlot ? 22 : 42),
+        mag: sc(slot === 'Weapon' ? 36 : isArmourSlot ? 16 : 28),
+        def: sc(isBigArmour ? 58 : isArmourSlot ? 46 : 32),
+        spd: sc(slot === 'Feet' ? 36 : 28),
+        crit: sc(slot === 'Helmet' ? 26 : 20),
+        hpBonus: sc(isBigArmour ? 310 : 230),
+        wardBonus: wardSc(isBigArmour ? 175 : 135),
+        resBonus: resForSlot(10),
+      };
   }
   return { atk: 0, mag: 0, def: 0, spd: 0, crit: 0 };
 }
@@ -677,6 +721,9 @@ function buildStandardMythicItem(
   if (cls === 'blood_mage') {
     mod.revenantOverhealToWardPct = 20 + tierOffset * 4;
     mod.revenantBloodFrenzyMaxPct = 25 + tierOffset * 5;
+  }
+  if (cls === 'skald') {
+    mod.skaldSongPowerPct = 28 + tierOffset * 8;
   }
 
   const isWeapon = slot === 'Weapon';
@@ -1051,14 +1098,14 @@ const ULTRA_MYTHIC_ASCENSION_SPECS: UltraMythicAscensionSpec[] = [
     name: 'Chalice-Heart of the Sanguine Monarch',
     slot: 'Off-Hand',
     archetype: 'blood_mage',
-    ascensionId: 'blood_mage_crimson_lord',
-    ascensionName: 'Crimson Lord Blood Mage',
+    ascensionId: 'blood_mage_elder',
+    ascensionName: 'Elder Blood Mage',
     icon: 'item_adv_soma_chalice',
     elementBonus: 'blood',
-    lore: 'Tier 10+ Ultra-Mythic overflowing ruby chalice amplifying Crimson Lord Blood-Ward, 3.0x Sanguine Detonation, and Crimson Chalice.',
-    synergyTitle: 'Monarch Sanguine Pulse',
+    lore: 'Tier 10+ Ultra-Mythic overflowing ruby chalice amplifying Elder Blood Mage Sanguine Overflow, Crimson Charge bursts, and Deep Mist.',
+    synergyTitle: 'Elder Sanguine Overflow',
     synergyDescription:
-      'Complements +75% HP, 100% Bleed tick heal/overflow into Blood-Ward, 3.0x Sanguine Detonation (no self-stun, 50% Ward kept), and Crimson Chalice.',
+      'Empowers Sanguine Overflow Crimson Charge conversion, Crimson Rupture HP-to-Ward refunds, and Thin Veil low-HP Spell Power.',
     modOverrides: {
       bloodMageHpCastAmplifyPct: 150,
       revenantOverhealToWardPct: 35,
@@ -1071,20 +1118,59 @@ const ULTRA_MYTHIC_ASCENSION_SPECS: UltraMythicAscensionSpec[] = [
     name: 'Blood-Drinker’s Harbinger Scythe',
     slot: 'Weapon',
     archetype: 'blood_mage',
-    ascensionId: 'blood_mage_reaver',
-    ascensionName: 'Reaver Mage',
+    ascensionId: 'blood_mage_ward_mage',
+    ascensionName: 'Blood Ward Mage',
     weaponHandedness: 'two_handed',
     icon: 'item_orn_harbinger_scythe',
     elementBonus: 'blood',
-    lore: 'Tier 10+ Ultra-Mythic colossal executioner scythe forged to harvest hemorrhage straight into 3.6x Reave annihilation.',
-    synergyTitle: 'Harbinger 2T 1-HP Execution',
+    lore: 'Tier 10+ Ultra-Mythic colossal executioner scythe forged to blanket foes in Universal Bleed and nourish dark-crimson Bloodward.',
+    synergyTitle: 'Harvest of the Bloodward',
     synergyDescription:
-      'Accelerates 2x Reave charge (25–35%/action), 3.6x True Blood Reave Execution + Stagger + 5 Bleed, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon.',
+      'Amplifies Universal Bleed ticks, active Bloodward regeneration off enemy Hemorrhage stacks, and MP-fueled Exsanguinate bursts.',
     modOverrides: {
       bloodMageHpCastAmplifyPct: 160,
       revenantOverhealToWardPct: 35,
       revenantBloodFrenzyMaxPct: 90,
       lifestealPct: 30,
+    },
+  },
+  {
+    templateId: 'ultra_skald_harmonic',
+    name: 'Gjallarhorn of Endless Polyphony',
+    slot: 'Off-Hand',
+    archetype: 'skald',
+    ascensionId: 'skald_harmonic',
+    ascensionName: 'Harmonic Skald',
+    icon: 'item_adv_bullhorn_shield',
+    elementBonus: 'storm',
+    lore: 'Tier 10+ Ultra-Mythic runic horn sounding dual fifth-interval harmonies across four echoing voices.',
+    synergyTitle: 'Endless Chord Polyphony',
+    synergyDescription:
+      'Amplifies Dual-Voice Harmonic Echo damage, overlapping Chord-Trigger Songs, and Symphony of Blood & Iron finales by +135%.',
+    modOverrides: {
+      skaldSongPowerPct: 135,
+      freeSkillChance: 0.42,
+      wardRegenPct: 24,
+    },
+  },
+  {
+    templateId: 'ultra_skald_iron_horn',
+    name: 'Skjaldmö Iron-Banner Great-Axe',
+    slot: 'Weapon',
+    archetype: 'skald',
+    ascensionId: 'skald_iron_horn',
+    ascensionName: 'Iron-Horn Skald',
+    weaponHandedness: 'two_handed',
+    icon: 'item_orn_crimson_labrys',
+    elementBonus: 'physical',
+    lore: 'Tier 10+ Ultra-Mythic Nordic runic great-axe strung with a dread iron horn to shatter enemy shields and tempo.',
+    synergyTitle: 'Sub-Bass Death-Horn Dominion',
+    synergyDescription:
+      'Amplifies Counter-Chants, Horn of Shattering shockwaves, War-Hymn Dirge stacks, and Death-Horn Crescendo by +140%.',
+    modOverrides: {
+      skaldSongPowerPct: 140,
+      wardPiercePct: 70,
+      bossDmgBonusPct: 50,
     },
   },
   {
@@ -1225,19 +1311,31 @@ function buildAscensionUltraMythicItem(spec: UltraMythicAscensionSpec): LootItem
 
   const mod: MythicCombatMod = {
     elementBonus: spec.elementBonus,
-    bonusPct: 45,
-    echoStrikeChance: 0.45,
-    echoStrikeMultPct: 80,
-    wardPiercePct: 55,
-    cheatDeathWardPct: isMain1HWeapon ? undefined : 65,
-    lifestealPct: spec.archetype === 'blood_mage' ? 30 : 20,
-    freeSkillChance: 0.35,
-    wardRegenPct: isMain1HWeapon ? undefined : 20,
-    critBonus: 24,
-    bossDmgBonusPct: 40,
-    synergyBonus: 0.45,
+    bonusPct: 55,
+    echoStrikeChance: 0.5,
+    echoStrikeMultPct: 85,
+    wardPiercePct: 60,
+    cheatDeathWardPct: isMain1HWeapon ? undefined : 75,
+    lifestealPct: spec.archetype === 'blood_mage' ? 32 : 22,
+    freeSkillChance: 0.38,
+    wardRegenPct: isMain1HWeapon ? undefined : 22,
+    critBonus: 28,
+    bossDmgBonusPct: 45,
+    synergyBonus: 0.5,
     ultraAscensionEffectId: spec.ascensionId,
     ...spec.modOverrides,
+  };
+
+  const t10Stats = buildTierRedBaselineStats(spec.archetype, spec.slot, 10, handedness);
+  const ultraBaseStats = {
+    atk: t10Stats.atk > 0 ? Math.round(t10Stats.atk * 1.24) : 0,
+    mag: t10Stats.mag > 0 ? Math.round(t10Stats.mag * 1.24) : 0,
+    def: t10Stats.def > 0 ? Math.round(t10Stats.def * 1.24) : 0,
+    spd: t10Stats.spd > 0 ? t10Stats.spd + 8 : 0,
+    crit: t10Stats.crit > 0 ? t10Stats.crit + 6 : 0,
+    hpBonus: Math.round((t10Stats.hpBonus ?? 0) * 1.25),
+    wardBonus: isMain1HWeapon ? 0 : Math.round((t10Stats.wardBonus ?? 0) * 1.25),
+    resBonus: (t10Stats.resBonus ?? 0) + 4,
   };
 
   return {
@@ -1253,7 +1351,7 @@ function buildAscensionUltraMythicItem(spec: UltraMythicAscensionSpec): LootItem
     allowedClasses: spec.allowedClasses ?? [spec.archetype],
     icon: spec.icon,
     lore: spec.lore,
-    baseStats: buildTierRedBaselineStats(spec.archetype, spec.slot, 10, handedness),
+    baseStats: ultraBaseStats,
     mythicAbility: {
       type: 'skill_altering',
       title: `Ultra-Mythic · ${spec.synergyTitle}`,
@@ -1336,6 +1434,7 @@ export const LEGACY_MYTHIC_TEMPLATE_ALIASES: Record<string, string> = {
   ultra_mythic_blood_mage: 'ultra_blood_mage_crimson_lord',
   ultra_mythic_revenant: 'ultra_blood_mage_crimson_lord',
   ultra_mythic_omnimancer: 'ultra_mage_astral_omnimancer',
+  ultra_mythic_skald: 'ultra_skald_harmonic',
   ...Object.fromEntries(
     ([7, 8, 9, 10] as const).flatMap((tier) =>
       ALL_REALMS.flatMap((realm) => [

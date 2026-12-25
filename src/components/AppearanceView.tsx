@@ -66,7 +66,9 @@ const LINEAGE_TABS: { id: ArchetypeId; label: string }[] = [
   { id: 'shadowmancer', label: 'Shadowmancer' },
   { id: 'monk', label: 'Monk' },
   { id: 'sword_dancer', label: 'Sword-Dancer' },
+  { id: 'exorcist', label: 'Exorcist' },
   { id: 'blood_mage', label: 'Blood Mage' },
+  { id: 'skald', label: 'Skald' },
 ];
 
 const SPECIAL_CATEGORY_TABS: { id: SpecialSkinCategory; label: string }[] = [
@@ -105,6 +107,8 @@ export function AppearanceView({
           'shadowmancer_1',
           'monk_1',
           'sword_dancer_1',
+          'exorcist_1',
+          'skald_1',
         ]
       ),
     [hero.unlockedSubClasses]

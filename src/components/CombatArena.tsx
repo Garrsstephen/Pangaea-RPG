@@ -98,6 +98,7 @@ import {
   MONK_STANCES,
   SKILL_CATALOG,
   SkillDefinition,
+  StatModifierSpec,
   StatusEffectId,
   SummonAiSkillSpec,
   SummonCompanionSpec,
@@ -116,9 +117,22 @@ import {
   ECHO_SURGE_MAX_RESONANCE,
   getAncestralEchoById,
   getResonanceChargeGain,
+  isBloodWardMageAscension,
   sanitizeInheritedEchoIds,
   synthesizeEchoSurge,
 } from '../data/lineageData';
+import { skaldAudioEngine } from '../utils/skaldAudioEngine';
+import {
+  SKALD_SONGS,
+  SkaldCombatState,
+  SkaldSongDefinition,
+  appendSkaldNoteAndResolve,
+  createInitialSkaldState,
+  formatRomanNote,
+  getAvailableSongsForSkald,
+  getNoteFromSkillId,
+  getSkaldBufferCapacity,
+} from '../utils/skaldCombat';
 import { SHOP_SKILLS } from '../data/shopSkillsData';
 import {
   getRankedSkillDefinition,
@@ -2635,7 +2649,7 @@ export function CombatArena({
   }, [equippedGearMap]);
   const isRogueRangedProf = hero.archetype === 'rogue' && (hasBowEquipped || hasCrossbowEquipped);
   const resourceTheme = CLASS_RESOURCE_BAR_THEMES[hero.archetype];
-  const manaPotionCfg = getClassManaPotionConfig(hero.archetype);
+  const manaPotionCfg = getClassManaPotionConfig(hero.archetype, ascensionId);
 
   const hasFangsOfDuat = hasEquippedMythicTemplate(hero, 'apep_fangs_unlit_duat');
   const hasMirrorOfRa = hasEquippedMythicTemplate(hero, 'apep_mirror_ra_barge');
@@ -2675,10 +2689,15 @@ export function CombatArena({
     ascensionId === 'sword_dancer_master_ansei' && hasEquippedMythicTemplate(hero, 'ultra_sword_dancer_master_ansei');
   const hasUltraSdAstral =
     ascensionId === 'sword_dancer_astral' && hasEquippedMythicTemplate(hero, 'ultra_sword_dancer_astral');
-  const hasUltraBloodCrimsonLord =
-    ascensionId === 'blood_mage_crimson_lord' && hasEquippedMythicTemplate(hero, 'ultra_blood_mage_crimson_lord');
-  const hasUltraBloodReaver =
-    ascensionId === 'blood_mage_reaver' && hasEquippedMythicTemplate(hero, 'ultra_blood_mage_reaver');
+  const isBloodMageHero = hero.archetype === 'blood_mage';
+  const isElderBloodMage =
+    isBloodMageHero &&
+    (ascensionId === 'blood_mage_elder' || ascensionId === 'blood_mage_crimson_lord');
+  const isBloodWardMage = isBloodMageHero && isBloodWardMageAscension(ascensionId);
+  const hasUltraElderBloodMage =
+    isElderBloodMage && hasEquippedMythicTemplate(hero, 'ultra_blood_mage_crimson_lord');
+  const hasUltraBloodWardMage =
+    isBloodWardMage && hasEquippedMythicTemplate(hero, 'ultra_blood_mage_reaver');
 
   const regionalMythicBonuses = useMemo(() => {
     const legacyNamedIds = new Set([
@@ -3147,36 +3166,24 @@ export function CombatArena({
         : 0.08
       : 0);
   const isWardForbidden = ascensionId === 'warrior_berserker';
-  const isCrimsonLord = ascensionId === 'blood_mage_crimson_lord';
   const maxHeroWard = isWardForbidden
     ? 0
     : Math.max(
         25,
         Math.round(
-          ((isCrimsonLord ? Math.round(effectiveHeroMaxHp * 0.55) : 0) +
-            Math.round(effectiveHeroMaxHp * 0.45 * lineageProf.wardPotencyMultiplier * tierWardScale * ascHpWardMult) +
+          (Math.round(effectiveHeroMaxHp * 0.45 * lineageProf.wardPotencyMultiplier * tierWardScale * ascHpWardMult) +
             combatHeroStats.ward) *
             (1 + ((gauntletBlessings?.maxWardPct ?? 0) + ascensionMasteryBonuses.wardPct) / 100)
         )
       );
-  const crimsonLordWardMitigationPct = isCrimsonLord
-    ? Math.min(
-        45,
-        Math.round(
-          35 +
-            Math.max(0, (lineageProf.wardPotencyMultiplier - 1) * 15) +
-            Math.min(10, (ascensionMasteryBonuses.wardPct ?? 0) * 0.2)
-        )
-      )
-    : 0;
+  const perTurnBleedWardCap = Math.max(
+    12,
+    Math.round(maxHeroWard * (isBloodWardMage ? 0.55 : 0.42))
+  );
   const hemorrhagicWardCap = Math.max(maxHeroWard, Math.round(effectiveHeroMaxHp * 0.85));
   const clampHeroWardForCap = (val: number, prevWard?: number) => {
     if (isWardForbidden || maxHeroWard <= 0) return 0;
     const rounded = Math.max(0, Math.round(val));
-    if (isCrimsonLord) {
-      const ceiling = Math.max(maxHeroWard, prevWard ?? heroWardRef.current);
-      return Math.min(ceiling, rounded);
-    }
     if (astralBonuses.hasHemorrhagicPact) {
       return Math.min(hemorrhagicWardCap, rounded);
     }
@@ -3205,36 +3212,18 @@ export function CombatArena({
     const effectiveHealAmt = Math.max(0, statusPenalizedHeal);
     const rawNext = baseHp + effectiveHealAmt;
     const nextHp = Math.min(effectiveHeroMaxHp, rawNext);
-    const rawOverheal = Math.max(0, rawNext - effectiveHeroMaxHp);
-    if (isWardForbidden || maxHeroWard <= 0) {
-      return { nextHp, nextWard: 0, overheal: 0 };
-    }
-    if (ascensionId === 'blood_mage_crimson_lord' && rawOverheal > 0) {
-      const overhealRate = Math.min(
-        0.3,
-        0.2 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100
-      );
-      const resWardMult = computeWardResistanceMultiplier(combatHeroStats.res).multiplier;
-      const converted = Math.round(rawOverheal * overhealRate * resWardMult * suppMult);
-      const nextWard = clampHeroWardForCap(currentWard + converted, currentWard);
-      return {
-        nextHp,
-        nextWard,
-        overheal: Math.max(0, nextWard - currentWard),
-      };
-    }
-    return { nextHp, nextWard: currentWard, overheal: 0 };
+    // Sanguine Bastion: overhealing never directly converts into non-bleed Ward on Blood Mage
+    return { nextHp, nextWard: isWardForbidden ? 0 : currentWard, overheal: 0 };
   };
   const [soulResonance, setSoulResonance] = useState<number>(0);
   const [heroWard, setHeroWard] = useState<number>(() => {
     if (isWardForbidden || maxHeroWard <= 0) return 0;
     if (carryover && typeof carryover.ward === 'number') {
-      return isCrimsonLord
-        ? Math.max(0, Math.round(carryover.ward))
-        : clampHeroWardForCap(carryover.ward, carryover.ward);
+      return clampHeroWardForCap(carryover.ward, carryover.ward);
     }
-    if (isCrimsonLord) {
-      return maxHeroWard;
+    // Sanguine Bastion: Blood Mage starts at 0 Ward (every point of protection must be earned via Bleed)
+    if (isBloodMageHero) {
+      return 0;
     }
     const gearMythicWard =
       regionalMythicBonuses.wardShieldPct > 0
@@ -3248,11 +3237,7 @@ export function CombatArena({
           hero.archetype
         ).startWardAmount
       : 0;
-    const specStartWard = hasGuardOpeningWard
-      ? Math.round(maxHeroWard * 0.18)
-      : hasOpeningResource && hero.archetype === 'blood_mage'
-        ? Math.round(maxHeroWard * 0.12)
-        : 0;
+    const specStartWard = hasGuardOpeningWard ? Math.round(maxHeroWard * 0.18) : 0;
     const initiativeStartWard =
       combatInitiative === 'first_strike' ? Math.round(maxHeroWard * 0.15) : 0;
     return Math.min(
@@ -3796,6 +3781,17 @@ export function CombatArena({
     return clamped;
   };
 
+  const [skaldState, setSkaldState] = useState<SkaldCombatState>(() =>
+    createInitialSkaldState(carryover?.skaldState)
+  );
+  const skaldStateRef = useRef<SkaldCombatState>(skaldState);
+  const skaldTurnJustAppliedRef = useRef<Set<'dissonance' | 'dirge'>>(new Set());
+  const syncSkaldState = (next: SkaldCombatState) => {
+    skaldStateRef.current = next;
+    setSkaldState(next);
+    return next;
+  };
+
   const [eightLimbHyperPrimed, setEightLimbHyperPrimed] = useState(false);
   const eightLimbHyperPrimedRef = useRef(false);
 
@@ -3809,16 +3805,17 @@ export function CombatArena({
   const shadowDecoysRef = useRef<number>(initialShadowDecoys);
   const [nightbladeDecoyDotPenTurns, setNightbladeDecoyDotPenTurns] = useState<number>(0);
   const nightbladeDecoyDotPenTurnsRef = useRef<number>(0);
-  const [reaveCharge, setReaveCharge] = useState<number>(0);
-  const reaveChargeRef = useRef<number>(0);
-  const [crimsonWardCharge, setCrimsonWardCharge] = useState<number>(0);
-  const crimsonWardChargeRef = useRef<number>(0);
-  const [crimsonBleedTickTurns, setCrimsonBleedTickTurns] = useState<number>(0);
-  const crimsonBleedTickTurnsRef = useRef<number>(0);
-  const lastCrimsonBleedTurnRef = useRef<number>(-1);
-  const lastCrimsonDetonationTurnRef = useRef<number>(-1);
-  const [crimsonSelfStunActive, setCrimsonSelfStunActive] = useState<boolean>(false);
-  const crimsonSelfStunRef = useRef<boolean>(false);
+  const [mistFormActive, setMistFormActive] = useState<boolean>(false);
+  const mistFormActiveRef = useRef<boolean>(false);
+  const [mistFormTurnsHeld, setMistFormTurnsHeld] = useState<number>(0);
+  const mistFormTurnsHeldRef = useRef<number>(0);
+  const [mistFormPuffPhase, setMistFormPuffPhase] = useState<'enter' | 'exit' | null>(null);
+  const mistFormPuffTimerRef = useRef<number | null>(null);
+  const [crimsonChargeStacks, setCrimsonChargeStacks] = useState<number>(0);
+  const crimsonChargeStacksRef = useRef<number>(0);
+  const [bloodwardAmpTurns, setBloodwardAmpTurns] = useState<number>(0);
+  const bloodwardAmpTurnsRef = useRef<number>(0);
+  const bleedWardGainThisTurnRef = useRef<number>(0);
   const [statusImmuneTurns, setStatusImmuneTurns] = useState<number>(0);
   const statusImmuneTurnsRef = useRef<number>(0);
   const skipImmuneDecrementRef = useRef<boolean>(false);
@@ -3837,27 +3834,45 @@ export function CombatArena({
     setNightbladeDecoyDotPenTurns(clamped);
     return clamped;
   };
-  const syncReaveCharge = (val: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(val)));
-    reaveChargeRef.current = clamped;
-    setReaveCharge(clamped);
+  const syncMistForm = (active: boolean, turnsHeld: number, puff?: 'enter' | 'exit') => {
+    const clampedTurns = active ? Math.max(1, Math.round(turnsHeld)) : 0;
+    mistFormActiveRef.current = active;
+    mistFormTurnsHeldRef.current = clampedTurns;
+    setMistFormActive(active);
+    setMistFormTurnsHeld(clampedTurns);
+    if (puff) {
+      if (mistFormPuffTimerRef.current) window.clearTimeout(mistFormPuffTimerRef.current);
+      setMistFormPuffPhase(puff);
+      mistFormPuffTimerRef.current = window.setTimeout(() => {
+        setMistFormPuffPhase(null);
+      }, 260);
+    }
+  };
+  const syncCrimsonChargeStacks = (val: number) => {
+    const clamped = Math.max(0, Math.min(5, Math.round(val)));
+    crimsonChargeStacksRef.current = clamped;
+    setCrimsonChargeStacks(clamped);
     return clamped;
   };
-  const syncCrimsonWardCharge = (val: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(val)));
-    crimsonWardChargeRef.current = clamped;
-    setCrimsonWardCharge(clamped);
+  const syncBloodwardAmpTurns = (val: number) => {
+    const clamped = Math.max(0, Math.round(val));
+    bloodwardAmpTurnsRef.current = clamped;
+    setBloodwardAmpTurns(clamped);
     return clamped;
   };
-  const syncCrimsonBleedTickTurns = (val: number) => {
-    const next = Math.max(0, Math.round(val));
-    crimsonBleedTickTurnsRef.current = next;
-    setCrimsonBleedTickTurns(next);
-    return next;
-  };
-  const syncCrimsonSelfStun = (active: boolean) => {
-    crimsonSelfStunRef.current = active;
-    setCrimsonSelfStunActive(active);
+  const getMistFormDrFraction = (turnsHeldVal = mistFormTurnsHeldRef.current): number => {
+    if (!mistFormActiveRef.current && turnsHeldVal <= 0) return 0;
+    const t = Math.max(1, turnsHeldVal);
+    if (isBloodWardMage) {
+      if (t === 1) return 0.25;
+      if (t === 2) return 0.38;
+      if (t === 3) return 0.50;
+      return 0.60;
+    }
+    if (t === 1) return 0.28;
+    if (t === 2) return 0.42;
+    if (t === 3) return 0.58;
+    return isElderBloodMage ? 0.75 : 0.68;
   };
 
   // Sword-Dancer ("Soul-Forged Edge") & Combat Meditate State + Live Refs
@@ -3998,7 +4013,6 @@ export function CombatArena({
     [hasCrossbowEquipped, enemyStatusList, hero.archetype]
   );
   const heroIsStunned =
-    crimsonSelfStunActive ||
     heroStatuses.includes('suspended') ||
     (ascensionId !== 'warrior_dreadnought' && heroStatuses.includes('stunned'));
 
@@ -4076,6 +4090,7 @@ export function CombatArena({
     packHarmony: hero.archetype === 'warden' ? packHarmonyRef.current : undefined,
     shadowComboStacks: hero.archetype === 'shadowmancer' ? shadowComboStacksRef.current : undefined,
     bloodTitheStacks: hero.archetype === 'blood_mage' ? bloodTitheStacksRef.current : undefined,
+    skaldState: hero.archetype === 'skald' ? skaldStateRef.current : undefined,
   });
 
   const [turnNumber, setTurnNumber] = useState(1);
@@ -4606,6 +4621,60 @@ export function CombatArena({
       ? computeBossHealWardSuppressionPct(turnNumberRef.current)
       : 0;
     return Math.max(1, Math.round(rawAmt * Math.max(0.25, 1 - suppPct / 100)));
+  };
+  const applyBloodMageSafeWardGain = (
+    currentWard: number,
+    rawGain: number,
+    source: 'bleed_siphon' | 'siphon_pulse' | 'standard'
+  ): {
+    nextWard: number;
+    added: number;
+    overflow: number;
+    chargeGained: number;
+    capReached: boolean;
+  } => {
+    if (isWardForbidden || maxHeroWard <= 0 || rawGain <= 0) {
+      return { nextWard: currentWard, added: 0, overflow: 0, chargeGained: 0, capReached: false };
+    }
+    // Engine Guardrail: Sanguine Bastion blocks ALL non-bleed Ward sources on Blood Mage
+    if (isBloodMageHero && source !== 'bleed_siphon' && source !== 'siphon_pulse') {
+      return { nextWard: currentWard, added: 0, overflow: 0, chargeGained: 0, capReached: false };
+    }
+    const suppressedGain = scaleHeroWardGainBySuppression(rawGain);
+    let cappedRaw = suppressedGain;
+    let capReached = false;
+    if (isBloodMageHero && source === 'bleed_siphon') {
+      const remainingTurnBudget = Math.max(0, perTurnBleedWardCap - bleedWardGainThisTurnRef.current);
+      if (cappedRaw > remainingTurnBudget) {
+        cappedRaw = remainingTurnBudget;
+        capReached = true;
+      }
+    }
+    const headroom = Math.max(0, maxHeroWard - currentWard);
+    const added = Math.max(0, Math.min(headroom, cappedRaw));
+    const nextWard = currentWard + added;
+    if (isBloodMageHero && source === 'bleed_siphon' && added > 0) {
+      bleedWardGainThisTurnRef.current += added;
+    }
+    const overflow = Math.max(0, suppressedGain - added);
+    if (overflow > 0) {
+      capReached = true;
+    }
+    let chargeGained = 0;
+    if (isElderBloodMage && overflow > 0) {
+      const prevCharge = crimsonChargeStacksRef.current;
+      const chargeStep = hasUltraElderBloodMage ? 2 : 1;
+      const nextCharge = syncCrimsonChargeStacks(prevCharge + chargeStep);
+      chargeGained = nextCharge - prevCharge;
+      if (chargeGained > 0) {
+        spawnPopup('hero', `SANGUINE OVERFLOW +${chargeGained} CHARGE (${nextCharge}/5)`, '#FB7185');
+      }
+    }
+    if (added > 0) {
+      heroWardRef.current = nextWard;
+      setHeroWard(nextWard);
+    }
+    return { nextWard, added, overflow, chargeGained, capReached };
   };
   const [turnActor, setTurnActor] = useState<'hero' | 'partner' | 'pet' | 'summons' | 'enemy'>('hero');
   const turnActorRef = useRef(turnActor);
@@ -5626,7 +5695,7 @@ export function CombatArena({
       isStunned:
         !isDead &&
         (overrides?.isStunned ??
-          (crimsonSelfStunActive || (ascensionId !== 'warrior_dreadnought' && statuses.some((s) => s.id === 'stunned')))),
+          (ascensionId !== 'warrior_dreadnought' && statuses.some((s) => s.id === 'stunned'))),
     };
   };
 
@@ -6541,16 +6610,41 @@ export function CombatArena({
         res: Math.min(MAX_DAMAGE_MITIGATION_PCT, nextStats.res + 20),
       };
     }
+    if (heroStatMods.some((m) => m.id === 'mist_lash_def_up')) {
+      nextStats = {
+        ...nextStats,
+        res: Math.min(MAX_DAMAGE_MITIGATION_PCT, nextStats.res + 28),
+      };
+    }
+    if (isBloodMageHero && effectiveHeroMaxHp > 0) {
+      const missingRatio = Math.max(0, Math.min(1, (effectiveHeroMaxHp - heroHp) / effectiveHeroMaxHp));
+      const selfBleedStacks = heroStatusList.find((s) => s.id === 'bleeding')?.stacks ?? 0;
+      const bloodlettingMagPct = !isBloodWardMage ? Math.min(3, selfBleedStacks) * 0.12 : 0;
+      const thinVeilMagPct = missingRatio * (isElderBloodMage ? 0.55 : 0.45);
+      const thinVeilCritAdd = Math.round(missingRatio * (isElderBloodMage ? 32 : 26));
+      if (bloodlettingMagPct > 0 || thinVeilMagPct > 0 || thinVeilCritAdd > 0) {
+        nextStats = {
+          ...nextStats,
+          mag: Math.round(nextStats.mag * (1 + thinVeilMagPct + bloodlettingMagPct)),
+          crit: Math.min(100, nextStats.crit + thinVeilCritAdd),
+        };
+      }
+    }
     return nextStats;
   }, [
     combatHeroStats,
     ascensionId,
+    isBloodMageHero,
+    isElderBloodMage,
+    isBloodWardMage,
     berserkerFrenzyStacks,
     druidWolfHowlSpdTurns,
     druidEagleTempestTurns,
     druidEagleGaleSpdTurns,
     druidEagleGaleCritTurns,
     heroHp,
+    effectiveHeroMaxHp,
+    heroStatusList,
     heroStatMods,
     activeSummons,
     equippedPet,
@@ -6839,18 +6933,13 @@ export function CombatArena({
     }
 
     if (ascensionDef) {
-      const isCrimsonAsc = ascensionDef.id === 'blood_mage_crimson_lord';
       buffs.push({
         id: `ascension_passive_${ascensionDef.id}`,
         polarity: 'buff',
         isPermanent: true,
         symbolText: 'ASC',
-        badgeText: isCrimsonAsc
-          ? `CRIMSON LORD · ${crimsonLordWardMitigationPct}% MIT`
-          : `${ascensionDef.name.toUpperCase()} · ∞`,
-        tooltip: isCrimsonAsc
-          ? `Blood-Ward (${maxHeroWard.toLocaleString()} baseline: 55% Max HP + Ward scaling) mitigates ${crimsonLordWardMitigationPct}% of attacks into Bleed (within 65% passive DR cap), absorbs Bleed DoTs, and detonates at 100% Charge for (220% MAG + 85% Blood-Ward) × Bleed-Turn Ramp (up to 2.5×) with 1T Self-Stun + Exposed.`
-          : `${ascensionDef.tagline}`,
+        badgeText: `${ascensionDef.name.toUpperCase()} · ∞`,
+        tooltip: `${ascensionDef.tagline}`,
       });
     }
     if (earthenBastionActive && heroWard > 0 && !isWardForbidden) {
@@ -6920,27 +7009,38 @@ export function CombatArena({
         statusIcon: 'shadow_evade',
       });
     }
-    if (isCrimsonLord) {
-      const overExt = Math.max(0, heroWard - maxHeroWard);
-      const rampEst = Math.min(2.5, 1 + Math.max(0, crimsonBleedTickTurns - 1) * 0.35);
+    if (isBloodMageHero && mistFormActive) {
+      const mistDrPct = Math.round(getMistFormDrFraction(mistFormTurnsHeld) * 100);
       buffs.push({
-        id: 'crimson_blood_ward_charge',
+        id: 'blood_mage_mist_form',
         polarity: 'buff',
         isPermanent: true,
-        symbolText: `${crimsonWardCharge}%`,
-        badgeText: `BLOOD-WARD ${crimsonWardCharge}% · ${crimsonBleedTickTurns}T BLEED${overExt > 0 ? ` · +${overExt.toLocaleString()} OVER-EXT` : ''}`,
-        tooltip: `Blood-Ward Charge ${crimsonWardCharge}% (0–100%). Bleed ticks recorded: ${crimsonBleedTickTurns} turn(s) (${rampEst.toFixed(2)}× ramp). At 100%, auto-detonates, resets Blood-Ward & Charge to 0, and inflicts 1T Self-Stun + Exposed (+20% DMG taken).`,
+        symbolText: `MST${mistFormTurnsHeld}`,
+        badgeText: `${isElderBloodMage && mistFormTurnsHeld >= 4 ? 'DEEP MIST' : 'MIST FORM'} T${mistFormTurnsHeld} · -${mistDrPct}% DMG`,
+        tooltip: `Mist Form (Turn ${mistFormTurnsHeld}): -${mistDrPct}% incoming damage, spells locked. Stay in Mist escalates drain/DR; Leave Mist triggers Lash Out (Bleed + Slow + buffs).`,
+        statusIcon: 'shadow_evade',
+      });
+    }
+    if (isElderBloodMage && crimsonChargeStacks > 0) {
+      buffs.push({
+        id: 'elder_crimson_charge',
+        polarity: 'buff',
+        isPermanent: true,
+        symbolText: `OVF×${crimsonChargeStacks}`,
+        badgeText: `CRIMSON CHARGE ${crimsonChargeStacks}/5`,
+        tooltip: `Sanguine Overflow: ${crimsonChargeStacks} stack(s) empower your next Siphon Pulse or Exsanguinate with massive bonus burst damage.`,
         statusIcon: 'shielded',
       });
     }
-    if (statusImmuneTurns > 0) {
+    if (isBloodWardMage && bloodwardAmpTurns > 0) {
       buffs.push({
-        id: 'reaver_status_immune',
+        id: 'bloodward_amp_buff',
         polarity: 'buff',
         isPermanent: false,
-        symbolText: 'IMM',
-        badgeText: `STATUS IMMUNE · ${statusImmuneTurns}T`,
-        tooltip: `Reaver Execution: Completely immune to incoming status afflictions for ${statusImmuneTurns} turn(s).`,
+        symbolText: `BWD${bloodwardAmpTurns}`,
+        badgeText: `BLOODWARD AMP +50% · ${bloodwardAmpTurns}T`,
+        tooltip: `Repurposed Bloodletting: Bloodward absorbs +50% extra Ward from enemy Bleed stacks for ${bloodwardAmpTurns} turn(s).`,
+        turnsLeft: bloodwardAmpTurns,
         statusIcon: 'shielded',
       });
     }
@@ -7070,18 +7170,6 @@ export function CombatArena({
         symbolText: 'DUEL',
         badgeText: `DUEL ${sLabel} +${dbuff.pct}%`,
         tooltip: `${dbuff.title}: +${dbuff.pct}% ${sLabel} (${Math.ceil(dbuff.remainingSec)}s remaining)`,
-      });
-    }
-
-    if (crimsonSelfStunActive) {
-      debuffs.push({
-        id: 'crimson_blood_ward_self_stun',
-        polarity: 'debuff',
-        isPermanent: false,
-        symbolText: 'STN',
-        badgeText: 'CRIMSON SELF-STUN · 1T',
-        tooltip: 'Blood-Ward Detonation Recoil: Stunned for 1 turn (ignores stun immunity).',
-        statusIcon: 'stunned',
       });
     }
 
@@ -7239,11 +7327,13 @@ export function CombatArena({
     hasNightShadowBoost,
     hasWarriorStrideBoost,
     hasMageBrewBoost,
-    isCrimsonLord,
-    crimsonLordWardMitigationPct,
-    crimsonWardCharge,
-    crimsonBleedTickTurns,
-    crimsonSelfStunActive,
+    isBloodMageHero,
+    isElderBloodMage,
+    isBloodWardMage,
+    mistFormActive,
+    mistFormTurnsHeld,
+    crimsonChargeStacks,
+    bloodwardAmpTurns,
     heroWard,
     heroArmorFractureStacks,
     heroDoomHexTurns,
@@ -7460,6 +7550,16 @@ export function CombatArena({
         tooltip: `Timeline Delay: Enemy skips its next ${enemyTimelineSkipTurns} turn(s).`,
       });
     }
+    if (hero.archetype === 'skald' && skaldState.dissonanceTurns > 0) {
+      debuffs.push({
+        id: 'skald_dissonance',
+        polarity: 'debuff',
+        isPermanent: false,
+        symbolText: 'DIS',
+        badgeText: `DISSONANCE +25% DMG (${skaldState.dissonanceTurns}T)`,
+        tooltip: `Storm-Refrain Dissonance: Target takes +25% increased damage from your strikes and skills for ${skaldState.dissonanceTurns} more turn(s).`,
+      });
+    }
 
     const netStats = (['atk', 'mag', 'def', 'spd', 'crit'] as CombatStatKey[])
       .map((k) => ({ key: k, label: statShort[k], val: effectiveEnemyStats.deltasPct[k] }))
@@ -7487,6 +7587,7 @@ export function CombatArena({
     bearDefShredPct,
     bearResShredPct,
     enemyTimelineSkipTurns,
+    skaldState.dissonanceTurns,
     effectiveEnemyStats.deltasPct,
   ]);
 
@@ -8236,8 +8337,20 @@ export function CombatArena({
     const nextHp = Math.max(0, target.hp - hpDmg);
     const killed = nextHp <= 0;
 
+    const isWaterAddHit = elem === 'water' || opts?.secondaryElement === 'water';
+    const isAddStatusAllowed = (stId: StatusEffectId, curList: ActiveStatusEffect[]): boolean => {
+      if (isWaterAddHit && (stId === 'burning' || stId === 'cursed')) return false;
+      if (stId === 'burning' && curList.some((s) => s.id === 'drenched')) return false;
+      return true;
+    };
     let appliedStatusId: StatusEffectId | undefined;
-    if (!killed && opts?.statusId && (opts.statusChance ?? 0) > 0 && Math.random() < (opts.statusChance ?? 0)) {
+    if (
+      !killed &&
+      opts?.statusId &&
+      (opts.statusChance ?? 0) > 0 &&
+      isAddStatusAllowed(opts.statusId, nextStatuses) &&
+      Math.random() < (opts.statusChance ?? 0)
+    ) {
       appliedStatusId = opts.statusId;
       nextStatuses = upsertActiveStatus(nextStatuses, opts.statusId, hero.level, STATUS_EFFECT_CATALOG[opts.statusId]?.defaultDuration ?? 2);
     }
@@ -8245,6 +8358,7 @@ export function CombatArena({
       !killed &&
       opts?.secondaryStatusId &&
       (opts.secondaryStatusChance ?? 0) > 0 &&
+      isAddStatusAllowed(opts.secondaryStatusId, nextStatuses) &&
       Math.random() < (opts.secondaryStatusChance ?? 0)
     ) {
       if (!appliedStatusId) appliedStatusId = opts.secondaryStatusId;
@@ -9094,10 +9208,16 @@ export function CombatArena({
           lineageProf.wardPotencyMultiplier,
           MAX_DAMAGE_MITIGATION_PCT
         );
-        let activeGuardDrFrac = heroGuardTurnsRef.current > 0 ? guardDefScaling.guardFraction : 0;
-        if (sdDamageMitigationPctRef.current > 0) {
-          activeGuardDrFrac += Math.min(MAX_DAMAGE_MITIGATION_PCT, sdDamageMitigationPctRef.current) / 100;
-        }
+        const activeGuardDrFrac =
+          (heroGuardTurnsRef.current > 0 ? guardDefScaling.guardFraction : 0) +
+          (sdDamageMitigationPctRef.current > 0
+            ? Math.min(MAX_DAMAGE_MITIGATION_PCT, sdDamageMitigationPctRef.current) / 100
+            : 0) +
+          (isBloodMageHero && mistFormActiveRef.current ? getMistFormDrFraction() : 0);
+        const addMaxMitCapPct =
+          isBloodMageHero && mistFormActiveRef.current
+            ? Math.max(MAX_DAMAGE_MITIGATION_PCT, Math.round(getMistFormDrFraction() * 100))
+            : MAX_DAMAGE_MITIGATION_PCT;
         const activeWardSkillAbsorb =
           wardSpellTurnsRef.current > 0 ? wardSpellAbsorbPctRef.current : 0;
         const heroStatusElMod = computeStatusElementDamageModifier(curHeroStatusIds, addElement);
@@ -9127,7 +9247,7 @@ export function CombatArena({
           resScaleFactor: isBloodMageHero ? 0.78 : 0.68,
           passiveDrFrac: appliedPassiveDr,
           activeMitigationDrFrac: activeGuardDrFrac,
-          maxMitigationCapPct: MAX_DAMAGE_MITIGATION_PCT,
+          maxMitigationCapPct: addMaxMitCapPct,
           incomingAmpMultiplier: addIncomingAmp,
           wardSkillAbsorbPct: activeWardSkillAbsorb,
           currentWard: heroWardRef.current,
@@ -9146,10 +9266,7 @@ export function CombatArena({
           addMinHpThreatFloor > 0 ? Math.max(addMinHpThreatFloor, mitRes.hpDamage) : mitRes.hpDamage;
         const wardAbs = mitRes.totalWardAbsorbed;
         let nextWard = mitRes.nextWard;
-        let nextHp =
-          ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0
-            ? Math.max(1, heroHpRef.current - hpDmg)
-            : Math.max(0, heroHpRef.current - hpDmg);
+        let nextHp = Math.max(0, heroHpRef.current - hpDmg);
 
         if (nextHp <= 0) {
           const saved = tryTriggerMythicCheatDeath(nextWard);
@@ -9284,6 +9401,12 @@ export function CombatArena({
     let activeCost = 0;
     let activeHpCost = 0;
     if (kind === 'skill' && skill) {
+      if (isBloodMageHero && mistFormActiveRef.current && skill.id !== 'bm_mist_form') {
+        return;
+      }
+      if (isBlockedStandardWardSkill(skill)) {
+        return;
+      }
       activeCost = getSkillCostInHeroResource(skill);
       activeHpCost = getSkillHpCostAmount(skill);
       if (activeCost > 0) {
@@ -9414,12 +9537,20 @@ export function CombatArena({
         let leadStatusApplied: StatusEffectId | undefined;
         if (
           leadRes.nextEnemyHp > 0 &&
-          skill?.appliesStatus &&
-          (skill.statusChance ?? 0) > 0 &&
-          Math.random() < (skill.statusChance ?? 0)
+          ((skill?.appliesStatus &&
+            (skill.statusChance ?? 0) > 0 &&
+            Math.random() < (skill.statusChance ?? 0)) ||
+            (isBloodWardMage && hitDmg > 0))
         ) {
-          leadStatusApplied = skill.appliesStatus;
-          const nextLeadStatuses = applyEnemyStatus(enemyStatusListRef.current, skill.appliesStatus);
+          const appliedSt: StatusEffectId =
+            skill?.appliesStatus && (skill.statusChance ?? 0) > 0
+              ? skill.appliesStatus
+              : 'bleeding';
+          leadStatusApplied = appliedSt;
+          let nextLeadStatuses = applyEnemyStatus(enemyStatusListRef.current, appliedSt);
+          if (isBloodWardMage && appliedSt !== 'bleeding' && hitDmg > 0) {
+            nextLeadStatuses = applyEnemyStatus(nextLeadStatuses, 'bleeding');
+          }
           enemyStatusListRef.current = nextLeadStatuses;
           setEnemyStatusList(nextLeadStatuses);
         }
@@ -9445,11 +9576,18 @@ export function CombatArena({
         });
       } else {
         const hitTargetId = chosenTargetId;
+        const resolvedAddStatus: StatusEffectId | undefined =
+          skill?.appliesStatus ?? (isBloodWardMage ? 'bleeding' : undefined);
+        const resolvedAddStatusChance = skill?.appliesStatus
+          ? (skill.statusChance ?? 0)
+          : isBloodWardMage
+            ? 1
+            : 0;
         const res = applyHitToPackAdd(hitTargetId, hitDmg, {
           element: elem,
           isCrit: isCritRoll,
-          statusId: skill?.appliesStatus,
-          statusChance: skill?.statusChance ?? 0,
+          statusId: resolvedAddStatus,
+          statusChance: resolvedAddStatusChance,
           bypassWard: Boolean(skill?.isTrueDamage),
           label: hitCount > 1 ? `HIT ${h + 1}` : undefined,
           calloutDelayMs: strikeDelay,
@@ -9554,10 +9692,17 @@ export function CombatArena({
           setEnemyHp(leadRes.nextEnemyHp);
           setDamageDealt((d) => d + secRaw);
           let leadStatusApplied: StatusEffectId | undefined;
-          const statusRollChance = (skill.statusChance ?? 0) * (profile.mode === 'aoe' ? 0.85 : 0.65);
-          if (leadRes.nextEnemyHp > 0 && skill.appliesStatus && statusRollChance > 0 && Math.random() < statusRollChance) {
-            leadStatusApplied = skill.appliesStatus;
-            const nextLeadStatuses = applyEnemyStatus(enemyStatusListRef.current, skill.appliesStatus);
+          const statusRollChance = isBloodWardMage
+            ? 1
+            : (skill.statusChance ?? 0) * (profile.mode === 'aoe' ? 0.85 : 0.65);
+          const splashStatusId: StatusEffectId | undefined =
+            skill.appliesStatus ?? (isBloodWardMage ? 'bleeding' : undefined);
+          if (leadRes.nextEnemyHp > 0 && splashStatusId && statusRollChance > 0 && Math.random() < statusRollChance) {
+            leadStatusApplied = splashStatusId;
+            let nextLeadStatuses = applyEnemyStatus(enemyStatusListRef.current, splashStatusId);
+            if (isBloodWardMage && splashStatusId !== 'bleeding') {
+              nextLeadStatuses = applyEnemyStatus(nextLeadStatuses, 'bleeding');
+            }
             enemyStatusListRef.current = nextLeadStatuses;
             setEnemyStatusList(nextLeadStatuses);
           }
@@ -9581,11 +9726,16 @@ export function CombatArena({
             killed: prevLeadHp > 0 && leadRes.nextEnemyHp <= 0,
           });
         } else {
+          const secStatusId: StatusEffectId | undefined =
+            skill.appliesStatus ?? (isBloodWardMage ? 'bleeding' : undefined);
+          const secStatusChance = isBloodWardMage
+            ? 1
+            : (skill.statusChance ?? 0) * (profile.mode === 'aoe' ? 0.85 : 0.65);
           const res = applyHitToPackAdd(sec.id, secRaw, {
             element: elem,
             isCrit: secCrit,
-            statusId: skill.appliesStatus,
-            statusChance: (skill.statusChance ?? 0) * (profile.mode === 'aoe' ? 0.85 : 0.65),
+            statusId: secStatusId,
+            statusChance: secStatusChance,
             bypassWard: Boolean(skill.isTrueDamage),
             label: tag,
             calloutDelayMs: secDelay,
@@ -9656,6 +9806,9 @@ export function CombatArena({
   };
 
   const finishTurnToHero = (applyTurnWardRegen = false) => {
+    if (applyTurnWardRegen) {
+      bleedWardGainThisTurnRef.current = 0;
+    }
     let curWard = heroWardRef.current;
     const turnWardRegenPct =
       regionalMythicBonuses.wardRegenPct +
@@ -9664,7 +9817,7 @@ export function CombatArena({
       (hasWardRegen ? 10 : 0) +
       (ascensionId === 'monk_astral' ? 6 : 0) +
       (hero.archetype === 'warden' ? 8 : 0);
-    if (applyTurnWardRegen && !isWardForbidden && maxHeroWard > 0 && turnWardRegenPct > 0) {
+    if (applyTurnWardRegen && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && turnWardRegenPct > 0) {
       const turnWardResMult =
         ascensionId === 'monk_astral'
           ? computeWardResistanceMultiplier(combatHeroStats.res).multiplier
@@ -9683,7 +9836,7 @@ export function CombatArena({
       heroWardRef.current = nextW;
       setHeroWard(nextW);
     }
-    if (applyTurnWardRegen && affixBonuses.cooldownRecoveryPct > 0 && hero.archetype !== 'blood_mage') {
+    if (applyTurnWardRegen && affixBonuses.cooldownRecoveryPct > 0 && (!isBloodMageHero || isBloodWardMage)) {
       const cdrResGain =
         hero.archetype === 'rogue'
           ? affixBonuses.cooldownRecoveryPct >= 20
@@ -9695,7 +9848,7 @@ export function CombatArena({
         if (nextResCdr > heroResourceRef.current) {
           heroResourceRef.current = nextResCdr;
           setHeroResource(nextResCdr);
-          spawnPopup('hero', `+${nextResCdr - heroResourceRef.current || cdrResGain} ${getActiveResourceUnitLabel(hero.archetype)}`, '#38BDF8');
+          spawnPopup('hero', `+${nextResCdr - heroResourceRef.current || cdrResGain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`, '#38BDF8');
         }
       }
     }
@@ -9709,7 +9862,6 @@ export function CombatArena({
       );
       const rawNextSetHp = heroHpRef.current + setHeal;
       const nextSetHp = Math.min(effectiveHeroMaxHp, rawNextSetHp);
-      const overhealOak = Math.max(0, rawNextSetHp - effectiveHeroMaxHp);
       if (nextSetHp > heroHpRef.current) {
         const oakHealed = nextSetHp - heroHpRef.current;
         heroHpRef.current = nextSetHp;
@@ -9718,19 +9870,6 @@ export function CombatArena({
           kind: 'heal',
           statusIds: ['regen'],
         });
-      }
-      if (!isWardForbidden && maxHeroWard > 0 && ascensionId === 'blood_mage_crimson_lord' && overhealOak > 0) {
-        const nextBloodWard = clampHeroWardForCap(curWard + overhealOak, curWard);
-        const gainedOakWard = Math.max(0, nextBloodWard - curWard);
-        if (gainedOakWard > 0) {
-          curWard = nextBloodWard;
-          heroWardRef.current = nextBloodWard;
-          setHeroWard(nextBloodWard);
-          spawnPopup('hero', `+${gainedOakWard} BLOOD-WARD`, '#FB7185', {
-            kind: 'ward',
-            statusIds: ['ward_barrier'],
-          });
-        }
       }
     }
 
@@ -9758,7 +9897,7 @@ export function CombatArena({
 
       const curHp = heroHpRef.current;
       const curRes = heroResourceRef.current;
-      const wardGain = !isWardForbidden && maxHeroWard > 0 ? Math.max(1, Math.round(maxHeroWard * 0.8)) : 0;
+      const wardGain = !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 ? Math.max(1, Math.round(maxHeroWard * 0.8)) : 0;
       const hpGain = Math.max(1, Math.round(hero.maxHp * 0.8));
       const resGain = Math.max(1, Math.round(maxHeroResource * 0.8));
 
@@ -9790,13 +9929,13 @@ export function CombatArena({
         });
       }
       if (nextMedRes > curRes) {
-        spawnPopup('hero', `+${nextMedRes - curRes} ${getActiveResourceUnitLabel(hero.archetype)}`, '#38BDF8');
+        spawnPopup('hero', `+${nextMedRes - curRes} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`, '#38BDF8');
       }
       appendLog({
         kind: 'hero',
         action: `Meditating (${medStep}/3)`,
         heal: nextMedHp > curHp ? nextMedHp - curHp : undefined,
-        detail: `${hero.name} breathes in stillness (${medStep}/3): ${!isWardForbidden ? '+80% Ward, ' : ''}+80% HP, and +80% ${archetypeInfo.resourceName} restored while the enemy acts!`,
+        detail: `${hero.name} breathes in stillness (${medStep}/3): ${!isWardForbidden && !isBloodMageHero ? '+80% Ward, ' : ''}+80% HP, and +80% ${archetypeInfo.resourceName} restored while the enemy acts!`,
       });
 
       defendedThisTurnRef.current = false;
@@ -9832,7 +9971,7 @@ export function CombatArena({
     }
 
     // Channeled Ward Spells (Tier 7: 2 turns @ 87%, Tier 9: 3 turns @ 100%): sustain barrier across channeled turns
-    if (!isWardForbidden && channeledWardTurnsRef.current > 1 && !defeatResolvedRef.current && !victoryResolvedRef.current) {
+    if (!isWardForbidden && !isBloodMageHero && channeledWardTurnsRef.current > 1 && !defeatResolvedRef.current && !victoryResolvedRef.current) {
       const nextChRem = channeledWardTurnsRef.current - 1;
       channeledWardTurnsRef.current = nextChRem;
       setChanneledWardRemaining(nextChRem);
@@ -9841,7 +9980,7 @@ export function CombatArena({
       const chAbsorb = channeledWardAbsorbPctRef.current;
       const chGainFrac = channeledWardGainPctRef.current;
       const chWardGain =
-        !isWardForbidden && maxHeroWard > 0 && chGainFrac > 0 ? Math.max(1, Math.round(maxHeroWard * chGainFrac)) : 0;
+        !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && chGainFrac > 0 ? Math.max(1, Math.round(maxHeroWard * chGainFrac)) : 0;
       const nextChWard = chWardGain > 0 ? clampHeroWardForCap(curWard + chWardGain, curWard) : curWard;
       if (chWardGain > 0) {
         heroWardRef.current = nextChWard;
@@ -9902,6 +10041,9 @@ export function CombatArena({
       setChanneledWardTotal(0);
     }
 
+    if (bloodwardAmpTurnsRef.current > 0) {
+      syncBloodwardAmpTurns(bloodwardAmpTurnsRef.current - 1);
+    }
     if (statusImmuneTurnsRef.current > 0) {
       if (skipImmuneDecrementRef.current) {
         skipImmuneDecrementRef.current = false;
@@ -9974,16 +10116,12 @@ export function CombatArena({
     if (options?.ignoreLastStand) {
       return { survived: false, hp: 0, ward: currentWardHint };
     }
-    if (ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0) {
-      heroHpRef.current = 1;
-      setHeroHp(1);
-      spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-      return { survived: true, hp: 1, ward: currentWardHint };
-    }
     if (regionalMythicBonuses.cheatDeathWardPct > 0 && !cheatDeathUsedRef.current) {
       cheatDeathUsedRef.current = true;
       const revivedHp = Math.max(1, Math.round(hero.maxHp * 0.15));
-      const wardBoost = Math.round(maxHeroWard * (regionalMythicBonuses.cheatDeathWardPct / 100));
+      const wardBoost = !isBloodMageHero
+        ? Math.round(maxHeroWard * (regionalMythicBonuses.cheatDeathWardPct / 100))
+        : 0;
       const nextWardVal = clampHeroWardForCap(Math.max(0, currentWardHint) + wardBoost, currentWardHint);
       setHeroHp(revivedHp);
       setHeroWard(nextWardVal);
@@ -9996,7 +10134,7 @@ export function CombatArena({
         kind: 'synergy',
         action: 'Mythic Immortal Aegis (Last Stand)',
         heal: revivedHp,
-        detail: `Last Stand intervenes! ${hero.name} defies death at ${revivedHp} HP, surges +${wardBoost} Ward, and gains 1T Guard!`,
+        detail: `Last Stand intervenes! ${hero.name} defies death at ${revivedHp} HP${wardBoost > 0 ? `, surges +${wardBoost} Ward,` : ''} and gains 1T Guard!`,
       });
       return { survived: true, hp: revivedHp, ward: nextWardVal };
     }
@@ -10021,11 +10159,24 @@ export function CombatArena({
 
   const getSkillCostInHeroResource = (skill: SkillDefinition) => {
     const runeMult = getSkillSupportResourceMultiplier(hero, skill.id);
-    return Math.round(getAdaptedSkillCost(skill, hero.archetype, specCostReductionFrac) * runeMult);
+    return Math.round(getAdaptedSkillCost(skill, hero.archetype, specCostReductionFrac, ascensionId) * runeMult);
   };
 
   const getSkillHpCostAmount = (skill: SkillDefinition) => {
-    return getSkillHpCost(skill, hero.archetype, hero.maxHp, specCostReductionFrac);
+    return getSkillHpCost(skill, hero.archetype, hero.maxHp, specCostReductionFrac, ascensionId);
+  };
+
+  const isBlockedStandardWardSkill = (skill: SkillDefinition) => {
+    if (!isBloodMageHero) return false;
+    if (skill.id.startsWith('bm_')) return false;
+    return Boolean(
+      skill.wardGainPct ||
+        skill.wardOnIntScale ||
+        skill.wardDamageAbsorbPct ||
+        skill.selfBuff === 'ironwall' ||
+        skill.selfBuff === 'eclipse_ward' ||
+        skill.channeledWardTurns
+    );
   };
 
   const canAffordHeroSkill = (
@@ -10033,6 +10184,12 @@ export function CombatArena({
     currentResource = heroResource,
     currentHp = heroHp
   ) => {
+    if (isBlockedStandardWardSkill(skill)) {
+      return false;
+    }
+    if (isBloodMageHero && mistFormActiveRef.current && skill.id !== 'bm_mist_form') {
+      return false;
+    }
     const resCost = getSkillCostInHeroResource(skill);
     const hpCost = getSkillHpCostAmount(skill);
     if (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) {
@@ -10045,9 +10202,13 @@ export function CombatArena({
     ) {
       return false;
     }
+    if (skill.id === 'skald_crescendo' && hero.archetype === 'skald' && skaldState.resonance < 3) {
+      return false;
+    }
+    // Anti-Suicide Floor: Blood Mage HP-costing spells can always be cast down to 1 HP
     return (
       currentResource >= resCost &&
-      (hpCost === 0 || (ascensionId === 'blood_mage_reaver' ? currentHp >= 1 : currentHp > hpCost))
+      (hpCost === 0 || (isBloodMageHero ? currentHp >= 1 : currentHp > hpCost))
     );
   };
 
@@ -10205,179 +10366,22 @@ export function CombatArena({
 
   const grantHemorrhagicBloodWard = (
     bleedOrTrueDmg: number,
-    label = 'HEMORRHAGIC WARD'
+    label = 'HEMORRHAGIC WARD',
+    isBleedTick = false
   ): number => {
     if (!astralBonuses.hasHemorrhagicPact || isWardForbidden || maxHeroWard <= 0 || bleedOrTrueDmg <= 0) {
       return 0;
     }
+    if (isBloodMageHero && !isBleedTick) {
+      return 0;
+    }
     const gain = Math.max(1, Math.round(bleedOrTrueDmg * 0.25));
     const prevW = heroWardRef.current;
-    const nextW = clampHeroWardForCap(prevW + gain);
-    heroWardRef.current = nextW;
-    setHeroWard(nextW);
-    const added = nextW - prevW;
-    if (added > 0) {
-      spawnPopup('hero', `+${added} ${label}`, '#FB7185');
+    const wardRes = applyBloodMageSafeWardGain(prevW, gain, isBleedTick ? 'bleed_siphon' : 'standard');
+    if (wardRes.added > 0) {
+      spawnPopup('hero', `+${wardRes.added} ${label}`, '#FB7185');
     }
-    return added;
-  };
-
-  const absorbBleedIntoCrimsonBloodWard = (args: {
-    bleedDamage: number;
-    source: 'self_bleed' | 'enemy_bleed' | 'converted_attack';
-    sourceLabel: string;
-    currentWard: number;
-    currentEnemyHp: number;
-    currentEnemyStatuses: ActiveStatusEffect[];
-    currentHeroStatuses: ActiveStatusEffect[];
-  }): {
-    nextWard: number;
-    nextEnemyHp: number;
-    nextEnemyStatuses: ActiveStatusEffect[];
-    nextHeroStatuses: ActiveStatusEffect[];
-    detonated: boolean;
-    detonationDmg: number;
-    wardAdded: number;
-    overExtendedAmt: number;
-  } => {
-    if (!isCrimsonLord || isWardForbidden || args.bleedDamage <= 0) {
-      return {
-        nextWard: args.currentWard,
-        nextEnemyHp: args.currentEnemyHp,
-        nextEnemyStatuses: args.currentEnemyStatuses,
-        nextHeroStatuses: args.currentHeroStatuses,
-        detonated: false,
-        detonationDmg: 0,
-        wardAdded: 0,
-        overExtendedAmt: 0,
-      };
-    }
-
-    const bleedWardMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100;
-    const crimsonResWardMult = computeWardResistanceMultiplier(combatHeroStats.res).multiplier;
-    const absorbAmt = Math.max(1, Math.round(args.bleedDamage * bleedWardMult * crimsonResWardMult));
-    const prevWard = Math.max(0, args.currentWard);
-    const nextWardBeforeDet = prevWard + absorbAmt;
-    const overExtendedAmt = Math.max(0, nextWardBeforeDet - Math.max(maxHeroWard, prevWard));
-
-    heroWardRef.current = nextWardBeforeDet;
-    setHeroWard(nextWardBeforeDet);
-
-    const activeTurn = turnNumberRef.current;
-    if (lastCrimsonBleedTurnRef.current !== activeTurn) {
-      lastCrimsonBleedTurnRef.current = activeTurn;
-      syncCrimsonBleedTickTurns(crimsonBleedTickTurnsRef.current + 1);
-    }
-
-    const chargeEfficiencyMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0) / 100;
-    const rawBaseCharge =
-      args.source === 'converted_attack'
-        ? Math.max(20, Math.min(45, Math.round(18 + (absorbAmt / Math.max(1, maxHeroWard)) * 100)))
-        : Math.max(25, Math.min(50, Math.round(22 + (absorbAmt / Math.max(1, maxHeroWard)) * 100)));
-    const chargeGain = Math.max(1, Math.round(rawBaseCharge * chargeEfficiencyMult));
-    const nextCharge = syncCrimsonWardCharge(crimsonWardChargeRef.current + chargeGain);
-
-    if (nextCharge < 100) {
-      const isOverExtended = nextWardBeforeDet > maxHeroWard;
-      const totalOverBaseline = Math.max(0, nextWardBeforeDet - maxHeroWard);
-      spawnPopup(
-        'hero',
-        isOverExtended
-          ? `+${absorbAmt.toLocaleString()} BLOOD-WARD (OVER-EXT) · ${nextCharge}%`
-          : `+${absorbAmt.toLocaleString()} BLOOD-WARD · ${nextCharge}%`,
-        '#E11D48'
-      );
-      appendLog({
-        kind: 'synergy',
-        action: `Blood-Ward · ${args.sourceLabel}`,
-        detail: `Blood-Ward absorbs ${absorbAmt.toLocaleString()} ${args.sourceLabel} damage (Blood-Ward ${nextWardBeforeDet.toLocaleString()}${isOverExtended ? `, +${totalOverBaseline.toLocaleString()} Over-Extended` : ''}), charging Blood-Ward to ${nextCharge}% (${crimsonBleedTickTurnsRef.current} Bleed-tick turn${crimsonBleedTickTurnsRef.current === 1 ? '' : 's'}).`,
-      });
-      return {
-        nextWard: nextWardBeforeDet,
-        nextEnemyHp: args.currentEnemyHp,
-        nextEnemyStatuses: args.currentEnemyStatuses,
-        nextHeroStatuses: args.currentHeroStatuses,
-        detonated: false,
-        detonationDmg: 0,
-        wardAdded: absorbAmt,
-        overExtendedAmt,
-      };
-    }
-
-    const tickTurnsForDetonation = Math.max(1, crimsonBleedTickTurnsRef.current);
-    const rampMult = Math.min(2.5, 1 + (tickTurnsForDetonation - 1) * 0.35);
-    const detDmg = Math.max(
-      50,
-      Math.round((effectiveHeroStats.mag * 2.2 + nextWardBeforeDet * 0.85) * rampMult)
-    );
-    const detRes = applyIncomingDamageToEnemy(detDmg, args.currentEnemyHp, true, {
-      allowEnemySummonIntercept: false,
-    });
-    const postDetEnemyHp = detRes.nextEnemyHp;
-    enemyHpRef.current = sanitizeEnemyHpValue(postDetEnemyHp, 0);
-    setEnemyHp(enemyHpRef.current);
-    setDamageDealt((d) => d + detDmg);
-
-    soundFx.playTrueDamageFinisher();
-    combatAudio.playProfile('blood_ward_detonation', { isCrit: true });
-    triggerEnemyAnim('magic-hit', '#DC2626', 620);
-    triggerCritScreenShake(detDmg, true, '#DC2626', true);
-    spawnCombatFx(
-      'enemy',
-      'synergy',
-      '#DC2626',
-      'blood',
-      {
-        text: `BLOOD-WARD DETONATION -${detDmg.toLocaleString()} (${rampMult.toFixed(2)}×)`,
-        color: '#FCA5A5',
-        popupKind: 'synergy',
-      },
-      0,
-      { variant: 'nova_eruption' }
-    );
-
-    heroWardRef.current = 0;
-    setHeroWard(0);
-    syncCrimsonWardCharge(0);
-    syncCrimsonBleedTickTurns(0);
-    lastCrimsonBleedTurnRef.current = -1;
-    lastCrimsonDetonationTurnRef.current = activeTurn;
-
-    syncCrimsonSelfStun(true);
-    syncHeroExposedTurns(Math.max(heroExposedTurnsRef.current, 1));
-    const nextHeroStatuses = upsertActiveStatus(args.currentHeroStatuses, 'stunned', hero.level, 1);
-    heroStatusListRef.current = nextHeroStatuses;
-    setHeroStatusList(nextHeroStatuses);
-    spawnPopup('hero', 'BLOOD-WARD 0 · SELF-STUN + EXPOSED 1T!', '#FB7185');
-
-    const nextEnemyStatuses = applyEnemyStatus(args.currentEnemyStatuses, 'stunned', 1, {
-      ignoresStunResistance: true,
-    });
-    enemyStatusListRef.current = nextEnemyStatuses;
-    setEnemyStatusList(nextEnemyStatuses);
-    if (nextEnemyStatuses !== args.currentEnemyStatuses) {
-      spawnPopup('enemy', 'STAGGERED 1T!', '#FBBF24', { kind: 'status' });
-    }
-
-    appendLog({
-      kind: 'synergy',
-      action: 'Blood-Ward Crimson Detonation (100%)',
-      damage: detDmg,
-      damageType: 'blood',
-      isCrit: true,
-      detail: `Blood-Ward absorbs ${absorbAmt.toLocaleString()} ${args.sourceLabel} damage, hits 100% Charge, and detonates for ${detDmg.toLocaleString()} ((220% MAG + 85% Blood-Ward) × ${rampMult.toFixed(2)}) True Blood damage! Blood-Ward & Charge reset to 0; ${hero.name} suffers 1T Self-Stun and attempts a 1T Stagger on ${enemyTemplate.name}.`,
-    });
-
-    return {
-      nextWard: 0,
-      nextEnemyHp: postDetEnemyHp,
-      nextEnemyStatuses,
-      nextHeroStatuses,
-      detonated: true,
-      detonationDmg: detDmg,
-      wardAdded: absorbAmt,
-      overExtendedAmt,
-    };
+    return wardRes.added;
   };
 
   const fireReactiveLinkedSkill = (
@@ -10716,7 +10720,7 @@ export function CombatArena({
         heroWardRef.current = clampedW;
         setHeroWard(clampedW);
       }
-      if (hero.archetype !== 'blood_mage') {
+      if (!isBloodMageHero || isBloodWardMage) {
         const killResGain =
           hero.archetype === 'rogue'
             ? 1
@@ -11051,53 +11055,60 @@ export function CombatArena({
             st.potencyLevel,
             hero.maxHp,
             currentHeroStatusList.length,
-            true
+            true,
+            {
+              atk: combatHeroStats.atk,
+              mag: combatHeroStats.mag,
+              spd: combatHeroStats.spd,
+              stacks: st.stacks ?? 1,
+              isBloodMageBleed: isBloodMageHero,
+            }
           );
           const dotMod = computeStatusDotModifier(st.id, heroStatusIds, activeWeather);
           dmg = Math.max(2, Math.round(dmg * dotMod.multiplier));
-          const dotMitDomain = getStatusMitigationDomain(st.id);
-          let dotMitFrac = 0;
-          if (dotMitDomain === 'defense' && combatHeroStats.def > 0) {
-            const defScaleDenom = Math.max(120, hero.tier * 240);
-            const defDotCap = hero.archetype === 'blood_mage' ? 0.5 : 0.4;
-            dotMitFrac += Math.min(
-              defDotCap,
-              (combatHeroStats.def / (combatHeroStats.def + defScaleDenom)) * defDotCap
-            );
-          } else if (dotMitDomain === 'resistance' && combatHeroStats.res > 0) {
-            dotMitFrac += Math.min(
-              hero.archetype === 'blood_mage' ? 0.55 : 0.45,
-              (combatHeroStats.res * (hero.archetype === 'blood_mage' ? 0.72 : 0.6)) / 100
-            );
+          const isSelfBleedOnBloodMage = isBloodMageHero && st.id === 'bleeding';
+          if (!isSelfBleedOnBloodMage) {
+            const dotMitDomain = getStatusMitigationDomain(st.id);
+            let dotMitFrac = 0;
+            if (dotMitDomain === 'defense' && combatHeroStats.def > 0) {
+              const defScaleDenom = Math.max(120, hero.tier * 240);
+              const defDotCap = hero.archetype === 'blood_mage' ? 0.5 : 0.4;
+              dotMitFrac += Math.min(
+                defDotCap,
+                (combatHeroStats.def / (combatHeroStats.def + defScaleDenom)) * defDotCap
+              );
+            } else if (dotMitDomain === 'resistance' && combatHeroStats.res > 0) {
+              dotMitFrac += Math.min(
+                hero.archetype === 'blood_mage' ? 0.55 : 0.45,
+                (combatHeroStats.res * (hero.archetype === 'blood_mage' ? 0.72 : 0.6)) / 100
+              );
+            }
+            if (currentGuard > 0) {
+              dotMitFrac += Math.min(0.45, Math.max(0.15, 0.35 * lineageProf.wardPotencyMultiplier));
+            }
+            if (hasWardRegen) {
+              dotMitFrac += 0.15;
+            }
+            const cappedDotMit = Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, dotMitFrac);
+            dmg = Math.max(1, Math.round(dmg * (1 - cappedDotMit)));
           }
-          if (currentGuard > 0) {
-            dotMitFrac += Math.min(0.45, Math.max(0.15, 0.35 * lineageProf.wardPotencyMultiplier));
-          }
-          if (hasWardRegen) {
-            dotMitFrac += 0.15;
-          }
-          // Strict 65% hard cap on DoT damage mitigation; active Ward Skill can still absorb up to 100%
-          const cappedDotMit = Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, dotMitFrac);
-          dmg = Math.max(1, Math.round(dmg * (1 - cappedDotMit)));
 
           const infernalDotStacks = isInfiniteHpBoss ? (raidStateRef.current?.enrageStacks ?? 0) : 0;
-          if (infernalDotStacks > 0) {
+          if (infernalDotStacks > 0 && !isSelfBleedOnBloodMage) {
             dmg = Math.round(dmg * (1 + Math.min(2.6, infernalDotStacks * 0.065)));
           }
           const infernalDotWardScale =
             infernalDotStacks > 0 ? Math.max(0.15, 1 - infernalDotStacks * 0.032) : 1;
-          const effectiveDotWardAbsorb = Math.min(
-            100,
-            Math.round(activeWardAbsorb * infernalDotWardScale)
-          );
+          const effectiveDotWardAbsorb = isSelfBleedOnBloodMage
+            ? 0
+            : Math.min(100, Math.round(activeWardAbsorb * infernalDotWardScale));
           if (effectiveDotWardAbsorb >= 100) {
             dmg = 0;
           } else if (effectiveDotWardAbsorb > 0) {
             dmg = Math.max(1, Math.round(dmg * (1 - effectiveDotWardAbsorb / 100)));
           }
-          if (isCrimsonLord && st.id === 'bleeding' && dmg > 0) {
+          if (isSelfBleedOnBloodMage && dmg > 0) {
             heroBleedAbsorbTotal += dmg;
-            continue;
           }
           if (dmg > 0) {
             totalDot += dmg;
@@ -11120,14 +11131,14 @@ export function CombatArena({
     if (totalDot > 0) {
       const firstDot = heroDotTickItems[0];
       const dotColor = firstDot ? firstDot.color : '#F97316';
-      const isReaverDotShield =
-        ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-      const preDotHp = nextHp;
-      nextHp = isReaverDotShield ? Math.max(1, nextHp - totalDot) : Math.max(0, nextHp - totalDot);
+      const selfBleedShare = Math.min(totalDot, heroBleedAbsorbTotal);
+      const otherDotShare = Math.max(0, totalDot - selfBleedShare);
+      // Anti-Suicide Floor: Self-Bleed ticks NEVER drop Blood Mage below 1 HP
+      let nextAfterSelf = isBloodMageHero && selfBleedShare > 0
+        ? Math.max(1, nextHp - selfBleedShare)
+        : Math.max(0, nextHp - selfBleedShare);
+      nextHp = Math.max(0, nextAfterSelf - otherDotShare);
       setHeroHp(nextHp);
-      if (isReaverDotShield && preDotHp - totalDot <= 0) {
-        spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-      }
       for (const item of heroDotTickItems) {
         const stackTag = item.stacks > 1 ? ` ×${item.stacks}` : '';
         spawnPopup('hero', `${item.label}${stackTag} -${item.dmg}`, item.color, {
@@ -11157,47 +11168,29 @@ export function CombatArena({
         action: 'Hero Affliction',
         damage: totalDot,
         damageType: getStatusDamageType(firstDot?.id),
-        detail: `${hero.name} suffers ${totalDot} DoT damage (${dotBreakdown.join(', ')}).`,
+        detail: `${hero.name} takes ${totalDot} DoT damage (${dotBreakdown.join(', ')}).`,
       });
     }
 
-    let { next: decremented } = decrementActiveStatuses(currentHeroStatusList, ['stunned']);
-    if (
-      ascensionId === 'blood_mage_reaver' &&
-      currentHeroStatusList.some((s) => s.id === 'bleeding')
-    ) {
-      const heroBleedReaveMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100;
-      const heroBleedReaveGain = Math.round((hasUltraBloodReaver ? 50 : 25) * heroBleedReaveMult);
-      const nextReave = syncReaveCharge(reaveChargeRef.current + heroBleedReaveGain);
-      spawnPopup('hero', `HERO BLEED SIPHON · REAVE ${nextReave}%`, '#DC2626');
-    }
-
-    let outEnemyHp = crimsonCtx?.enemyHp ?? enemyHpRef.current;
-    let outEnemyStatuses = crimsonCtx?.enemyStatuses ?? enemyStatusListRef.current;
+    const { next: decremented } = decrementActiveStatuses(currentHeroStatusList, ['stunned']);
+    const outEnemyHp = crimsonCtx?.enemyHp ?? enemyHpRef.current;
+    const outEnemyStatuses = crimsonCtx?.enemyStatuses ?? enemyStatusListRef.current;
     let outWard = crimsonCtx?.currentWard ?? heroWardRef.current;
 
-    if (
-      isCrimsonLord &&
-      heroBleedAbsorbTotal > 0 &&
-      lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
-    ) {
-      const bleedAbsRes = absorbBleedIntoCrimsonBloodWard({
-        bleedDamage: heroBleedAbsorbTotal,
-        source: 'self_bleed',
-        sourceLabel: 'Self Bleed DoT',
-        currentWard: outWard,
-        currentEnemyHp: outEnemyHp,
-        currentEnemyStatuses: outEnemyStatuses,
-        currentHeroStatuses: decremented,
-      });
-      outWard = bleedAbsRes.nextWard;
-      outEnemyHp = bleedAbsRes.nextEnemyHp;
-      outEnemyStatuses = bleedAbsRes.nextEnemyStatuses;
-      decremented = bleedAbsRes.nextHeroStatuses;
-    }
-
-    if (crimsonSelfStunRef.current && !decremented.some((s) => s.id === 'stunned')) {
-      decremented = upsertActiveStatus(decremented, 'stunned', hero.level, 1);
+    // Crimson Reservoir (Self-Bleed -> Ward): Larger % of Self-Bleed ticks siphoned into Ward
+    if (isBloodMageHero && heroBleedAbsorbTotal > 0 && nextHp > 0) {
+      const selfBleedSiphonPct =
+        (isElderBloodMage ? 0.9 : 0.75) *
+        (1 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0) / 100);
+      const rawSelfWard = Math.max(2, Math.round(Math.max(heroBleedAbsorbTotal, effectiveHeroMaxHp * 0.03) * selfBleedSiphonPct));
+      const siphonRes = applyBloodMageSafeWardGain(outWard, rawSelfWard, 'bleed_siphon');
+      outWard = siphonRes.nextWard;
+      if (siphonRes.added > 0) {
+        spawnPopup('hero', `+${siphonRes.added} SELF-BLEED WARD`, '#FB7185', {
+          kind: 'ward',
+          statusIds: ['ward_barrier'],
+        });
+      }
     }
 
     const heroSuspRelease = resolveSuspendedReleaseState(currentHeroStatusList, decremented);
@@ -11213,6 +11206,532 @@ export function CombatArena({
       nextEnemyStatuses: outEnemyStatuses,
       nextWard: outWard,
     };
+  };
+
+  interface SkaldSongExecutionContext {
+    heroHp: number;
+    heroWard: number;
+    enemyHp: number;
+    enemyStatuses: ActiveStatusEffect[];
+    heroStatuses: ActiveStatusEffect[];
+    heroMods: ActiveStatModifier[];
+    enemyMods: ActiveStatModifier[];
+    summons: ActiveCompanion[];
+    timelineSkipTurns: number;
+    isTargetingLead: boolean;
+    primaryAddId?: string;
+    primaryVfxTargetId: 'lead' | string;
+    bossBonusMult: number;
+  }
+
+  const triggerSkaldSongPayoff = (
+    song: SkaldSongDefinition,
+    ctx: SkaldSongExecutionContext,
+    options?: { skipAudio?: boolean }
+  ) => {
+    const isHarmonic = ascensionId === 'skald_harmonic';
+    const isIronHorn = ascensionId === 'skald_iron_horn';
+    const skOff = Math.max(effectiveHeroStats.atk, Math.round(effectiveHeroStats.mag * 0.9));
+    const skCrit = Math.random() * 100 < Math.min(95, effectiveHeroStats.crit + 12);
+
+    const dealSongDamageToLeadOrPrimary = (
+      mult: number,
+      element: ElementType,
+      colorHex: string,
+      labelTag: string,
+      opts?: { extraWardPiercePct?: number; ignoreDefFrac?: number }
+    ): number => {
+      if (ctx.enemyHp <= 0 && ctx.isTargetingLead) return 0;
+      const effDef = effectiveEnemyStats.def * Math.max(0, 1 - (opts?.ignoreDefFrac ?? 0.25)) * 0.35;
+      let raw = Math.max(
+        levelGapMods.minChipFloor,
+        Math.round((skOff * mult - effDef) * (skCrit ? 1.5 : 1) * ctx.bossBonusMult * levelGapMods.heroOutgoingMult)
+      );
+      if (skaldStateRef.current.dissonanceTurns > 0) {
+        raw = Math.round(raw * 1.25);
+      }
+      raw = applyWeatherElementMultiplier(raw, element, activeWeather);
+      if (!ctx.isTargetingLead && ctx.primaryAddId) {
+        const hitAdd = packAddsRef.current.find((a) => a.id === ctx.primaryAddId && !a.defeated && a.hp > 0);
+        if (hitAdd) {
+          const nextAddHp = Math.max(0, hitAdd.hp - raw);
+          syncPackAdds(
+            packAddsRef.current.map((a) =>
+              a.id === hitAdd.id
+                ? { ...a, hp: nextAddHp, defeated: nextAddHp <= 0 }
+                : a
+            )
+          );
+          setDamageDealt((d) => d + raw);
+          spawnTargetPopup(hitAdd.id, `${labelTag} -${raw}${skCrit ? ' CRIT!' : ''}`, colorHex, {
+            kind: skCrit ? 'crit' : 'synergy',
+          });
+          return raw;
+        }
+      }
+      const res = applyIncomingDamageToEnemy(raw, ctx.enemyHp, false, {
+        extraWardPiercePct: opts?.extraWardPiercePct ?? 30,
+      });
+      ctx.enemyHp = res.nextEnemyHp;
+      setEnemyHp(ctx.enemyHp);
+      setDamageDealt((d) => d + raw);
+      spawnProjectileFx('to-enemy', element, colorHex, {
+        variant: element === 'physical' ? 'heavy_cleave' : 'nova_eruption',
+      });
+      spawnCombatFx('enemy', 'synergy', colorHex, element, {
+        text: `${labelTag} -${raw}${skCrit ? ' CRIT!' : ''}`,
+        color: colorHex,
+        popupKind: skCrit ? 'crit' : 'synergy',
+      }, 140);
+      return raw;
+    };
+
+    if (song.id === 'crescendo') {
+      if (isHarmonic) {
+        // Symphony of Blood & Iron: fires last 3 unique songs in a rapid harmonic cascade
+        const cascadeIds =
+          skaldStateRef.current.lastUniqueSongs.length > 0
+            ? skaldStateRef.current.lastUniqueSongs.slice(-3)
+            : (['war_hymn', 'storm_refrain', 'blood_oath_chant'] as const);
+        const cascadeSongs = cascadeIds
+          .map((id) => SKALD_SONGS[id])
+          .filter((s): s is SkaldSongDefinition => Boolean(s && s.id !== 'crescendo'));
+        if (!options?.skipAudio) {
+          skaldAudioEngine.playSymphonyCascade(cascadeSongs.map((s) => s.sequence));
+        }
+        soundFx.playSynergy();
+        triggerSynergyRecoil();
+        triggerHeroAnim('ritual-cast', '#38BDF8', 720);
+        spawnPopup('hero', `SYMPHONY OF BLOOD & IRON (${cascadeSongs.length} SONGS)!`, '#38BDF8');
+        cascadeSongs.forEach((subSong) => {
+          triggerSkaldSongPayoff(subSong, ctx, { skipAudio: true });
+        });
+        appendLog({
+          kind: 'synergy',
+          action: 'Crescendo · Symphony of Blood & Iron',
+          detail: `${hero.name} unleashes a rapid Harmonic Cascade executing ${cascadeSongs.map((s) => s.name).join(' → ')}!`,
+        });
+        return;
+      }
+
+      if (isIronHorn) {
+        // Death-Horn: sub-bass drone wiping enemy buffs + Ward, Staggering entire field, and resetting turn bar
+        if (!options?.skipAudio) {
+          skaldAudioEngine.playDeathHornDrone();
+        }
+        soundFx.playTrueDamageFinisher();
+        triggerSynergyRecoil();
+        triggerHeroAnim('ritual-cast', '#EF4444', 720);
+        ctx.enemyMods = ctx.enemyMods.filter((m) => m.direction !== 'up');
+        setEnemyStatMods(ctx.enemyMods);
+        syncEnemyWard(0);
+        syncEnemyElemResistTurns(0);
+        if (bossReactiveStanceRef.current) {
+          syncBossReactiveStance(null);
+        }
+        ctx.enemyStatuses = applyEnemyStatus(ctx.enemyStatuses, 'armor_break');
+        ctx.enemyStatuses = applyEnemyStatus(ctx.enemyStatuses, 'stunned', 1, { ignoresStunResistance: true });
+        enemyStatusListRef.current = ctx.enemyStatuses;
+        setEnemyStatusList(ctx.enemyStatuses);
+        if (packAddsRef.current.length > 0) {
+          syncPackAdds(
+            packAddsRef.current.map((a) =>
+              a.arrived && !a.defeated && a.hp > 0
+                ? {
+                    ...a,
+                    statuses: upsertActiveStatus(
+                      upsertActiveStatus(a.statuses, 'stunned', hero.level, 1),
+                      'armor_break',
+                      hero.level,
+                      2
+                    ),
+                  }
+                : a
+            )
+          );
+        }
+        ctx.timelineSkipTurns += 1;
+        setEnemyTimelineSkipTurns((t) => t + 1);
+        const deathDmg = dealSongDamageToLeadOrPrimary(3.25, 'physical', '#EF4444', 'DEATH-HORN', {
+          extraWardPiercePct: 100,
+          ignoreDefFrac: 0.65,
+        });
+        spawnPopup('enemy', 'BUFFS WIPED · FIELD STAGGERED!', '#EF4444', { kind: 'synergy' });
+        appendLog({
+          kind: 'synergy',
+          action: 'Crescendo · Death-Horn',
+          damage: deathDmg,
+          damageType: 'physical',
+          detail: `${hero.name} sounds the Death-Horn sub-bass drone: wipes all enemy buffs & Ward, staggers the entire field, resets initiative, and deals ${deathDmg} damage!`,
+        });
+        return;
+      }
+
+      // Base Crescendo Finale
+      if (!options?.skipAudio) {
+        skaldAudioEngine.playSongMelody(song.sequence, { dualVoiceHarmony: false });
+      }
+      soundFx.playTrueDamageFinisher();
+      triggerSynergyRecoil();
+      triggerHeroAnim('martial-skill', '#F59E0B', 680);
+      const crescDmg = dealSongDamageToLeadOrPrimary(3.45, 'storm', '#F59E0B', 'CRESCENDO', {
+        extraWardPiercePct: 60,
+        ignoreDefFrac: 0.5,
+      });
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Crescendo Finale',
+        damage: crescDmg,
+        damageType: 'storm',
+        detail: `${hero.name} unleashes Crescendo for ${crescDmg} multi-hit sonic finale damage!`,
+      });
+      return;
+    }
+
+    if (!options?.skipAudio) {
+      skaldAudioEngine.playSongMelody(song.sequence, { dualVoiceHarmony: isHarmonic });
+    }
+
+    if (song.id === 'war_hymn') {
+      const stacks = Math.min(6, skaldStateRef.current.warHymnBoostStacks);
+      const mult = 2.45 * (1 + stacks * 0.28);
+      if (stacks > 0) {
+        syncSkaldState({ ...skaldStateRef.current, warHymnBoostStacks: 0 });
+      }
+      const dmg = dealSongDamageToLeadOrPrimary(
+        mult,
+        'physical',
+        '#F59E0B',
+        stacks > 0 ? `WAR-HYMN ×${stacks + 1}` : 'WAR-HYMN'
+      );
+      const warHymnMod: StatModifierSpec = {
+        id: 'skald_war_hymn_atk',
+        target: 'self',
+        stat: 'atk',
+        direction: 'up',
+        durationType: 'temp',
+        pct: 24 + stacks * 4,
+        turns: 2,
+      };
+      ctx.heroMods = upsertStatModifier(ctx.heroMods, warHymnMod);
+      setHeroStatMods(ctx.heroMods);
+      syncSkaldState({ ...skaldStateRef.current, lastCopiedBuffId: warHymnMod.id });
+      if (ctx.summons.length > 0) {
+        ctx.summons = ctx.summons.map((c) => ({ ...c, powerMultiplier: Math.min(2.5, c.powerMultiplier + 0.12) }));
+        activeSummonsRef.current = ctx.summons;
+        setActiveSummons(ctx.summons);
+      }
+      spawnPopup('hero', `WAR-HYMN +${warHymnMod.pct}% ATK (2T)`, '#F59E0B');
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · War-Hymn',
+        damage: dmg,
+        damageType: 'physical',
+        detail: `${hero.name} sings War-Hymn for ${dmg} physical burst and grants +${warHymnMod.pct}% ATK (2T)${stacks > 0 ? ` (boosted by ${stacks} Dirge stacks!)` : ''}.`,
+      });
+    } else if (song.id === 'shield_wall_saga') {
+      const wardGain = isWardForbidden ? 0 : Math.max(16, Math.round(Math.max(100, maxHeroWard) * 0.28));
+      if (wardGain > 0) {
+        const wRes = applyBloodMageSafeWardGain(ctx.heroWard, wardGain, 'standard');
+        ctx.heroWard = clampHeroWardForCap(wRes.nextWard);
+        heroWardRef.current = ctx.heroWard;
+        setHeroWard(ctx.heroWard);
+      }
+      let cleansed = 0;
+      if (ctx.heroStatuses.length > 0) {
+        cleansed = 1;
+        ctx.heroStatuses = ctx.heroStatuses.slice(1);
+        heroStatusListRef.current = ctx.heroStatuses;
+        setHeroStatusList(ctx.heroStatuses);
+      }
+      if (ctx.summons.length > 0) {
+        ctx.summons = ctx.summons.map((c) => ({
+          ...c,
+          hp: Math.min(c.maxHp, c.hp + Math.max(8, Math.round(c.maxHp * 0.22))),
+        }));
+        activeSummonsRef.current = ctx.summons;
+        setActiveSummons(ctx.summons);
+      }
+      const wallDefMod: StatModifierSpec = {
+        id: 'skald_shield_wall_def',
+        target: 'self',
+        stat: 'def',
+        direction: 'up',
+        durationType: 'temp',
+        pct: 20,
+        turns: 2,
+      };
+      ctx.heroMods = upsertStatModifier(ctx.heroMods, wallDefMod);
+      setHeroStatMods(ctx.heroMods);
+      syncSkaldState({ ...skaldStateRef.current, lastCopiedBuffId: wallDefMod.id });
+      spawnPopup('hero', `SHIELD-WALL +${wardGain}W${cleansed > 0 ? ' · CLEANSE' : ''}`, '#38BDF8', {
+        kind: 'ward',
+      });
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Shield-Wall Saga',
+        detail: `${hero.name} chants Shield-Wall Saga: +${wardGain} Ward, +20% DEF (2T)${cleansed > 0 ? ', and cleared 1 debuff' : ''}.`,
+      });
+    } else if (song.id === 'sunder_dirge') {
+      ctx.enemyMods = ctx.enemyMods.filter((m) => m.direction !== 'up');
+      setEnemyStatMods(ctx.enemyMods);
+      syncEnemyWard(0);
+      syncEnemyElemResistTurns(0);
+      if (bossReactiveStanceRef.current) {
+        syncBossReactiveStance(null);
+      }
+      ctx.enemyStatuses = applyEnemyStatus(ctx.enemyStatuses, 'armor_break');
+      ctx.enemyStatuses = applyEnemyStatus(ctx.enemyStatuses, 'stunned', 1);
+      enemyStatusListRef.current = ctx.enemyStatuses;
+      setEnemyStatusList(ctx.enemyStatuses);
+      const dmg = dealSongDamageToLeadOrPrimary(2.05, 'physical', '#F97316', 'SUNDER DIRGE', {
+        extraWardPiercePct: 85,
+        ignoreDefFrac: 0.55,
+      });
+      spawnPopup('enemy', 'WARD & BUFFS STRIPPED!', '#F97316', { kind: 'status' });
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Sunder Dirge',
+        damage: dmg,
+        damageType: 'physical',
+        detail: `${hero.name} sounds Sunder Dirge: strips enemy Ward & buffs, inflicts Armor Break + Stagger, and deals ${dmg} damage!`,
+      });
+    } else if (song.id === 'blood_oath_chant') {
+      const dmg = dealSongDamageToLeadOrPrimary(2.2, 'blood', '#FB7185', 'BLOOD-OATH');
+      const healAmt = Math.max(18, Math.round(Math.max(dmg * 0.45, effectiveHeroMaxHp * 0.14)));
+      const hRes = applyHeroHealWithCrimson(ctx.heroHp, healAmt, ctx.heroWard);
+      ctx.heroHp = hRes.nextHp;
+      ctx.heroWard = clampHeroWardForCap(hRes.nextWard);
+      heroHpRef.current = ctx.heroHp;
+      heroWardRef.current = ctx.heroWard;
+      setHeroHp(ctx.heroHp);
+      setHeroWard(ctx.heroWard);
+      spawnPopup('hero', `BLOOD-OATH +${healAmt} HP`, '#4ADE80', { kind: 'heal' });
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Blood-Oath Chant',
+        damage: dmg,
+        heal: healAmt,
+        damageType: 'blood',
+        detail: `${hero.name} invokes Blood-Oath Chant for ${dmg} damage and drains +${healAmt} HP!`,
+      });
+    } else if (song.id === 'storm_refrain') {
+      const leadStormDmg = dealSongDamageToLeadOrPrimary(1.85, 'storm', '#38BDF8', 'STORM-REFRAIN');
+      let addHitsCount = 0;
+      if (packAddsRef.current.length > 0) {
+        const addSplash = Math.max(levelGapMods.minChipFloor, Math.round(leadStormDmg * 0.85));
+        syncPackAdds(
+          packAddsRef.current.map((a) => {
+            if (!a.arrived || a.defeated || a.hp <= 0) return a;
+            addHitsCount += 1;
+            const nHp = Math.max(0, a.hp - addSplash);
+            spawnTargetPopup(a.id, `STORM-REFRAIN -${addSplash}`, '#38BDF8');
+            return { ...a, hp: nHp, defeated: nHp <= 0 };
+          })
+        );
+      }
+      skaldTurnJustAppliedRef.current.add('dissonance');
+      syncSkaldState({
+        ...skaldStateRef.current,
+        dissonanceTurns: Math.max(skaldStateRef.current.dissonanceTurns, 3),
+      });
+      spawnPopup('enemy', 'DISSONANCE +25% DMG TAKEN (3T)!', '#38BDF8', { kind: 'status' });
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Storm-Refrain',
+        damage: leadStormDmg,
+        damageType: 'storm',
+        detail: `${hero.name} unleashes Storm-Refrain AoE (${leadStormDmg} dmg${addHitsCount > 0 ? ` + ${addHitsCount} add(s)` : ''}) and inflicts Dissonance (+25% DMG taken, 3T)!`,
+      });
+    } else if (song.id === 'twin_tongue_saga') {
+      const dmg = dealSongDamageToLeadOrPrimary(2.75, 'astral', '#38BDF8', 'TWIN-TONGUE', {
+        ignoreDefFrac: 0.45,
+      });
+      const latestBuff =
+        ctx.heroMods.find((m) => m.id === skaldStateRef.current.lastCopiedBuffId && m.direction === 'up') ??
+        ctx.heroMods.filter((m) => m.direction === 'up').slice(-1)[0];
+      const mirroredStat = latestBuff?.stat ?? 'atk';
+      const mirroredPct = Math.max(18, latestBuff?.pct ?? 20);
+      const twinBuff: StatModifierSpec = {
+        id: `skald_twin_${mirroredStat}`,
+        target: 'self',
+        stat: mirroredStat,
+        direction: 'up',
+        durationType: 'temp',
+        pct: mirroredPct,
+        turns: 3,
+      };
+      ctx.heroMods = upsertStatModifier(ctx.heroMods, twinBuff);
+      setHeroStatMods(ctx.heroMods);
+      if (ctx.summons.length > 0) {
+        ctx.summons = ctx.summons.map((c) => ({
+          ...c,
+          powerMultiplier: Math.min(2.6, c.powerMultiplier + 0.16),
+          hp: Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.15)),
+        }));
+        activeSummonsRef.current = ctx.summons;
+        setActiveSummons(ctx.summons);
+      }
+      spawnPopup('hero', `TWIN-TONGUE COPIED +${mirroredPct}% ${mirroredStat.toUpperCase()}!`, '#38BDF8');
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Twin-Tongue Saga',
+        damage: dmg,
+        damageType: 'astral',
+        detail: `${hero.name} weaves Twin-Tongue Saga for ${dmg} sonic damage and copies +${mirroredPct}% ${mirroredStat.toUpperCase()} onto party & companions (3T)!`,
+      });
+    } else if (song.id === 'endless_chorus') {
+      const dmg = dealSongDamageToLeadOrPrimary(1.75, 'astral', '#2DD4BF', 'ENDLESS CHORUS');
+      ctx.heroMods = ctx.heroMods.map((m) =>
+        m.direction === 'up' && m.durationType === 'temp' ? { ...m, turnsLeft: m.turnsLeft + 2 } : m
+      );
+      setHeroStatMods(ctx.heroMods);
+      ctx.enemyMods = ctx.enemyMods.map((m) =>
+        m.direction === 'down' && m.durationType === 'temp' ? { ...m, turnsLeft: m.turnsLeft + 2 } : m
+      );
+      setEnemyStatMods(ctx.enemyMods);
+      if (skaldStateRef.current.dissonanceTurns > 0) {
+        skaldTurnJustAppliedRef.current.add('dissonance');
+        syncSkaldState({
+          ...skaldStateRef.current,
+          dissonanceTurns: skaldStateRef.current.dissonanceTurns + 2,
+        });
+      }
+      spawnPopup('hero', 'ENDLESS CHORUS +2T & +1 RESONANCE!', '#2DD4BF');
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Endless Chorus',
+        damage: dmg,
+        damageType: 'astral',
+        detail: `${hero.name} sustains Endless Chorus (${dmg} dmg): extends active song buffs/debuffs by +2 turns and refunds 1 Resonance!`,
+      });
+    } else if (song.id === 'horn_of_shattering') {
+      const echoes = Math.max(1, skaldStateRef.current.accumulatedEnemyEchoes);
+      syncSkaldState({ ...skaldStateRef.current, accumulatedEnemyEchoes: 0 });
+      syncEnemyWard(0);
+      syncEnemyElemResistTurns(0);
+      if (bossReactiveStanceRef.current) {
+        syncBossReactiveStance(null);
+      }
+      ctx.enemyStatuses = applyEnemyStatus(ctx.enemyStatuses, 'armor_break');
+      enemyStatusListRef.current = ctx.enemyStatuses;
+      setEnemyStatusList(ctx.enemyStatuses);
+      ctx.timelineSkipTurns += 1;
+      setEnemyTimelineSkipTurns((t) => t + 1);
+      const shatterMult = 2.15 + echoes * 0.55;
+      const dmg = dealSongDamageToLeadOrPrimary(
+        shatterMult,
+        'physical',
+        '#EF4444',
+        `SHATTERING ×${echoes}`,
+        { extraWardPiercePct: 100, ignoreDefFrac: 0.65 }
+      );
+      spawnPopup('enemy', `WARD BROKEN · DELAYED 1T (${echoes} ECHOES)!`, '#EF4444', { kind: 'synergy' });
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Horn of Shattering',
+        damage: dmg,
+        damageType: 'physical',
+        detail: `${hero.name} converts ${echoes} Enemy Echo(es) into Horn of Shattering (${dmg} dmg), shattering Ward & Armor and delaying ${enemyTemplate.name}'s next turn!`,
+      });
+    } else if (song.id === 'dirge_of_the_fallen') {
+      skaldTurnJustAppliedRef.current.add('dirge');
+      const dirgeDef: StatModifierSpec = {
+        id: 'skald_dirge_def',
+        target: 'self',
+        stat: 'def',
+        direction: 'up',
+        durationType: 'temp',
+        pct: 22,
+        turns: 2,
+      };
+      ctx.heroMods = upsertStatModifier(ctx.heroMods, dirgeDef);
+      setHeroStatMods(ctx.heroMods);
+      syncSkaldState({
+        ...skaldStateRef.current,
+        dirgeTauntTurns: 2,
+        lastCopiedBuffId: dirgeDef.id,
+      });
+      const dmg = dealSongDamageToLeadOrPrimary(1.45, 'physical', '#F87171', 'DIRGE TAUNT');
+      spawnPopup('hero', 'DIRGE OF THE FALLEN · TAUNT (2T)!', '#F87171');
+      appendLog({
+        kind: 'synergy',
+        action: 'Song · Dirge of the Fallen',
+        damage: dmg,
+        damageType: 'physical',
+        detail: `${hero.name} blows Dirge of the Fallen (${dmg} dmg): Taunts enemies for 2T (+22% DEF); each hit absorbed fuels your next War-Hymn!`,
+      });
+    }
+  };
+
+  const triggerIronHornEnemyEcho = (
+    reason: 'enemy_hit' | 'enemy_buff',
+    enemyModsCtx: ActiveStatModifier[]
+  ): { triggeredCounter: boolean; counterDmg: number; nextEnemyMods: ActiveStatModifier[] } => {
+    if (
+      hero.archetype !== 'skald' ||
+      ascensionId !== 'skald_iron_horn' ||
+      heroHpRef.current <= 0 ||
+      enemyHpRef.current <= 0
+    ) {
+      return { triggeredCounter: false, counterDmg: 0, nextEnemyMods: enemyModsCtx };
+    }
+    const cur = skaldStateRef.current;
+    const nextBar = cur.enemyEchoBar + 1;
+    const nextAccum = cur.accumulatedEnemyEchoes + 1;
+    const nextWarBoost =
+      reason === 'enemy_hit' && cur.dirgeTauntTurns > 0
+        ? Math.min(6, cur.warHymnBoostStacks + 1)
+        : cur.warHymnBoostStacks;
+    skaldAudioEngine.playEnemyEchoBrass(nextBar);
+
+    if (nextBar >= 2) {
+      syncSkaldState({
+        ...cur,
+        enemyEchoBar: 0,
+        accumulatedEnemyEchoes: nextAccum,
+        warHymnBoostStacks: nextWarBoost,
+      });
+      skaldAudioEngine.playCounterChantBlast();
+      const baseCounter = Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag);
+      const rawCounter = Math.max(
+        levelGapMods.minChipFloor,
+        Math.round((baseCounter * 1.55 - effectiveEnemyStats.def * 0.25) * levelGapMods.heroOutgoingMult)
+      );
+      const hitRes = applyIncomingDamageToEnemy(rawCounter, enemyHpRef.current, false, {
+        extraWardPiercePct: 40,
+      });
+      setEnemyHp(hitRes.nextEnemyHp);
+      setDamageDealt((d) => d + rawCounter);
+      const updatedMods = upsertStatModifier(enemyModsCtx, {
+        id: 'skald_counter_chant_atk_down',
+        target: 'enemy',
+        stat: 'atk',
+        direction: 'down',
+        durationType: 'temp',
+        pct: 15,
+        turns: 2,
+      });
+      setEnemyStatMods(updatedMods);
+      spawnPopup('enemy', `COUNTER-CHANT -${rawCounter}!`, '#EF4444', { kind: 'synergy' });
+      appendLog({
+        kind: 'synergy',
+        action: 'Iron-Horn · Counter-Chant (Interrupt)',
+        damage: rawCounter,
+        damageType: 'physical',
+        detail: `${hero.name}'s 2/2 Enemy Echo triggers an out-of-turn Counter-Chant for ${rawCounter} sonic damage and -15% Enemy ATK (2T)!`,
+      });
+      return { triggeredCounter: true, counterDmg: rawCounter, nextEnemyMods: updatedMods };
+    }
+
+    syncSkaldState({
+      ...cur,
+      enemyEchoBar: nextBar,
+      accumulatedEnemyEchoes: nextAccum,
+      warHymnBoostStacks: nextWarBoost,
+    });
+    spawnPopup('hero', `ENEMY ECHO ${nextBar}/2${nextWarBoost > cur.warHymnBoostStacks ? ` · WAR-HYMN +${nextWarBoost}` : ''}`, '#F87171');
+    return { triggeredCounter: false, counterDmg: 0, nextEnemyMods: enemyModsCtx };
   };
 
   const resolveEnemyTurn = (
@@ -11387,6 +11906,18 @@ export function CombatArena({
         crit: Math.min(175, turnHeroStats.crit + capricornFrenzyStacksRef.current * 2),
       };
     }
+    if (currentHeroStatMods.some((m) => m.id === 'ironhide_def_up')) {
+      turnHeroStats = {
+        ...turnHeroStats,
+        res: Math.min(MAX_DAMAGE_MITIGATION_PCT, turnHeroStats.res + 20),
+      };
+    }
+    if (currentHeroStatMods.some((m) => m.id === 'mist_lash_def_up')) {
+      turnHeroStats = {
+        ...turnHeroStats,
+        res: Math.min(MAX_DAMAGE_MITIGATION_PCT, turnHeroStats.res + 28),
+      };
+    }
     const liveImmortalEnrageStacks = raidStateRef.current
       ? raidStateRef.current.enrageStacks
       : immortalDef
@@ -11549,6 +12080,8 @@ export function CombatArena({
               mag: combatHeroStats.mag,
               spd: combatHeroStats.spd,
               physicalScalesWithMag: ascensionId === 'mage_shadow_weaver',
+              stacks: st.stacks ?? 1,
+              isBloodMageBleed: isBloodMageHero,
             }
           );
           const dotMod = computeStatusDotModifier(st.id, enemyStatusIds, activeWeather);
@@ -11609,23 +12142,12 @@ export function CombatArena({
         }
       }
 
-      // Reaver Mage siphons enemy Bleed tick to charge the Reave Gauge
-      if (
-        ascensionId === 'blood_mage_reaver' &&
-        runningEnemyStatuses.some((st) => st.id === 'bleeding' && priorEnemyStatusIds.has(st.id))
-      ) {
-        const dotBleedReaveMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100;
-        const dotBleedReaveGain = Math.round((hasUltraBloodReaver ? 70 : 35) * dotBleedReaveMult);
-        const nextReave = syncReaveCharge(reaveChargeRef.current + dotBleedReaveGain);
-        spawnPopup('hero', `BLEED SIPHON · REAVE ${nextReave}%`, '#DC2626');
-      }
-
       if (dotDamage > 0) {
         const bleedTickDmg = dotTickItems
           .filter((dItem) => dItem.id === 'bleeding')
           .reduce((acc, dItem) => acc + dItem.dmg, 0);
         if (bleedTickDmg > 0) {
-          const gainedW = grantHemorrhagicBloodWard(bleedTickDmg, 'BLEED BLOOD-WARD');
+          const gainedW = grantHemorrhagicBloodWard(bleedTickDmg, 'BLEED BLOOD-WARD', true);
           if (gainedW > 0) {
             runningWardForTurn = heroWardRef.current;
           }
@@ -11691,39 +12213,45 @@ export function CombatArena({
           damageType: getStatusDamageType(firstDot?.id),
           detail: `${enemyTemplate.name} takes ${dotDamage} DoT damage (${dotParts.join(' · ')}).`,
         });
-        if (
-          isCrimsonLord &&
-          bleedTickDmg > 0 &&
-          lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
-        ) {
-          const dotBleedAbs = absorbBleedIntoCrimsonBloodWard({
-            bleedDamage: bleedTickDmg,
-            source: 'enemy_bleed',
-            sourceLabel: 'Enemy Bleed DoT',
-            currentWard: runningWardForTurn,
-            currentEnemyHp: runningEnemyHp,
-            currentEnemyStatuses: runningEnemyStatuses,
-            currentHeroStatuses: runningHeroStatusList,
-          });
-          runningWardForTurn = dotBleedAbs.nextWard;
-          runningEnemyHp = dotBleedAbs.nextEnemyHp;
-          runningEnemyStatuses = dotBleedAbs.nextEnemyStatuses;
-          runningHeroStatusList = dotBleedAbs.nextHeroStatuses;
+        // Crimson Reservoir / Bloodward: Enemy Bleed tick siphons into Ward (capped per turn)
+        if (isBloodMageHero && bleedTickDmg > 0) {
+          const activeEnemyBleedStacks = runningEnemyStatuses.find((s) => s.id === 'bleeding')?.stacks ?? 1;
+          const bwmAmp = isBloodWardMage && bloodwardAmpTurnsRef.current > 0 ? 1.5 : 1;
+          const baseEnemyBleedPct = isBloodWardMage ? 0.55 * bwmAmp : 0.25;
+          const stackBonus = 1 + Math.min(3, activeEnemyBleedStacks - 1) * (isBloodWardMage ? 0.22 : 0.12);
+          const masteryBonus = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100;
+          const ultraBwmMult = isBloodWardMage && hasUltraBloodWardMage ? 1.35 : 1;
+          const rawEnemyBleedWard = Math.max(
+            2,
+            Math.round(bleedTickDmg * baseEnemyBleedPct * stackBonus * masteryBonus * ultraBwmMult)
+          );
+          const bleedWardRes = applyBloodMageSafeWardGain(runningWardForTurn, rawEnemyBleedWard, 'bleed_siphon');
+          runningWardForTurn = bleedWardRes.nextWard;
+          if (bleedWardRes.added > 0) {
+            spawnPopup(
+              'hero',
+              `+${bleedWardRes.added} ${isBloodWardMage ? 'BLOODWARD' : 'BLEED WARD'}`,
+              isBloodWardMage ? '#E11D48' : '#FB7185',
+              { kind: 'ward', statusIds: ['ward_barrier'] }
+            );
+          }
         }
         if (hasDotDetonation && dotTickItems.length > 0) {
-          if (hero.archetype === 'blood_mage') {
-            const catWard = Math.max(3, Math.round(maxHeroWard * 0.04 * dotTickItems.length));
-            runningWardForTurn = clampHeroWardForCap(runningWardForTurn + catWard, runningWardForTurn);
-            heroWardRef.current = runningWardForTurn;
-            setHeroWard(runningWardForTurn);
-            spawnPopup('hero', `+${catWard} CATALYST WARD`, '#FB923C');
-          } else {
+          const hasEnemyBleedTick = dotTickItems.some((dItem) => dItem.id === 'bleeding');
+          if (isBloodMageHero && hasEnemyBleedTick) {
+            const catWard = Math.max(3, Math.round(maxHeroWard * 0.04));
+            const catRes = applyBloodMageSafeWardGain(runningWardForTurn, catWard, 'bleed_siphon');
+            runningWardForTurn = catRes.nextWard;
+            if (catRes.added > 0) {
+              spawnPopup('hero', `+${catRes.added} CATALYST BLEED WARD`, '#FB923C');
+            }
+          } else if (!isBloodMageHero || isBloodWardMage) {
             const catRes =
               hero.archetype === 'rogue'
                 ? 1
                 : Math.max(2, Math.round(maxHeroResource * 0.06 * dotTickItems.length));
             setHeroResource((r) => Math.min(maxHeroResource, r + catRes));
-            spawnPopup('hero', `+${catRes} ${getActiveResourceUnitLabel(hero.archetype)}`, '#FB923C');
+            spawnPopup('hero', `+${catRes} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`, '#FB923C');
           }
         }
       }
@@ -11891,7 +12419,7 @@ export function CombatArena({
           );
         }
 
-        if (petValues.wardPerTurnAmount > 0) {
+        if (petValues.wardPerTurnAmount > 0 && !isBloodMageHero && !isWardForbidden && maxHeroWard > 0) {
           runningWardForTurn = clampHeroWardForCap(runningWardForTurn + petValues.wardPerTurnAmount, runningWardForTurn);
           setHeroWard(runningWardForTurn);
           petNotes.push(`+${petValues.wardPerTurnAmount} Ward`);
@@ -11906,11 +12434,6 @@ export function CombatArena({
           runningHeroHpForTurn = petHealRes.nextHp;
           runningWardForTurn = petHealRes.nextWard;
           setHeroHp(runningHeroHpForTurn);
-          if (petHealRes.overheal > 0) {
-            heroWardRef.current = runningWardForTurn;
-            setHeroWard(runningWardForTurn);
-            spawnPopup('hero', `+${petHealRes.overheal} BLOOD-WARD`, '#FB7185');
-          }
           spawnPopup('hero', `+${petValues.healPerTurnAmount} PET MEND`, '#10B981');
           petNotes.push(`+${petValues.healPerTurnAmount} HP`);
         }
@@ -12332,7 +12855,7 @@ export function CombatArena({
           runningHeroHpForTurn = Math.min(effectiveHeroMaxHp, runningHeroHpForTurn + hAmt);
           extraNotes.push(`+${hAmt}HP`);
         }
-        if (!isWardForbidden && maxHeroWard > 0 && chosenAi?.wardGainPct && chosenAi.wardGainPct > 0) {
+        if (!isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && chosenAi?.wardGainPct && chosenAi.wardGainPct > 0) {
           const wAmt = Math.max(
             4,
             Math.round(maxHeroWard * chosenAi.wardGainPct * compBloodMult * (comp.specId.startsWith('ghost_') ? ghostBuffScale : 1))
@@ -12363,7 +12886,7 @@ export function CombatArena({
           }
         }
 
-        if ((astralBonuses.hasAstralDreamtide || astralBonuses.hasPiscesVeilResonance) && !isWardForbidden && maxHeroWard > 0 && cDmg > 0) {
+        if ((astralBonuses.hasAstralDreamtide || astralBonuses.hasPiscesVeilResonance) && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && cDmg > 0) {
           const tidePct =
             (astralBonuses.hasAstralDreamtide ? 0.04 : 0) +
             (astralBonuses.hasPiscesVeilResonance ? 0.04 : 0);
@@ -12660,6 +13183,25 @@ export function CombatArena({
             syncBossReactiveStance({ ...bossReactiveStanceRef.current, turnsLeft: remStance });
           }
         }
+        if (hero.archetype === 'skald' && !defeatResolvedRef.current && !victoryResolvedRef.current) {
+          const curSkald = skaldStateRef.current;
+          const nextDiss =
+            curSkald.dissonanceTurns > 0 && !skaldTurnJustAppliedRef.current.has('dissonance')
+              ? Math.max(0, curSkald.dissonanceTurns - 1)
+              : curSkald.dissonanceTurns;
+          const nextDirge =
+            curSkald.dirgeTauntTurns > 0 && !skaldTurnJustAppliedRef.current.has('dirge')
+              ? Math.max(0, curSkald.dirgeTauntTurns - 1)
+              : curSkald.dirgeTauntTurns;
+          if (nextDiss !== curSkald.dissonanceTurns || nextDirge !== curSkald.dirgeTauntTurns) {
+            syncSkaldState({
+              ...curSkald,
+              dissonanceTurns: nextDiss,
+              dirgeTauntTurns: nextDirge,
+            });
+          }
+          skaldTurnJustAppliedRef.current.clear();
+        }
         // Doom Hex Countdown Tick & Detonation (Cleanse or use Active Guard / Ward Spell before timer hits 0!)
         if (heroDoomHexTurnsRef.current > 0 && !defeatResolvedRef.current && !victoryResolvedRef.current && heroHpRef.current > 0) {
           const nextDoom = heroDoomHexTurnsRef.current - 1;
@@ -12866,43 +13408,6 @@ export function CombatArena({
         }
       };
 
-      const applyCrimsonLordTurnPulse = (curHp: number, curWard: number): number => {
-        if (!hasUltraBloodCrimsonLord || curWard <= 0 || curHp <= 0) {
-          return curHp;
-        }
-        const pulseScale = 0.6 * (1 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0) / 100);
-        const pulseDmg = Math.max(4, Math.round(curWard * pulseScale * levelGapMods.heroOutgoingMult));
-        const drainedWard = Math.max(0, Math.round(curWard * 0.7));
-        runningWardForTurn = drainedWard;
-        heroWardRef.current = drainedWard;
-        setHeroWard(drainedWard);
-        const pulseRes = applyIncomingDamageToEnemy(pulseDmg, curHp, true);
-        const updatedHp = pulseRes.nextEnemyHp;
-        setEnemyHp(updatedHp);
-        setDamageDealt((d) => d + pulseDmg);
-        if (activeEnemySummonsRef.current.length > 0) {
-          const updatedESums = activeEnemySummonsRef.current
-            .map((es) => ({ ...es, hp: Math.max(0, es.hp - pulseDmg) }))
-            .filter((es) => es.hp > 0);
-          syncEnemySummons(updatedESums);
-        }
-        soundFx.playSynergy();
-        triggerEnemyAnim('magic-hit', '#E11D48', 420);
-        spawnCombatFx('enemy', 'magic', '#E11D48', 'blood', {
-          text: `SANGUINE PULSE -${pulseDmg} TRUE`,
-          color: '#FB7185',
-          popupKind: 'synergy',
-        });
-        appendLog({
-          kind: 'synergy',
-          action: 'Crimson Lord · Monarch Sanguine Pulse',
-          damage: pulseDmg,
-          damageType: 'blood',
-          detail: `Blood-Ward pulses outward (consuming 30% Ward) for ${pulseDmg} AoE Crimson True Damage!`,
-        });
-        return updatedHp;
-      };
-
       const executeEnemyActionStep = () => {
         // Tick down only pre-existing enemy statuses; newly applied DoTs wait for next interaction
         const newlyAppliedDoTIds = currentEnemyStatusList
@@ -12964,18 +13469,15 @@ export function CombatArena({
               triggerDefeatWithTransition('Expedition Fallen', `${hero.name} succumbed to afflictions.`);
             }
           }
-          const skipPulseHp = applyCrimsonLordTurnPulse(runningEnemyHp, runningWardForTurn);
           finalizeTurnEndMods();
           setHeroGuardTurns((g) => Math.max(0, g - 1));
           tickWardSpellDuration();
           setHeroEvadeTurns((e) => Math.max(0, e - 1));
           setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
           setTurnNumber((t) => t + 1);
-          if (survivedDot && (runningEnemyHp <= 0 || skipPulseHp <= 0)) {
+          if (survivedDot && runningEnemyHp <= 0) {
             scheduleVictoryAfterAnimation(
-              runningEnemyHp <= 0
-                ? `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`
-                : `${enemyTemplate.name} felled by Sanguine Pulse!`,
+              `${enemyTemplate.name} felled by crimson affliction!`,
               Math.max(killDelayMs, 1100)
             );
           } else {
@@ -13042,18 +13544,15 @@ export function CombatArena({
               triggerDefeatWithTransition('Expedition Fallen', `${hero.name} succumbed to afflictions.`);
             }
           }
-          const stunPulseHp = applyCrimsonLordTurnPulse(runningEnemyHp, runningWardForTurn);
           finalizeTurnEndMods();
           setHeroGuardTurns((g) => Math.max(0, g - 1));
           tickWardSpellDuration();
           setHeroEvadeTurns((e) => Math.max(0, e - 1));
           setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
           setTurnNumber((t) => t + 1);
-          if (survivedDot && (runningEnemyHp <= 0 || stunPulseHp <= 0)) {
+          if (survivedDot && runningEnemyHp <= 0) {
             scheduleVictoryAfterAnimation(
-              runningEnemyHp <= 0
-                ? `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`
-                : `${enemyTemplate.name} felled by Sanguine Pulse!`,
+              `${enemyTemplate.name} felled by crimson affliction!`,
               Math.max(killDelayMs, 1100)
             );
           } else {
@@ -13103,18 +13602,15 @@ export function CombatArena({
                 triggerDefeatWithTransition('Expedition Fallen', `${hero.name} succumbed to afflictions.`);
               }
             }
-            const slowPulseHp = applyCrimsonLordTurnPulse(runningEnemyHp, runningWardForTurn);
             finalizeTurnEndMods();
             setHeroGuardTurns((g) => Math.max(0, g - 1));
             tickWardSpellDuration();
             setHeroEvadeTurns((e) => Math.max(0, e - 1));
             setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
             setTurnNumber((t) => t + 1);
-            if (survivedDot && (runningEnemyHp <= 0 || slowPulseHp <= 0)) {
+            if (survivedDot && runningEnemyHp <= 0) {
               scheduleVictoryAfterAnimation(
-                runningEnemyHp <= 0
-                  ? `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`
-                  : `${enemyTemplate.name} felled by Sanguine Pulse!`,
+                `${enemyTemplate.name} felled by crimson affliction!`,
                 Math.max(killDelayMs, 1100)
               );
             } else {
@@ -13277,6 +13773,8 @@ export function CombatArena({
               cappedPetRaw > 0
                 ? applyWeatherElementMultiplier(100, enemyPet.element, activeWeather) / 100
                 : 1;
+            const petMistDrFrac =
+              isBloodMageHero && mistFormActiveRef.current ? getMistFormDrFraction() : 0;
             const petMitRes = computeAuthoritativeIncomingMitigation({
               rawIncomingDamage: cappedPetRaw,
               element: enemyPet.element,
@@ -13285,6 +13783,11 @@ export function CombatArena({
               defEfficiency: hero.archetype === 'blood_mage' ? 0.65 : 0.35,
               resScaleFactor: hero.archetype === 'blood_mage' ? 0.78 : 0.65,
               armorFractureStacks: heroArmorFractureStacksRef.current,
+              activeMitigationDrFrac: petMistDrFrac,
+              maxMitigationCapPct:
+                petMistDrFrac > 0
+                  ? Math.max(MAX_DAMAGE_MITIGATION_PCT, Math.round(petMistDrFrac * 100))
+                  : MAX_DAMAGE_MITIGATION_PCT,
               incomingAmpMultiplier: petWeatherMult,
               wardSkillAbsorbPct: activeWardSpellAbsorbPct,
               currentWard: wardForPet,
@@ -13294,17 +13797,8 @@ export function CombatArena({
             });
             let heroHpAfterPet = hpForPet;
             let wardAfterPet = wardForPet;
-            let enemyHpAfterPet = enemyHpForPet;
             let petWardBlocked = 0;
-            let petConvertedBleed = 0;
-            let petPostWardDmg = petMitRes.hpDamage;
-            if (isCrimsonLord && wardForPet > 0 && petMitRes.postMitigationDamage > 0 && activeWardSpellAbsorbPct < 100) {
-              petConvertedBleed = Math.max(
-                1,
-                Math.round(petMitRes.postMitigationDamage * Math.min(0.65, crimsonLordWardMitigationPct / 100))
-              );
-              petPostWardDmg = Math.max(0, petPostWardDmg - petConvertedBleed);
-            }
+            const petHpDmg = petMitRes.hpDamage;
             if (petMitRes.wardPoolAbsorbed > 0 || petMitRes.wardDepleted > 0) {
               petWardBlocked = petMitRes.totalWardAbsorbed;
               wardAfterPet = petMitRes.nextWard;
@@ -13313,20 +13807,11 @@ export function CombatArena({
             } else if (petMitRes.wardSkillAbsorbed > 0) {
               petWardBlocked = petMitRes.wardSkillAbsorbed;
             }
-            const petHpDmg = petPostWardDmg;
             const ePetNotes: string[] = [];
 
             if (petHpDmg > 0 || petWardBlocked > 0) {
-              const isReaverPetShield =
-                ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-              const rawPetNextHp = heroHpAfterPet - petHpDmg;
-              heroHpAfterPet = isReaverPetShield
-                ? Math.max(1, rawPetNextHp)
-                : Math.max(0, rawPetNextHp);
+              heroHpAfterPet = Math.max(0, heroHpAfterPet - petHpDmg);
               setHeroHp(heroHpAfterPet);
-              if (isReaverPetShield && rawPetNextHp <= 0) {
-                spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-              }
               combatAudio.playPetCue('attack', enemyPet.element, { isEnemy: true });
               spawnCombatFx(
                 'hero',
@@ -13342,31 +13827,6 @@ export function CombatArena({
                   popupKind: 'damage',
                 }
               );
-            }
-            if (
-              isCrimsonLord &&
-              petConvertedBleed > 0 &&
-              lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
-            ) {
-              const petBleedRes = absorbBleedIntoCrimsonBloodWard({
-                bleedDamage: petConvertedBleed,
-                source: 'converted_attack',
-                sourceLabel: `${enemyPet.name} Attack-to-Bleed`,
-                currentWard: wardAfterPet,
-                currentEnemyHp: enemyHpAfterPet,
-                currentEnemyStatuses: enemyStatusListRef.current,
-                currentHeroStatuses: heroStatusListRef.current,
-              });
-              wardAfterPet = petBleedRes.nextWard;
-              enemyHpAfterPet = petBleedRes.nextEnemyHp;
-              ePetNotes.push(`Blood-Ward +${petConvertedBleed} Bleed`);
-              if (petBleedRes.detonated && enemyHpAfterPet <= 0) {
-                scheduleVictoryAfterAnimation(
-                  `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`,
-                  Math.max(killDelayMs, 1100)
-                );
-                return;
-              }
             }
 
             if (
@@ -13585,6 +14045,8 @@ export function CombatArena({
             );
             const sumWeatherMult =
               applyWeatherElementMultiplier(100, eSum.element, activeWeather) / 100;
+            const sumMistDrFrac =
+              isBloodMageHero && mistFormActiveRef.current ? getMistFormDrFraction() : 0;
             const sumMitRes = computeAuthoritativeIncomingMitigation({
               rawIncomingDamage: rawSumOffense,
               element: eSum.element,
@@ -13593,7 +14055,11 @@ export function CombatArena({
               defEfficiency: hero.archetype === 'blood_mage' ? 0.68 : 0.36,
               resScaleFactor: hero.archetype === 'blood_mage' ? 0.78 : 0.65,
               armorFractureStacks: heroArmorFractureStacksRef.current,
-              activeMitigationDrFrac: guardForSummonHit > 0 ? wardReduction : 0,
+              activeMitigationDrFrac: (guardForSummonHit > 0 ? wardReduction : 0) + sumMistDrFrac,
+              maxMitigationCapPct:
+                sumMistDrFrac > 0
+                  ? Math.max(MAX_DAMAGE_MITIGATION_PCT, Math.round(sumMistDrFrac * 100))
+                  : MAX_DAMAGE_MITIGATION_PCT,
               incomingAmpMultiplier: sumWeatherMult,
               wardSkillAbsorbPct: activeWardSpellAbsorbPct,
               currentWard: wardAfterSums,
@@ -13601,54 +14067,15 @@ export function CombatArena({
               wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
               minPostMitigationFloor: 2,
             });
-            let sumConvertedBleed = 0;
-            let dmgLeft = sumMitRes.hpDamage;
-            if (isCrimsonLord && wardAfterSums > 0 && sumMitRes.postMitigationDamage > 0 && activeWardSpellAbsorbPct < 100) {
-              sumConvertedBleed = Math.max(
-                1,
-                Math.round(sumMitRes.postMitigationDamage * Math.min(0.65, crimsonLordWardMitigationPct / 100))
-              );
-              dmgLeft = Math.max(0, dmgLeft - sumConvertedBleed);
-            }
+            const dmgLeft = sumMitRes.hpDamage;
             if (sumMitRes.wardPoolAbsorbed > 0 || sumMitRes.wardDepleted > 0) {
               wardAfterSums = sumMitRes.nextWard;
               heroWardRef.current = wardAfterSums;
             }
             totalSumWardBlocked += sumMitRes.totalWardAbsorbed;
-            const isReaverSumShield =
-              ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-            const rawSumNextHp = hpAfterSums - dmgLeft;
-            hpAfterSums = isReaverSumShield ? Math.max(1, rawSumNextHp) : Math.max(0, rawSumNextHp);
-            if (isReaverSumShield && rawSumNextHp <= 0) {
-              spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-            }
+            hpAfterSums = Math.max(0, hpAfterSums - dmgLeft);
             totalSumDmg += dmgLeft;
             sumNotes.push(`${eSum.name} (-${dmgLeft})`);
-            if (
-              isCrimsonLord &&
-              sumConvertedBleed > 0 &&
-              lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
-            ) {
-              const sumBleedRes = absorbBleedIntoCrimsonBloodWard({
-                bleedDamage: sumConvertedBleed,
-                source: 'converted_attack',
-                sourceLabel: `${eSum.name} Attack-to-Bleed`,
-                currentWard: wardAfterSums,
-                currentEnemyHp: ownerHpAfterSums,
-                currentEnemyStatuses: enemyStatusListRef.current,
-                currentHeroStatuses: heroStatusListRef.current,
-              });
-              wardAfterSums = sumBleedRes.nextWard;
-              ownerHpAfterSums = sumBleedRes.nextEnemyHp;
-              if (sumBleedRes.detonated && ownerHpAfterSums <= 0) {
-                syncEnemySummons([]);
-                scheduleVictoryAfterAnimation(
-                  `${enemyTemplate.name} felled by Blood-Ward crimson explosion!`,
-                  Math.max(killDelayMs, 1100)
-                );
-                return;
-              }
-            }
 
             if (
               !isInfiniteHpBoss &&
@@ -13874,15 +14301,7 @@ export function CombatArena({
         const novaDmg = Math.max(12, Math.round(turnEnemyStats.mag * 1.15 * (currentGuard > 0 ? 0.55 : 1)));
         const afterNovaWard = Math.max(0, runningWardForTurn - novaDmg);
         const spillToHp = Math.max(0, novaDmg - runningWardForTurn);
-        const isReaverNovaShield =
-          ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-        const rawNovaHeroHp = runningHeroHpForTurn - spillToHp;
-        const afterNovaHeroHp = isReaverNovaShield
-          ? Math.max(1, rawNovaHeroHp)
-          : Math.max(0, rawNovaHeroHp);
-        if (isReaverNovaShield && rawNovaHeroHp <= 0) {
-          spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-        }
+        const afterNovaHeroHp = Math.max(0, runningHeroHpForTurn - spillToHp);
         runningWardForTurn = afterNovaWard;
         runningHeroHpForTurn = afterNovaHeroHp;
         heroWardRef.current = afterNovaWard;
@@ -14162,6 +14581,18 @@ export function CombatArena({
             action: raidRotationSkill.name,
             detail: `${enemyTemplate.name} channels ${raidRotationSkill.name} (${raidEffects.join(' · ')})!`,
           });
+          if (hero.archetype === 'skald' && ascensionId === 'skald_iron_horn') {
+            const echoRes = triggerIronHornEnemyEcho('enemy_buff', currentEnemyStatMods);
+            currentEnemyStatMods = echoRes.nextEnemyMods;
+            nextEnemyHp = enemyHpRef.current;
+            if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
+              scheduleVictoryAfterAnimation(
+                `${enemyTemplate.name} felled by Iron-Horn Counter-Chant!`,
+                Math.max(killDelayMs, 760)
+              );
+              return;
+            }
+          }
         }
       }
 
@@ -14190,6 +14621,11 @@ export function CombatArena({
           action: stanceKind === 'aegis_bulwark' ? 'Boss Stance · Aegis Bulwark' : 'Boss Stance · Power Surge',
           detail: `${enemyTemplate.name} enters ${stanceLabel} for 2 turns! Counter with Dispel, Armor Break, Curse, or Stagger to shatter it.`,
         });
+        if (hero.archetype === 'skald' && ascensionId === 'skald_iron_horn') {
+          const echoRes = triggerIronHornEnemyEcho('enemy_buff', currentEnemyStatMods);
+          currentEnemyStatMods = echoRes.nextEnemyMods;
+          nextEnemyHp = enemyHpRef.current;
+        }
       }
       if (activeBossCounterSpec?.appliesDoomHex && heroDoomHexTurnsRef.current <= 0 && statusImmuneTurnsRef.current <= 0) {
         syncHeroDoomHexTurns(2);
@@ -14219,6 +14655,11 @@ export function CombatArena({
           action: hippocampusRotationSkill.name,
           detail: `${enemyTemplate.name} hardens its dark-moss kelp carapace (+${kelpWardGain} Kelp Ward · -35% Elemental DMG taken for 2 turns)!`,
         });
+        if (hero.archetype === 'skald' && ascensionId === 'skald_iron_horn') {
+          const echoRes = triggerIronHornEnemyEcho('enemy_buff', currentEnemyStatMods);
+          currentEnemyStatMods = echoRes.nextEnemyMods;
+          nextEnemyHp = enemyHpRef.current;
+        }
         const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, currentGuard, undefined, {
           enemyHp: nextEnemyHp,
           enemyStatuses: tickedEnemyStatuses,
@@ -14276,6 +14717,11 @@ export function CombatArena({
           action: 'Rime-Plate Bastion',
           detail: `${enemyTemplate.name} wraps its stone-plated shoulders in glacial armor (+${bastionWard} Ward · -40% DMG & Knockback Immune until broken by Fire/Ember)!`,
         });
+        if (hero.archetype === 'skald' && ascensionId === 'skald_iron_horn') {
+          const echoRes = triggerIronHornEnemyEcho('enemy_buff', currentEnemyStatMods);
+          currentEnemyStatMods = echoRes.nextEnemyMods;
+          nextEnemyHp = enemyHpRef.current;
+        }
         const heroTickRes = applyHeroStatusTick(runningHeroHpForTurn, runningHeroStatusList, currentGuard, undefined, {
           enemyHp: nextEnemyHp,
           enemyStatuses: tickedEnemyStatuses,
@@ -14506,21 +14952,13 @@ export function CombatArena({
             triggerDefeatWithTransition('Expedition Fallen', `${hero.name} succumbed to afflictions.`);
           }
         }
-        const missPulseHp = applyCrimsonLordTurnPulse(nextEnemyHp, runningWardForTurn);
         finalizeTurnEndMods(appliedSilenceThisTurn);
         setHeroGuardTurns((g) => Math.max(0, g - 1));
         tickWardSpellDuration();
         setHeroEvadeTurns((e) => Math.max(0, e - 1));
         setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
         setTurnNumber((t) => t + 1);
-        if (survivedDot && missPulseHp <= 0) {
-          scheduleVictoryAfterAnimation(
-            `${enemyTemplate.name} felled by Sanguine Pulse!`,
-            Math.max(killDelayMs, 1100)
-          );
-        } else {
-          scheduleFinishTurnToHero(survivedDot);
-        }
+        scheduleFinishTurnToHero(survivedDot);
         return;
       }
 
@@ -14675,7 +15113,7 @@ export function CombatArena({
           }
         }
         if (hasEvasionCounter) {
-          const counterWard = !isWardForbidden && maxHeroWard > 0 ? Math.max(4, Math.round(maxHeroWard * 0.12)) : 0;
+          const counterWard = !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 ? Math.max(4, Math.round(maxHeroWard * 0.12)) : 0;
           if (counterWard > 0) {
             runningWardForTurn = clampHeroWardForCap(runningWardForTurn + counterWard, runningWardForTurn);
             heroWardRef.current = runningWardForTurn;
@@ -14692,7 +15130,7 @@ export function CombatArena({
             '#34D399'
           );
         }
-        if (affixBonuses.wardOnParryBlock > 0 && !isWardForbidden && maxHeroWard > 0) {
+        if (affixBonuses.wardOnParryBlock > 0 && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
           const evadeAffixWard = Math.max(2, Math.round(affixBonuses.wardOnParryBlock * 0.75));
           runningWardForTurn = clampHeroWardForCap(runningWardForTurn + evadeAffixWard, runningWardForTurn);
           heroWardRef.current = runningWardForTurn;
@@ -14847,21 +15285,13 @@ export function CombatArena({
             triggerDefeatWithTransition('Expedition Fallen', `${hero.name} succumbed to afflictions.`);
           }
         }
-        const dodgePulseHp = applyCrimsonLordTurnPulse(nextEnemyHp, runningWardForTurn);
         finalizeTurnEndMods(appliedSilenceThisTurn);
         setHeroGuardTurns(Math.max(0, effectiveGuardForHit - 1));
         tickWardSpellDuration();
         setHeroEvadeTurns(Math.max(0, effectiveEvadeForHit - 1));
         setWindDodgeTurns(Math.max(0, effectiveWindDodge - 1));
         setTurnNumber((t) => t + 1);
-        if (survivedDot && dodgePulseHp <= 0) {
-          scheduleVictoryAfterAnimation(
-            `${enemyTemplate.name} felled by Sanguine Pulse!`,
-            Math.max(killDelayMs, 1100)
-          );
-        } else {
-          scheduleFinishTurnToHero(survivedDot);
-        }
+        scheduleFinishTurnToHero(survivedDot);
         return;
       }
 
@@ -14913,7 +15343,6 @@ export function CombatArena({
       // 2. Combined Damage Mitigation (DEF/RES + Passives + Active Guard/Stances) HARD-CAPPED AT 65% (reduced by Armor Fracture).
       // 3. Ward Absorption (Active Ward Skill 0–100% + Ward Pool Mitigation Strength) BEFORE HP spillover!
       const incomingMitDomain = getElementMitigationDomain(incomingEl);
-      const isBloodMageHero = hero.archetype === 'blood_mage';
       const isTier7PlusWardHero = !isBloodMageHero && hero.tier >= 7;
       const defEfficiency = isBloodMageHero
         ? levelGapMods.isOverwhelming
@@ -14936,13 +15365,8 @@ export function CombatArena({
         passiveDrSum += Math.min(0.2, 0.08 + Math.min(0.12, hero.maxHp / Math.max(400, hero.tier * 2400)));
       }
 
-      let crimsonConvertedAttackBleed = 0;
       if (isTier7PlusWardHero && runningWardForTurn > 0) {
         passiveDrSum += Math.min(0.34, 0.22 + (hero.tier - 7) * 0.04);
-      } else if (isCrimsonLord && runningWardForTurn > 0 && !isImmortalEnrageWipeTurn && rawDmg > 0) {
-        const effectiveCrimsonMitFrac = Math.min(passiveDrCap, crimsonLordWardMitigationPct / 100);
-        crimsonConvertedAttackBleed = Math.max(1, Math.round(rawDmg * effectiveCrimsonMitFrac));
-        passiveDrSum += effectiveCrimsonMitFrac;
       }
 
       if (hero.archetype === 'sword_dancer') {
@@ -14993,6 +15417,9 @@ export function CombatArena({
       if (effectiveGuardForHit > 0) {
         activeGuardDrFrac += wardReductionFraction;
       }
+      if (isBloodMageHero && mistFormActiveRef.current) {
+        activeGuardDrFrac += getMistFormDrFraction();
+      }
       if (sdDamageMitigationPctRef.current > 0) {
         activeGuardDrFrac += Math.min(MAX_DAMAGE_MITIGATION_PCT, sdDamageMitigationPctRef.current) / 100;
       }
@@ -15010,7 +15437,8 @@ export function CombatArena({
       const heroHasActiveTelegraphCounter =
         effectiveGuardForHit > 0 ||
         activeWardSpellAbsorbPct > 0 ||
-        bladeShieldConsumedThisTurn;
+        bladeShieldConsumedThisTurn ||
+        (isBloodMageHero && mistFormActiveRef.current);
       if (isTelegraphedHeavyTurn && !isImmortalEnrageWipeTurn) {
         if (heroHasActiveTelegraphCounter) {
           spawnPopup('hero', 'TANK-BUSTER GUARDED!', '#38BDF8');
@@ -15108,7 +15536,10 @@ export function CombatArena({
         resScaleFactor: isBloodMageHero ? 0.78 : 0.68,
         passiveDrFrac: appliedPassiveDr,
         activeMitigationDrFrac: activeGuardDrFrac,
-        maxMitigationCapPct: MAX_DAMAGE_MITIGATION_PCT,
+        maxMitigationCapPct:
+          isBloodMageHero && mistFormActiveRef.current
+            ? Math.max(MAX_DAMAGE_MITIGATION_PCT, Math.round(getMistFormDrFraction() * 100))
+            : MAX_DAMAGE_MITIGATION_PCT,
         incomingAmpMultiplier: incomingAmpMult,
         wardSkillAbsorbPct: effectiveEnemyWardSpellAbsorbPct,
         currentWard: 0, // Ward Pool is applied after Co-op aggro split & Boss Ultimate check
@@ -15134,7 +15565,7 @@ export function CombatArena({
       // Host-Authoritative Co-op Threat & Target Acquisition:
       // Immediately excludes any player with hp <= 0 or isDead === true from valid targets.
       if (coopModeRef.current === 'host') {
-        const aggroDecision = selectAuthoritativeCoopEnemyTarget({
+        let aggroDecision = selectAuthoritativeCoopEnemyTarget({
           p1: {
             hp: runningHeroHpForTurn,
             isDead: runningHeroHpForTurn <= 0,
@@ -15144,6 +15575,19 @@ export function CombatArena({
           threatByRole: coopEnemyAggroRef.current.threatByRole,
           preferVariance: true,
         });
+        if (
+          hero.archetype === 'skald' &&
+          ascensionId === 'skald_iron_horn' &&
+          skaldStateRef.current.dirgeTauntTurns > 0 &&
+          runningHeroHpForTurn > 0
+        ) {
+          aggroDecision = {
+            ...aggroDecision,
+            targetRole: 'p1',
+            targetPeerId: localPeerIdResolved,
+            leashed: false,
+          };
+        }
         coopEnemyAggroRef.current = aggroDecision;
         setCoopEnemyAggro(aggroDecision);
 
@@ -15619,7 +16063,7 @@ export function CombatArena({
         interceptNote += ' · PARRY BLOCK';
         soundFx.playRiposte();
         spawnPopup('hero', 'PARRY BLOCK!', '#38BDF8');
-        if (affixBonuses.wardOnParryBlock > 0 && !isWardForbidden && maxHeroWard > 0) {
+        if (affixBonuses.wardOnParryBlock > 0 && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
           const parryAffixWard = affixBonuses.wardOnParryBlock;
           runningWardForTurn = clampHeroWardForCap(runningWardForTurn + parryAffixWard, runningWardForTurn);
           heroWardRef.current = runningWardForTurn;
@@ -15808,14 +16252,11 @@ export function CombatArena({
         return splitRes.remainingHeroDamage;
       };
 
-      if (astralBonuses.hasPiscesVeilResonance && !isWardForbidden && maxHeroWard > 0 && finalDmg >= 2 && runningSummons.length > 0 && !(isBossUltimateStrikeTurn && activeUltMaxHpPct > 0)) {
-        // Summon absorption handled immediately below; restore 4% Ward when summons split the hit
-      }
       // Active Companion Multi-Summon Damage Split (normal hits here; Boss Ultimates split on real Ultimate damage below)
       if (!(isBossUltimateStrikeTurn && activeUltMaxHpPct > 0) && runningSummons.length > 0 && finalDmg >= 2) {
         const beforeSplitDmg = finalDmg;
         finalDmg = applyMultiSummonDamageSplit(finalDmg, false);
-        if (astralBonuses.hasPiscesVeilResonance && finalDmg < beforeSplitDmg && !isWardForbidden && maxHeroWard > 0) {
+        if (astralBonuses.hasPiscesVeilResonance && finalDmg < beforeSplitDmg && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
           const piscesSummonWard = Math.max(2, Math.round(maxHeroWard * 0.04));
           runningWardForTurn = clampHeroWardForCap(runningWardForTurn + piscesSummonWard, runningWardForTurn);
           heroWardRef.current = runningWardForTurn;
@@ -15829,7 +16270,7 @@ export function CombatArena({
       if ((ascensionId === 'rogue_nightblade' || hero.archetype === 'rogue') && shadowDecoysRef.current > 0 && finalDmg > 0) {
         const isNightblade = ascensionId === 'rogue_nightblade';
         syncShadowDecoys(shadowDecoysRef.current - 1);
-        if (astralBonuses.hasPiscesVeilResonance && !isWardForbidden && maxHeroWard > 0) {
+        if (astralBonuses.hasPiscesVeilResonance && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
           const piscesDecoyWard = Math.max(2, Math.round(maxHeroWard * 0.04));
           runningWardForTurn = clampHeroWardForCap(runningWardForTurn + piscesDecoyWard, runningWardForTurn);
           heroWardRef.current = runningWardForTurn;
@@ -15885,6 +16326,8 @@ export function CombatArena({
               atk: combatHeroStats.atk,
               mag: combatHeroStats.mag,
               spd: combatHeroStats.spd,
+              stacks: runningEnemyStatuses.find((s) => s.id === 'bleeding')?.stacks ?? 1,
+              isBloodMageBleed: isBloodMageHero,
             }
           );
           const mirageTrueDetonation = Math.max(
@@ -16001,9 +16444,19 @@ export function CombatArena({
           ultCounters.push(`Parry Stance +${Math.round(sdActiveMitPct)}%`);
         }
 
-        // 3) Passive DR applies at 50% efficiency against Boss Ultimates; total non-Ward mitigation strictly capped at 65%
+        if (isBloodMageHero && mistFormActiveRef.current) {
+          const mistUltMit = getMistFormDrFraction();
+          nonWardUltMitFrac += mistUltMit;
+          ultCounters.push(`${isElderBloodMage && mistFormTurnsHeldRef.current >= 4 ? 'Deep Mist' : 'Mist Form'} +${Math.round(mistUltMit * 100)}%`);
+        }
+
+        // 3) Passive DR applies at 50% efficiency against Boss Ultimates; total non-Ward mitigation capped
         const ultPassiveDr = Math.min(0.325, appliedPassiveDr * 0.5);
-        const cappedUltMitFrac = Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, nonWardUltMitFrac + ultPassiveDr);
+        const ultMitCapFrac =
+          isBloodMageHero && mistFormActiveRef.current
+            ? Math.max(MAX_DAMAGE_MITIGATION_PCT / 100, getMistFormDrFraction())
+            : MAX_DAMAGE_MITIGATION_PCT / 100;
+        const cappedUltMitFrac = Math.min(ultMitCapFrac, nonWardUltMitFrac + ultPassiveDr);
         ultMult *= 1 - cappedUltMitFrac;
 
         // 4) Ward Skill Absorption bypasses the 65% mitigation cap and can absorb up to 100% depending on the skill!
@@ -16052,15 +16505,7 @@ export function CombatArena({
           bypassWardHpDmg = hasActiveUltMitigation ? 0 : finalDmg;
         }
 
-        const isReaverUltShield =
-          ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-        const rawUltNextHp = runningHeroHpForTurn - finalDmg;
-        updatedHeroHp = isReaverUltShield
-          ? Math.max(1, rawUltNextHp)
-          : Math.max(0, rawUltNextHp);
-        if (isReaverUltShield && rawUltNextHp <= 0) {
-          spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-        }
+        updatedHeroHp = Math.max(0, runningHeroHpForTurn - finalDmg);
         const totalReducedPct = Math.max(
           0,
           Math.min(99, Math.round((1 - mitigatedUltDmg / Math.max(1, rawUltMaxHpDmg)) * 100))
@@ -16163,15 +16608,7 @@ export function CombatArena({
           });
         }
 
-        const isReaverHitShield =
-          ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-        const rawHitNextHp = runningHeroHpForTurn - finalDmg;
-        updatedHeroHp = isReaverHitShield
-          ? Math.max(1, rawHitNextHp)
-          : Math.max(0, rawHitNextHp);
-        if (isReaverHitShield && rawHitNextHp <= 0) {
-          spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-        }
+        updatedHeroHp = Math.max(0, runningHeroHpForTurn - finalDmg);
       }
 
       const enemyImpactDelay =
@@ -16227,6 +16664,10 @@ export function CombatArena({
         spawnPopup('hero', `TEMPERED EDGE ${nextEdge}/3`, '#F59E0B');
       } else if (hero.archetype === 'warden') {
         setHeroResource((r) => Math.min(maxHeroResource, r + Math.max(6, Math.round(finalDmg * 0.45))));
+      } else if (hero.archetype === 'skald' && ascensionId === 'skald_iron_horn' && totalIncomingImpact > 0 && updatedHeroHp > 0 && nextEnemyHp > 0) {
+        const echoRes = triggerIronHornEnemyEcho('enemy_hit', currentEnemyStatMods);
+        currentEnemyStatMods = echoRes.nextEnemyMods;
+        nextEnemyHp = enemyHpRef.current;
       }
       spawnPopup(
         'hero',
@@ -16250,7 +16691,7 @@ export function CombatArena({
         damageType: incomingEl,
         isCrit: isEnemyBossCrit || isBossUltimateStrikeTurn,
         isIntercept: Boolean(interceptNote),
-        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} HP dmg [${enemyHitMitPreview.domainLabel} MIT ${enemyHitMitPreview.appliedMitigationPct}%/${enemyHitMitPreview.mitigationCapPct}% cap${effectiveEnemyWardSpellAbsorbPct > 0 ? ` → Ward Skill ${effectiveEnemyWardSpellAbsorbPct}%` : ''}${wardAbsorbed > 0 ? ` → Ward -${wardAbsorbed}` : ''} → HP -${finalDmg}]${crimsonConvertedAttackBleed > 0 ? ` (${crimsonLordWardMitigationPct}% Blood-Ward MIT → ${crimsonConvertedAttackBleed.toLocaleString()} Bleed)` : ''}${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isBossUltimateStrikeTurn ? 'Ultimate' : isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
+        detail: `${enemyTemplate.name} uses ${isSpecial ? activeSigSkill.name : 'Basic Strike'}${isEnemyBossCrit ? ' (BOSS CRIT!)' : ''} for ${finalDmg} HP dmg [${enemyHitMitPreview.domainLabel} MIT ${enemyHitMitPreview.appliedMitigationPct}%/${enemyHitMitPreview.mitigationCapPct}% cap${effectiveEnemyWardSpellAbsorbPct > 0 ? ` → Ward Skill ${effectiveEnemyWardSpellAbsorbPct}%` : ''}${wardAbsorbed > 0 ? ` → Ward -${wardAbsorbed}` : ''} → HP -${finalDmg}]${bypassWardHpDmg > 0 && wardAbsorbed > 0 ? ` (${bypassWardHpDmg} ${isBossUltimateStrikeTurn ? 'Ultimate' : isInfiniteHpBoss ? 'Hellfire' : 'Mythic'} pierced Ward!)` : ''}${effectiveGuardForHit > 0 ? ' (Guarded)' : ''}${guardDisruptedByPull ? ' (Tidal Pull disrupted positioning!)' : ''}${interceptNote}${heroStatusElMod.notes.length ? ` (${heroStatusElMod.notes.join(', ')})` : ''}.`,
       });
 
       // Boss Armor Fracture Stacking on Landed Boss Strikes (-12% DEF & -5% Passive DR cap per stack, max 5)
@@ -16280,26 +16721,48 @@ export function CombatArena({
         }
       }
 
+      // Blood Ward Mage Bloodward: when hit, actively absorbs active enemy Bleed stacks into Bloodward
       if (
-        isCrimsonLord &&
-        crimsonConvertedAttackBleed > 0 &&
+        isBloodWardMage &&
+        updatedHeroHp > 0 &&
         !isFiniteRaidFullEnrage &&
-        !isImmortalEnrageWipeTurn &&
-        lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
+        !isImmortalEnrageWipeTurn
       ) {
-        const atkBleedRes = absorbBleedIntoCrimsonBloodWard({
-          bleedDamage: crimsonConvertedAttackBleed,
-          source: 'converted_attack',
-          sourceLabel: 'Attack-to-Bleed Conversion',
-          currentWard: runningWardForTurn,
-          currentEnemyHp: nextEnemyHp,
-          currentEnemyStatuses: runningEnemyStatuses,
-          currentHeroStatuses: runningHeroStatusList,
-        });
-        runningWardForTurn = atkBleedRes.nextWard;
-        nextEnemyHp = atkBleedRes.nextEnemyHp;
-        runningEnemyStatuses = atkBleedRes.nextEnemyStatuses;
-        runningHeroStatusList = atkBleedRes.nextHeroStatuses;
+        const hitEnemyBleedSt = runningEnemyStatuses.find((s) => s.id === 'bleeding');
+        if (hitEnemyBleedSt) {
+          const bwmStacks = Math.max(1, hitEnemyBleedSt.stacks ?? 1);
+          const hitBleedBase = computeStatusDotDamage(
+            'bleeding',
+            hero.level,
+            enemyTemplate.hp,
+            runningEnemyStatuses.length,
+            Boolean(enemyTemplate.isBoss || isRaidEncounter || entity.isRoamingChampion),
+            {
+              atk: turnHeroStats.atk,
+              mag: turnHeroStats.mag,
+              spd: turnHeroStats.spd,
+              stacks: bwmStacks,
+              isBloodMageBleed: true,
+            }
+          );
+          const hitAmpMult = bloodwardAmpTurnsRef.current > 0 ? 1.5 : 1;
+          const hitUltraMult = hasUltraBloodWardMage ? 1.35 : 1;
+          const rawOnHitBloodward = Math.max(
+            2,
+            Math.round(hitBleedBase * 0.25 * hitAmpMult * hitUltraMult)
+          );
+          const hitBloodwardRes = applyBloodMageSafeWardGain(
+            runningWardForTurn,
+            rawOnHitBloodward,
+            'bleed_siphon'
+          );
+          if (hitBloodwardRes.added > 0) {
+            runningWardForTurn = hitBloodwardRes.nextWard;
+            heroWardRef.current = runningWardForTurn;
+            setHeroWard(runningWardForTurn);
+            spawnPopup('hero', `+${hitBloodwardRes.added} BLOODWARD`, '#E11D48');
+          }
+        }
       }
 
       // Active Raid Minion Strike when spawned alongside the Raid Boss
@@ -16316,6 +16779,8 @@ export function CombatArena({
           4,
           Math.round(minionOffense * (isMythicRaid ? 0.36 : 0.2) * levelGapMods.enemyIncomingMult)
         );
+        const minionMistDrFrac =
+          isBloodMageHero && mistFormActiveRef.current ? getMistFormDrFraction() : 0;
         const minionMitRes = computeAuthoritativeIncomingMitigation({
           rawIncomingDamage: rawMinionOffense,
           element: raidDef.minion.element,
@@ -16324,38 +16789,27 @@ export function CombatArena({
           defEfficiency: hero.archetype === 'blood_mage' ? 0.68 : 0.36,
           resScaleFactor: hero.archetype === 'blood_mage' ? 0.72 : 0.62,
           armorFractureStacks: heroArmorFractureStacksRef.current,
-          activeMitigationDrFrac: effectiveGuardForHit > 0 ? wardReductionFraction : 0,
+          activeMitigationDrFrac:
+            (effectiveGuardForHit > 0 ? wardReductionFraction : 0) + minionMistDrFrac,
+          maxMitigationCapPct:
+            minionMistDrFrac > 0
+              ? Math.max(MAX_DAMAGE_MITIGATION_PCT, Math.round(minionMistDrFrac * 100))
+              : MAX_DAMAGE_MITIGATION_PCT,
           wardSkillAbsorbPct: effectiveEnemyWardSpellAbsorbPct,
           currentWard: runningWardForTurn,
           wardPotencyMultiplier: lineageProf.wardPotencyMultiplier,
           wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
           minPostMitigationFloor: 2,
         });
-        let minionConvertedBleed = 0;
-        let minionHpDmg = minionMitRes.hpDamage;
+        const minionHpDmg = minionMitRes.hpDamage;
         const minionWardAbs = minionMitRes.totalWardAbsorbed;
-        if (isCrimsonLord && runningWardForTurn > 0 && minionMitRes.postMitigationDamage > 0 && effectiveEnemyWardSpellAbsorbPct < 100) {
-          minionConvertedBleed = Math.max(
-            1,
-            Math.round(minionMitRes.postMitigationDamage * Math.min(0.65, crimsonLordWardMitigationPct / 100))
-          );
-          minionHpDmg = Math.max(0, minionHpDmg - minionConvertedBleed);
-        }
         if (minionMitRes.wardDepleted > 0) {
           runningWardForTurn = minionMitRes.nextWard;
           heroWardRef.current = runningWardForTurn;
           setHeroWard(runningWardForTurn);
         }
-        const isReaverMinionShield =
-          ascensionId === 'blood_mage_reaver' && statusImmuneTurnsRef.current > 0;
-        const rawMinionNextHp = updatedHeroHp - minionHpDmg;
-        updatedHeroHp = isReaverMinionShield
-          ? Math.max(1, rawMinionNextHp)
-          : Math.max(0, rawMinionNextHp);
+        updatedHeroHp = Math.max(0, updatedHeroHp - minionHpDmg);
         setHeroHp(updatedHeroHp);
-        if (isReaverMinionShield && rawMinionNextHp <= 0) {
-          spawnPopup('hero', '1 HP IMMUNITY SHIELD!', '#FDA4AF');
-        }
         spawnPopup(
           'hero',
           minionHpDmg === 0 && minionWardAbs > 0
@@ -16368,27 +16822,8 @@ export function CombatArena({
           action: `${raidDef.minion.name} Strike`,
           damage: minionHpDmg,
           damageType: raidDef.minion.element,
-          detail: `Raid Minion ${raidDef.minion.name} lunges for ${minionHpDmg} dmg${minionConvertedBleed > 0 ? ` (${crimsonLordWardMitigationPct}% MIT → ${minionConvertedBleed} Bleed)` : ''}${minionWardAbs > 0 ? ` (${minionWardAbs} blocked by Ward)` : ''}!`,
+          detail: `Raid Minion ${raidDef.minion.name} lunges for ${minionHpDmg} dmg${minionWardAbs > 0 ? ` (${minionWardAbs} blocked by Ward)` : ''}!`,
         });
-        if (
-          isCrimsonLord &&
-          minionConvertedBleed > 0 &&
-          lastCrimsonDetonationTurnRef.current !== turnNumberRef.current
-        ) {
-          const minBleedRes = absorbBleedIntoCrimsonBloodWard({
-            bleedDamage: minionConvertedBleed,
-            source: 'converted_attack',
-            sourceLabel: `${raidDef.minion.name} Attack-to-Bleed`,
-            currentWard: runningWardForTurn,
-            currentEnemyHp: nextEnemyHp,
-            currentEnemyStatuses: runningEnemyStatuses,
-            currentHeroStatuses: runningHeroStatusList,
-          });
-          runningWardForTurn = minBleedRes.nextWard;
-          nextEnemyHp = minBleedRes.nextEnemyHp;
-          runningEnemyStatuses = minBleedRes.nextEnemyStatuses;
-          runningHeroStatusList = minBleedRes.nextHeroStatuses;
-        }
       }
 
       let tickedHeroHp = updatedHeroHp;
@@ -16514,11 +16949,8 @@ export function CombatArena({
         if (immortalSkillSpec.drainsResourcePct) {
           const drain = Math.max(4, Math.round(maxHeroResource * immortalSkillSpec.drainsResourcePct));
           setHeroResource((r) => Math.max(0, r - drain));
-          spawnPopup('hero', `-${drain} ${getActiveResourceUnitLabel(hero.archetype)}`, '#C084FC');
+          spawnPopup('hero', `-${drain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`, '#C084FC');
         }
-      }
-      if (crimsonSelfStunRef.current && !nextHeroStatusList.some((s) => s.id === 'stunned')) {
-        nextHeroStatusList = upsertActiveStatus(nextHeroStatusList, 'stunned', hero.level, 1);
       }
       heroStatusListRef.current = nextHeroStatusList;
       setHeroStatusList(nextHeroStatusList);
@@ -16545,7 +16977,7 @@ export function CombatArena({
 
       if (tickedHeroHp > 0 && raidRotationSkill) {
         if (raidRotationSkill.drainsResourcePct) {
-          if (hero.archetype === 'blood_mage') {
+          if (isBloodMageHero && !isBloodWardMage) {
             const hpSiphon = Math.max(4, Math.round(tickedHeroHp * (raidRotationSkill.drainsResourcePct * 0.45)));
             updatedHeroHp = Math.max(1, tickedHeroHp - hpSiphon);
             setHeroHp(updatedHeroHp);
@@ -16553,7 +16985,7 @@ export function CombatArena({
           } else {
             const resDrain = Math.max(4, Math.round(maxHeroResource * raidRotationSkill.drainsResourcePct));
             setHeroResource((r) => Math.max(0, r - resDrain));
-            spawnPopup('hero', `-${resDrain} ${getActiveResourceUnitLabel(hero.archetype)}`, '#C084FC');
+            spawnPopup('hero', `-${resDrain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`, '#C084FC');
           }
         }
         if (raidRotationSkill.debuffStat && raidRotationSkill.debuffPct) {
@@ -16713,12 +17145,7 @@ export function CombatArena({
         nextEnemyHp = judiRes.nextEnemyHp;
         setEnemyHp(nextEnemyHp);
         setDamageDealt((d) => d + judiReflect);
-        if (hero.archetype === 'blood_mage') {
-          const jWard = Math.max(3, Math.round(maxHeroWard * 0.04));
-          runningWardForTurn = clampHeroWardForCap(runningWardForTurn + jWard, runningWardForTurn);
-          heroWardRef.current = runningWardForTurn;
-          setHeroWard(runningWardForTurn);
-        } else {
+        if (!isBloodMageHero || isBloodWardMage) {
           const jResGain =
             hero.archetype === 'rogue'
               ? 1
@@ -16884,35 +17311,6 @@ export function CombatArena({
           isCrit: riposteCrit,
           detail: `${hero.name} counters immediately in Crane Stance for ${riposteDmg} damage!`,
         });
-      }
-
-      // Reaver Mage siphons remaining Bleed (decrementing 1T rather than wiping whole stack) to charge Reave
-      if (ascensionId === 'blood_mage_reaver') {
-        const enemyHadBleed = runningEnemyStatuses.some((s) => s.id === 'bleeding');
-        const heroHadBleed = nextHeroStatusList.some((s) => s.id === 'bleeding');
-        const bleedConsumeCount = (enemyHadBleed ? 1 : 0) + (heroHadBleed ? 1 : 0);
-        if (bleedConsumeCount > 0) {
-          if (enemyHadBleed) {
-            runningEnemyStatuses = runningEnemyStatuses
-              .map((s) => (s.id === 'bleeding' ? { ...s, turnsLeft: s.turnsLeft - 1 } : s))
-              .filter((s) => s.turnsLeft > 0);
-            setEnemyStatusList(runningEnemyStatuses);
-          }
-          if (heroHadBleed) {
-            nextHeroStatusList = nextHeroStatusList
-              .map((s) => (s.id === 'bleeding' ? { ...s, turnsLeft: s.turnsLeft - 1 } : s))
-              .filter((s) => s.turnsLeft > 0);
-            setHeroStatusList(nextHeroStatusList);
-          }
-          const reaveConsumMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100;
-          const gainedPct = Math.round(bleedConsumeCount * (hasUltraBloodReaver ? 50 : 25) * reaveConsumMult);
-          const nextReave = syncReaveCharge(reaveChargeRef.current + gainedPct);
-          spawnPopup('hero', `BLEED SIPHONED · REAVE ${nextReave}%`, '#DC2626');
-        }
-      }
-
-      if (updatedHeroHp > 0) {
-        nextEnemyHp = applyCrimsonLordTurnPulse(nextEnemyHp, runningWardForTurn);
       }
 
       finalizeTurnEndMods(appliedSilenceThisTurn);
@@ -17336,7 +17734,7 @@ export function CombatArena({
           popupKind: critCount > 0 ? 'crit' : 'damage',
         },
         ...(manaRestored > 0
-          ? [{ text: `+${manaRestored} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`, color: '#C084FC', popupKind: 'status' as const }]
+          ? [{ text: `+${manaRestored} ${getActiveResourceUnitLabel(hero.archetype, ascensionId).toUpperCase()}`, color: '#C084FC', popupKind: 'status' as const }]
           : []),
       ],
       180,
@@ -17529,7 +17927,7 @@ export function CombatArena({
   };
 
   const executeHeroStrike = () => {
-    if (uiCommandLocked || heroIsStunned) return;
+    if (uiCommandLocked || heroIsStunned || (isBloodMageHero && mistFormActiveRef.current)) return;
     if (coopModeRef.current === 'guest') {
       sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'strike' });
       return;
@@ -17551,27 +17949,24 @@ export function CombatArena({
     const isSwordDancer = hero.archetype === 'sword_dancer';
     const isAstralMonk = ascensionId === 'monk_astral';
     const isAstralSd = ascensionId === 'sword_dancer_astral';
-    const isReaverFull = ascensionId === 'blood_mage_reaver' && reaveChargeRef.current >= 100;
     const useMag = hero.archetype === 'mage' || isBloodMage || isAstralMonk || isAstralSd;
     const isWarden = hero.archetype === 'warden';
     const boltSynergy = hasCrossbowEquipped
       ? evaluateCrossbowBoltSynergy(enemyStatusList, hero.archetype === 'rogue')
       : null;
-    const strikeColor = isReaverFull
-      ? '#DC2626'
-      : boltSynergy
-        ? boltSynergy.isActive
-          ? boltSynergy.colorHex
-          : '#CBD5E1'
-        : hasBowEquipped
-          ? '#84CC16'
-          : isBloodMage
-            ? ELEMENT_VISUALS.blood.accentHex
-            : isSwordDancer || useMag
-              ? ELEMENT_VISUALS.astral.accentHex
-              : isWarden
-                ? ELEMENT_VISUALS.earth.accentHex
-                : '#F8FAFC';
+    const strikeColor = boltSynergy
+      ? boltSynergy.isActive
+        ? boltSynergy.colorHex
+        : '#CBD5E1'
+      : hasBowEquipped
+        ? '#84CC16'
+        : isBloodMage
+          ? ELEMENT_VISUALS.blood.accentHex
+          : isSwordDancer || useMag
+            ? ELEMENT_VISUALS.astral.accentHex
+            : isWarden
+              ? ELEMENT_VISUALS.earth.accentHex
+              : '#F8FAFC';
     const strikeFxElement: ElementType = boltSynergy
       ? boltSynergy.element
       : isBloodMage
@@ -17591,10 +17986,9 @@ export function CombatArena({
       monkIsUnarmed,
       monkHasQuarterstaff,
       isSwordDancer,
-      isReaverFull,
     });
     const isShadowWeaverMelee = ascensionId === 'mage_shadow_weaver';
-    const useMagVisual = useMag && !isReaverFull && !isShadowWeaverMelee;
+    const useMagVisual = useMag && !isShadowWeaverMelee;
     const basicHeroCastKind: CombatUnitAnimKind =
       useMagVisual
         ? 'magic-cast'
@@ -17621,10 +18015,9 @@ export function CombatArena({
     const hadesPhase2Evade =
       enemyTemplate.id === 'hades_underworld_boss' && activeBossPhase?.phase === 2 && !enemyCantDodge && Math.random() < 0.25;
     if (
-      !isReaverFull &&
-      (!rollWeatherAccuracyHit(activeWeather, enemyCantDodge) ||
-        (heroIsBlinded && !enemyCantDodge && Math.random() < 0.22) ||
-        hadesPhase2Evade)
+      !rollWeatherAccuracyHit(activeWeather, enemyCantDodge) ||
+      (heroIsBlinded && !enemyCantDodge && Math.random() < 0.22) ||
+      hadesPhase2Evade
     ) {
       if (
         hero.archetype === 'warrior' ||
@@ -17666,7 +18059,18 @@ export function CombatArena({
         ? Math.round(combatHeroStats.atk * (berserkerFrenzyStacksRef.current * 0.05))
         : 0;
     const unbuffedAtkTotal = combatHeroStats.atk + warriorArmorAtkFlat + berserkerFrenzyAtkFlat;
-    const unbuffedMagTotal = combatHeroStats.mag;
+    const bmSelfBleedStrikeStacks =
+      isBloodMageHero && !isBloodWardMage
+        ? Math.min(3, heroStatusListRef.current.find((s) => s.id === 'bleeding')?.stacks ?? 0)
+        : 0;
+    const bmThinVeilStrikeMissing =
+      isBloodMageHero && effectiveHeroMaxHp > 0
+        ? Math.max(0, Math.min(1, (effectiveHeroMaxHp - heroHp) / effectiveHeroMaxHp))
+        : 0;
+    const bmStrikeMagMult = isBloodMageHero
+      ? 1 + bmThinVeilStrikeMissing * (isElderBloodMage ? 0.55 : 0.45) + bmSelfBleedStrikeStacks * 0.12
+      : 1;
+    const unbuffedMagTotal = Math.round(combatHeroStats.mag * bmStrikeMagMult);
     const unbuffedSpdTotal = combatHeroStats.spd;
 
     const strikeUsesMagStat =
@@ -17787,25 +18191,19 @@ export function CombatArena({
     const bearDefShredMult =
       bearDefShredPctRef.current > 0 ? Math.max(0.5, 1 - bearDefShredPctRef.current / 100) : 1;
     const defFactor =
-      isReaverFull
-        ? 0
-        : rawDefFactor *
-          bearDefShredMult *
-          specDefBypassMult *
-          (isAstralMonk || isAstralSd ? 0.25 : 1) *
-          Math.max(
-            0.15,
-            1 -
-              (regionalMythicBonuses.wardPiercePct +
-                (boltSynergy?.defPiercePct ?? 0) +
-                astralBonuses.armorPiercePct +
-                affixBonuses.armorResPiercePct) /
-                100
-          );
-    const crimsonLowHpFrac =
-      ascensionId === 'blood_mage_crimson_lord'
-        ? Math.max(0, Math.min(0.55, ((1 - heroHp / Math.max(1, hero.maxHp)) / 0.85) * 0.55))
-        : 0;
+      rawDefFactor *
+      bearDefShredMult *
+      specDefBypassMult *
+      (isAstralMonk || isAstralSd ? 0.25 : 1) *
+      Math.max(
+        0.15,
+        1 -
+          (regionalMythicBonuses.wardPiercePct +
+            (boltSynergy?.defPiercePct ?? 0) +
+            astralBonuses.armorPiercePct +
+            affixBonuses.armorResPiercePct) /
+            100
+      );
     const baseClassLevelCritFrac = Math.min(
       0.1,
       computeBaseClassLevelCritMultBonusPct(hero.archetype, hero.level).cappedPct / 100
@@ -17819,7 +18217,6 @@ export function CombatArena({
       (hasCritPackFrenzy ? 0.15 : 0) +
       (ascensionId === 'rogue_crimson_duelist' && crimsonHasSwordOrRapier ? 0.45 : 0) +
       (isAstralSd ? 0.5 : 0) +
-      crimsonLowHpFrac * 0.5 +
       Math.min(1.2, (affixBonuses.critMultPct + astralBonuses.critMultPct) / 100);
     const basicCritMult = isCrit
       ? (hasCritEcho ? baseStrikeCritFrac * 1.15 : baseStrikeCritFrac) +
@@ -17888,6 +18285,9 @@ export function CombatArena({
     ) {
       strikeBonusPct += 14;
     }
+    if (hero.archetype === 'skald' && skaldStateRef.current.dissonanceTurns > 0) {
+      strikeBonusPct += 25;
+    }
     if (hasHybridWeave && lastCombatActionRef.current === 'skill') {
       strikeBonusPct += 18;
       spawnPopup('hero', 'SPELLBLADE WEAVE +18%', '#E5A93C');
@@ -17943,7 +18343,6 @@ export function CombatArena({
       strikeBonusPct += 20;
     }
     if (astralBonuses.hasGlassAstralCannon) strikeBonusPct += 45;
-    if (isReaverFull && astralBonuses.bleedTruePct > 0) strikeBonusPct += astralBonuses.bleedTruePct;
     if (ascensionId === 'warden_druid') {
       strikeBonusPct += 25;
       if (combatDruidFormRef.current === 'dire_wolf') {
@@ -17964,7 +18363,6 @@ export function CombatArena({
         strikeBonusPct += 20;
       }
     }
-    if (crimsonLowHpFrac > 0) strikeBonusPct += Math.round(crimsonLowHpFrac * 100);
     if (crimsonDuelistDoubleStrike) strikeBonusPct += hasUltraRogueCrimsonDuelist ? 200 : 150;
     let hasBurstCapOverride = false;
     if (ascensionId === 'monk_eight_limb') {
@@ -17983,17 +18381,6 @@ export function CombatArena({
       strikeBonusPct += (astralEnemyDebuffed ? 22 : 10) + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
     }
     if (ascensionId === 'sword_dancer_master_ansei') strikeBonusPct += 18;
-    const isReaverOnePct =
-      ascensionId === 'blood_mage_reaver' &&
-      heroHp <= Math.max(1, Math.floor(effectiveHeroMaxHp * 0.01));
-    if (isReaverFull) {
-      strikeBonusPct += 180 + (ascensionMasteryBonuses.mechanicPctByOrder[4] ?? 0);
-      hasBurstCapOverride = true;
-    }
-    if (isReaverOnePct) {
-      strikeBonusPct += (hasUltraBloodReaver ? 115 : 65) + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
-      hasBurstCapOverride = true;
-    }
     // Flow Strike (3/3) holds until triggered explicitly via the above-bar FLOW STRIKE button.
     if (
       (hero.archetype === 'mage' || ascensionId === 'sword_dancer_astral') &&
@@ -18104,11 +18491,17 @@ export function CombatArena({
       !isStaffOrWandWeapon(equippedGearMap.Weapon?.template) &&
       !isStaffOrWandWeapon(equippedGearMap['Off-Hand']?.template)
     ) {
-      for (const twId of ['burning', 'slowed', 'cursed'] as StatusEffectId[]) {
+      const twStatuses: StatusEffectId[] =
+        basicElement === 'water'
+          ? ['slowed']
+          : enemyStatusList.some((s) => s.id === 'drenched')
+            ? ['slowed', 'cursed']
+            : ['burning', 'slowed', 'cursed'];
+      for (const twId of twStatuses) {
         if (!inflictedIds.includes(twId)) inflictedIds.push(twId);
       }
     }
-    if (ascensionId === 'blood_mage_reaver' && !inflictedIds.includes('bleeding')) {
+    if (isBloodWardMage && !inflictedIds.includes('bleeding')) {
       inflictedIds.push('bleeding');
     }
     if (ascensionId === 'warrior_berserker') {
@@ -18241,7 +18634,13 @@ export function CombatArena({
         appliedBasicIds.push(stId);
       }
     }
-    if (astralBonuses.hasLeoSolarFlare && isCrit && baseStrikeDmg > 0) {
+    if (
+      astralBonuses.hasLeoSolarFlare &&
+      isCrit &&
+      baseStrikeDmg > 0 &&
+      basicElement !== 'water' &&
+      !nextEnemyStatusList.some((s) => s.id === 'drenched')
+    ) {
       const nextAfterLeoBurn = applyEnemyStatus(nextEnemyStatusList, 'burning', 2);
       if (nextAfterLeoBurn !== nextEnemyStatusList) {
         nextEnemyStatusList = nextAfterLeoBurn;
@@ -18278,22 +18677,6 @@ export function CombatArena({
         setHeroWard(nextW);
         spawnPopup('hero', `ASTRAL PRISM +${prismWard} WARD`, '#60A5FA');
         maybeTriggerCancerLunarTide(heroHpRef.current);
-      }
-    }
-    if (isReaverFull) {
-      const nextAfterReaveBleed = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
-      if (nextAfterReaveBleed !== nextEnemyStatusList) {
-        nextEnemyStatusList = nextAfterReaveBleed;
-        if (!appliedBasicIds.includes('bleeding')) appliedBasicIds.push('bleeding');
-      }
-      const nextAfterReave = applyEnemyStatus(nextEnemyStatusList, 'stunned', 1, {
-        ignoresStunResistance: true,
-      });
-      if (nextAfterReave !== nextEnemyStatusList) {
-        nextEnemyStatusList = nextAfterReave;
-        procNotes.push('REAVE 2.8× TRUE + STUN');
-      } else {
-        procNotes.push('REAVE 2.8× TRUE');
       }
     }
     if (
@@ -18520,14 +18903,11 @@ export function CombatArena({
       }
     }
 
-    const strikeRes = applyIncomingDamageToEnemy(dmg, enemyHp, isReaverFull, {
+    const strikeRes = applyIncomingDamageToEnemy(dmg, enemyHp, false, {
       extraWardPiercePct:
         (boltSynergy?.wardPiercePct ?? 0) + (isAstralSd || isAstralMonk ? 75 : 0),
     });
     let nextEnemyHp = strikeRes.nextEnemyHp;
-    if (isReaverFull && dmg > 0) {
-      grantHemorrhagicBloodWard(dmg, 'REAVE WARD');
-    }
     setDamageDealt((d) => d + dmg);
     // Crimson Duelist: Every Crit triggers an automatic 125% ATK Venom-Bleed Riposte applying Bleed
     if (ascensionId === 'rogue_crimson_duelist' && isCrit && nextEnemyHp > 0) {
@@ -18723,126 +19103,91 @@ export function CombatArena({
     let nextHeroHpAfterStrike = heroHp;
     let nextHeroWardAfterStrike = heroWard;
 
-    if (isReaverFull) {
-      const reaveImmuneTurns = hasUltraBloodReaver ? 2 : 1;
-      nextHeroHpAfterStrike = 1;
-      heroHpRef.current = 1;
-      setHeroHp(1);
-      syncReaveCharge(0);
-      skipImmuneDecrementRef.current = true;
-      statusImmuneTurnsRef.current = reaveImmuneTurns;
-      setStatusImmuneTurns(reaveImmuneTurns);
-      soundFx.playTrueDamageFinisher();
-      spawnPopup('enemy', `REAVE EXECUTION! -${dmg}`, '#DC2626');
-      spawnPopup('hero', `1 HP · ${reaveImmuneTurns}T IMMUNITY SHIELD!`, '#FDA4AF');
-    } else {
-      if (ascensionId === 'blood_mage_reaver') {
-        const reaveGainMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100;
-        const reaveGain = Math.round(
-          (enemyStatuses.includes('bleeding') ? 35 : 25) *
-            (hasUltraBloodReaver ? 2 : 1) *
-            reaveGainMult
+    if (isBloodMage && heroHp <= Math.round(effectiveHeroMaxHp * 0.5)) {
+      const nextTithe = syncBloodTitheStacks(bloodTitheStacksRef.current + 1);
+      spawnPopup('hero', `BLOOD TITHE ${nextTithe}/3`, '#FB7185');
+    }
+    const bloodMageStrikeSiphon =
+      isBloodMage && dmg > 0 ? Math.max(4, Math.round(dmg * 0.05)) : 0;
+    const berserkerMissingRatio =
+      ascensionId === 'warrior_berserker'
+        ? Math.max(0, Math.min(1, (hero.maxHp - heroHp) / Math.max(1, hero.maxHp)))
+        : 0;
+    const berserkerUltraLowHpSiphon =
+      hasUltraWarriorBerserker && heroHp < hero.maxHp * 0.35 && dmg > 0
+        ? Math.max(4, Math.round(dmg * 0.15))
+        : 0;
+    const berserkerStrikeSiphon =
+      (berserkerMissingRatio > 0 && dmg > 0
+        ? Math.max(2, Math.round(dmg * (0.2 * berserkerMissingRatio)))
+        : 0) + berserkerUltraLowHpSiphon;
+    const mythicStrikeSiphon =
+      regionalMythicBonuses.lifestealPct > 0 && dmg > 0
+        ? Math.max(2, Math.round(dmg * (regionalMythicBonuses.lifestealPct / 100)))
+        : 0;
+    const specStrikeSiphon =
+      dmg > 0
+        ? hasCombatLifesteal
+          ? Math.max(2, Math.round(dmg * 0.08))
+          : hasSummonLeech && activeSummons.length === 0 && !equippedPet
+            ? Math.max(2, Math.round(dmg * 0.06))
+            : 0
+        : 0;
+    const voidHexSiphonHeal =
+      ascensionId === 'shadowmancer_void_channeler' && enemyStatuses.includes('cursed')
+        ? Math.max(4, Math.round(hero.maxHp * 0.05))
+        : 0;
+    const voidHexSiphonWard =
+      !isWardForbidden && !isBloodMageHero && ascensionId === 'shadowmancer_void_channeler' && enemyStatuses.includes('cursed')
+        ? scaleHeroWardGainBySuppression(Math.max(4, Math.round(maxHeroWard * 0.07)))
+        : 0;
+    const crimsonDoubleStrikeHeal =
+      crimsonDuelistDoubleStrike && dmg > 0 ? Math.max(4, Math.round(dmg * 0.2)) : 0;
+    const astralMonkAegisWard =
+      isAstralMonk && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && dmg > 0
+        ? scaleHeroWardGainBySuppression(Math.max(4, Math.round(dmg * 0.3)))
+        : 0;
+    const totalStrikeHpSiphon =
+      bloodMageStrikeSiphon +
+      berserkerStrikeSiphon +
+      crimsonDoubleStrikeHeal +
+      mythicStrikeSiphon +
+      specStrikeSiphon +
+      voidHexSiphonHeal +
+      (dmg > 0 ? affixBonuses.onHitRecovery : 0);
+    const healRes = applyHeroHealWithCrimson(heroHp, totalStrikeHpSiphon, heroWard);
+    const strikeWardGain =
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0
+        ? voidHexSiphonWard + astralMonkAegisWard
+        : 0;
+    if (totalStrikeHpSiphon > 0 || strikeWardGain > 0 || healRes.overheal > 0) {
+      nextHeroHpAfterStrike = healRes.nextHp;
+      nextHeroWardAfterStrike = clampHeroWardForCap(healRes.nextWard + strikeWardGain);
+      heroHpRef.current = nextHeroHpAfterStrike;
+      heroWardRef.current = nextHeroWardAfterStrike;
+      if (totalStrikeHpSiphon > 0) setHeroHp(nextHeroHpAfterStrike);
+      if (strikeWardGain > 0 || healRes.overheal > 0) setHeroWard(nextHeroWardAfterStrike);
+      maybeTriggerCancerLunarTide(nextHeroHpAfterStrike);
+      if (voidHexSiphonHeal > 0) {
+        spawnPopup('hero', `HEX SIPHON +${voidHexSiphonHeal} HP · +${voidHexSiphonWard} WARD`, '#C084FC');
+      } else if (astralMonkAegisWard > 0) {
+        spawnPopup('hero', `CELESTIAL AEGIS +${astralMonkAegisWard} WARD`, '#7DD3FC');
+      } else if (healRes.overheal > 0) {
+        spawnPopup('hero', `+${healRes.overheal + strikeWardGain} BLOOD-WARD`, '#FB7185');
+      } else if (strikeWardGain > 0) {
+        spawnPopup(
+          'hero',
+          totalStrikeHpSiphon > 0
+            ? `+${totalStrikeHpSiphon} HP · +${strikeWardGain} WARD`
+            : `+${strikeWardGain} WARD`,
+          totalStrikeHpSiphon > 0 ? '#FB7185' : '#38BDF8'
         );
-        const nextReave = syncReaveCharge(reaveChargeRef.current + reaveGain);
-        spawnPopup('hero', `REAVE ${nextReave}%`, '#DC2626');
+      } else {
+        spawnPopup('hero', `+${totalStrikeHpSiphon} LIFESTEAL`, '#FB7185');
       }
-      if (isBloodMage && heroHp <= Math.round(effectiveHeroMaxHp * 0.5)) {
-        const nextTithe = syncBloodTitheStacks(bloodTitheStacksRef.current + 1);
-        spawnPopup('hero', `BLOOD TITHE ${nextTithe}/3`, '#FB7185');
-      }
-      const crimsonLifestealBoost = ascensionId === 'blood_mage_crimson_lord' ? 1.05 : 1;
-      const reaverStrikeSiphonPct = ascensionId === 'blood_mage_reaver' ? 0.11 : 0.06;
-      const bloodMageStrikeSiphon =
-        isBloodMage && dmg > 0 ? Math.max(4, Math.round(dmg * reaverStrikeSiphonPct * crimsonLifestealBoost)) : 0;
-      const berserkerMissingRatio =
-        ascensionId === 'warrior_berserker'
-          ? Math.max(0, Math.min(1, (hero.maxHp - heroHp) / Math.max(1, hero.maxHp)))
-          : 0;
-      const berserkerUltraLowHpSiphon =
-        hasUltraWarriorBerserker && heroHp < hero.maxHp * 0.35 && dmg > 0
-          ? Math.max(4, Math.round(dmg * 0.15))
-          : 0;
-      const berserkerStrikeSiphon =
-        (berserkerMissingRatio > 0 && dmg > 0
-          ? Math.max(2, Math.round(dmg * (0.2 * berserkerMissingRatio)))
-          : 0) + berserkerUltraLowHpSiphon;
-      const mythicStrikeSiphon =
-        regionalMythicBonuses.lifestealPct > 0 && dmg > 0
-          ? Math.max(2, Math.round(dmg * (regionalMythicBonuses.lifestealPct / 100) * crimsonLifestealBoost))
-          : 0;
-      const specStrikeSiphon =
-        dmg > 0
-          ? hasCombatLifesteal
-            ? Math.max(2, Math.round(dmg * 0.08))
-            : hasSummonLeech && activeSummons.length === 0 && !equippedPet
-              ? Math.max(2, Math.round(dmg * 0.06))
-              : 0
-          : 0;
-      const voidHexSiphonHeal =
-        ascensionId === 'shadowmancer_void_channeler' && enemyStatuses.includes('cursed')
-          ? Math.max(4, Math.round(hero.maxHp * 0.05))
-          : 0;
-      const voidHexSiphonWard =
-        ascensionId === 'shadowmancer_void_channeler' && enemyStatuses.includes('cursed')
-          ? scaleHeroWardGainBySuppression(Math.max(4, Math.round(maxHeroWard * 0.07)))
-          : 0;
-      const crimsonDoubleStrikeHeal =
-        crimsonDuelistDoubleStrike && dmg > 0 ? Math.max(4, Math.round(dmg * 0.2)) : 0;
-      const astralMonkAegisWard =
-        isAstralMonk && !isWardForbidden && maxHeroWard > 0 && dmg > 0
-          ? scaleHeroWardGainBySuppression(Math.max(4, Math.round(dmg * 0.3)))
-          : 0;
-      const totalStrikeHpSiphon =
-        bloodMageStrikeSiphon +
-        berserkerStrikeSiphon +
-        crimsonDoubleStrikeHeal +
-        mythicStrikeSiphon +
-        specStrikeSiphon +
-        voidHexSiphonHeal +
-        (dmg > 0 ? affixBonuses.onHitRecovery : 0);
-      const healRes = applyHeroHealWithCrimson(heroHp, totalStrikeHpSiphon, heroWard);
-      const strikeOverhealWard =
-        isBloodMage &&
-        ascensionId !== 'blood_mage_crimson_lord' &&
-        regionalMythicBonuses.revenantOverhealToWardPct > 0 &&
-        heroHp + totalStrikeHpSiphon > hero.maxHp
-          ? Math.round(
-              (heroHp + totalStrikeHpSiphon - hero.maxHp) *
-                (regionalMythicBonuses.revenantOverhealToWardPct / 100)
-            )
-          : 0;
-      const strikeWardGain =
-        !isWardForbidden && maxHeroWard > 0
-          ? strikeOverhealWard + voidHexSiphonWard + astralMonkAegisWard
-          : 0;
-      if (totalStrikeHpSiphon > 0 || strikeWardGain > 0 || healRes.overheal > 0) {
-        nextHeroHpAfterStrike = healRes.nextHp;
-        nextHeroWardAfterStrike = clampHeroWardForCap(healRes.nextWard + strikeWardGain);
-        heroHpRef.current = nextHeroHpAfterStrike;
-        heroWardRef.current = nextHeroWardAfterStrike;
-        if (totalStrikeHpSiphon > 0) setHeroHp(nextHeroHpAfterStrike);
-        if (strikeWardGain > 0 || healRes.overheal > 0) setHeroWard(nextHeroWardAfterStrike);
-        maybeTriggerCancerLunarTide(nextHeroHpAfterStrike);
-        if (voidHexSiphonHeal > 0) {
-          spawnPopup('hero', `HEX SIPHON +${voidHexSiphonHeal} HP · +${voidHexSiphonWard} WARD`, '#C084FC');
-        } else if (astralMonkAegisWard > 0) {
-          spawnPopup('hero', `CELESTIAL AEGIS +${astralMonkAegisWard} WARD`, '#7DD3FC');
-        } else if (healRes.overheal > 0) {
-          spawnPopup('hero', `+${healRes.overheal + strikeWardGain} BLOOD-WARD`, '#FB7185');
-        } else if (strikeWardGain > 0) {
-          spawnPopup(
-            'hero',
-            totalStrikeHpSiphon > 0
-              ? `+${totalStrikeHpSiphon} HP · +${strikeWardGain} WARD`
-              : `+${strikeWardGain} WARD`,
-            totalStrikeHpSiphon > 0 ? '#FB7185' : '#38BDF8'
-          );
-        } else {
-          spawnPopup('hero', `+${totalStrikeHpSiphon} LIFESTEAL`, '#FB7185');
-        }
-      }
+    }
     if (astralBonuses.hasAriesCrimsonCrest && isCrit) {
-      if (hero.archetype !== 'blood_mage') {
+      if (!isBloodMageHero || isBloodWardMage) {
         const ariesResGain =
           hero.archetype === 'rogue' ? 1 : Math.max(1, Math.round(maxHeroResource * 0.06));
         const nextAriesRes = Math.min(maxHeroResource, heroResourceRef.current + ariesResGain);
@@ -18855,21 +19200,12 @@ export function CombatArena({
       ariesJustTriggeredRef.current = true;
       syncAriesCrestAtkTurns(1);
     }
-      if (dmg > 0 && affixBonuses.resourceOnHit > 0) {
-        if (hero.archetype === 'blood_mage') {
-          if (!isWardForbidden && maxHeroWard > 0) {
-            nextHeroWardAfterStrike = clampHeroWardForCap(
-              nextHeroWardAfterStrike + affixBonuses.resourceOnHit
-            );
-            heroWardRef.current = nextHeroWardAfterStrike;
-            setHeroWard(nextHeroWardAfterStrike);
-          }
-        } else {
-          const hitResGain = hero.archetype === 'rogue' ? 1 : affixBonuses.resourceOnHit;
-          const nextResOnHit = Math.min(maxHeroResource, heroResourceRef.current + hitResGain);
-          heroResourceRef.current = nextResOnHit;
-          setHeroResource(nextResOnHit);
-        }
+    if (dmg > 0 && affixBonuses.resourceOnHit > 0) {
+      if (isBloodWardMage || !isBloodMageHero) {
+        const hitResGain = hero.archetype === 'rogue' ? 1 : affixBonuses.resourceOnHit;
+        const nextResOnHit = Math.min(maxHeroResource, heroResourceRef.current + hitResGain);
+        heroResourceRef.current = nextResOnHit;
+        setHeroResource(nextResOnHit);
       }
     }
     if (isCrit && hasCritPackFrenzy) {
@@ -18919,19 +19255,15 @@ export function CombatArena({
     setEnemyStatusList(nextEnemyStatusList);
 
     const statusLabels = appliedBasicIds.map((id) => STATUS_EFFECT_CATALOG[id].label.toUpperCase());
-    const strikeVerb = isReaverFull
-      ? 'REAVE 2.8× Execution'
-      : ascensionId === 'blood_mage_reaver'
-        ? 'Reave'
-        : hasCrossbowEquipped
-          ? boltSynergy?.isActive
-            ? boltSynergy.calloutLabel
-            : 'Bolt'
-          : hasBowEquipped
-            ? 'Bow Shot'
-            : isSwordDancer && sdIsUnarmed
-              ? 'Shehai Strike'
-              : 'Strike';
+    const strikeVerb = hasCrossbowEquipped
+      ? boltSynergy?.isActive
+        ? boltSynergy.calloutLabel
+        : 'Bolt'
+      : hasBowEquipped
+        ? 'Bow Shot'
+        : isSwordDancer && sdIsUnarmed
+          ? 'Shehai Strike'
+          : 'Strike';
     const rangedNotes: string[] = [];
     if (isRogueRangedProf) rangedNotes.push('+25% Rogue Ranged');
     if (dualWieldInfo.isBowPairedWithQuiver) {
@@ -18949,7 +19281,7 @@ export function CombatArena({
       damage: dmg,
       damageType: basicElement,
       isCrit,
-      detail: `${hero.name} ${isReaverFull ? 'unleashes a 2.8× TRUE BLOOD REAVE execution (drops to 1 HP, forces Stun & Bleed, +1 HP Immunity Shield)' : hasCrossbowEquipped ? 'fires a Bolt' : hasBowEquipped ? 'looses an arrow' : 'strikes'} for ${dmg} damage [${strikePipeline.compactPipelineText}]${isSwordDancer && sdIsUnarmed ? ' (Pure Shehai · INT+DEX)' : isSwordDancer && sdHasSword ? ' (+20% Sword Prof)' : ''}${rangedNotes.length ? ` (${rangedNotes.join(' · ')})` : ''}${isCrit ? ' (Critical!)' : ''}${statusLabels.length ? ` · Inflicted ${statusLabels.join(' & ')}` : ''}${procNotes.length ? ` · Proc ${procNotes.join(' & ')}` : ''}${hasFangsOfDuat ? ' (+Resource Siphon)' : ''}.`,
+      detail: `${hero.name} ${hasCrossbowEquipped ? 'fires a Bolt' : hasBowEquipped ? 'looses an arrow' : 'strikes'} for ${dmg} damage [${strikePipeline.compactPipelineText}]${isSwordDancer && sdIsUnarmed ? ' (Pure Shehai · INT+DEX)' : isSwordDancer && sdHasSword ? ' (+20% Sword Prof)' : ''}${rangedNotes.length ? ` (${rangedNotes.join(' · ')})` : ''}${isCrit ? ' (Critical!)' : ''}${statusLabels.length ? ` · Inflicted ${statusLabels.join(' & ')}` : ''}${procNotes.length ? ` · Proc ${procNotes.join(' & ')}` : ''}${hasFangsOfDuat ? ' (+Resource Siphon)' : ''}.`,
     });
 
     addTurnResonanceCharge({
@@ -18977,6 +19309,12 @@ export function CombatArena({
     const skillSoulRank = getSkillSoulRank(hero.skillRanks, skill.id);
     const soulMetrics = getSkillSoulPotencyMetrics(skillSoulRank);
     if (uiCommandLocked || heroIsStunned) return;
+    if (isBlockedStandardWardSkill(skill)) return;
+    if (isBloodMageHero && mistFormActiveRef.current) return;
+    if (isBloodMageHero && skill.id === 'bm_mist_form') {
+      executeEnterMistForm();
+      return;
+    }
     if (!isBattleAllowedSkill(skill)) return;
     if (skill.morphForm && hero.archetype === 'warden') {
       handleShiftDruidForm(skill.morphForm);
@@ -18988,11 +19326,12 @@ export function CombatArena({
     }
     if (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) return;
     if (skill.minSpiritBladesRequired && hero.archetype === 'sword_dancer' && spiritBladesRef.current < skill.minSpiritBladesRequired) return;
+    if (skill.id === 'skald_crescendo' && hero.archetype === 'skald' && skaldStateRef.current.resonance < 3) return;
     const cost = getSkillCostInHeroResource(skill);
     const hpCost = getSkillHpCostAmount(skill);
     if (
       heroResource < cost ||
-      (hpCost > 0 && (ascensionId === 'blood_mage_reaver' ? heroHp < 1 : heroHp <= hpCost))
+      (hpCost > 0 && (isBloodMageHero ? heroHp < 1 : heroHp <= hpCost))
     ) {
       return;
     }
@@ -19091,7 +19430,7 @@ export function CombatArena({
       }
       heroResourceRef.current = workingResource;
       setHeroResource(workingResource);
-      if (ascensionId === 'mage_astral_omnimancer' && !isWardForbidden && maxHeroWard > 0) {
+      if (ascensionId === 'mage_astral_omnimancer' && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
         const manaLatticeMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0) / 100;
         const astralResWardMult = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
         const manaWardGain = scaleHeroWardGainBySuppression(
@@ -19101,7 +19440,7 @@ export function CombatArena({
         heroWardRef.current = nextManaWard;
         setHeroWard(nextManaWard);
         spawnPopup('hero', `+${manaWardGain} ASTRAL WARD`, '#7DD3FC');
-      } else if (ascensionId === 'sword_dancer_astral' && !isWardForbidden && maxHeroWard > 0) {
+      } else if (ascensionId === 'sword_dancer_astral' && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
         const starlightWardGain = scaleHeroWardGainBySuppression(Math.max(2, Math.round(cost * 0.25)));
         const nextStarWard = clampHeroWardForCap(heroWardRef.current + starlightWardGain);
         heroWardRef.current = nextStarWard;
@@ -19147,26 +19486,6 @@ export function CombatArena({
     if (sanguineHpSacrifice > 0) {
       setHeroHp(hpAfterCost);
       spawnPopup('hero', `-${sanguineHpSacrifice} SANGUINE OVERLOAD`, '#FB7185');
-      if (ascensionId === 'blood_mage_reaver') {
-        const sacGain = Math.round(18 * (1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100));
-        const nextReave = syncReaveCharge(reaveChargeRef.current + sacGain);
-        spawnPopup('hero', `REAVE ${nextReave}%`, '#DC2626');
-      }
-    }
-    if (skill.chargesReavePct && hero.archetype === 'blood_mage') {
-      const scaledCharge = Math.round(skill.chargesReavePct * soulMetrics.lineageMechanicMult);
-      if (ascensionId === 'blood_mage_reaver') {
-        const nextReave = syncReaveCharge(reaveChargeRef.current + scaledCharge);
-        spawnPopup('hero', `REAVE ${nextReave}%`, '#DC2626');
-      } else if (isCrimsonLord) {
-        const nextCrimson = syncCrimsonWardCharge(crimsonWardChargeRef.current + scaledCharge);
-        spawnPopup('hero', `BLOOD CHARGE ${nextCrimson}%`, '#FB7185');
-      }
-    }
-    if (skill.id === 'bm_crimson_feast' && isCrimsonLord) {
-      const nextRampTurns = crimsonBleedTickTurnsRef.current + 1;
-      syncCrimsonBleedTickTurns(nextRampTurns);
-      spawnPopup('hero', `BLEED RAMP ${nextRampTurns}T!`, '#FB7185');
     }
     if (
       (skill.spawnsShadowDecoy || (ascensionId === 'rogue_nightblade' && skill.archetype === 'rogue')) &&
@@ -19338,7 +19657,6 @@ export function CombatArena({
         ? Math.round(baseSkillHeal * lineageProf.wardPotencyMultiplier)
         : baseSkillHeal;
       const paragonUtilityHp = hasParagonMastery ? Math.max(4, Math.round(hero.maxHp * 0.06)) : 0;
-      const utilCrimsonBoost = ascensionId === 'blood_mage_crimson_lord' ? 1.25 : 1;
       const secondWindGritStacks =
         skill.id === 'warrior_brawlers_second_wind' ? temperedEdgeRef.current : 0;
       if (secondWindGritStacks > 0) {
@@ -19346,8 +19664,7 @@ export function CombatArena({
       }
       const secondWindGritHeal =
         secondWindGritStacks > 0 ? Math.round(hero.maxHp * 0.08 * secondWindGritStacks) : 0;
-      const rawHealAmt = wardScaledHeal + worldTreeSummonHeal + paragonUtilityHp + secondWindGritHeal;
-      const healAmt = rawHealAmt > 0 ? Math.round(rawHealAmt * utilCrimsonBoost) : 0;
+      const healAmt = wardScaledHeal + worldTreeSummonHeal + paragonUtilityHp + secondWindGritHeal;
       const utilHealRes = applyHeroHealWithCrimson(hpAfterCost, healAmt, heroWardRef.current);
       let nextHp = healAmt > 0 ? utilHealRes.nextHp : hpAfterCost;
       if (healAmt > 0 || utilHealRes.overheal > 0) {
@@ -19357,30 +19674,72 @@ export function CombatArena({
 
       let nextGuard = heroGuardTurns;
       let nextWard = utilHealRes.nextWard;
-      if (utilHealRes.overheal > 0) {
-        heroWardRef.current = nextWard;
-        setHeroWard(nextWard);
-        spawnPopup('hero', `+${utilHealRes.overheal} BLOOD-WARD`, '#FB7185');
-      }
       let nextEvade = heroEvadeTurns;
       let nextWindDodge = windDodgeTurns;
       let nextWardAbsorbPct = wardSpellTurns > 0 ? wardSpellAbsorbPct : 0;
       let nextWardAbsorbTurns = wardSpellTurns;
       let wardSpellNote = '';
       let resolvedHeroStatusList = [...heroStatusList];
+      let bloodlettingNote = '';
+      if (isBloodMageHero && skill.id === 'bm_bloodletting') {
+        if (isBloodWardMage) {
+          syncBloodwardAmpTurns(3);
+          bloodlettingNote = 'Bloodward Amp +50% (3T)';
+          spawnPopup('hero', 'BLOODWARD AMP +50% (3T)', '#E11D48');
+        } else {
+          const existingSelfBleed = resolvedHeroStatusList.find((s) => s.id === 'bleeding');
+          const nextSelfStacks = Math.min(3, (existingSelfBleed?.stacks ?? 0) + 1);
+          const otherHeroStatuses = resolvedHeroStatusList.filter((s) => s.id !== 'bleeding');
+          resolvedHeroStatusList = [
+            ...otherHeroStatuses,
+            {
+              id: 'bleeding',
+              turnsLeft: 4,
+              potencyLevel: hero.level,
+              stacks: nextSelfStacks,
+              isBloodMageBleed: true,
+            },
+          ];
+          heroStatusListRef.current = resolvedHeroStatusList;
+          setHeroStatusList(resolvedHeroStatusList);
+          const openSelfTickRaw = computeStatusDotDamage(
+            'bleeding',
+            hero.level,
+            effectiveHeroMaxHp,
+            resolvedHeroStatusList.length,
+            true,
+            {
+              atk: effectiveHeroStats.atk,
+              mag: effectiveHeroStats.mag,
+              spd: effectiveHeroStats.spd,
+              stacks: nextSelfStacks,
+              isBloodMageBleed: true,
+            }
+          );
+          const clampedOpenTick = Math.min(Math.max(0, nextHp - 1), Math.max(1, openSelfTickRaw));
+          if (clampedOpenTick > 0) {
+            nextHp = Math.max(1, nextHp - clampedOpenTick);
+            heroHpRef.current = nextHp;
+            setHeroHp(nextHp);
+          }
+          const rawOpenWard = Math.max(
+            6,
+            Math.round(Math.max(openSelfTickRaw, effectiveHeroMaxHp * 0.03) * (isElderBloodMage ? 1.15 : 0.95))
+          );
+          const openWardRes = applyBloodMageSafeWardGain(nextWard, rawOpenWard, 'bleed_siphon');
+          nextWard = openWardRes.nextWard;
+          bloodlettingNote = `Self-Bleed ${nextSelfStacks}/3 (+${nextSelfStacks * 12}% Spell Power) · +${openWardRes.added} Ward`;
+          spawnPopup('hero', `OPEN VEIN ×${nextSelfStacks} · +${openWardRes.added} WARD`, '#FB7185');
+        }
+      }
       // Ward barrier gains explicitly scale with Resistance (RES)
       const wardResScale = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
       const skillWardGain =
-        !isWardForbidden && maxHeroWard > 0 && skill.wardGainPct
-          ? Math.round(
-              maxHeroWard *
-                skill.wardGainPct *
-                wardResScale *
-                (hero.archetype === 'blood_mage' ? 1.25 : 1)
-            )
+        !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && skill.wardGainPct
+          ? Math.round(maxHeroWard * skill.wardGainPct * wardResScale)
           : 0;
       const sdIntWardGain =
-        !isWardForbidden && maxHeroWard > 0 && skill.wardOnIntScale
+        !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && skill.wardOnIntScale
           ? Math.round(
               effectiveHeroStats.mag *
                 skill.wardOnIntScale *
@@ -19392,11 +19751,11 @@ export function CombatArena({
             )
           : 0;
       const guardWardGain =
-        !isWardForbidden && maxHeroWard > 0 && isWardSkill
+        !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && isWardSkill
           ? Math.round(maxHeroWard * (ascensionId === 'warrior_dreadnought' ? 0.45 : 0.35) * wardResScale)
           : 0;
       const specCastWardGain =
-        !isWardForbidden && maxHeroWard > 0
+        !isWardForbidden && !isBloodMageHero && maxHeroWard > 0
           ? hasGuardianPact
             ? Math.round(maxHeroWard * 0.1)
             : hasParagonMastery
@@ -19405,11 +19764,11 @@ export function CombatArena({
           : 0;
       const totalWardGain = skillWardGain + guardWardGain + sdIntWardGain + specCastWardGain;
       lastCombatActionRef.current = 'skill';
-      if (isWardSkill && !isWardForbidden) {
+      if (isWardSkill && !isWardForbidden && !isBloodMageHero) {
         nextGuard = 2;
         setHeroGuardTurns(2);
       }
-      if (!isWardForbidden && skill.wardDamageAbsorbPct && skill.wardDamageAbsorbPct > 0) {
+      if (!isWardForbidden && !isBloodMageHero && skill.wardDamageAbsorbPct && skill.wardDamageAbsorbPct > 0) {
         nextWardAbsorbPct = skill.wardDamageAbsorbPct;
         if (skill.id === 'druid_bear_earthen_bastion') {
           earthenBastionActiveRef.current = true;
@@ -19445,7 +19804,7 @@ export function CombatArena({
         setWardSpellAbsorbPct(nextWardAbsorbPct);
         setWardSpellTurns(nextWardAbsorbTurns);
       }
-      if (!isWardForbidden && totalWardGain > 0) {
+      if (!isWardForbidden && !isBloodMageHero && totalWardGain > 0) {
         const suppressedUtilWardGain = scaleHeroWardGainBySuppression(totalWardGain);
         nextWard = clampHeroWardForCap(nextWard + suppressedUtilWardGain);
         heroWardRef.current = nextWard;
@@ -19487,7 +19846,7 @@ export function CombatArena({
       // Apply stat modifiers (Hero buffs & Enemy debuffs; Rogue Hex Potency boosts enemy debuffs)
       let nextHeroMods = [...heroStatMods];
       let nextEnemyMods = [...enemyStatMods];
-      const selfModNotes: string[] = [];
+      const selfModNotes: string[] = bloodlettingNote ? [bloodlettingNote] : [];
       const enemyModNotes: string[] = [];
       if (hero.archetype === 'warrior' && (isWardSkill || skill.wardGainPct || skill.wardDamageAbsorbPct)) {
         const nextEdge = syncTemperedEdge(temperedEdgeRef.current + 1);
@@ -19555,7 +19914,7 @@ export function CombatArena({
         }
         selfModNotes.push(`Cleansed ${skill.cleanseDebuffs} Debuff`);
       }
-      if (skill.cleanseDebuffs && !isWardForbidden && maxHeroWard > 0) {
+      if (skill.cleanseDebuffs && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
         const cleanseResBuf = computeCleanseResistanceWardBuffer(
           maxHeroWard,
           effectiveHeroStats.res,
@@ -19661,6 +20020,9 @@ export function CombatArena({
                   : mod;
               nextHeroMods = upsertStatModifier(nextHeroMods, gritBoostedMod);
               selfModNotes.push(formatStatModifierBadgeText(gritBoostedMod));
+              if (hero.archetype === 'skald' && gritBoostedMod.direction === 'up') {
+                syncSkaldState({ ...skaldStateRef.current, lastCopiedBuffId: gritBoostedMod.id });
+              }
             }
           } else {
             const enemyChance = Math.max(0.35, chance * (1 - levelGapMods.statusResistPenalty * 0.5));
@@ -19800,11 +20162,11 @@ export function CombatArena({
         const heroPopupText = skill.summon
           ? `SUMMON ${skill.summon.name.toUpperCase()}`
           : utilityManaGain > 0 && selfModNotes.length === 0 && healAmt === 0 && totalWardGain === 0
-            ? `+${utilityManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`
+            ? `+${utilityManaGain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId).toUpperCase()}`
             : totalWardGain > 0 && healAmt === 0 && selfModNotes.length === 0
               ? `+${totalWardGain} WARD`
               : selfModNotes.length > 0
-                ? `${healAmt > 0 ? `+${healAmt} HP · ` : ''}${utilityManaGain > 0 ? `+${utilityManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()} · ` : ''}${selfModNotes[0]}`
+                ? `${healAmt > 0 ? `+${healAmt} HP · ` : ''}${utilityManaGain > 0 ? `+${utilityManaGain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId).toUpperCase()} · ` : ''}${selfModNotes[0]}`
                 : skill.selfBuff === 'shadow_evade' || skill.selfBuff === 'wind_veil'
                   ? `+${healAmt} EVADE`
                   : skill.selfBuff
@@ -19995,7 +20357,7 @@ export function CombatArena({
         skill.selfBuff === 'shadow_evade' ||
         skill.selfBuff === 'wind_veil' ||
         skill.element === 'wind' ||
-        skill.secondaryElement === 'wind'
+        (skill.secondaryElement === 'wind' && skill.element !== 'water')
       ) {
         nextEvade = Math.max(nextEvade, 2);
         setHeroEvadeTurns(nextEvade);
@@ -20003,7 +20365,7 @@ export function CombatArena({
       if (
         skill.selfBuff === 'wind_veil' ||
         skill.element === 'wind' ||
-        skill.secondaryElement === 'wind'
+        (skill.secondaryElement === 'wind' && skill.element !== 'water')
       ) {
         nextWindDodge = Math.max(nextWindDodge, 2);
         setWindDodgeTurns(nextWindDodge);
@@ -20061,7 +20423,18 @@ export function CombatArena({
         ? Math.round(combatHeroStats.atk * (berserkerFrenzyStacksRef.current * 0.05))
         : 0;
     const skillUnbuffedAtk = combatHeroStats.atk + skillWarriorArmorAtkFlat + skillBerserkerFrenzyAtkFlat;
-    const skillUnbuffedMag = combatHeroStats.mag;
+    const bmSelfBleedSkillStacks =
+      isBloodMageHero && !isBloodWardMage
+        ? Math.min(3, heroStatusListRef.current.find((s) => s.id === 'bleeding')?.stacks ?? 0)
+        : 0;
+    const bmThinVeilSkillMissing =
+      isBloodMageHero && effectiveHeroMaxHp > 0
+        ? Math.max(0, Math.min(1, (effectiveHeroMaxHp - hpAfterCost) / effectiveHeroMaxHp))
+        : 0;
+    const bmSkillMagMult = isBloodMageHero
+      ? 1 + bmThinVeilSkillMissing * (isElderBloodMage ? 0.55 : 0.45) + bmSelfBleedSkillStacks * 0.12
+      : 1;
+    const skillUnbuffedMag = Math.round(combatHeroStats.mag * bmSkillMagMult);
     const skillUnbuffedSpd = combatHeroStats.spd;
     const isShadowWeaver = ascensionId === 'mage_shadow_weaver';
     const swSkillSpdRatio =
@@ -20125,7 +20498,7 @@ export function CombatArena({
     blockedEnemyStatusesThisHitRef.current = new Set();
     // Physical Bleed Action Escalation on Hero when executing an offensive skill while bleeding
     const heroBleedActionSt = heroStatusListRef.current.find((s) => s.id === 'bleeding');
-    if (heroBleedActionSt && skill.powerMultiplier > 0 && !isCrimsonLord && heroHpRef.current > 1) {
+    if (heroBleedActionSt && skill.powerMultiplier > 0 && !isBloodMageHero && heroHpRef.current > 1) {
       const heroBleedSurge = computeBleedActionEscalationDamage({
         actorStatuses: heroStatusListRef.current.map((s) => s.id),
         actorMaxHp: effectiveHeroMaxHp,
@@ -20251,10 +20624,6 @@ export function CombatArena({
       ascensionId === 'rogue_crimson_duelist'
         ? Math.min(75, (crimsonDuelistSkillBleedInst ? (crimsonDuelistSkillBleedInst.stacks ?? 1) : 0) * 25)
         : 0;
-    const crimsonLowHpFrac =
-      ascensionId === 'blood_mage_crimson_lord'
-        ? Math.max(0, Math.min(1, (1 - hpAfterCost / Math.max(1, hero.maxHp)) / 0.85))
-        : 0;
 
     // Step 2b: Extra flat skill damage (HP/Ward scaling, Spirit Blade/Ward Detonation)
     let detonatedWardForTurn = false;
@@ -20315,6 +20684,7 @@ export function CombatArena({
     if (skill.firstStrikeBonusPct && turnNumber === 1) skillBonusPct += skill.firstStrikeBonusPct;
     if (combatInitiative === 'first_strike' && turnNumber === 1) skillBonusPct += 20;
     if (activeHazardCombatBonusPct > 0) skillBonusPct += activeHazardCombatBonusPct;
+    if (hero.archetype === 'skald' && skaldStateRef.current.dissonanceTurns > 0) skillBonusPct += 25;
     if (
       skill.bonusDmgVsCursedOrDarkPct &&
       (targetStatuses.includes('cursed') ||
@@ -20488,15 +20858,17 @@ export function CombatArena({
       skillBonusPct += Math.round(astralBonuses.bleedTruePct * trueScale);
     }
 
-    if (skill.id === 'bm_vampiric_apotheosis') {
-      const apothLowHpFrac =
-        hpAfterCost <= Math.max(1, Math.floor(effectiveHeroMaxHp * 0.01))
-          ? 1
-          : Math.max(0, Math.min(1, (effectiveHeroMaxHp - hpAfterCost) / Math.max(1, effectiveHeroMaxHp)));
-      if (apothLowHpFrac > 0) {
-        skillBonusPct += Math.round(apothLowHpFrac * 85);
-        if (apothLowHpFrac >= 1) skillBurstCapOverride = true;
-      }
+    const targetBleedStacks = Math.max(0, targetInitialStatusList.find((s) => s.id === 'bleeding')?.stacks ?? 0);
+    if (skill.id === 'bm_siphon_pulse') {
+      const chargeBonus = isElderBloodMage ? crimsonChargeStacksRef.current * 18 : 0;
+      skillBonusPct += targetBleedStacks * 28 + chargeBonus;
+      if (chargeBonus > 0) skillBurstCapOverride = true;
+    }
+    if (skill.id === 'bm_exsanguinate') {
+      const exsMissingFrac = Math.max(0, Math.min(1, (effectiveHeroMaxHp - hpAfterCost) / Math.max(1, effectiveHeroMaxHp)));
+      const chargeBonus = isElderBloodMage ? crimsonChargeStacksRef.current * 22 : 0;
+      skillBonusPct += Math.round(exsMissingFrac * 90) + targetBleedStacks * 22 + chargeBonus;
+      if (exsMissingFrac >= 0.55 || chargeBonus > 0) skillBurstCapOverride = true;
     }
     if (
       ascensionId === 'mage_shadow_weaver' &&
@@ -20536,18 +20908,6 @@ export function CombatArena({
       if (missingSteps > 0) skillBonusPct += missingSteps * 20;
       if (targetStatuses.includes('bleeding') || targetStatuses.includes('maimed')) {
         skillBonusPct += 20;
-      }
-    }
-    if (crimsonLowHpFrac > 0) skillBonusPct += Math.round(Math.min(0.55, crimsonLowHpFrac) * 100);
-    if (
-      ascensionId === 'blood_mage_reaver' &&
-      (skill.element === 'blood' || skill.secondaryElement === 'blood')
-    ) {
-      skillBonusPct += 22;
-      const skillIsReaverOnePct = hpAfterCost <= Math.max(1, Math.floor(effectiveHeroMaxHp * 0.01));
-      if (skillIsReaverOnePct) {
-        skillBonusPct += (hasUltraBloodReaver ? 115 : 65) + (ascensionMasteryBonuses.mechanicPctByOrder[2] ?? 0);
-        skillBurstCapOverride = true;
       }
     }
     if (
@@ -20624,9 +20984,7 @@ export function CombatArena({
         synergyReactionMult += ampAdd;
         synergyReactionAdditiveBonus += ampAdd;
         if (!hasParagonMastery) {
-          if (hero.archetype === 'blood_mage') {
-            reactionWardGainPct += 0.08;
-          } else {
+          if (!isBloodMageHero || isBloodWardMage) {
             const synRefund =
               hero.archetype === 'rogue'
                 ? 1
@@ -20761,7 +21119,6 @@ export function CombatArena({
         (hasCritPackFrenzy ? 0.15 : 0) +
         (ascensionId === 'rogue_crimson_duelist' && crimsonHasSkillSwordOrRapier ? 0.45 : 0) +
         (isAstralSd ? 0.5 : 0) +
-        Math.min(0.35, crimsonLowHpFrac * 0.5) +
         Math.min(1.2, (affixBonuses.critMultPct + astralBonuses.critMultPct) / 100);
       const hitCritMult = hitCrit
         ? (hasCritEcho ? baseSkillCritFrac * 1.15 : baseSkillCritFrac) +
@@ -21096,6 +21453,19 @@ export function CombatArena({
         recordSkillStatus(skill.secondaryStatus.id);
       }
     }
+    if (isBloodWardMage && !appliedSkillStatusIds.includes('bleeding')) {
+      const nextAfterUniversalBleed = applyEnemyStatus(
+        nextEnemyStatusList,
+        'bleeding',
+        soulStatusDurFor('bleeding'),
+        skillStatusOpts
+      );
+      if (nextAfterUniversalBleed !== nextEnemyStatusList) {
+        nextEnemyStatusList = nextAfterUniversalBleed;
+        if (!appliedFromSkill.includes('BLEEDING')) appliedFromSkill.push('BLEEDING');
+        recordSkillStatus('bleeding');
+      }
+    }
     if (skill.id === 'druid_wolf_pack_fang_lunge') {
       const nextAfterPackSlow = applyEnemyStatus(nextEnemyStatusList, 'slowed', undefined, skillStatusOpts);
       if (nextAfterPackSlow !== nextEnemyStatusList) {
@@ -21123,10 +21493,10 @@ export function CombatArena({
       druidBuffJustAppliedRef.current.add('eagle_tempest');
       spawnPopup('hero', 'TEMPEST MOMENTUM +15% SPD/MAG (2T)', '#38BDF8');
     }
-    // Wind-based skills always carry gale-concussion Stun potential
+    // Wind-based skills always carry gale-concussion Stun potential (exclude Water+Wind Ice spells)
     const isWindSkill =
       skill.element === 'wind' ||
-      skill.secondaryElement === 'wind' ||
+      (skill.secondaryElement === 'wind' && skill.element !== 'water') ||
       skill.selfBuff === 'wind_veil';
     if (
       isWindSkill &&
@@ -21275,7 +21645,13 @@ export function CombatArena({
       !isStaffOrWandWeapon(equippedGearMap['Off-Hand']?.template) &&
       skill.skillKind === 'skill'
     ) {
-      for (const twId of ['burning', 'slowed', 'cursed'] as StatusEffectId[]) {
+      const twSkillStatuses: StatusEffectId[] =
+        skillElements.includes('water')
+          ? ['slowed']
+          : nextEnemyStatusList.some((s) => s.id === 'drenched')
+            ? ['slowed', 'cursed']
+            : ['burning', 'slowed', 'cursed'];
+      for (const twId of twSkillStatuses) {
         const nextAfterTw = applyEnemyStatus(nextEnemyStatusList, twId);
         if (nextAfterTw !== nextEnemyStatusList) {
           nextEnemyStatusList = nextAfterTw;
@@ -21291,14 +21667,6 @@ export function CombatArena({
         hasUltraRogueCrimsonDuelist ? 'TRIPLE-STRIKE LUNGE!' : 'DOUBLE-STRIKE LUNGE!',
         '#F43F5E'
       );
-    }
-    if (ascensionId === 'blood_mage_reaver') {
-      const reaveHarvestMult = 1 + (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100;
-      const reaveSkillGain = Math.round(
-        (enemyStatuses.includes('bleeding') ? 30 : 20) * (hasUltraBloodReaver ? 2 : 1) * reaveHarvestMult
-      );
-      const nextReavePct = syncReaveCharge(reaveChargeRef.current + reaveSkillGain);
-      spawnPopup('hero', `REAVE ${nextReavePct}%`, '#DC2626');
     }
 
     if (skill.armorBreakOnCrit && isCrit) {
@@ -21385,7 +21753,7 @@ export function CombatArena({
       const totalMonkManaGain = astralAsceticEligible ? 15 : 0;
       if (totalMonkManaGain > 0) {
         setHeroResource((r) => Math.min(maxHeroResource, r + totalMonkManaGain));
-        spawnPopup('hero', `+${totalMonkManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`, '#FBBF24');
+        spawnPopup('hero', `+${totalMonkManaGain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId).toUpperCase()}`, '#FBBF24');
       }
     }
 
@@ -21444,18 +21812,18 @@ export function CombatArena({
       (skill.element === 'blood' || skill.secondaryElement === 'blood')
         ? 1 + (lineageProf.bloodMagicBonusPct ?? 25) / 100
         : 1.0;
-    const isWardSkill = !isWardForbidden && (skill.selfBuff === 'ironwall' || skill.selfBuff === 'eclipse_ward');
+    const isWardSkill = !isWardForbidden && !isBloodMageHero && (skill.selfBuff === 'ironwall' || skill.selfBuff === 'eclipse_ward');
     let nextGuard = heroGuardTurns;
     let nextWard = isWardForbidden || detonatedWardForTurn ? 0 : heroWardRef.current;
     const offWardResScale = computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier;
     const canGrantSkillWard =
       skill.id === 'warrior_bone_crusher_slam' ? hasEquippedShield : true;
     const skillWardGain =
-      !isWardForbidden && maxHeroWard > 0 && skill.wardGainPct && canGrantSkillWard
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && skill.wardGainPct && canGrantSkillWard
         ? Math.round(maxHeroWard * skill.wardGainPct * offWardResScale * offensiveBloodMult)
         : 0;
     const sdOffWardGain =
-      !isWardForbidden && maxHeroWard > 0 && skill.wardOnIntScale
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && skill.wardOnIntScale
         ? Math.round(
             effectiveHeroStats.mag *
               skill.wardOnIntScale *
@@ -21467,15 +21835,15 @@ export function CombatArena({
           )
         : 0;
     const reactionWardGain =
-      !isWardForbidden && maxHeroWard > 0 && reactionWardGainPct > 0
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && reactionWardGainPct > 0
         ? Math.round(maxHeroWard * reactionWardGainPct * offWardResScale)
         : 0;
     const guardWardGain =
-      !isWardForbidden && maxHeroWard > 0 && isWardSkill
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && isWardSkill
         ? Math.round(maxHeroWard * (ascensionId === 'warrior_dreadnought' ? 0.45 : 0.35) * offWardResScale)
         : 0;
     const specOffWardGain =
-      !isWardForbidden && maxHeroWard > 0
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0
         ? hasGuardianPact
           ? Math.round(maxHeroWard * 0.1 * offWardResScale)
           : hasParagonMastery
@@ -21487,7 +21855,7 @@ export function CombatArena({
     if (isWardSkill) {
       nextGuard = 2;
       setHeroGuardTurns(2);
-    } else if (reactionGrantsGuard && !isWardForbidden) {
+    } else if (reactionGrantsGuard && !isWardForbidden && !isBloodMageHero) {
       nextGuard = Math.max(nextGuard, 1);
       setHeroGuardTurns(nextGuard);
     }
@@ -21495,7 +21863,7 @@ export function CombatArena({
       const nextEdge = syncTemperedEdge(temperedEdgeRef.current + 1);
       spawnPopup('hero', `TEMPERED EDGE ${nextEdge}/3`, '#F59E0B');
     }
-    if (!isWardForbidden && totalOffensiveWardGain > 0) {
+    if (!isWardForbidden && !isBloodMageHero && totalOffensiveWardGain > 0) {
       nextWard = clampHeroWardForCap(nextWard + totalOffensiveWardGain);
       heroWardRef.current = nextWard;
       setHeroWard(nextWard);
@@ -21530,10 +21898,9 @@ export function CombatArena({
       worldTreeSummonHeal +
       critHealGain +
       paragonSkillHeal;
-    const crimsonHealBoost = ascensionId === 'blood_mage_crimson_lord' ? 1.25 : 1;
     const totalSkillHeal =
       rawTotalSkillHeal > 0
-        ? Math.max(1, Math.round(rawTotalSkillHeal * (1 + runeBonuses.healReceivedPct / 100) * crimsonHealBoost))
+        ? Math.max(1, Math.round(rawTotalSkillHeal * (1 + runeBonuses.healReceivedPct / 100)))
         : 0;
     if (totalSkillHeal > 0) {
       const skillHealRes = applyHeroHealWithCrimson(hpAfterCost, totalSkillHeal, nextWard);
@@ -21565,7 +21932,7 @@ export function CombatArena({
       workingResource = nextRes;
       heroResourceRef.current = nextRes;
       setHeroResource(nextRes);
-      spawnPopup('hero', `+${sdOffensiveManaGain} ${getActiveResourceUnitLabel(hero.archetype).toUpperCase()}`, '#38BDF8');
+      spawnPopup('hero', `+${sdOffensiveManaGain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId).toUpperCase()}`, '#38BDF8');
     }
     if (skill.combatStyle?.recoilHpPct) {
       const recoilDmg = Math.min(
@@ -21649,7 +22016,7 @@ export function CombatArena({
         });
       }
     }
-    if (skill.cleanseDebuffs && !isWardForbidden && maxHeroWard > 0) {
+    if (skill.cleanseDebuffs && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
       const offCleanseBuf = computeCleanseResistanceWardBuffer(
         maxHeroWard,
         effectiveHeroStats.res,
@@ -21691,23 +22058,16 @@ export function CombatArena({
       lineageProf.hexPotencyBonusPct +
       (hero.archetype === 'shadowmancer' && hero.tier >= 4 ? 15 : 0);
     if (skill.statModifiers) {
-      const apothLowHpModFrac =
-        skill.id === 'bm_vampiric_apotheosis'
-          ? hpAfterCost <= Math.max(1, Math.floor(effectiveHeroMaxHp * 0.01))
-            ? 1
-            : Math.max(0, Math.min(1, (effectiveHeroMaxHp - hpAfterCost) / Math.max(1, effectiveHeroMaxHp)))
-          : 0;
       for (const mod of skill.statModifiers) {
         const chance = mod.chance ?? 1;
         if (mod.target === 'self') {
           if (Math.random() <= chance) {
-            const resolvedSelfMod =
-              apothLowHpModFrac > 0
-                ? { ...mod, pct: mod.pct + Math.round(apothLowHpModFrac * 25) }
-                : mod;
-            nextHeroMods = upsertStatModifier(nextHeroMods, resolvedSelfMod);
-            hybridModNotes.push(`Hero ${formatStatModifierBadgeText(resolvedSelfMod)}`);
-            spawnPopup('hero', formatStatModifierBadgeText(resolvedSelfMod), '#38BDF8');
+            nextHeroMods = upsertStatModifier(nextHeroMods, mod);
+            hybridModNotes.push(`Hero ${formatStatModifierBadgeText(mod)}`);
+            spawnPopup('hero', formatStatModifierBadgeText(mod), '#38BDF8');
+            if (hero.archetype === 'skald' && mod.direction === 'up') {
+              syncSkaldState({ ...skaldStateRef.current, lastCopiedBuffId: mod.id });
+            }
           }
         } else {
           const enemyChance = Math.max(0.35, chance * (1 - levelGapMods.statusResistPenalty * 0.5));
@@ -21982,15 +22342,13 @@ export function CombatArena({
 
     triggerCritScreenShake(totalSkillDmg, isCrit, impactColor, true);
 
-    const crimsonLifestealBoost = ascensionId === 'blood_mage_crimson_lord' ? 1.05 : 1;
     const explicitLifesteal =
       skill.lifestealPct && totalSkillDmg > 0
-        ? Math.max(6, Math.round(totalSkillDmg * skill.lifestealPct * offensiveBloodMult * crimsonLifestealBoost))
+        ? Math.max(6, Math.round(totalSkillDmg * skill.lifestealPct * offensiveBloodMult))
         : 0;
-    const reaverPassiveSiphonPct = ascensionId === 'blood_mage_reaver' ? 0.09 : 0.05;
     const bloodMagePassiveSiphon =
       hero.archetype === 'blood_mage' && totalSkillDmg > 0
-        ? Math.max(4, Math.round(totalSkillDmg * reaverPassiveSiphonPct * crimsonLifestealBoost))
+        ? Math.max(4, Math.round(totalSkillDmg * 0.05))
         : 0;
     const berserkerMissingRatio =
       ascensionId === 'warrior_berserker'
@@ -22017,7 +22375,7 @@ export function CombatArena({
       crimsonDuelistDoubleStrike && totalSkillDmg > 0 ? Math.max(4, Math.round(totalSkillDmg * 0.2)) : 0;
     const mythicSkillSiphon =
       regionalMythicBonuses.lifestealPct > 0 && totalSkillDmg > 0
-        ? Math.max(2, Math.round(totalSkillDmg * (regionalMythicBonuses.lifestealPct / 100) * crimsonLifestealBoost))
+        ? Math.max(2, Math.round(totalSkillDmg * (regionalMythicBonuses.lifestealPct / 100)))
         : 0;
     const specSkillSiphon =
       totalSkillDmg > 0
@@ -22032,11 +22390,11 @@ export function CombatArena({
         ? Math.max(4, Math.round(hero.maxHp * 0.05))
         : 0;
     const voidHexSkillWard =
-      !isWardForbidden && maxHeroWard > 0 && ascensionId === 'shadowmancer_void_channeler' && enemyStatuses.includes('cursed')
+      !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && ascensionId === 'shadowmancer_void_channeler' && enemyStatuses.includes('cursed')
         ? scaleHeroWardGainBySuppression(Math.max(4, Math.round(maxHeroWard * 0.07)))
         : 0;
     const astralMonkSkillAegisWard =
-      isAstralMonk && !isWardForbidden && maxHeroWard > 0 && totalSkillDmg > 0
+      isAstralMonk && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 && totalSkillDmg > 0
         ? scaleHeroWardGainBySuppression(Math.max(4, Math.round(totalSkillDmg * 0.3)))
         : 0;
     const totalLifestealHeal =
@@ -22051,32 +22409,20 @@ export function CombatArena({
     if (totalLifestealHeal > 0 || voidHexSkillWard > 0 || astralMonkSkillAegisWard > 0) {
       const preLifestealHp = nextHeroHp;
       const healRes = applyHeroHealWithCrimson(preLifestealHp, totalLifestealHeal, nextWard);
-      const legacyOverhealWard =
-        !isWardForbidden &&
-        maxHeroWard > 0 &&
-        hero.archetype === 'blood_mage' &&
-        ascensionId !== 'blood_mage_crimson_lord' &&
-        regionalMythicBonuses.revenantOverhealToWardPct > 0 &&
-        preLifestealHp + totalLifestealHeal > hero.maxHp
-          ? Math.round(
-              (preLifestealHp + totalLifestealHeal - hero.maxHp) *
-                (regionalMythicBonuses.revenantOverhealToWardPct / 100)
-            )
-          : 0;
       nextHeroHp = healRes.nextHp;
-      nextWard = clampHeroWardForCap(healRes.nextWard + voidHexSkillWard + astralMonkSkillAegisWard + legacyOverhealWard);
+      nextWard = clampHeroWardForCap(healRes.nextWard + voidHexSkillWard + astralMonkSkillAegisWard);
       heroHpRef.current = nextHeroHp;
       heroWardRef.current = nextWard;
       if (totalLifestealHeal > 0) setHeroHp(nextHeroHp);
-      if (voidHexSkillWard > 0 || astralMonkSkillAegisWard > 0 || healRes.overheal > 0 || legacyOverhealWard > 0) setHeroWard(nextWard);
+      if (voidHexSkillWard > 0 || astralMonkSkillAegisWard > 0 || healRes.overheal > 0) setHeroWard(nextWard);
       if (voidHexSkillHeal > 0) {
         spawnPopup('hero', `HEX SIPHON +${voidHexSkillHeal} HP · +${voidHexSkillWard} WARD`, '#C084FC');
       } else if (astralMonkSkillAegisWard > 0) {
         spawnPopup('hero', `CELESTIAL AEGIS +${astralMonkSkillAegisWard} WARD`, '#7DD3FC');
       } else {
         if (totalLifestealHeal > 0) spawnPopup('hero', `+${totalLifestealHeal} DRAIN`, '#FB7185');
-        if (healRes.overheal + legacyOverhealWard > 0) {
-          spawnPopup('hero', `+${healRes.overheal + legacyOverhealWard} OVERHEAL WARD`, '#38BDF8');
+        if (healRes.overheal > 0) {
+          spawnPopup('hero', `+${healRes.overheal} OVERHEAL WARD`, '#38BDF8');
         }
       }
       if (totalLifestealHeal > 0 || voidHexSkillWard > 0 || astralMonkSkillAegisWard > 0) {
@@ -22094,7 +22440,13 @@ export function CombatArena({
         });
       }
     }
-    if (astralBonuses.hasLeoSolarFlare && isCrit && dmg > 0) {
+    if (
+      astralBonuses.hasLeoSolarFlare &&
+      isCrit &&
+      dmg > 0 &&
+      !skillElements.includes('water') &&
+      !nextEnemyStatusList.some((s) => s.id === 'drenched')
+    ) {
       const nextAfterLeoSkillBurn = applyEnemyStatus(nextEnemyStatusList, 'burning', 2);
       if (nextAfterLeoSkillBurn !== nextEnemyStatusList) {
         nextEnemyStatusList = nextAfterLeoSkillBurn;
@@ -22105,6 +22457,7 @@ export function CombatArena({
     if (
       astralBonuses.hasVirgoAstralPrism &&
       !isWardForbidden &&
+      !isBloodMageHero &&
       maxHeroWard > 0 &&
       appliedSkillStatusIds.some((id) => id === 'burning' || id === 'drenched' || id === 'slowed' || id === 'cursed')
     ) {
@@ -22118,7 +22471,7 @@ export function CombatArena({
       }
     }
     if (astralBonuses.hasAriesCrimsonCrest && isCrit) {
-      if (hero.archetype !== 'blood_mage') {
+      if (!isBloodMageHero || isBloodWardMage) {
         const ariesSkillRes =
           hero.archetype === 'rogue' ? 1 : Math.max(1, Math.round(maxHeroResource * 0.06));
         workingResource = Math.min(maxHeroResource, workingResource + ariesSkillRes);
@@ -22132,13 +22485,7 @@ export function CombatArena({
       syncAriesCrestAtkTurns(1);
     }
     if (totalSkillDmg > 0 && affixBonuses.resourceOnHit > 0) {
-      if (hero.archetype === 'blood_mage') {
-        if (!isWardForbidden && maxHeroWard > 0) {
-          nextWard = clampHeroWardForCap(nextWard + affixBonuses.resourceOnHit);
-          heroWardRef.current = nextWard;
-          setHeroWard(nextWard);
-        }
-      } else {
+      if (isBloodWardMage || !isBloodMageHero) {
         const skillResGain = hero.archetype === 'rogue' ? 1 : affixBonuses.resourceOnHit;
         workingResource = Math.min(maxHeroResource, workingResource + skillResGain);
         heroResourceRef.current = workingResource;
@@ -22258,8 +22605,8 @@ export function CombatArena({
         skill,
         unreactedSkillBaseDmg,
         skill.element,
-        skill.appliesStatus,
-        skill.statusChance ?? 0,
+        isBloodWardMage ? (skill.appliesStatus ?? 'bleeding') : skill.appliesStatus,
+        isBloodWardMage && !skill.appliesStatus ? 1 : (skill.statusChance ?? 0),
         ELEMENT_VISUALS[skill.element]?.accentHex ?? '#FBBF24',
         {
           isMagicSkill,
@@ -22278,9 +22625,9 @@ export function CombatArena({
       // Grant lifesteal / Blood Mage passive siphon on AoE/Cleave/Chain/Barrage splashed damage too
       if (followUpRes.totalSplashedDmg > 0 && nextHeroHp > 0) {
         const splashLifestealFrac =
-          (skill.lifestealPct ? skill.lifestealPct * offensiveBloodMult * crimsonLifestealBoost : 0) +
-          (hero.archetype === 'blood_mage' ? reaverPassiveSiphonPct * crimsonLifestealBoost : 0) +
-          (regionalMythicBonuses.lifestealPct > 0 ? (regionalMythicBonuses.lifestealPct / 100) * crimsonLifestealBoost : 0);
+          (skill.lifestealPct ? skill.lifestealPct * offensiveBloodMult : 0) +
+          (hero.archetype === 'blood_mage' ? 0.05 : 0) +
+          (regionalMythicBonuses.lifestealPct > 0 ? regionalMythicBonuses.lifestealPct / 100 : 0);
         if (splashLifestealFrac > 0) {
           const splashHeal = Math.max(1, Math.round(followUpRes.totalSplashedDmg * splashLifestealFrac));
           const splashHealRes = applyHeroHealWithCrimson(nextHeroHp, splashHeal, nextWard);
@@ -22309,57 +22656,67 @@ export function CombatArena({
       nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
       spawnTargetPopup(primaryVfxTargetId, `VENOM-BLEED RIPOSTE -${skillCritRiposte}`, '#FB7185');
     }
-    // Blood Mage Reave Execution skill trigger at 100% Reave Charge
-    if (
-      skill.triggersReave &&
-      ascensionId === 'blood_mage_reaver' &&
-      reaveChargeRef.current >= 100 &&
-      hasAnyRemainingFoe()
-    ) {
-      const reaveBurst = Math.max(
-        18,
-        Math.round(Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag) * 2.8 * soulMetrics.damagePotencyMult * levelGapMods.heroOutgoingMult)
+    // Blood Mage: Siphon Pulse consumes Bleed stacks for a Ward burst (+ MP restore for Blood Ward Mage)
+    if (isBloodMageHero && skill.id === 'bm_siphon_pulse' && totalSkillDmg > 0) {
+      const remainingTargetBleed = nextEnemyStatusList.find((s) => s.id === 'bleeding');
+      const consumedStacks = Math.max(
+        targetBleedStacks,
+        remainingTargetBleed ? (remainingTargetBleed.stacks ?? 1) : 0
       );
-      nextEnemyHp = applySkillFollowupDmg(reaveBurst, 'blood', true);
-      setDamageDealt((d) => d + reaveBurst);
-      nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
-      nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'stunned', 1, { ignoresStunResistance: true });
-      const reaveImmT = hasUltraBloodReaver ? 2 : 1;
-      nextHeroHp = 1;
-      heroHpRef.current = 1;
-      setHeroHp(1);
-      syncReaveCharge(0);
-      skipImmuneDecrementRef.current = true;
-      statusImmuneTurnsRef.current = reaveImmT;
-      setStatusImmuneTurns(reaveImmT);
-      soundFx.playTrueDamageFinisher();
-      spawnTargetPopup(primaryVfxTargetId, `REAVE EXECUTION -${reaveBurst} TRUE!`, '#DC2626');
-      spawnPopup('hero', `1 HP · ${reaveImmT}T IMMUNITY SHIELD!`, '#FDA4AF');
+      if (remainingTargetBleed) {
+        nextEnemyStatusList = nextEnemyStatusList.filter((s) => s.id !== 'bleeding');
+        if (isTargetingLead) {
+          setEnemyStatusList(nextEnemyStatusList);
+        } else if (primaryAddTarget) {
+          syncPackAdds(
+            packAddsRef.current.map((a) =>
+              a.id === primaryAddTarget.id ? { ...a, statuses: nextEnemyStatusList } : a
+            )
+          );
+        }
+      }
+      const pulseChargeStacks = isElderBloodMage ? crimsonChargeStacksRef.current : 0;
+      const pulseRawWard = Math.max(
+        8,
+        Math.round(
+          maxHeroWard * (0.12 + consumedStacks * 0.14 + pulseChargeStacks * 0.08)
+        )
+      );
+      const pulseWardRes = applyBloodMageSafeWardGain(nextWard, pulseRawWard, 'siphon_pulse');
+      nextWard = pulseWardRes.nextWard;
+      if (isBloodWardMage) {
+        const pulseMpGain = Math.max(8, Math.round(maxHeroResource * (0.12 + consumedStacks * 0.08)));
+        workingResource = Math.min(maxHeroResource, workingResource + pulseMpGain);
+        heroResourceRef.current = workingResource;
+        setHeroResource(workingResource);
+        spawnPopup('hero', `SIPHON PULSE +${pulseWardRes.added} WARD · +${pulseMpGain} MP`, '#E11D48');
+      } else {
+        spawnPopup(
+          'hero',
+          `SIPHON PULSE ×${consumedStacks}${pulseChargeStacks > 0 ? ` (+${pulseChargeStacks} CHG)` : ''} · +${pulseWardRes.added} WARD`,
+          '#FB7185'
+        );
+      }
+      if (pulseChargeStacks > 0) {
+        syncCrimsonChargeStacks(0);
+      }
     }
-    // Blood Mage Crimson Lord Hemorrhage Detonation skill trigger at 100% Charge
-    if (
-      skill.detonatesBloodWard &&
-      isCrimsonLord &&
-      crimsonWardChargeRef.current >= 100 &&
-      hasAnyRemainingFoe()
-    ) {
-      const bleedRamp = Math.min(2.5, 1 + Math.max(0, crimsonBleedTickTurnsRef.current - 1) * 0.35);
-      const detTrueDmg = Math.max(
-        20,
-        Math.round((effectiveHeroStats.mag * 2.2 + nextWard * 0.85) * bleedRamp * soulMetrics.damagePotencyMult * levelGapMods.heroOutgoingMult)
-      );
-      nextEnemyHp = applySkillFollowupDmg(detTrueDmg, 'blood', true);
-      setDamageDealt((d) => d + detTrueDmg);
-      nextWard = 0;
-      heroWardRef.current = 0;
-      setHeroWard(0);
-      syncCrimsonWardCharge(0);
-      crimsonSelfStunRef.current = true;
-      setCrimsonSelfStunActive(true);
-      syncHeroExposedTurns(Math.max(heroExposedTurnsRef.current, 1));
-      soundFx.playTrueDamageFinisher();
-      spawnTargetPopup(primaryVfxTargetId, `BLOOD-WARD DETONATE -${detTrueDmg} TRUE!`, '#F43F5E');
-      spawnPopup('hero', '1T SELF-STUN + EXPOSED!', '#FB7185');
+    // Elder Blood Mage: Exsanguinate Crimson Rupture refunds a tiny portion of HP cost into Ward when Self-Bleed + Crimson Charge active
+    if (isElderBloodMage && skill.id === 'bm_exsanguinate' && totalSkillDmg > 0) {
+      const hasSelfBleed = resolvedOffHeroStatuses.some((s) => s.id === 'bleeding');
+      const ruptureCharges = crimsonChargeStacksRef.current;
+      if (hasSelfBleed && ruptureCharges > 0) {
+        const ruptureRawWard = Math.max(
+          4,
+          Math.round(Math.max(effectiveHpCost, effectiveHeroMaxHp * 0.04) * 0.35)
+        );
+        const ruptureRes = applyBloodMageSafeWardGain(nextWard, ruptureRawWard, 'siphon_pulse');
+        nextWard = ruptureRes.nextWard;
+        syncCrimsonChargeStacks(0);
+        spawnPopup('hero', `CRIMSON RUPTURE +${ruptureRes.added} WARD`, '#FDA4AF');
+      } else if (ruptureCharges > 0) {
+        syncCrimsonChargeStacks(0);
+      }
     }
     if (hasEchoingCascadeRune && totalSkillDmg > 0 && hasAnyRemainingFoe()) {
       const cascadeDmg = Math.max(1, Math.round(totalSkillDmg * 0.6));
@@ -22681,6 +23038,83 @@ export function CombatArena({
       hitsWeakness: skillElements.some((el) => targetTemplate.weakness === el),
     });
 
+    // Skald Note Engine: Monotone Web Audio synthesis, Harmonic Dual-Voice Echo, Rolling Note Buffer & Song Auto-Triggers
+    let skaldTimelineSkipAdd = 0;
+    if (hero.archetype === 'skald') {
+      const skaldBossMult =
+        (enemyTemplate.isBoss || isRaidEncounter) &&
+        (hasCrownHorizon || regionalMythicBonuses.bossDmgBonusPct > 0 || ascensionMasteryBonuses.bossDmgBonusPct > 0)
+          ? 1 + ((hasCrownHorizon ? 25 : 0) + regionalMythicBonuses.bossDmgBonusPct + ascensionMasteryBonuses.bossDmgBonusPct) / 100
+          : 1;
+      const skaldCtx: SkaldSongExecutionContext = {
+        heroHp: nextHeroHp,
+        heroWard: nextWard,
+        enemyHp: nextEnemyHp,
+        enemyStatuses: nextEnemyStatusList,
+        heroStatuses: resolvedOffHeroStatuses,
+        heroMods: nextHeroMods,
+        enemyMods: nextEnemyMods,
+        summons: nextSummons,
+        timelineSkipTurns: 0,
+        isTargetingLead,
+        primaryAddId: primaryAddTarget?.id,
+        primaryVfxTargetId,
+        bossBonusMult: skaldBossMult,
+      };
+      if (skill.id === 'skald_crescendo') {
+        syncSkaldState({
+          ...skaldStateRef.current,
+          resonance: 0,
+          echoedSongs: { ...skaldStateRef.current.echoedSongs, crescendo: 1 },
+        });
+        triggerSkaldSongPayoff(SKALD_SONGS.crescendo, skaldCtx);
+      } else {
+        const playedNote = getNoteFromSkillId(skill.id);
+        if (playedNote !== null) {
+          const isHarmonic = ascensionId === 'skald_harmonic';
+          skaldAudioEngine.playNote(playedNote, { dualVoiceHarmony: isHarmonic });
+          if (isHarmonic && skaldCtx.enemyHp > 0) {
+            const echoBase = Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag);
+            const echoDmg = Math.max(
+              levelGapMods.minChipFloor,
+              Math.round((echoBase * 0.42 - effectiveEnemyStats.def * 0.15) * skaldBossMult * levelGapMods.heroOutgoingMult)
+            );
+            const echoHit = applyIncomingDamageToEnemy(echoDmg, skaldCtx.enemyHp, false, { extraWardPiercePct: 35 });
+            skaldCtx.enemyHp = echoHit.nextEnemyHp;
+            setEnemyHp(skaldCtx.enemyHp);
+            setDamageDealt((d) => d + echoDmg);
+            spawnTargetPopup(primaryVfxTargetId, `HARMONIC ECHO -${echoDmg}`, '#38BDF8');
+          }
+          const evalRes = appendSkaldNoteAndResolve(skaldStateRef.current, playedNote, ascensionId);
+          syncSkaldState(evalRes.nextState);
+          if (evalRes.blockedByEchoed) {
+            spawnPopup('hero', `${evalRes.blockedByEchoed.name.toUpperCase()} ECHOED (1T)`, '#F59E0B');
+            appendLog({
+              kind: 'status',
+              action: 'Song Echoed (Anti-Spam)',
+              detail: `${evalRes.blockedByEchoed.name} is Echoed for 1 turn — play another note or song first.`,
+            });
+          } else if (evalRes.triggeredSongs.length > 0) {
+            if (evalRes.isChordOverlap) {
+              spawnPopup('hero', `CHORD OVERLAP · ${evalRes.triggeredSongs.map((s) => s.name.toUpperCase()).join(' + ')}!`, '#38BDF8');
+            }
+            for (const trigSong of evalRes.triggeredSongs) {
+              triggerSkaldSongPayoff(trigSong, skaldCtx);
+            }
+          }
+        }
+      }
+      nextHeroHp = skaldCtx.heroHp;
+      nextWard = skaldCtx.heroWard;
+      nextEnemyHp = skaldCtx.enemyHp;
+      nextEnemyStatusList = skaldCtx.enemyStatuses;
+      resolvedOffHeroStatuses = skaldCtx.heroStatuses;
+      nextHeroMods = skaldCtx.heroMods;
+      nextEnemyMods = skaldCtx.enemyMods;
+      nextSummons = skaldCtx.summons;
+      skaldTimelineSkipAdd = skaldCtx.timelineSkipTurns;
+    }
+
     if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
       scheduleVictoryAfterAnimation(
         `${hero.name} vanquished ${enemyTemplate.name}${packAddsRef.current.length > 0 ? ' and the entire pack' : ''}!`,
@@ -22701,7 +23135,11 @@ export function CombatArena({
       nextEnemyMods,
       nextSummons,
       false,
-      { ward: nextWard, windDodgeTurns: nextWindDodge }
+      {
+        ward: nextWard,
+        windDodgeTurns: nextWindDodge,
+        ...(skaldTimelineSkipAdd > 0 ? { timelineSkipTurns: enemyTimelineSkipTurns + skaldTimelineSkipAdd } : {}),
+      }
     );
   };
 
@@ -22787,7 +23225,7 @@ export function CombatArena({
 
     // 1. Cleanse & Ward Recovery (Aegis Line: Ancestral Bulwark)
     if (echoSurgeSpec.fullPartyWardAndTurnImmunity) {
-      const wardGain = !isWardForbidden && maxHeroWard > 0 ? Math.max(5, Math.round(maxHeroWard * potency)) : 0;
+      const wardGain = !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 ? Math.max(5, Math.round(maxHeroWard * potency)) : 0;
       nextWard =
         wardGain > 0
           ? isPeakUltimate
@@ -22817,8 +23255,7 @@ export function CombatArena({
           hero.maxHp *
             0.42 *
             potency *
-            lineageProf.wardPotencyMultiplier *
-            (ascensionId === 'blood_mage_crimson_lord' ? 1.05 : 1)
+            lineageProf.wardPotencyMultiplier
         )
       );
       surgeHealAmt += healAmt;
@@ -22860,7 +23297,7 @@ export function CombatArena({
         setHeroStatusList(nextHeroStatusList);
         summaryNotes.push('Cleansed');
       }
-      if (echoSurgeSpec.guardTurns > 0 && !isWardForbidden) {
+      if (echoSurgeSpec.guardTurns > 0 && !isWardForbidden && !isBloodMageHero) {
         const gTurns = Math.max(1, Math.round(echoSurgeSpec.guardTurns * potency));
         nextGuard = Math.max(nextGuard, gTurns);
         setHeroGuardTurns(nextGuard);
@@ -22882,8 +23319,7 @@ export function CombatArena({
           Math.round(
             hero.maxHp *
               echoSurgeSpec.healPct *
-              potency *
-              (ascensionId === 'blood_mage_crimson_lord' ? 1.25 : 1)
+              potency
           )
         );
         surgeHealAmt += healAmt;
@@ -22969,10 +23405,6 @@ export function CombatArena({
       if (ascensionId === 'mage_astral_omnimancer') {
         dmg = Math.round(dmg * 1.2);
       }
-      if (ascensionId === 'blood_mage_crimson_lord') {
-        const cFrac = Math.max(0, Math.min(1, (1 - heroHp / Math.max(1, hero.maxHp)) / 0.85));
-        if (cFrac > 0) dmg = Math.round(dmg * (1 + cFrac));
-      }
       if (
         enemyElemResistRef.current > 0 &&
         echoSurgeSpec.element !== 'physical' &&
@@ -23044,14 +23476,10 @@ export function CombatArena({
         ? 0
         : surgeEnemyStats.def * Math.max(0.08, 0.35 * (1 - echoSurgeSpec.ignoreDefPct * potency));
 
-      const surgeCrimsonFrac =
-        ascensionId === 'blood_mage_crimson_lord'
-          ? Math.max(0, Math.min(1, (1 - heroHp / Math.max(1, hero.maxHp)) / 0.85))
-          : 0;
       const scaledPower = echoSurgeSpec.powerMultiplier * potency;
       dmg = Math.max(
         Math.max(4, Math.round(levelGapMods.minChipFloor * potency)),
-        Math.round((offensiveStat * scaledPower - defFactor) * (isCrit ? 1.55 + surgeCrimsonFrac : 1))
+        Math.round((offensiveStat * scaledPower - defFactor) * (isCrit ? 1.55 : 1))
       );
 
       if (echoSurgeSpec.executeBonusBelow50Pct > 0 && enemyHp <= enemyTemplate.hp * 0.5) {
@@ -23103,9 +23531,6 @@ export function CombatArena({
         }
         if (ascensionId === 'mage_astral_omnimancer') {
           dmg = Math.round(dmg * 1.2);
-        }
-        if (surgeCrimsonFrac > 0) {
-          dmg = Math.round(dmg * (1 + surgeCrimsonFrac));
         }
         dmg = Math.max(1, Math.round(dmg * levelGapMods.heroOutgoingMult));
       }
@@ -23205,6 +23630,8 @@ export function CombatArena({
     if (echoSurgeSpec.inflictStatuses.length > 0 && !echoSurgeSpec.fullPartyWardAndTurnImmunity) {
       const resistFactor = 1 - levelGapMods.statusResistPenalty;
       for (const st of echoSurgeSpec.inflictStatuses) {
+        if (echoSurgeSpec.element === 'water' && (st.id === 'burning' || st.id === 'cursed')) continue;
+        if (st.id === 'burning' && nextEnemyStatusList.some((cur) => cur.id === 'drenched')) continue;
         if (Math.random() < st.chance * potency * resistFactor) {
           const nextAfterSurgeSt = applyEnemyStatus(nextEnemyStatusList, st.id, st.duration);
           if (nextAfterSurgeSt !== nextEnemyStatusList) {
@@ -23360,7 +23787,8 @@ export function CombatArena({
       uiCommandLocked ||
       heroIsStunned ||
       !hasEquippedShield ||
-      ascensionId === 'warrior_berserker'
+      ascensionId === 'warrior_berserker' ||
+      isBloodMageHero
     ) {
       return;
     }
@@ -23478,55 +23906,27 @@ export function CombatArena({
     );
   };
 
-  const bloodWardHpCost = Math.max(1, Math.round(effectiveHeroMaxHp * 0.08));
-
-  const executeCastBloodWardBarrier = () => {
-    if (
-      hero.archetype !== 'blood_mage' ||
-      isWardForbidden ||
-      maxHeroWard <= 0 ||
-      uiCommandLocked ||
-      heroIsStunned ||
-      heroHp <= bloodWardHpCost
-    ) {
-      return;
-    }
+  const executeEnterMistForm = () => {
+    if (!isBloodMageHero || uiCommandLocked || heroIsStunned || mistFormActiveRef.current) return;
     if (coopModeRef.current === 'guest') {
-      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'blood_ward' });
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'mist_enter' });
       return;
     }
     defendedThisTurnRef.current = false;
     setIsBusy(true);
-    const nextHp = Math.max(1, heroHp - bloodWardHpCost);
-    heroHpRef.current = nextHp;
-    setHeroHp(nextHp);
-
-    const wardGain = Math.max(12, Math.round(maxHeroWard * 0.35));
-    const nextWard = isCrimsonLord
-      ? Math.max(0, Math.round(heroWardRef.current + wardGain))
-      : clampHeroWardForCap(heroWardRef.current + wardGain);
-    heroWardRef.current = nextWard;
-    setHeroWard(nextWard);
-
-    wardSpellAbsorbPctRef.current = 35;
-    setWardSpellAbsorbPct(35);
-    wardSpellTurnsRef.current = 2;
-    setWardSpellTurns(2);
-    const wardTitheGain = nextHp <= Math.round(effectiveHeroMaxHp * 0.5) ? 2 : 1;
-    syncBloodTitheStacks(bloodTitheStacksRef.current + wardTitheGain);
-
-    triggerHeroAnim('guard', '#DC2626', 450);
-    spawnCastFx('hero', 'ward', 'blood', '#38BDF8', { variant: 'bastion_ward' });
-    spawnCombatFx('hero', 'status', '#DC2626', 'blood', undefined, 0, { variant: 'bastion_ward' });
-    spawnPopup('hero', `BLOOD WARD +${wardGain} (-35% DMG · 2T)`, '#FCA5A5');
+    syncMistForm(true, 1, 'enter');
+    const drPct = Math.round(getMistFormDrFraction(1) * 100);
+    triggerHeroAnim('sanctuary-cast', '#FB7185', 480);
+    spawnCastFx('hero', 'ward', 'blood', '#FB7185', { variant: 'bastion_ward' });
+    spawnPopup('hero', `MIST FORM (-${drPct}% DMG · SPELLS LOCKED)`, '#FB7185');
     appendLog({
       kind: 'hero',
-      action: 'Blood Ward Barrier',
-      detail: `${hero.name} sacrifices ${bloodWardHpCost.toLocaleString()} HP to weave a deep Crimson Blood Ward (+${wardGain.toLocaleString()} Ward, -35% incoming DMG for 2 Turns).`,
+      action: isElderBloodMage ? 'Deep Mist Form' : 'Mist Form',
+      detail: `${hero.name} dissolves into ${isElderBloodMage ? 'Deep ' : ''}Mist Form (-${drPct}% incoming damage this turn; offensive & utility spells locked).`,
     });
     addTurnResonanceCharge({});
     resolveEnemyTurn(
-      nextHp,
+      heroHp,
       enemyHp,
       enemyStatusList,
       heroStatusList,
@@ -23537,7 +23937,198 @@ export function CombatArena({
       enemyStatMods,
       activeSummons,
       false,
-      { ward: nextWard, wardAbsorbPct: 35, wardAbsorbTurns: 2 }
+      { ward: heroWard }
+    );
+  };
+
+  const executeStayInMist = () => {
+    if (!isBloodMageHero || uiCommandLocked || heroIsStunned || !mistFormActiveRef.current) return;
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'mist_stay' });
+      return;
+    }
+    defendedThisTurnRef.current = false;
+    setIsBusy(true);
+    const nextTurns = mistFormTurnsHeldRef.current + 1;
+    syncMistForm(true, nextTurns);
+    const drPct = Math.round(getMistFormDrFraction(nextTurns) * 100);
+    let nextHpMist = heroHp;
+    let nextResMist = heroResource;
+    let drainLabel = '';
+    if (isBloodWardMage) {
+      const mpFrac = [0, 0.04, 0.05, 0.06, 0.08][Math.min(4, nextTurns)] ?? 0.08;
+      const mpDrain = Math.min(heroResource, Math.max(2, Math.round(maxHeroResource * mpFrac)));
+      nextResMist = Math.max(0, heroResource - mpDrain);
+      heroResourceRef.current = nextResMist;
+      setHeroResource(nextResMist);
+      drainLabel = `-${mpDrain} MP`;
+    } else {
+      let hpFrac = [0, 0.04, 0.08, 0.14, 0.2][Math.min(4, nextTurns)] ?? 0.2;
+      if (isElderBloodMage && nextTurns <= 1 && heroHp <= Math.round(effectiveHeroMaxHp * 0.3)) {
+        hpFrac = 0.02;
+      }
+      const hpDrain = Math.min(Math.max(0, heroHp - 1), Math.max(1, Math.round(effectiveHeroMaxHp * hpFrac)));
+      nextHpMist = Math.max(1, heroHp - hpDrain);
+      heroHpRef.current = nextHpMist;
+      setHeroHp(nextHpMist);
+      drainLabel = `-${hpDrain} HP`;
+    }
+    triggerHeroAnim('sanctuary-cast', '#FB7185', 480);
+    spawnPopup('hero', `STAY IN MIST T${nextTurns} (-${drPct}% DMG · ${drainLabel})`, '#FB7185');
+    appendLog({
+      kind: 'hero',
+      action: `Stay in Mist (Turn ${nextTurns})`,
+      detail: `${hero.name} holds Mist Form into Turn ${nextTurns} (${drainLabel}, -${drPct}% incoming damage while Bleeds keep ticking).`,
+    });
+    addTurnResonanceCharge({});
+    resolveEnemyTurn(
+      nextHpMist,
+      enemyHp,
+      enemyStatusList,
+      heroStatusList,
+      heroGuardTurns,
+      heroEvadeTurns,
+      660,
+      heroStatMods,
+      enemyStatMods,
+      activeSummons,
+      false,
+      { ward: heroWard }
+    );
+  };
+
+  const executeLeaveMistLashOut = () => {
+    if (!isBloodMageHero || uiCommandLocked || heroIsStunned || !mistFormActiveRef.current) return;
+    if (coopModeRef.current === 'guest') {
+      sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'mist_leave' });
+      return;
+    }
+    defendedThisTurnRef.current = false;
+    setIsBusy(true);
+    const heldTurns = Math.max(1, mistFormTurnsHeldRef.current);
+    syncMistForm(false, 0, 'exit');
+
+    let primaryTargetId: 'lead' | string = 'lead';
+    if (
+      packAddsRef.current.length > 0 &&
+      (selectedTargetIdRef.current !== 'lead' || enemyHpRef.current <= 0)
+    ) {
+      primaryTargetId = ensureValidSelectedTarget(packAddsRef.current, enemyHpRef.current);
+    }
+    const primaryAddTarget =
+      primaryTargetId !== 'lead'
+        ? packAddsRef.current.find((a) => a.id === primaryTargetId && a.arrived && !a.defeated && a.hp > 0) ?? null
+        : null;
+    if (primaryTargetId !== 'lead' && !primaryAddTarget) primaryTargetId = 'lead';
+    const isTargetingLead = primaryTargetId === 'lead' || !primaryAddTarget;
+    const targetTemplate = isTargetingLead ? enemyTemplate : primaryAddTarget.template;
+    const targetDef = isTargetingLead ? effectiveEnemyStats.def : primaryAddTarget.template.def;
+
+    const offenseStat = Math.max(effectiveHeroStats.mag, Math.round(effectiveHeroStats.atk * 0.85));
+    const lashMult = 1.25 + heldTurns * 0.15;
+    const lashDmg = Math.max(
+      levelGapMods.minChipFloor,
+      Math.round((offenseStat * lashMult - targetDef * 0.3) * levelGapMods.heroOutgoingMult)
+    );
+    let nextEnemyHp = enemyHp;
+    let nextEnemyStatusList = [...enemyStatusList];
+    const extraBleedStacks = isElderBloodMage ? Math.min(2, heldTurns) : 0;
+
+    if (isTargetingLead) {
+      nextEnemyHp = applyIncomingDamageToEnemy(lashDmg, enemyHp, false).nextEnemyHp;
+      setEnemyHp(nextEnemyHp);
+      for (let b = 0; b < 1 + extraBleedStacks; b++) {
+        nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
+      }
+      nextEnemyStatusList = applyEnemyStatus(nextEnemyStatusList, 'slowed');
+      setEnemyStatusList(nextEnemyStatusList);
+    } else if (primaryAddTarget) {
+      applyHitToPackAdd(primaryAddTarget.id, lashDmg, {
+        alreadyMitigated: true,
+        element: 'blood',
+        statusId: 'bleeding',
+        statusChance: 1,
+        suppressDefaultCallout: true,
+      });
+      syncPackAdds(
+        packAddsRef.current.map((a) => {
+          if (a.id !== primaryAddTarget.id) return a;
+          let st = applyEnemyStatus(a.statuses, 'bleeding');
+          for (let b = 0; b < extraBleedStacks; b++) {
+            st = applyEnemyStatus(st, 'bleeding');
+          }
+          st = applyEnemyStatus(st, 'slowed');
+          return { ...a, statuses: st };
+        })
+      );
+    }
+    setDamageDealt((d) => d + lashDmg);
+
+    let nextHeroMods = upsertStatModifier(heroStatMods, {
+      id: 'mist_lash_mag_up',
+      target: 'self',
+      stat: 'mag',
+      direction: 'up',
+      durationType: 'temp',
+      pct: 20,
+      turns: 2,
+    });
+    nextHeroMods = upsertStatModifier(nextHeroMods, {
+      id: 'mist_lash_atk_up',
+      target: 'self',
+      stat: 'atk',
+      direction: 'up',
+      durationType: 'temp',
+      pct: 20,
+      turns: 2,
+    });
+    nextHeroMods = upsertStatModifier(nextHeroMods, {
+      id: 'mist_lash_def_up',
+      target: 'self',
+      stat: 'def',
+      direction: 'up',
+      durationType: 'temp',
+      pct: 20,
+      turns: 2,
+    });
+    setHeroStatMods(nextHeroMods);
+
+    triggerHeroAnim('martial-skill', '#FB7185', 520);
+    spawnProjectileFx('to-enemy', 'blood', '#FB7185', { variant: 'siphon_drain' });
+    spawnTargetPopup(
+      isTargetingLead ? 'lead' : primaryAddTarget!.id,
+      `LASH OUT -${lashDmg} (BLEED${extraBleedStacks > 0 ? `×${1 + extraBleedStacks}` : ''} + SLOW)`,
+      '#FB7185'
+    );
+    spawnPopup('hero', 'DMG UP 1 · DEF UP 1 · RES UP 2', '#38BDF8');
+    appendLog({
+      kind: 'hero',
+      action: isElderBloodMage ? 'Leave Mist: Crimson Ambush' : 'Leave Mist: Lash Out',
+      damage: lashDmg,
+      damageType: 'blood',
+      detail: `${hero.name} re-materializes from Mist Form (Turn ${heldTurns}) and lashes ${targetTemplate.name} for ${lashDmg} Blood damage, applying Bleed${extraBleedStacks > 0 ? ` (+${extraBleedStacks} Crimson Ambush)` : ''} + Slow and gaining DMG Up 1, DEF Up 1 & RES Up 2.`,
+    });
+    addTurnResonanceCharge({});
+    if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
+      scheduleVictoryAfterAnimation(
+        `${enemyTemplate.name} felled by ${hero.name}'s Lash Out!`,
+        700
+      );
+      return;
+    }
+    resolveEnemyTurn(
+      heroHp,
+      nextEnemyHp,
+      nextEnemyStatusList,
+      heroStatusList,
+      heroGuardTurns,
+      heroEvadeTurns,
+      660,
+      nextHeroMods,
+      enemyStatMods,
+      activeSummons,
+      false,
+      { ward: heroWard }
     );
   };
 
@@ -23672,7 +24263,7 @@ export function CombatArena({
     if (nextMedHp > heroHp) spawnPopup('hero', `+${nextMedHp - heroHp} HP`, '#22C55E');
     if (nextMedWard > heroWard) spawnPopup('hero', `+${nextMedWard - heroWard} WARD`, '#38BDF8');
     if (nextMedRes > heroResource) {
-      spawnPopup('hero', `+${nextMedRes - heroResource} ${getActiveResourceUnitLabel(hero.archetype)}`, '#38BDF8');
+      spawnPopup('hero', `+${nextMedRes - heroResource} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`, '#38BDF8');
     }
     spawnPopup('hero', 'MEDITATING 1/3', '#5EEAD4');
 
@@ -23821,6 +24412,39 @@ export function CombatArena({
           tooltip: `Shehai Storm (${count}/${maxSpiritBlades}, primes at 3): Manifest blades via sword-forms, strikes, and parries. Fires a synchronized blade barrage piercing 65% defenses (consumes 3 blades).`,
         };
       }
+      case 'skald': {
+        const count = Math.min(3, skaldState.resonance);
+        const finaleLabel =
+          ascensionId === 'skald_harmonic'
+            ? 'SYMPHONY'
+            : ascensionId === 'skald_iron_horn'
+              ? 'DEATH-HORN'
+              : 'CRESCENDO';
+        return {
+          title: 'RESONANCE',
+          buttonLabel: finaleLabel,
+          current: count,
+          max: 3,
+          primed: count >= 3,
+          accentHex:
+            ascensionId === 'skald_harmonic'
+              ? '#38BDF8'
+              : ascensionId === 'skald_iron_horn'
+                ? '#EF4444'
+                : '#F59E0B',
+          borderClass:
+            ascensionId === 'skald_harmonic'
+              ? 'border-sky-400/55 bg-[#091522]'
+              : ascensionId === 'skald_iron_horn'
+                ? 'border-red-500/55 bg-[#1D0B0C]'
+                : 'border-amber-500/55 bg-[#1B1308]',
+          statusText:
+            count >= 3
+              ? `Primed · Unleash ${finaleLabel}`
+              : `Trigger ${Math.max(0, 3 - count)} more Song${3 - count === 1 ? '' : 's'}`,
+          tooltip: `${finaleLabel} (${count}/3 Resonance): Play Notes I–IV to match 3-note melodies in your Rolling Buffer. At 3/3 Resonance, unleash ${finaleLabel}!`,
+        };
+      }
       case 'blood_mage':
       default: {
         const count = Math.min(3, bloodTitheStacks);
@@ -23842,6 +24466,7 @@ export function CombatArena({
     }
   }, [
     hero.archetype,
+    ascensionId,
     astralTriadElements.length,
     hasUltraMageAstralOmni,
     monkFlow,
@@ -23854,6 +24479,7 @@ export function CombatArena({
     maxSpiritBlades,
     spiritBlades,
     bloodTitheStacks,
+    skaldState.resonance,
   ]);
 
   const executeClassPayoff = () => {
@@ -24220,6 +24846,72 @@ export function CombatArena({
         popupKind: isCrit ? 'crit' : 'synergy',
       }, 160, { variant: 'spirit_blade', hitCount: 3 });
       spawnPopup('hero', 'EVASION UP (1T)', '#38BDF8');
+    } else if (hero.archetype === 'skald') {
+      const skaldPayoffBeforeHp = nextEnemyHp;
+      const skaldPayoffCtx: SkaldSongExecutionContext = {
+        heroHp: nextHeroHp,
+        heroWard: nextWard,
+        enemyHp: nextEnemyHp,
+        enemyStatuses: nextEnemyStatuses,
+        heroStatuses: [...heroStatusList],
+        heroMods: nextHeroMods,
+        enemyMods: [...enemyStatMods],
+        summons: nextSummons,
+        timelineSkipTurns: 0,
+        isTargetingLead: true,
+        primaryVfxTargetId: 'lead',
+        bossBonusMult,
+      };
+      syncSkaldState({
+        ...skaldStateRef.current,
+        resonance: 0,
+        echoedSongs: { ...skaldStateRef.current.echoedSongs, crescendo: 1 },
+      });
+      triggerSkaldSongPayoff(SKALD_SONGS.crescendo, skaldPayoffCtx);
+      nextHeroHp = skaldPayoffCtx.heroHp;
+      nextWard = skaldPayoffCtx.heroWard;
+      nextEnemyHp = skaldPayoffCtx.enemyHp;
+      nextEnemyStatuses = skaldPayoffCtx.enemyStatuses;
+      nextHeroMods = skaldPayoffCtx.heroMods;
+      nextSummons = skaldPayoffCtx.summons;
+      dmg = Math.max(0, skaldPayoffBeforeHp - nextEnemyHp);
+      payoffElement = ascensionId === 'skald_harmonic' ? 'astral' : ascensionId === 'skald_iron_horn' ? 'physical' : 'storm';
+      payoffColor = classPayoffSpec.accentHex;
+      actionLabel = classPayoffSpec.buttonLabel;
+      payoffDetail =
+        ascensionId === 'skald_harmonic'
+          ? `Symphony of Blood & Iron cascades your recorded melodies for ${dmg} sonic damage!`
+          : ascensionId === 'skald_iron_horn'
+            ? `Death-Horn sub-bass drone wipes buffs & Ward, staggers the field, and deals ${dmg} damage!`
+            : `Crescendo unleashes a 4-hit Resonance finale for ${dmg} damage!`;
+      if (skaldPayoffCtx.timelineSkipTurns > 0) {
+        setEnemyHp(nextEnemyHp);
+        setEnemyStatusList(nextEnemyStatuses);
+        triggerCritScreenShake(dmg, isCrit, payoffColor, true);
+        if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by ${hero.name}'s ${actionLabel}!`,
+            740
+          );
+          return;
+        }
+        addTurnResonanceCharge({ isCrit: true });
+        resolveEnemyTurn(
+          nextHeroHp,
+          nextEnemyHp,
+          nextEnemyStatuses,
+          skaldPayoffCtx.heroStatuses,
+          nextGuard,
+          nextEvade,
+          680,
+          nextHeroMods,
+          skaldPayoffCtx.enemyMods,
+          nextSummons,
+          false,
+          { ward: nextWard, timelineSkipTurns: enemyTimelineSkipTurns + skaldPayoffCtx.timelineSkipTurns }
+        );
+        return;
+      }
     } else {
       syncBloodTitheStacks(0);
       isCrit = Math.random() * 100 < payoffCritChance + 15;
@@ -24243,7 +24935,8 @@ export function CombatArena({
       nextWard = clampHeroWardForCap(siphonHealRes.nextWard);
       if (!isWardForbidden && maxHeroWard > 0) {
         const bloodWardGain = scaleHeroWardGainBySuppression(Math.max(8, Math.round(maxHeroWard * 0.22)));
-        nextWard = clampHeroWardForCap(nextWard + bloodWardGain);
+        const payoffWardRes = applyBloodMageSafeWardGain(nextWard, bloodWardGain, 'siphon_pulse');
+        nextWard = payoffWardRes.nextWard;
       }
       heroHpRef.current = nextHeroHp;
       heroWardRef.current = nextWard;
@@ -24259,7 +24952,7 @@ export function CombatArena({
       spawnCombatFx('enemy', 'synergy', payoffColor, 'blood', {
         text: `SANGUINE SIPHON -${dmg}${isCrit ? ' CRIT!' : ''}`,
         color: '#FB7185',
-        popupKind: isCrit ? 'crit' : 'synergy',
+        popupKind: 'crit',
       }, 160, { variant: 'siphon_drain' });
       spawnPopup('hero', `SIPHON +${siphonHeal} HP`, '#FB7185');
     }
@@ -24463,7 +25156,6 @@ export function CombatArena({
     }
     defendedThisTurnRef.current = false;
     setIsBusy(true);
-    syncCrimsonSelfStun(false);
     const clearedHeroStatuses = heroStatusList.filter((s) => s.id !== 'stunned');
     heroStatusListRef.current = clearedHeroStatuses;
     setHeroStatusList(clearedHeroStatuses);
@@ -24482,7 +25174,6 @@ export function CombatArena({
     if (
       uiCommandLocked ||
       potionsLeft <= 0 ||
-      ascensionId === 'blood_mage_crimson_lord' ||
       astralBonuses.hasHemorrhagicPact
     ) {
       if (astralBonuses.hasHemorrhagicPact) {
@@ -24506,7 +25197,7 @@ export function CombatArena({
     heroHpRef.current = nextHp;
     setHeroHp(nextHp);
     let nextWardAfterPotion = heroWard;
-    if (hasPotionMastery && !isWardForbidden && maxHeroWard > 0) {
+    if (hasPotionMastery && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
       const pWard = Math.round(maxHeroWard * 0.15);
       nextWardAfterPotion = clampHeroWardForCap(heroWard + pWard);
       heroWardRef.current = nextWardAfterPotion;
@@ -24566,7 +25257,7 @@ export function CombatArena({
     let nextWardCleanse = heroWard;
     if (hasPotionMastery) {
       const cHeal = Math.max(6, Math.round(hero.maxHp * 0.15));
-      const cWard = !isWardForbidden && maxHeroWard > 0 ? Math.max(4, Math.round(maxHeroWard * 0.15)) : 0;
+      const cWard = !isWardForbidden && !isBloodMageHero && maxHeroWard > 0 ? Math.max(4, Math.round(maxHeroWard * 0.15)) : 0;
       const cHealRes = applyHeroHealWithCrimson(heroHp, cHeal, heroWard);
       nextHpCleanse = cHealRes.nextHp;
       nextWardCleanse = clampHeroWardForCap(cHealRes.nextWard + cWard);
@@ -24630,7 +25321,7 @@ export function CombatArena({
     const restored = Math.max(1, Math.round(maxRes * 0.65 * (hasPotionMastery ? 1.35 : 1)));
     const nextRes = Math.min(maxRes, heroResource + restored);
     let nextWardMana = heroWard;
-    if (hasPotionMastery && !isWardForbidden && maxHeroWard > 0) {
+    if (hasPotionMastery && !isWardForbidden && !isBloodMageHero && maxHeroWard > 0) {
       const mWard = Math.round(maxHeroWard * 0.15);
       nextWardMana = clampHeroWardForCap(heroWard + mWard);
       heroWardRef.current = nextWardMana;
@@ -24658,7 +25349,7 @@ export function CombatArena({
     spawnCombatFx('hero', 'magic', resourceTheme.accentHex, 'astral', undefined, 0, { variant: 'aura_buff' });
     spawnPopup(
       'hero',
-      `+${restored} ${getActiveResourceUnitLabel(hero.archetype)}`,
+      `+${restored} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`,
       resourceTheme.accentHex
     );
     appendLog({
@@ -24774,15 +25465,14 @@ export function CombatArena({
   };
 
   const quickConsumableId = useMemo<'health' | 'mana' | 'cleansing' | null>(() => {
-    const allowHealthPotion = ascensionId !== 'blood_mage_crimson_lord';
-    if (allowHealthPotion && lastUsedItem === 'health' && potionsLeft > 0) return 'health';
+    if (lastUsedItem === 'health' && potionsLeft > 0) return 'health';
     if (lastUsedItem === 'mana' && manaPotionCfg.usesManaPotion && manaPotionsLeft > 0) return 'mana';
     if (lastUsedItem === 'cleansing' && cleansingPotionsLeft > 0) return 'cleansing';
-    if (allowHealthPotion && potionsLeft > 0) return 'health';
+    if (potionsLeft > 0) return 'health';
     if (manaPotionCfg.usesManaPotion && manaPotionsLeft > 0) return 'mana';
     if (cleansingPotionsLeft > 0) return 'cleansing';
-    return allowHealthPotion ? lastUsedItem : null;
-  }, [ascensionId, lastUsedItem, potionsLeft, manaPotionsLeft, cleansingPotionsLeft, manaPotionCfg.usesManaPotion]);
+    return lastUsedItem;
+  }, [lastUsedItem, potionsLeft, manaPotionsLeft, cleansingPotionsLeft, manaPotionCfg.usesManaPotion]);
 
   const lastUsedItemSpec = useMemo(() => {
     if (!quickConsumableId) return null;
@@ -24825,8 +25515,14 @@ export function CombatArena({
     ? () => runQuickConsumable(quickConsumableId)
     : undefined;
 
-  const bloodWardHandlerRef = useRef<() => void>(executeCastBloodWardBarrier);
-  bloodWardHandlerRef.current = executeCastBloodWardBarrier;
+  const mistFormHandlerRef = useRef<() => void>(() => {});
+  mistFormHandlerRef.current = () => {
+    if (mistFormActiveRef.current) {
+      executeStayInMist();
+    } else {
+      executeEnterMistForm();
+    }
+  };
 
   const hasAnyPrimedSynergy = useMemo(
     () =>
@@ -24887,17 +25583,11 @@ export function CombatArena({
         return;
       }
       if (e.key === 'b' || e.key === 'B') {
-        if (
-          hero.archetype === 'blood_mage' &&
-          !isWardForbidden &&
-          maxHeroWard > 0 &&
-          !uiCommandLocked &&
-          !heroIsStunned
-        ) {
+        if (isBloodMageHero && !uiCommandLocked && !heroIsStunned) {
           e.preventDefault();
           setIsCombatLogExpanded(false);
           setActiveOverlay(null);
-          bloodWardHandlerRef.current();
+          mistFormHandlerRef.current();
         }
         return;
       }
@@ -24955,7 +25645,9 @@ export function CombatArena({
     | 'summons'
     | 'items'
     | 'echoes'
-    | 'blood_ward'
+    | 'mist_form'
+    | 'mist_stay'
+    | 'mist_leave'
     | 'defend'
     | 'meditate'
     | 'flee';
@@ -24969,14 +25661,19 @@ export function CombatArena({
     if (summonSkills.length > 0) list.push('summons');
     list.push('items');
     if (equippedEchoes.length > 0) list.push('echoes');
-    if (hero.archetype === 'blood_mage' && !isWardForbidden && maxHeroWard > 0) {
-      list.push('blood_ward');
+    if (isBloodMageHero) {
+      if (mistFormActive) {
+        list.push('mist_stay', 'mist_leave');
+      } else {
+        list.push('mist_form');
+      }
+    } else if (ascensionId !== 'warrior_berserker') {
+      list.push('defend');
     }
-    if (ascensionId !== 'warrior_berserker') list.push('defend');
     if (canUseMeditate) list.push('meditate');
     list.push('flee');
     return list;
-  }, [heroIsStunned, summonSkills.length, equippedEchoes.length, hero.archetype, isWardForbidden, maxHeroWard, canUseMeditate, ascensionId]);
+  }, [heroIsStunned, summonSkills.length, equippedEchoes.length, isBloodMageHero, mistFormActive, canUseMeditate, ascensionId]);
 
   const [gpZone, setGpZone] = useState<'actions' | 'quick' | 'drawer'>('actions');
   const [gpActionIdx, setGpActionIdx] = useState<number>(0);
@@ -25029,7 +25726,9 @@ export function CombatArena({
     executeHeroStrike,
     executeStunnedSkipTurn,
     executeDefend,
-    executeCastBloodWardBarrier,
+    executeEnterMistForm,
+    executeStayInMist,
+    executeLeaveMistLashOut,
     executeMeditate,
     executeHeroSkill,
     executePotion,
@@ -25079,7 +25778,9 @@ export function CombatArena({
     executeHeroStrike,
     executeStunnedSkipTurn,
     executeDefend,
-    executeCastBloodWardBarrier,
+    executeEnterMistForm,
+    executeStayInMist,
+    executeLeaveMistLashOut,
     executeMeditate,
     executeHeroSkill,
     executePotion,
@@ -25249,7 +25950,7 @@ export function CombatArena({
                     s.executeHeroSkill(targetSummonSkill);
                   }
                 } else if (s.activeOverlay === 'items') {
-                  if (idx === 0 && s.potionsLeft > 0 && ascensionId !== 'blood_mage_crimson_lord') {
+                  if (idx === 0 && s.potionsLeft > 0) {
                     setActiveOverlay(null);
                     s.executePotion();
                   } else if (idx === 1 && manaPotionCfg.usesManaPotion && s.manaPotionsLeft > 0) {
@@ -25264,7 +25965,7 @@ export function CombatArena({
             }
           } else {
             // Main Battle Action Bar & Quick-Cast Bar
-            if (justPressed.has(GP_BUTTON.Y) && !s.isBusy && !s.heroIsStunned) {
+            if (justPressed.has(GP_BUTTON.Y) && !s.isBusy && !s.heroIsStunned && !(isBloodMageHero && mistFormActiveRef.current)) {
               setActiveOverlay('skills');
             } else if (justPressed.has(GP_BUTTON.X) && !s.isBusy) {
               setActiveOverlay('items');
@@ -25291,7 +25992,7 @@ export function CombatArena({
               }
             } else if (justPressed.has(GP_BUTTON.B)) {
               setGpZone('actions');
-              const defendIdx = s.actionIds.indexOf('defend');
+              const defendIdx = s.actionIds.findIndex((a) => a === 'defend' || a === 'mist_form' || a === 'mist_stay');
               setGpActionIdx(defendIdx >= 0 ? defendIdx : 0);
             } else if (directionTriggered) {
               if (s.gpZone === 'actions') {
@@ -25326,9 +26027,9 @@ export function CombatArena({
                 const selectedAction = s.actionIds[s.gpActionIdx] ?? 'attack';
                 if (selectedAction === 'recover' && s.heroIsStunned) {
                   s.executeStunnedSkipTurn();
-                } else if (selectedAction === 'attack' && !s.heroIsStunned) {
+                } else if (selectedAction === 'attack' && !s.heroIsStunned && !(isBloodMageHero && mistFormActiveRef.current)) {
                   s.executeHeroStrike();
-                } else if (selectedAction === 'skills' && !s.heroIsStunned) {
+                } else if (selectedAction === 'skills' && !s.heroIsStunned && !(isBloodMageHero && mistFormActiveRef.current)) {
                   setActiveOverlay('skills');
                 } else if (selectedAction === 'summons' && !s.heroIsStunned && s.summonSkills.length > 0) {
                   setActiveOverlay('summons');
@@ -25342,8 +26043,12 @@ export function CombatArena({
                   s.heroEchoSilencedTurns === 0
                 ) {
                   s.executeEchoSurge();
-                } else if (selectedAction === 'blood_ward' && !s.heroIsStunned) {
-                  s.executeCastBloodWardBarrier();
+                } else if (selectedAction === 'mist_form' && !s.heroIsStunned) {
+                  s.executeEnterMistForm();
+                } else if (selectedAction === 'mist_stay' && !s.heroIsStunned) {
+                  s.executeStayInMist();
+                } else if (selectedAction === 'mist_leave' && !s.heroIsStunned) {
+                  s.executeLeaveMistLashOut();
                 } else if (selectedAction === 'defend' && !s.heroIsStunned && s.hasEquippedShield) {
                   s.executeDefend();
                 } else if (selectedAction === 'meditate' && !s.heroIsStunned) {
@@ -26248,14 +26953,79 @@ export function CombatArena({
                     className="pointer-events-none absolute -inset-3 rounded-full border border-teal-300/60 bg-teal-400/10 animate-meditate-aura z-[9]"
                   />
                 )}
+                {isBloodWardMage && !mistFormActive && heroHp > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-3 rounded-full border border-rose-500/55 bg-rose-600/12 shadow-[0_0_18px_rgba(225,29,72,0.45)] animate-pulse z-[9]"
+                  />
+                )}
                 <div
                   className={`relative z-10 transition-all duration-500 ${
                     heroHp <= 0 || outcomeTransition === 'defeat' || combatEnded === 'defeat'
                       ? 'opacity-40 scale-90 translate-y-2 -rotate-6 grayscale'
-                      : ''
+                      : mistFormPuffPhase === 'enter'
+                        ? 'mist-puff-enter'
+                        : mistFormPuffPhase === 'exit'
+                          ? 'mist-puff-exit'
+                          : ''
                   }`}
                 >
-                  {(() => {
+                  {isBloodMageHero && mistFormActive ? (
+                    <div
+                      className={`relative w-[112px] h-[112px] flex items-center justify-center ${
+                        isElderBloodMage ? 'mist-form-deep' : 'mist-form'
+                      }`}
+                    >
+                      <svg
+                        viewBox="0 0 112 112"
+                        className="w-full h-full overflow-visible"
+                        aria-label={isElderBloodMage ? 'Deep Mist Form' : 'Mist Form'}
+                      >
+                        <defs>
+                          <radialGradient id="mistOuterGrad" cx="50%" cy="48%" r="50%">
+                            <stop offset="0%" stopColor={isElderBloodMage ? '#991B1B' : '#7F1D1D'} stopOpacity="0.92" />
+                            <stop offset="55%" stopColor="#334155" stopOpacity="0.82" />
+                            <stop offset="100%" stopColor="#0F172A" stopOpacity="0" />
+                          </radialGradient>
+                          <radialGradient id="mistCoreGrad" cx="50%" cy="46%" r="44%">
+                            <stop offset="0%" stopColor={isElderBloodMage ? '#DC2626' : '#B91C1C'} stopOpacity="0.92" />
+                            <stop offset="65%" stopColor="#450A0A" stopOpacity="0.72" />
+                            <stop offset="100%" stopColor="#1E293B" stopOpacity="0" />
+                          </radialGradient>
+                        </defs>
+                        <ellipse cx="56" cy="58" rx="44" ry="34" fill="url(#mistOuterGrad)" />
+                        <ellipse cx="42" cy="50" rx="28" ry="22" fill="#334155" fillOpacity="0.58" />
+                        <ellipse cx="72" cy="52" rx="26" ry="21" fill="#475569" fillOpacity="0.52" />
+                        <ellipse cx="56" cy="46" rx="31" ry="24" fill="url(#mistCoreGrad)" />
+                        <ellipse cx="56" cy="74" rx="36" ry="15" fill="#7F1D1D" fillOpacity="0.45" />
+                        {isElderBloodMage && (
+                          <g>
+                            <circle cx="28" cy="42" r="2.2" fill="#FB923C" />
+                            <circle cx="84" cy="38" r="2.1" fill="#F87171" />
+                            <circle cx="34" cy="72" r="1.8" fill="#EF4444" />
+                            <circle cx="78" cy="69" r="2.2" fill="#FCA5A5" />
+                            <circle cx="56" cy="24" r="2" fill="#FB7185" />
+                          </g>
+                        )}
+                        <ellipse
+                          cx="46"
+                          cy="49"
+                          rx={isElderBloodMage ? 4.8 : 4}
+                          ry={isElderBloodMage ? 2.8 : 2.3}
+                          fill={isElderBloodMage ? '#FCA5A5' : '#EF4444'}
+                        />
+                        <ellipse
+                          cx="66"
+                          cy="49"
+                          rx={isElderBloodMage ? 4.8 : 4}
+                          ry={isElderBloodMage ? 2.8 : 2.3}
+                          fill={isElderBloodMage ? '#FCA5A5' : '#EF4444'}
+                        />
+                        <circle cx="46" cy="49" r={isElderBloodMage ? 2.2 : 1.7} fill="#FFFFFF" fillOpacity={isElderBloodMage ? 0.92 : 0.7} />
+                        <circle cx="66" cy="49" r={isElderBloodMage ? 2.2 : 1.7} fill="#FFFFFF" fillOpacity={isElderBloodMage ? 0.92 : 0.7} />
+                      </svg>
+                    </div>
+                  ) : (() => {
                     const isExplicitWardrobeSkin = Boolean(
                       hero.equippedSpriteSkin && hero.equippedSpriteSkin !== 'class_default'
                     );
@@ -26384,7 +27154,7 @@ export function CombatArena({
                     </div>
                   </div>
                   {/* Hero Resource */}
-                  {hero.archetype === 'blood_mage' ? (
+                  {hero.archetype === 'blood_mage' && !isBloodWardMage ? (
                     <div
                       className="h-2.5 bg-[#0B0F18] rounded-[2px] overflow-hidden border relative"
                       style={{ borderColor: resourceTheme.borderColor }}
@@ -26417,35 +27187,42 @@ export function CombatArena({
                       </div>
                     </div>
                   )}
-                  {/* Hero Ward (Matched to Sky-Cyan Ward Bubble VFX across all classes) */}
+                  {/* Hero Ward (Matched to Sky-Cyan Ward Bubble VFX, or Dark-Crimson Bloodward on Blood Ward Mage) */}
                   {(() => {
                     const isBloodMageWard = hero.archetype === 'blood_mage' && !isWardForbidden;
                     const isEarthenBastionWard = earthenBastionActive && heroWard > 0 && !isWardForbidden;
-                    const isOverExtendedWard = isCrimsonLord && heroWard > maxHeroWard;
-                    const wardDenom = isCrimsonLord ? maxHeroWard : maxHeroWard;
+                    const wardDenom = maxHeroWard;
                     return (
                       <div
                         className={`h-2.5 bg-[#0B0F18] rounded-[2px] overflow-hidden border relative ${
                           isWardForbidden
                             ? 'border-rose-500/35'
-                            : isEarthenBastionWard || isOverExtendedWard
-                              ? 'border-[#7DD3FC] ring-1 ring-[#38BDF8]/55 shadow-[0_0_10px_rgba(56,189,248,0.5)]'
-                              : 'border-sky-400/60 shadow-[0_0_7px_rgba(56,189,248,0.28)]'
+                            : isBloodWardMage
+                              ? 'border-[#E11D48]/75 shadow-[0_0_10px_rgba(225,29,72,0.4)]'
+                              : isEarthenBastionWard
+                                ? 'border-[#7DD3FC] ring-1 ring-[#38BDF8]/55 shadow-[0_0_10px_rgba(56,189,248,0.5)]'
+                                : 'border-sky-400/60 shadow-[0_0_7px_rgba(56,189,248,0.28)]'
                         }`}
                         title={
                           isWardForbidden
                             ? 'Berserker Pact: Ward Forbidden (0 Max Ward)'
                             : isEarthenBastionWard
                               ? `Earthen Bastion (100% Absorb): ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} Ward`
-                              : isCrimsonLord
-                                ? `Blood-Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} baseline (55% base HP + RES-amplified Ward · ${crimsonLordWardMitigationPct}% Attack→Bleed Mit · Over-extends on Bleed · Charge ${crimsonWardCharge}% · ${crimsonBleedTickTurns}T Bleed)`
-                                : isBloodMageWard
-                                  ? `Blood-Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
-                                  : `Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
+                              : isBloodWardMage
+                                ? `Bloodward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} (Siphons enemy Bleed stacks each turn & when hit${bloodwardAmpTurns > 0 ? ` · Amp +50% (${bloodwardAmpTurns}T)` : ''})`
+                                : isElderBloodMage
+                                  ? `Crimson Reservoir Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} (Bleed-to-Ward · Crimson Charge ${crimsonChargeStacks}/5)`
+                                  : isBloodMageWard
+                                    ? `Crimson Reservoir Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()} (Sustained exclusively via Bleed ticks & Siphon Pulse)`
+                                    : `Ward ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
                         }
                       >
                         <div
-                          className="h-full bg-gradient-to-r from-[#0369A1] via-[#0EA5E9] to-[#38BDF8] transition-all duration-300 ease-out"
+                          className={`h-full transition-all duration-300 ease-out ${
+                            isBloodWardMage
+                              ? 'bg-gradient-to-r from-[#881337] via-[#BE123C] to-[#FB7185]'
+                              : 'bg-gradient-to-r from-[#0369A1] via-[#0EA5E9] to-[#38BDF8]'
+                          }`}
                           style={{
                             width: isWardForbidden
                               ? '0%'
@@ -26460,13 +27237,17 @@ export function CombatArena({
                         />
                         <div
                           className={`absolute inset-0 flex items-center justify-center text-[7.5px] font-mono font-bold tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)] ${
-                            isWardForbidden ? 'text-rose-300/85' : 'text-[#E0F2FE]'
+                            isWardForbidden
+                              ? 'text-rose-300/85'
+                              : isBloodWardMage
+                                ? 'text-[#FFE4E6]'
+                                : 'text-[#E0F2FE]'
                           }`}
                         >
                           {isWardForbidden
                             ? '0 · NO WARD'
-                            : isOverExtendedWard
-                              ? `${heroWard.toLocaleString()} · OVER-EXT`
+                            : isBloodWardMage
+                              ? `${heroWard.toLocaleString()} · BW`
                               : heroWard.toLocaleString()}
                         </div>
                       </div>
@@ -28000,22 +28781,38 @@ export function CombatArena({
                   </div>
                 )}
 
-                {isCrimsonLord && (
+                {isBloodMageHero && (
                   <div className="rounded-lg border border-red-500/45 bg-[#1B090D] p-2.5 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-mono font-bold uppercase text-rose-300">
-                        CRIMSON BLOOD-WARD · {heroWard.toLocaleString()} / {maxHeroWard.toLocaleString()}
-                        {heroWard > maxHeroWard ? ` (+${(heroWard - maxHeroWard).toLocaleString()} OVER-EXTENDED)` : ''}
+                        {isBloodWardMage
+                          ? `BLOODWARD · ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`
+                          : `CRIMSON RESERVOIR · ${heroWard.toLocaleString()} / ${maxHeroWard.toLocaleString()}`}
                       </span>
                       <span className="text-[11px] font-mono font-extrabold text-amber-300">
-                        CHARGE {crimsonWardCharge}% · {crimsonBleedTickTurns}T BLEED
+                        {isElderBloodMage
+                          ? `CHARGE ${crimsonChargeStacks}/5`
+                          : isBloodWardMage
+                            ? bloodwardAmpTurns > 0
+                              ? `AMP +50% (${bloodwardAmpTurns}T)`
+                              : 'STANDARD MP'
+                            : 'HP-AS-MANA (1 HP FLOOR)'}
+                        {mistFormActive ? ` · MIST T${mistFormTurnsHeld} (-${Math.round(getMistFormDrFraction(mistFormTurnsHeld) * 100)}% DMG)` : ''}
                       </span>
                     </div>
                     <p className="text-[11px] text-[#CBD5E1] leading-snug">
-                      +55% base HP & RES-amplified Blood-Ward regeneration. Converts up to {crimsonLordWardMitigationPct}% of incoming hits into Bleed (within 65% passive DR cap) and absorbs Bleed overheal (20–30% base × RES) to restore or over-extend Ward.
+                      {isBloodWardMage
+                        ? 'Spells cost standard MP and every damaging skill applies Bleed. Sanguine Bastion locks standard Ward skills, items, and pet buffs; your Bloodward regenerates by absorbing active enemy Bleed stacks each turn and when hit.'
+                        : isElderBloodMage
+                          ? 'Spells cost % HP (clamped at 1 HP). Sanguine Bastion locks standard Ward skills, items, and pet buffs; Bleed ticks generate Ward and overflow into Crimson Charge stacks (up to 5) to empower Siphon Pulse & Crimson Rupture.'
+                          : 'Spells cost % HP (clamped at 1 HP). Sanguine Bastion blocks standard Ward skills, items, and pet buffs—Ward is sustained exclusively via Bleed ticks and Siphon Pulse.'}
                     </p>
                     <p className="text-[11px] text-rose-200/90 leading-snug">
-                      At 100% Charge: detonates for (220% MAG + 85% Blood-Ward) × Bleed-Turn Ramp (up to 2.5× · current {Math.max(1, crimsonBleedTickTurns)}T Bleed) True Blood damage, resets Ward & Charge to 0, and inflicts 1T Self-Stun + Exposed (+20% DMG taken). Health Potions sealed.
+                      {isBloodWardMage
+                        ? 'Thin Veil still boosts Spell Power & Crit at low HP as a deliberate risk/reward. Mist Form uses a light MP drain while building mitigation before Leave Mist: Lash Out.'
+                        : isElderBloodMage
+                          ? 'Blood-Bound Grace reduces Mist Form Turn 1 HP drain below 30% HP and unlocks Deep Mist Turn 4+ mitigation. Crimson Ambush adds bonus Bleed stacks per turn held in Mist Form.'
+                          : 'Thin Veil grants Spell Power & Crit as HP falls. Mist Form replaces Defend: hold to stack mitigation against telegraphed hits, or Leave Mist to Lash Out with Bleed, Slow, and self-buffs.'}
                     </p>
                   </div>
                 )}
@@ -28652,6 +29449,44 @@ export function CombatArena({
                           );
                         })}
                       </div>
+                    ) : hero.archetype === 'skald' ? (
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        <div className="flex items-center gap-1 shrink-0" title="Rolling Note Buffer (I–IV)">
+                          {Array.from({ length: getSkaldBufferCapacity(ascensionId) }, (_, idx) => {
+                            const note = skaldState.buffer[idx];
+                            return (
+                              <span
+                                key={`skald-buf-${idx}`}
+                                className={`h-4.5 min-w-[22px] px-1 rounded-[3px] border text-[9px] font-mono font-black uppercase flex items-center justify-center tabular-nums ${
+                                  note
+                                    ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_6px_rgba(251,191,36,0.35)]'
+                                    : 'bg-[#090D16] border-white/20 text-slate-500'
+                                }`}
+                              >
+                                {note ? formatRomanNote(note) : '·'}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {ascensionId === 'skald_iron_horn' && (
+                          <div
+                            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A090B] border border-red-500/45"
+                            title={`Enemy Echo Bar (${skaldState.enemyEchoBar}/2): Triggers automatic out-of-turn Counter-Chant when full. Accumulated Echoes: ${skaldState.accumulatedEnemyEchoes}`}
+                          >
+                            <span className="text-[8.5px] font-mono font-bold text-red-300 uppercase">ECHO</span>
+                            {[0, 1].map((slot) => (
+                              <span
+                                key={`iron-echo-${slot}`}
+                                className={`h-2 w-3 rounded-[2px] border ${
+                                  slot < skaldState.enemyEchoBar
+                                    ? 'bg-red-500 border-red-200 shadow-[0_0_6px_rgba(239,68,68,0.8)]'
+                                    : 'bg-[#0B0608] border-red-500/35'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       <div className="flex items-center gap-1 shrink-0">
                         {Array.from({ length: gaugeMax }, (_, i) => i + 1).map((pip) => {
@@ -28681,17 +29516,31 @@ export function CombatArena({
 
                     <span className="hidden md:inline text-[10px] font-mono font-semibold text-slate-200 truncate">
                       {classPayoffSpec.statusText}
+                      {hero.archetype === 'skald' && skaldState.dirgeTauntTurns > 0
+                        ? ` · Dirge ${skaldState.dirgeTauntTurns}T`
+                        : ''}
+                      {hero.archetype === 'skald' && skaldState.warHymnBoostStacks > 0
+                        ? ` · Hymn ×${skaldState.warHymnBoostStacks}`
+                        : ''}
+                      {hero.archetype === 'skald' &&
+                      ascensionId === 'skald_harmonic' &&
+                      skaldState.lastUniqueSongs.length > 0
+                        ? ` · Cascade [${skaldState.lastUniqueSongs.map((id) => SKALD_SONGS[id]?.name.split(' ')[0]).join('→')}]`
+                        : ''}
                       {ascensionId === 'rogue_nightblade' && shadowDecoys > 0
                         ? ` · Decoys ${shadowDecoys}/3`
                         : ''}
                       {ascensionId === 'monk_eight_limb' && eightLimbHyperPrimed
                         ? ` · Hyper +${hyperBonusPct}%`
                         : ''}
-                      {ascensionId === 'blood_mage_reaver' && reaveCharge > 0
-                        ? ` · Reave ${reaveCharge}%`
+                      {isElderBloodMage && crimsonChargeStacks > 0
+                        ? ` · Charge ${crimsonChargeStacks}/5`
                         : ''}
-                      {ascensionId === 'blood_mage_crimson_lord' && crimsonWardCharge > 0
-                        ? ` · B-Ward ${crimsonWardCharge}%`
+                      {isBloodWardMage && bloodwardAmpTurns > 0
+                        ? ` · BW Amp ${bloodwardAmpTurns}T`
+                        : ''}
+                      {isBloodMageHero && mistFormActive
+                        ? ` · Mist T${mistFormTurnsHeld}`
                         : ''}
                       {ascensionId === 'warden_druid' && earthenBastionActive && heroWard > 0
                         ? ' · Earthen 100%'
@@ -28758,6 +29607,41 @@ export function CombatArena({
               );
             })()}
 
+            {hero.archetype === 'skald' && (
+              <div className="flex items-center gap-1 overflow-x-auto px-1.5 py-0.5 rounded-[5px] border border-amber-500/30 bg-[#0B0F17]/95 no-scrollbar">
+                <span className="text-[8.5px] font-mono font-bold uppercase tracking-wider text-amber-300/90 shrink-0 mr-0.5">
+                  Songs
+                </span>
+                {getAvailableSongsForSkald(ascensionId).map((song) => {
+                  const echoedTurns = skaldState.echoedSongs[song.id] ?? 0;
+                  const isEchoed = echoedTurns > 0;
+                  const crescLocked = song.id === 'crescendo' && skaldState.resonance < 3;
+                  const seqStr = song.sequence.map((n) => formatRomanNote(n)).join('→');
+                  return (
+                    <span
+                      key={song.id}
+                      title={`${song.name} (${seqStr}) — ${song.summary}${isEchoed ? ' [ECHOED: play another note/song first]' : ''}`}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[8.5px] font-mono whitespace-nowrap shrink-0 tabular-nums ${
+                        isEchoed
+                          ? 'bg-slate-900/70 border-slate-700/70 text-slate-500 line-through opacity-65'
+                          : crescLocked
+                            ? 'bg-slate-900/80 border-slate-700/80 text-slate-400'
+                            : song.ascensionOnly === 'skald_harmonic'
+                              ? 'bg-sky-950/60 border-sky-400/45 text-sky-200'
+                              : song.ascensionOnly === 'skald_iron_horn'
+                                ? 'bg-red-950/60 border-red-400/45 text-red-200'
+                                : 'bg-amber-950/50 border-amber-500/35 text-amber-100'
+                      }`}
+                    >
+                      <span className="font-bold">{song.name}</span>
+                      <span className="opacity-80">{seqStr}</span>
+                      {isEchoed && <span className="text-[7.5px] text-amber-400 no-underline">(1T)</span>}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
             {coopPartnerUnit && !isLocalCoopTurn && !combatEnded && (
               <div className="w-full px-3 py-1 rounded-[5px] border border-cyan-400/55 bg-[#071522] text-center text-[10.5px] font-mono font-bold text-cyan-200 shadow">
                 {heroHp <= 0
@@ -28781,10 +29665,14 @@ export function CombatArena({
                     hero.archetype === 'sword_dancer' &&
                     spiritBlades < memSkill.minSpiritBladesRequired
                 );
+                const needsSkaldResonance =
+                  memSkill.id === 'skald_crescendo' &&
+                  hero.archetype === 'skald' &&
+                  skaldState.resonance < 3;
                 const qCostLabel =
                   qHpCost > 0
                     ? `${qHpCost} HP`
-                    : `${qResCost} ${getActiveResourceUnitLabel(hero.archetype)}`;
+                    : `${qResCost} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`;
                 const qVis = ELEMENT_VISUALS[memSkill.element];
                 const qInfo = getSkillClassification(memSkill, ascensionId);
                 const qTargetProfile = resolveSkillTargetingProfile(memSkill);
@@ -28800,7 +29688,9 @@ export function CombatArena({
                 const isDruidAspectQuickSkill =
                   ascensionId === 'warden_druid' &&
                   (Boolean(memSkill.summon) || Boolean(memSkill.packCommand) || Boolean(memSkill.pactSacrifice));
-                const isQuickDisabled = uiCommandLocked || heroIsStunned || !qAfford;
+                const isWardBlocked = isBlockedStandardWardSkill(memSkill);
+                const isMistLocked = isBloodMageHero && mistFormActive && memSkill.id !== 'bm_mist_form';
+                const isQuickDisabled = uiCommandLocked || heroIsStunned || !qAfford || isWardBlocked || isMistLocked;
                 return (
                   <button
                     key={`qbar-skill-${memSkill.id}-${slotIndex}`}
@@ -28808,14 +29698,20 @@ export function CombatArena({
                     disabled={isQuickDisabled}
                     onClick={() => executeHeroSkill(memSkill)}
                     title={
-                      isDruidAspectQuickSkill
-                        ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel})`
-                        : `Cast [${slotIndex + 1}]: ${memSkill.name} [${qTargetProfile.shortTag}] (${qInfo.kindLabel} · ${qRole.replace('_', ' ')} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : ''})\n${qTargetProfile.tooltipLine}`
+                      isWardBlocked
+                        ? `${memSkill.name} — Blocked: Ward can only be sustained via Bleed`
+                        : isMistLocked
+                          ? `${memSkill.name} — Spells locked while in Mist Form (Stay in Mist or Leave Mist)`
+                          : isDruidAspectQuickSkill
+                            ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel})`
+                            : `Cast [${slotIndex + 1}]: ${memSkill.name} [${qTargetProfile.shortTag}] (${qInfo.kindLabel} · ${qRole.replace('_', ' ')} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : needsSkaldResonance ? ' · Req 3/3 Resonance' : ''})\n${qTargetProfile.tooltipLine}`
                     }
                     className={`min-w-0 h-[38px] sm:h-[44px] px-1.5 sm:px-2.5 py-0.5 rounded-[5px] text-left flex items-center gap-1.5 overflow-hidden cursor-pointer transition-all disabled:cursor-not-allowed disabled:brightness-[0.72] disabled:saturate-[0.55] ${
-                      qSynergy
-                        ? 'animate-synergy-glow rpg-btn-bronze text-[#140E06]'
-                        : 'rpg-btn-stone'
+                      isWardBlocked || isMistLocked
+                        ? 'opacity-50 grayscale rpg-panel-recessed border border-slate-600/60'
+                        : qSynergy
+                          ? 'animate-synergy-glow rpg-btn-bronze text-[#140E06]'
+                          : 'rpg-btn-stone'
                     } ${isGpQuickFocused(slotIndex) ? 'gamepad-focus-ring' : ''}`}
                   >
                     <span className="min-w-[16px] h-4.5 px-1 rounded-[3px] rpg-panel-recessed border border-[#D4A24C]/65 flex items-center justify-center text-[9.5px] font-mono font-bold text-[#F6E2B3] shrink-0">
@@ -28832,11 +29728,19 @@ export function CombatArena({
                     </div>
                     <span
                       className={`text-[10.5px] sm:text-[11px] font-semibold leading-tight truncate flex-1 min-w-0 ${
-                        qSynergy ? 'text-[#140E06] font-extrabold' : 'text-[#F3F4F6]'
+                        qSynergy && !isWardBlocked && !isMistLocked ? 'text-[#140E06] font-extrabold' : 'text-[#F3F4F6]'
                       }`}
                     >
                       <span className="block truncate">{memSkill.name}</span>
-                      {isDruidAspectQuickSkill ? (
+                      {isWardBlocked ? (
+                        <span className="block truncate text-[8px] font-mono text-rose-300 font-bold">
+                          Ward Blocked
+                        </span>
+                      ) : isMistLocked ? (
+                        <span className="block truncate text-[8px] font-mono text-rose-300 font-bold">
+                          Mist Locked
+                        </span>
+                      ) : isDruidAspectQuickSkill ? (
                         <span className="block truncate text-[8.5px] font-mono text-amber-300 font-bold">
                           Aspect Surge
                         </span>
@@ -28850,12 +29754,18 @@ export function CombatArena({
                         </span>
                       )}
                     </span>
-                    <span className={`hidden sm:inline text-[9px] font-mono tabular-nums shrink-0 ${qSynergy ? 'text-[#2D1E0C] font-bold' : needsFlow || needsBlades ? 'text-amber-300' : 'text-[#CBD5E1]'}`}>
-                      {needsFlow
-                        ? `Req ${memSkill.minFlowRequired}`
-                        : needsBlades
-                          ? `Req ${memSkill.minSpiritBladesRequired}B`
-                          : `${qHpCost > 0 ? `${qHpCost}HP` : qResCost}`}
+                    <span className={`hidden sm:inline text-[9px] font-mono tabular-nums shrink-0 ${isWardBlocked || isMistLocked ? 'text-rose-300/90' : qSynergy ? 'text-[#2D1E0C] font-bold' : needsFlow || needsBlades || needsSkaldResonance ? 'text-amber-300' : 'text-[#CBD5E1]'}`}>
+                      {isWardBlocked
+                        ? 'BLOCKED'
+                        : isMistLocked
+                          ? 'MIST'
+                          : needsFlow
+                            ? `Req ${memSkill.minFlowRequired}`
+                            : needsBlades
+                              ? `Req ${memSkill.minSpiritBladesRequired}B`
+                              : needsSkaldResonance
+                                ? 'Req 3R'
+                                : `${qHpCost > 0 ? `${qHpCost}HP` : qResCost}`}
                     </span>
                   </button>
                 );
@@ -28920,14 +29830,12 @@ export function CombatArena({
 
               <button
                 type="button"
-                disabled={uiCommandLocked || heroIsStunned}
+                disabled={uiCommandLocked || heroIsStunned || (isBloodMageHero && mistFormActive)}
                 onClick={executeHeroStrike}
                 title={
-                  ascensionId === 'blood_mage_reaver'
-                    ? reaveCharge >= 100
-                      ? 'REAVE 2.8× TRUE Execution: Bypasses Ward/DEF & Stun Immunity, drops HP to 1 (+180% additive = 2.8× total True Blood DMG), grants 1T 1 HP Immunity Shield'
-                      : `Reave Scythe Strike (${reaveCharge}% Reave Gauge — charges +25%/+35% on hit)`
-                      : hasCrossbowEquipped
+                  isBloodMageHero && mistFormActive
+                    ? 'Locked while in Mist Form — Stay in Mist or Leave Mist to strike.'
+                    : hasCrossbowEquipped
                       ? crossbowBoltSynergy?.isActive
                         ? `${crossbowBoltSynergy.calloutLabel} (${crossbowBoltSynergy.synergyTags.join(' · ')})`
                         : `Crossbow Bolt (${basicAttackVisual.label} · Scales with ${basicAttackStatLabel} · +100%/DoT up to 4 (+25% after) & Explodes all DoTs)`
@@ -28936,15 +29844,12 @@ export function CombatArena({
                         : `Basic Strike (${basicAttackVisual.label} · Scales with ${basicAttackStatLabel})`
                 }
                 style={
-                  ascensionId === 'blood_mage_reaver' && reaveCharge >= 100
-                    ? { outlineColor: '#DC2626' }
-                    : hasCrossbowEquipped && crossbowBoltSynergy?.isActive
-                      ? { outlineColor: crossbowBoltSynergy.colorHex }
-                      : undefined
+                  hasCrossbowEquipped && crossbowBoltSynergy?.isActive
+                    ? { outlineColor: crossbowBoltSynergy.colorHex }
+                    : undefined
                 }
                 className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] font-bold text-[11px] sm:text-sm uppercase tracking-wide flex items-center justify-center gap-1 sm:gap-2 transition-all cursor-pointer disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] ${
-                  (ascensionId === 'blood_mage_reaver' && reaveCharge >= 100) ||
-                  (hasCrossbowEquipped && crossbowBoltSynergy?.isActive)
+                  hasCrossbowEquipped && crossbowBoltSynergy?.isActive
                     ? 'rpg-btn-bronze animate-synergy-glow'
                     : 'rpg-btn-stone outline-[#D4A24C]/75 text-[#FDE68A]'
                 } ${isGpActionFocused('attack') ? 'gamepad-focus-ring' : ''}`}
@@ -28955,13 +29860,7 @@ export function CombatArena({
                   <ElementIcon element={basicAttackElement} className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 )}
                 <span className="truncate">
-                  {ascensionId === 'blood_mage_reaver'
-                    ? reaveCharge >= 100
-                      ? 'REAVE 2.8×'
-                      : 'Reave'
-                    : hasCrossbowEquipped
-                      ? 'Bolt'
-                      : 'Attack'}
+                  {hasCrossbowEquipped ? 'Bolt' : 'Attack'}
                 </span>
                 {hasCrossbowEquipped && crossbowBoltSynergy?.isActive && (
                   <span
@@ -28980,17 +29879,25 @@ export function CombatArena({
 
               <button
                 type="button"
-                disabled={uiCommandLocked || heroIsStunned}
+                disabled={uiCommandLocked || heroIsStunned || (isBloodMageHero && mistFormActive)}
                 onClick={() => setActiveOverlay('skills')}
-                title="Open Skills (S)"
+                title={
+                  isBloodMageHero && mistFormActive
+                    ? 'Spells Locked while in Mist Form — Stay in Mist or Leave Mist.'
+                    : 'Open Skills (S)'
+                }
                 className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] text-[11px] sm:text-sm font-bold uppercase tracking-wide flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] ${
-                  hasAnyPrimedSynergy
-                    ? 'rpg-btn-bronze animate-synergy-glow'
-                    : 'rpg-btn-stone text-[#F3F4F6]'
+                  isBloodMageHero && mistFormActive
+                    ? 'rpg-panel-recessed border border-rose-500/40 text-rose-300/75 opacity-60'
+                    : hasAnyPrimedSynergy
+                      ? 'rpg-btn-bronze animate-synergy-glow'
+                      : 'rpg-btn-stone text-[#F3F4F6]'
                 } ${isGpActionFocused('skills') ? 'gamepad-focus-ring' : ''}`}
               >
                 <PixelBuffAuraIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="truncate">Skills</span>
+                <span className="truncate">
+                  {isBloodMageHero && mistFormActive ? 'Spells Locked' : 'Skills'}
+                </span>
                 {isGamepadConnected && (
                   <span className="text-[9.5px] font-mono font-bold px-1 rounded bg-white/10 text-[#FDE68A]">
                     Y
@@ -29084,53 +29991,103 @@ export function CombatArena({
                 );
               })()}
 
-              {hero.archetype === 'blood_mage' && !isWardForbidden && maxHeroWard > 0 && (
-                <button
-                  type="button"
-                  disabled={uiCommandLocked || heroIsStunned || heroHp <= bloodWardHpCost}
-                  onClick={executeCastBloodWardBarrier}
-                  title={
-                    isCrimsonLord
-                      ? `Cast Blood Ward Barrier [B]: Spend ${bloodWardHpCost.toLocaleString()} HP to add +${Math.max(12, Math.round(maxHeroWard * 0.35)).toLocaleString()} Crimson Blood-Ward (mitigates ${crimsonLordWardMitigationPct}% attacks into Bleed) & -35% incoming damage for 2T`
-                      : `Cast Blood Ward Barrier [B]: Spend ${bloodWardHpCost.toLocaleString()} HP to gain +${Math.max(12, Math.round(maxHeroWard * 0.35)).toLocaleString()} Crimson Ward & -35% incoming damage for 2T`
-                  }
-                  className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-stone outline-[#991B1B] bg-[#2D0808] hover:bg-[#3F0B0B] disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] text-[11px] sm:text-sm font-bold uppercase tracking-wide text-[#FECACA] flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    isGpActionFocused('blood_ward') ? 'gamepad-focus-ring' : ''
-                  }`}
-                >
-                  <PixelElementIcon element="blood" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  <span className="truncate">B-Ward</span>
-                  <span className="hidden sm:inline text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-black/50 text-[#FCA5A5] tabular-nums">
-                    -{bloodWardHpCost.toLocaleString()}HP
-                  </span>
-                </button>
-              )}
-
-              {ascensionId !== 'warrior_berserker' && (
-                <button
-                  type="button"
-                  disabled={uiCommandLocked || heroIsStunned || !hasEquippedShield}
-                  onClick={executeDefend}
-                  title={
-                    !hasEquippedShield
-                      ? 'Requires a Shield equipped in Off-Hand to Defend. Use Ward spells to mitigate damage without a shield.'
-                      : hero.archetype === 'warrior'
-                        ? 'Raise Guard (-45% incoming damage for 1T), fortify Ward barrier, and generate +30 Poise'
-                        : hero.archetype === 'sword_dancer'
-                          ? 'Raise Guard (-45% incoming damage for 1T), fortify Ward, and prime Riposte (dodging refunds 33% Max Ward)'
-                          : 'Raise Guard (-45% incoming damage for 1T) and fortify Ward barrier'
-                  }
-                  className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-stone disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] text-[11px] sm:text-sm font-semibold uppercase tracking-wide text-[#F3F4F6] flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
-                    isGpActionFocused('defend') ? 'gamepad-focus-ring' : ''
-                  }`}
-                >
-                  {hasEquippedShield ? (
-                    <PixelSkillRoleIcon role="guard" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  ) : (
-                    <PixelLockPadlockIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#94A3B8] shrink-0" />
-                  )}
-                  <span className="truncate">Defend</span>
-                </button>
+              {isBloodMageHero ? (
+                mistFormActive ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={uiCommandLocked || heroIsStunned}
+                      onClick={executeStayInMist}
+                      title={(() => {
+                        const nextT = mistFormTurnsHeld + 1;
+                        const nextDr = Math.round(getMistFormDrFraction(nextT) * 100);
+                        if (isBloodWardMage) {
+                          const mpFrac = [0, 0.04, 0.05, 0.06, 0.08][Math.min(4, nextT)] ?? 0.08;
+                          const mpDrain = Math.min(heroResource, Math.max(2, Math.round(maxHeroResource * mpFrac)));
+                          return `Stay in Mist [B] (T${mistFormTurnsHeld} → T${nextT}): Escalate Mist mitigation to -${nextDr}% incoming DMG and drain ${mpDrain} MP while active Bleeds keep ticking.`;
+                        }
+                        let hpFrac = [0, 0.04, 0.08, 0.14, 0.2][Math.min(4, nextT)] ?? 0.2;
+                        if (isElderBloodMage && nextT <= 1 && heroHp <= Math.round(effectiveHeroMaxHp * 0.3)) {
+                          hpFrac = 0.02;
+                        }
+                        const hpDrain = Math.min(Math.max(0, heroHp - 1), Math.max(1, Math.round(effectiveHeroMaxHp * hpFrac)));
+                        return `Stay in Mist [B] (T${mistFormTurnsHeld} → T${nextT}): Escalate Mist mitigation to -${nextDr}% incoming DMG and drain ${hpDrain.toLocaleString()} HP (clamped at 1 HP) while Bleeds keep ticking.`;
+                      })()}
+                      className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-stone outline-[#E11D48]/80 bg-[#2D0812] hover:bg-[#3F0B19] disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] text-[11px] sm:text-sm font-bold uppercase tracking-wide text-[#FFE4E6] flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        isGpActionFocused('mist_stay') ? 'gamepad-focus-ring' : ''
+                      }`}
+                    >
+                      <PixelElementIcon element="blood" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span className="truncate">Stay in Mist</span>
+                      <span className="hidden sm:inline text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-black/50 text-[#FDA4AF] tabular-nums">
+                        T{mistFormTurnsHeld + 1} · -{Math.round(getMistFormDrFraction(mistFormTurnsHeld + 1) * 100)}%
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uiCommandLocked || heroIsStunned}
+                      onClick={executeLeaveMistLashOut}
+                      title={
+                        isElderBloodMage
+                          ? `Leave Mist (Crimson Ambush): Re-materialize & strike with Bleed (+${Math.min(2, Math.max(1, mistFormTurnsHeld))} bonus stacks) + Slow, and gain DMG Up 1, DEF Up 1, RES Up 2.`
+                          : `Leave Mist (Lash Out): Re-materialize & strike with Bleed + Slow, and gain DMG Up 1, DEF Up 1, RES Up 2.`
+                      }
+                      className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-bronze text-[11px] sm:text-sm font-bold uppercase tracking-wide flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] ${
+                        isGpActionFocused('mist_leave') ? 'gamepad-focus-ring' : ''
+                      }`}
+                    >
+                      <PixelElementIcon element="blood" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span className="truncate">Leave Mist</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={uiCommandLocked || heroIsStunned}
+                    onClick={executeEnterMistForm}
+                    title={
+                      isElderBloodMage
+                        ? `Enter Deep Mist Form [B]: Dissolve into mist (-${Math.round(getMistFormDrFraction(1) * 100)}% DMG on Turn 1, reaches Deep Mist Turn 4+ cap). Locks spells until you Leave Mist.`
+                        : `Enter Mist Form [B]: Dissolve into mist (-${Math.round(getMistFormDrFraction(1) * 100)}% DMG on Turn 1). Replaces Defend and locks spells while active.`
+                    }
+                    className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-stone outline-[#E11D48]/75 bg-[#260910] hover:bg-[#3A0D18] disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] text-[11px] sm:text-sm font-bold uppercase tracking-wide text-[#FFE4E6] flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                      isGpActionFocused('mist_form') ? 'gamepad-focus-ring' : ''
+                    }`}
+                  >
+                    <PixelElementIcon element="blood" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">Mist Form</span>
+                    <span className="hidden sm:inline text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-black/50 text-[#FDA4AF] tabular-nums">
+                      -{Math.round(getMistFormDrFraction(1) * 100)}%
+                    </span>
+                  </button>
+                )
+              ) : (
+                ascensionId !== 'warrior_berserker' && (
+                  <button
+                    type="button"
+                    disabled={uiCommandLocked || heroIsStunned || !hasEquippedShield}
+                    onClick={executeDefend}
+                    title={
+                      !hasEquippedShield
+                        ? 'Requires a Shield equipped in Off-Hand to Defend. Use Ward spells to mitigate damage without a shield.'
+                        : hero.archetype === 'warrior'
+                          ? 'Raise Guard (-45% incoming damage for 1T), fortify Ward barrier, and generate +30 Poise'
+                          : hero.archetype === 'sword_dancer'
+                            ? 'Raise Guard (-45% incoming damage for 1T), fortify Ward, and prime Riposte (dodging refunds 33% Max Ward)'
+                            : 'Raise Guard (-45% incoming damage for 1T) and fortify Ward barrier'
+                    }
+                    className={`min-h-[38px] sm:min-h-[44px] px-1.5 sm:px-3 py-1.5 rounded-[6px] rpg-btn-stone disabled:cursor-not-allowed disabled:brightness-[0.7] disabled:saturate-[0.5] text-[11px] sm:text-sm font-semibold uppercase tracking-wide text-[#F3F4F6] flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
+                      isGpActionFocused('defend') ? 'gamepad-focus-ring' : ''
+                    }`}
+                  >
+                    {hasEquippedShield ? (
+                      <PixelSkillRoleIcon role="guard" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    ) : (
+                      <PixelLockPadlockIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#94A3B8] shrink-0" />
+                    )}
+                    <span className="truncate">Defend</span>
+                  </button>
+                )
               )}
 
               {canUseMeditate && (
@@ -29201,7 +30158,7 @@ export function CombatArena({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={uiCommandLocked || heroIsStunned}
+                  disabled={uiCommandLocked || heroIsStunned || (isBloodMageHero && mistFormActive)}
                   onClick={() => setActiveOverlay('skills')}
                   className={`min-h-[40px] px-3 py-1.5 rounded-[5px] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:brightness-[0.7] disabled:saturate-[0.5] ${
                     activeOverlay === 'skills'
@@ -29210,7 +30167,7 @@ export function CombatArena({
                   }`}
                 >
                   <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
-                  <span>Skills ({nonSummonSkills.length})</span>
+                  <span>{isBloodMageHero && mistFormActive ? 'Spells Locked' : `Skills (${nonSummonSkills.length})`}</span>
                 </button>
                 {summonSkills.length > 0 && (
                   <button
@@ -29273,7 +30230,7 @@ export function CombatArena({
                   const skillCostText =
                     hpCost > 0
                       ? `${hpCost.toLocaleString()} HP`
-                      : `${cost} ${getActiveResourceUnitLabel(hero.archetype)}`;
+                      : `${cost} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`;
                   const drawerTargetStatuses =
                     selectedTargetId !== 'lead'
                       ? (packAdds.find((a) => a.id === selectedTargetId && a.arrived && !a.defeated && a.hp > 0)?.statuses.map((s) => s.id) ?? enemyStatuses)
@@ -29290,30 +30247,38 @@ export function CombatArena({
                   const isDruidAspectSkill =
                     ascensionId === 'warden_druid' &&
                     (Boolean(skill.summon) || Boolean(skill.packCommand) || Boolean(skill.pactSacrifice));
+                  const isWardBlocked = isBlockedStandardWardSkill(skill);
+                  const isMistLocked = isBloodMageHero && mistFormActive && skill.id !== 'bm_mist_form';
 
                   return (
                     <div
                       key={skill.id}
                       className={`min-h-[60px] rounded-lg border overflow-hidden flex items-stretch transition-all ${
-                        primedSynergy
-                          ? 'animate-synergy-glow bg-[#2C2010] border-[#FBBF24] ring-1 ring-[#FDE68A]/80'
-                          : `bg-[#141A26] ${elVis.buttonAccentClass}`
+                        isWardBlocked || isMistLocked
+                          ? 'opacity-55 grayscale bg-[#10131C] border-slate-700/70'
+                          : primedSynergy
+                            ? 'animate-synergy-glow bg-[#2C2010] border-[#FBBF24] ring-1 ring-[#FDE68A]/80'
+                            : `bg-[#141A26] ${elVis.buttonAccentClass}`
                       } ${isGamepadConnected && gpDrawerIdx === skillIdx ? 'gamepad-focus-ring' : ''}`}
                     >
                       <button
                         type="button"
-                        disabled={uiCommandLocked || heroIsStunned || !canAfford}
+                        disabled={uiCommandLocked || heroIsStunned || !canAfford || isWardBlocked || isMistLocked}
                         onClick={() => {
                           setActiveOverlay(null);
                           executeHeroSkill(skill);
                         }}
                         title={
-                          isDruidAspectSkill
-                            ? `${skill.name} → Primal Aspect Surge (Druid Conversion)\nGrants RES-scaled Primal Aspect Ward + direct Aspect Strike (+25% DMG) instead of summoning.\n${skillCostText} · ${skillInfo.scalingLabel}`
-                            : `${skill.name} [${skillTargetProfile.shortTag}] · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · ${skillRole.replace('_', ' ')} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}\nTarget: ${skillTargetProfile.tooltipLine}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
+                          isWardBlocked
+                            ? `${skill.name} — Blocked: Ward can only be sustained via Bleed`
+                            : isMistLocked
+                              ? `${skill.name} — Spells locked while in Mist Form (Stay in Mist or Leave Mist)`
+                              : isDruidAspectSkill
+                                ? `${skill.name} → Primal Aspect Surge (Druid Conversion)\nGrants RES-scaled Primal Aspect Ward + direct Aspect Strike (+25% DMG) instead of summoning.\n${skillCostText} · ${skillInfo.scalingLabel}`
+                                : `${skill.name} [${skillTargetProfile.shortTag}] · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · ${skillRole.replace('_', ' ')} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}\nTarget: ${skillTargetProfile.tooltipLine}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
                         }
                         className={`flex-1 min-w-0 px-2.5 py-2 text-left transition-colors flex items-center gap-2 cursor-pointer disabled:brightness-[0.7] disabled:saturate-[0.5] disabled:cursor-not-allowed ${
-                          primedSynergy ? 'hover:bg-[#382914]' : 'hover:bg-[#1E2636]'
+                          primedSynergy && !isWardBlocked && !isMistLocked ? 'hover:bg-[#382914]' : 'hover:bg-[#1E2636]'
                         }`}
                       >
                         <div className="relative shrink-0">
@@ -29333,7 +30298,7 @@ export function CombatArena({
                           <div className="flex items-center gap-1 min-w-0">
                             <span
                               className={`text-xs font-semibold leading-snug truncate block ${
-                                primedSynergy ? 'text-[#FEF08A]' : 'text-[#F3F4F6]'
+                                primedSynergy && !isWardBlocked && !isMistLocked ? 'text-[#FEF08A]' : 'text-[#F3F4F6]'
                               }`}
                             >
                               {skill.name}
@@ -29351,19 +30316,28 @@ export function CombatArena({
                           </div>
                           <span
                             className={`text-[10px] font-mono tabular-nums leading-snug line-clamp-2 block ${
-                              isDruidAspectSkill
-                                ? 'text-amber-300'
-                                : (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
-                                    (skill.minSpiritBladesRequired &&
-                                      hero.archetype === 'sword_dancer' &&
-                                      spiritBlades < skill.minSpiritBladesRequired)
+                              isWardBlocked || isMistLocked
+                                ? 'text-rose-300'
+                                : isDruidAspectSkill
                                   ? 'text-amber-300'
-                                  : hpCost > 0
-                                    ? 'text-red-300'
-                                    : 'text-[#9AA4B2]'
+                                  : (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) ||
+                                      (skill.minSpiritBladesRequired &&
+                                        hero.archetype === 'sword_dancer' &&
+                                        spiritBlades < skill.minSpiritBladesRequired) ||
+                                      (skill.id === 'skald_crescendo' &&
+                                        hero.archetype === 'skald' &&
+                                        skaldState.resonance < 3)
+                                    ? 'text-amber-300'
+                                    : hpCost > 0
+                                      ? 'text-red-300'
+                                      : 'text-[#9AA4B2]'
                             }`}
                           >
-                            {isDruidAspectSkill ? (
+                            {isWardBlocked ? (
+                              <>Blocked: Ward can only be sustained via Bleed</>
+                            ) : isMistLocked ? (
+                              <>Locked while in Mist Form</>
+                            ) : isDruidAspectSkill ? (
                               <>
                                 {skillCostText} · Primal Aspect Surge (+25% DMG · RES Ward)
                               </>
@@ -29374,11 +30348,13 @@ export function CombatArena({
                                   ? ` · Req ${skill.minFlowRequired} Flow`
                                   : skill.minSpiritBladesRequired
                                     ? ` · Req ${skill.minSpiritBladesRequired} Blades`
-                                    : skill.wardDamageAbsorbPct
-                                      ? skill.channeledWardTurns
-                                        ? ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.channeledWardTurns}T Ch) · ${skillInfo.scalingShortTag}`
-                                        : ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.wardDurationTurns ?? 2}T) · ${skillInfo.scalingShortTag}`
-                                      : ` · ${skillInfo.subtype} · ${skillInfo.scalingShortTag}`}
+                                    : skill.id === 'skald_crescendo' && hero.archetype === 'skald'
+                                      ? ` · Req 3/3 Resonance`
+                                      : skill.wardDamageAbsorbPct
+                                        ? skill.channeledWardTurns
+                                          ? ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.channeledWardTurns}T Ch) · ${skillInfo.scalingShortTag}`
+                                          : ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.wardDurationTurns ?? 2}T) · ${skillInfo.scalingShortTag}`
+                                        : ` · ${skillInfo.subtype} · ${skillInfo.scalingShortTag}`}
                                 {skillInfo.linkedStatusDisplay ? ` · ${skillInfo.linkedStatusDisplay}` : ''}
                                 {skill.ignoresStunResistance ? ' · Ignores Stun Res' : ''}
                               </>
@@ -29427,7 +30403,7 @@ export function CombatArena({
                     const skillCostText =
                       hpCost > 0
                         ? `${hpCost.toLocaleString()} HP`
-                        : `${cost} ${getActiveResourceUnitLabel(hero.archetype)}`;
+                        : `${cost} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`;
                     const elVis = ELEMENT_VISUALS[skill.element];
                     const roleLabel = skill.summon?.role
                       ? `${skill.summon.role.charAt(0).toUpperCase()}${skill.summon.role.slice(1)}`
@@ -29502,16 +30478,12 @@ export function CombatArena({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  disabled={uiCommandLocked || potionsLeft <= 0 || ascensionId === 'blood_mage_crimson_lord'}
+                  disabled={uiCommandLocked || potionsLeft <= 0}
                   onClick={() => {
                     setActiveOverlay(null);
                     executePotion();
                   }}
-                  title={
-                    ascensionId === 'blood_mage_crimson_lord'
-                      ? 'Crimson Lord Pact forbids Health Potions — sustain via Crimson Lifesteal & Blood-Ward.'
-                      : 'Restores 42% of Maximum HP.'
-                  }
+                  title="Restores 42% of Maximum HP."
                   className={`rpg-btn-stone min-h-[60px] p-3 rounded-lg border border-emerald-500/40 hover:border-emerald-400 text-left flex items-center gap-3 disabled:brightness-[0.7] disabled:saturate-[0.5] cursor-pointer ${
                     isGamepadConnected && gpDrawerIdx === 0 ? 'gamepad-focus-ring' : ''
                   }`}
@@ -29529,9 +30501,7 @@ export function CombatArena({
                       </span>
                     </div>
                     <p className="text-[11px] text-[#9AA4B2] leading-snug break-words mt-0.5">
-                      {ascensionId === 'blood_mage_crimson_lord'
-                        ? 'Sealed (Crimson Lord Pact)'
-                        : 'Restores +42% Max HP'}
+                      Restores +42% Max HP
                     </p>
                   </div>
                 </button>

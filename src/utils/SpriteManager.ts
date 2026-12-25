@@ -17,7 +17,7 @@ let spriteCacheRevision = 0;
 const spriteInvalidationListeners = new Set<() => void>();
 
 const TIER_CLASS_SKIN_REGEX =
-  /^(warrior|mage|rogue|warden|shadowmancer|monk|sword_dancer|blood_mage|exorcist)_t(\d+)_/;
+  /^(warrior|mage|rogue|warden|shadowmancer|monk|sword_dancer|blood_mage|exorcist|skald)_t(\d+)_/;
 
 /**
  * Returns the highest class transformation tier (1..10) unlocked at `heroLevel`
@@ -28,7 +28,7 @@ export function getUnlockedTransformationTier(
   heroLevel?: number | null
 ): number {
   const level = typeof heroLevel === 'number' && Number.isFinite(heroLevel) ? heroLevel : 1;
-  let highestTier = CRIMSON_MOON_DLC_ENABLED && archetype === 'blood_mage' ? 7 : 1;
+  let highestTier = 1;
   for (const milestone of getAllArchetypeMilestones(archetype)) {
     if (level >= milestone.levelReq && milestone.tier > highestTier) {
       highestTier = Math.min(10, Math.max(1, milestone.tier));
@@ -214,6 +214,7 @@ export const SpriteManager = {
       'monk',
       'sword_dancer',
       'exorcist',
+      'skald',
       ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
     ];
 

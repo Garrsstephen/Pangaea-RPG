@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Check, Lock, Play } from '@/src/components/LucideIcons';
+import { ArrowLeft, Check, Play } from '@/src/components/LucideIcons';
 import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
-import { CLASS_CODEX_LORE, CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
+import { CLASS_CODEX_LORE } from '../data/classCodexData';
 import { SaveSlotId, SaveSlotSummary } from '../utils/saveSystem';
 import { soundFx } from '../utils/soundFx';
 import { SpriteManager } from '../utils/SpriteManager';
@@ -32,7 +32,8 @@ const ARCHETYPE_ORDER: ArchetypeId[] = [
   'monk',
   'sword_dancer',
   'exorcist',
-  ...(CRIMSON_MOON_DLC_ENABLED ? (['blood_mage'] as ArchetypeId[]) : []),
+  'blood_mage',
+  'skald',
 ];
 
 const DEFAULT_CLASS_NAMES: Record<ArchetypeId, string> = {
@@ -45,24 +46,21 @@ const DEFAULT_CLASS_NAMES: Record<ArchetypeId, string> = {
   shadowmancer: 'Nyx Veilbinder',
   monk: 'Sifu Kai',
   sword_dancer: 'Amina Al-Shehai',
+  skald: 'Torvald Skaldson',
 };
 
 export function CharacterSelectScreen({
   slots,
   initialSlot,
-  bloodMageUnlocked,
   onConfirmCharacter,
   onBack,
 }: CharacterSelectScreenProps) {
   const [selectedArchetype, setSelectedArchetype] = useState<ArchetypeId>('warrior');
   const [inspectedArchetype, setInspectedArchetype] = useState<ArchetypeId | null>(null);
-  const [lockedSelectBanner, setLockedSelectBanner] = useState<string | null>(null);
   const [heroName, setHeroName] = useState<string>(DEFAULT_CLASS_NAMES.warrior);
   const [nameEditedManually, setNameEditedManually] = useState(false);
   const [targetSlot, setTargetSlot] = useState<SaveSlotId>(initialSlot);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
-
-  const effectiveBloodMageUnlocked = CRIMSON_MOON_DLC_ENABLED && Boolean(bloodMageUnlocked);
 
   const starterClassEntries = useMemo(() => {
     const all = SpriteManager.getPlayableClassesEncyclopaediaData();
@@ -80,23 +78,15 @@ export function CharacterSelectScreen({
 
   const handleOpenClassCard = (arch: ArchetypeId) => {
     soundFx.playObelisk();
-    setLockedSelectBanner(null);
     setInspectedArchetype(arch);
   };
 
   const handleSwitchInspectedCard = (nextArch: ArchetypeId) => {
-    setLockedSelectBanner(null);
     setInspectedArchetype(nextArch);
   };
 
   const handleChooseClass = (arch: ArchetypeId) => {
-    if (arch === 'blood_mage' && !effectiveBloodMageUnlocked) {
-      soundFx.playLockedLatch();
-      setLockedSelectBanner('Blood Mage is reserved for the Crimson Moon DLC expansion.');
-      return;
-    }
     soundFx.playObelisk();
-    setLockedSelectBanner(null);
     setSelectedArchetype(arch);
     setConfirmOverwrite(false);
     if (!nameEditedManually) {
@@ -109,11 +99,6 @@ export function CharacterSelectScreen({
 
   const handleStartSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedArchetype === 'blood_mage' && !effectiveBloodMageUnlocked) {
-      soundFx.playLockedLatch();
-      setLockedSelectBanner('Blood Mage is reserved for the Crimson Moon DLC expansion.');
-      return;
-    }
     if (!nameValidation.valid) {
       soundFx.playLockedLatch();
       return;
@@ -128,11 +113,9 @@ export function CharacterSelectScreen({
 
   const inspectedIdx = inspectedArchetype ? ARCHETYPE_ORDER.indexOf(inspectedArchetype) : -1;
   const inspectedEntry = inspectedArchetype ? starterClassEntries[inspectedArchetype] : undefined;
-  const isInspectedLocked =
-    inspectedArchetype === 'blood_mage' && !effectiveBloodMageUnlocked;
   const inspectedCardData = useMemo(
-    () => (inspectedEntry ? buildClassCardData(inspectedEntry, { isLocked: isInspectedLocked }) : null),
-    [inspectedEntry, isInspectedLocked]
+    () => (inspectedEntry ? buildClassCardData(inspectedEntry) : null),
+    [inspectedEntry]
   );
 
   return (
@@ -168,13 +151,12 @@ export function CharacterSelectScreen({
           </button>
         </div>
 
-        {/* Class Cards — Image & Name (plus locked Blood Mage indicator) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {/* Class Cards — 10 Playable Classes */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
           {ARCHETYPE_ORDER.map((arch) => {
             const tree = ARCHETYPE_TREES[arch];
             const codex = CLASS_CODEX_LORE[arch];
-            const isLocked = arch === 'blood_mage' && !effectiveBloodMageUnlocked;
-            const isSelected = selectedArchetype === arch && !isLocked;
+            const isSelected = selectedArchetype === arch;
             const className = codex.className;
 
             return (
@@ -183,77 +165,45 @@ export function CharacterSelectScreen({
                 type="button"
                 onClick={() => handleOpenClassCard(arch)}
                 className={`relative overflow-hidden rounded-[8px] p-4 transition-all flex flex-col items-center justify-center gap-2.5 text-center cursor-pointer ${
-                  isLocked
-                    ? 'border border-[#7F1D1D]/85 bg-gradient-to-b from-[#1A0D12] via-[#11080B] to-[#0A0608] hover:border-[#DC2626]/80 shadow-[inset_0_0_26px_rgba(127,29,29,0.28)]'
-                    : isSelected
+                  isSelected
                     ? 'rpg-frame-bronze shadow-[0_0_24px_rgba(212,162,76,0.25)]'
                     : 'rpg-frame-stone hover:outline-[#D4A24C]/65'
                 }`}
               >
-                {isLocked && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0"
-                    style={{
-                      background:
-                        'radial-gradient(circle at 50% 42%, rgba(127, 29, 29, 0.14) 20%, rgba(8, 4, 6, 0.72) 100%)',
-                    }}
-                  />
-                )}
-
-                {isLocked ? (
-                  <span
-                    aria-label="Locked Class"
-                    className="absolute top-2.5 right-2.5 z-10 w-6 h-6 rounded-[4px] bg-[#1E0A0F] border border-[#991B1B]/80 flex items-center justify-center shadow"
-                  >
-                    <Lock className="w-3.5 h-3.5 text-[#FCA5A5]" />
-                  </span>
-                ) : isSelected ? (
+                {isSelected && (
                   <span
                     aria-label="Selected Class"
                     className="absolute top-2.5 right-2.5 w-6 h-6 rounded-[4px] rpg-btn-bronze flex items-center justify-center"
                   >
                     <Check className="w-3.5 h-3.5 stroke-[3]" />
                   </span>
-                ) : null}
+                )}
 
                 <div
-                  className={`relative z-10 w-24 h-24 rounded-lg flex items-center justify-center shrink-0 overflow-hidden ${
-                    isLocked
-                      ? 'bg-[#090507] border border-[#7F1D1D]/55'
-                      : 'rpg-panel-recessed'
-                  }`}
-                  style={
-                    !isLocked
-                      ? {
-                          background: `radial-gradient(circle at 50% 54%, ${tree.accentHex}24 0%, rgba(13, 17, 26, 0.94) 68%, #080A10 100%)`,
-                        }
-                      : undefined
-                  }
+                  className="relative z-10 w-24 h-24 rounded-lg flex items-center justify-center shrink-0 overflow-hidden rpg-panel-recessed"
+                  style={{
+                    background: `radial-gradient(circle at 50% 54%, ${tree.accentHex}24 0%, rgba(13, 17, 26, 0.94) 68%, #080A10 100%)`,
+                  }}
                 >
                   <PixelSprite
                     sprite={arch}
                     size={76}
-                    className={isLocked ? 'grayscale contrast-125 opacity-65' : 'drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)]'}
+                    className="drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)]"
                   />
                 </div>
 
                 <div className="relative z-10 space-y-1">
                   <p
                     className="text-sm sm:text-base font-display font-bold tracking-wide leading-tight break-words"
-                    style={{ color: isLocked ? '#FCA5A5' : tree.accentHex }}
+                    style={{ color: tree.accentHex }}
                   >
                     {className}
                   </p>
-                  {isLocked && (
-                    <span className="block text-[10px] font-mono leading-tight text-[#E5A4A4]">
-                      {codex.unlockTag ?? 'Locked — Unlocks via Tier 7 Crimson Questline'}
-                    </span>
-                  )}
                 </div>
               </button>
             );
           })}
+
         </div>
 
         {/* Hero Name + Save Slot Selector + Begin CTA */}
@@ -355,13 +305,11 @@ export function CharacterSelectScreen({
         <EncyclopaediaCardModal
           card={inspectedCardData}
           onClose={() => {
-            setLockedSelectBanner(null);
             setInspectedArchetype(null);
           }}
           closeLabel="Return to Character Selection"
           primaryActionLabel="Select"
           onPrimaryAction={() => handleChooseClass(inspectedArchetype)}
-          lockedBannerMessage={isInspectedLocked ? lockedSelectBanner : null}
           onPrev={
             inspectedIdx >= 0
               ? () =>

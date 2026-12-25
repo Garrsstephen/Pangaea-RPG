@@ -51,6 +51,12 @@ export type HeroSpriteSkinId =
   | 'warden_t8_titan_caller'
   | 'warden_t9_primordial_druid'
   | 'warden_t10_gaia_avatar'
+  | 'blood_mage_t1_acolyte'
+  | 'blood_mage_t2_initiate'
+  | 'blood_mage_t3_crimson_adept'
+  | 'blood_mage_t4_sanguine_scholar'
+  | 'blood_mage_t5_hematic_binder'
+  | 'blood_mage_t6_vesper_mage'
   | 'blood_mage_t7_sanguimancer'
   | 'blood_mage_t8_hemomancer'
   | 'blood_mage_t9_revenant_lord'
@@ -98,6 +104,16 @@ export type HeroSpriteSkinId =
   | 'exorcist_t10_sovereign_of_the_veil'
   | 'exorcist_grace_t10_seraph_arbiter'
   | 'exorcist_damnation_t10_hellbrand_sovereign'
+  | 'skald_t1_rhymer'
+  | 'skald_t2_chanter'
+  | 'skald_t3_skald'
+  | 'skald_t4_drum_bearer'
+  | 'skald_t5_runesinger'
+  | 'skald_t6_battle_skald'
+  | 'skald_t7_saga_weaver'
+  | 'skald_t8_storm_chanter'
+  | 'skald_t9_high_skald'
+  | 'skald_t10_master_skald'
   | 'regalia_t6_starforged_diadem'
   | 'regalia_t7_wyrmscale_sovereign'
   | 'regalia_t8_forge_lord'
@@ -180,10 +196,14 @@ export type ClassAscensionId =
   | 'monk_astral'
   | 'sword_dancer_master_ansei'
   | 'sword_dancer_astral'
+  | 'blood_mage_elder'
+  | 'blood_mage_ward_mage'
   | 'blood_mage_crimson_lord'
   | 'blood_mage_reaver'
   | 'exorcist_grace'
-  | 'exorcist_damnation';
+  | 'exorcist_damnation'
+  | 'skald_harmonic'
+  | 'skald_iron_horn';
 
 export type RiftMutatorId =
   | 'crimson_tithe'
@@ -265,6 +285,7 @@ export interface MythicCombatMod {
   swordDancerSpiritTriggerPct?: number;
   bloodMageHpCastAmplifyPct?: number;
   omnimancerTriStatStrikePct?: number;
+  skaldSongPowerPct?: number;
   ultraAscensionEffectId?: ClassAscensionId;
 }
 
@@ -489,6 +510,8 @@ export interface RoamingEntity {
   level: number;
   isBoss: boolean;
   isBossRuneSpawn?: boolean;
+  isPadSummon?: boolean;
+  summoningPadZoneId?: string;
   defeated: boolean;
   terrainTile?: TileType;
   isRaid?: boolean;
@@ -527,6 +550,19 @@ export interface RoamingEntity {
   bonusLootMult?: number;
   combatInitiative?: CombatInitiativeMode;
   combatEngagementSource?: 'player_attack' | 'enemy_rush';
+}
+
+export interface SummonedPadOccupant {
+  zoneId: string;
+  kind: 'boss' | 'raid';
+  enemyId: string;
+  name: string;
+  sprite: SpriteKey;
+  tier: number;
+  level: number;
+  biome: BiomeId;
+  raidIntensity?: RaidIntensity;
+  summonedAt: number;
 }
 
 export interface GrindStats {
@@ -644,6 +680,7 @@ export interface HeroBuildState {
   raidConsumables?: Partial<Record<RaidConsumableTier, number>>;
   raidIntensity?: RaidIntensity;
   activeRaids?: Record<string, PersistentRaidState>;
+  summoningPads?: Record<string, SummonedPadOccupant>;
   equippedSlots: Partial<Record<EquipmentSlot, string>>;
   lootInventory: LootItemInstance[];
   unlockedSpecialisationIds?: string[];
@@ -895,6 +932,7 @@ export interface CombatCarryoverSnapshot {
   packHarmony?: number;
   shadowComboStacks?: number;
   bloodTitheStacks?: number;
+  skaldState?: import('../utils/skaldCombat').SkaldCombatState;
 }
 
 export interface GauntletBlessingStacks {

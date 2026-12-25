@@ -89,10 +89,20 @@ export function resolveHeroVisualKey(
       ) as CharacterVisualKey;
     }
     if (archetype === 'blood_mage') {
-      if (tier <= 7) return 'blood_mage_t7_sanguimancer';
-      if (tier === 8) return 'blood_mage_t8_hemomancer';
-      if (tier === 9) return 'blood_mage_t9_revenant_lord';
-      return 'blood_mage_t10_nosferatu_archon';
+      return (
+        [
+          'blood_mage_t1_acolyte',
+          'blood_mage_t2_initiate',
+          'blood_mage_t3_crimson_adept',
+          'blood_mage_t4_sanguine_scholar',
+          'blood_mage_t5_hematic_binder',
+          'blood_mage_t6_vesper_mage',
+          'blood_mage_t7_sanguimancer',
+          'blood_mage_t8_hemomancer',
+          'blood_mage_t9_revenant_lord',
+          'blood_mage_t10_nosferatu_archon',
+        ][clampedIdx] ?? 'blood_mage_t1_acolyte'
+      ) as CharacterVisualKey;
     }
     if (archetype === 'shadowmancer') {
       return (
@@ -158,6 +168,22 @@ export function resolveHeroVisualKey(
         ][clampedIdx] ?? 'exorcist'
       ) as CharacterVisualKey;
     }
+    if (archetype === 'skald') {
+      return (
+        [
+          'skald_t1_rhymer',
+          'skald_t2_chanter',
+          'skald_t3_skald',
+          'skald_t4_drum_bearer',
+          'skald_t5_runesinger',
+          'skald_t6_battle_skald',
+          'skald_t7_saga_weaver',
+          'skald_t8_storm_chanter',
+          'skald_t9_high_skald',
+          'skald_t10_master_skald',
+        ][clampedIdx] ?? 'skald_t1_rhymer'
+      ) as CharacterVisualKey;
+    }
     return (
       [
         'rogue_t1_pathfinder',
@@ -184,7 +210,8 @@ export function resolveHeroVisualKey(
     safeSkin.startsWith('shadowmancer_') ||
     safeSkin.startsWith('monk_') ||
     safeSkin.startsWith('sword_dancer_') ||
-    safeSkin.startsWith('exorcist_');
+    safeSkin.startsWith('exorcist_') ||
+    safeSkin.startsWith('skald_');
   if (isSubSkin && !safeSkin.startsWith(`${archetype}_`)) {
     return resolveHeroVisualKey(archetype, 'class_default', tier, ascensionId, druidForm);
   }

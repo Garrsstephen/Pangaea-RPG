@@ -125,23 +125,23 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
   {
     id: 'classes_ascensions',
     order: 3,
-    title: 'Lineages, Soul Skill Leveling & 16 Ascensions',
+    title: 'Lineages, Soul Skill Leveling & 20 Ascensions',
     shortTitle: 'Lineages & Ascensions',
-    subtitle: '8 Lineages, Soul Skill Leveling (Ranks 1–5), 4-Skill Ascension Showcases & 16 Ascensions',
+    subtitle: '10 Lineages, Soul Skill Leveling (Ranks 1–5), 4-Skill Ascension Showcases & 20 Ascensions',
     accentHex: '#A78BFA',
     badgeText: 'Chapter 3',
     summary:
-      'Legacy Tier 1–10 class progression is removed. Character identity is governed by 8 Lineages, Soul Skill Leveling (Ranks 1–5), and 16 Ascensions (2 per Lineage), each with a dedicated 4-Skill Ascension Showcase.',
+      'Legacy Tier 1–10 class progression is removed. Character identity is governed by 10 Lineages, Soul Skill Leveling (Ranks 1–5), and 20 Ascensions (2 per Lineage), each with a dedicated 4-Skill Ascension Showcase.',
     keyTakeaways: [
       CRIMSON_MOON_DLC_ENABLED
-        ? '8 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), and Blood Mage (Vampire).'
-        : '8 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), and Exorcist (Occult Investigator).',
+        ? '10 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), Exorcist (Occult Banisher), Blood Mage (Sanguine Caster), and Skald (Rhythm Bruiser).'
+        : '10 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), Exorcist (Occult Investigator), and Skald (Rhythm Bruiser).',
       'Soul Skill Leveling (Ranks 1–5): Spend Souls to rank up Lineage skills/spells (150 -> 400 -> 950 -> 2,200 Souls) for +12%, +25%, +40%, and +60% Potency (+ Apex secondary effect at Rank 5), with +15% resource cast cost per rank.',
       CRIMSON_MOON_DLC_ENABLED
-        ? 'Each of the 16 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Astral Elementalist 250% auto-cast Echo & +300% Mana Burn stacks, Spirit Warden non-summoner offensive spirit spells, Monk top-bar stance rotation, Master Ansei 8-blade / 11.5x Atom Split, Crimson Lord 3.0x Sanguine Detonation & Crimson Chalice, and Reaver Mage 3.6x Reave & 2T 1 HP Immunity Shield).'
-        : 'Each of the 16 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Astral Elementalist 250% auto-cast Echo & +300% Mana Burn stacks, Spirit Warden non-summoner offensive spirit spells, Monk top-bar stance rotation, Master Ansei 8-blade / 11.5x Atom Split, Vessel of Grace 4-Sigil Sanctified Ward & Decrees, and Vessel of Damnation 5-Sigil Hellfire Execution).',
+        ? 'Each of the 20 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Harmonic Skald 4-slot polyphony chords, Iron-Horn Skald Reverse Tempo Counter-Chants, Elder Blood Mage Crimson Charge overflow, and Blood Ward Mage dark-crimson Bloodward).'
+        : 'Each of the 20 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Harmonic Skald 4-slot polyphony chords, Iron-Horn Skald Reverse Tempo Counter-Chants, Vessel of Grace 4-Sigil Sanctified Ward, and Vessel of Damnation 5-Sigil Hellfire Execution).',
       'Zodiac Astral Loom unifies the 12 real constellations across Physical, Magic, and Summon sky domains—starting with 1 Astral Point at your Lineage’s Origin Anchor Node, branching through Exclusive Doctrine Forks, 12 Keystones, Cross-Constellation Convergences, and up to 12 Horoscope Socket Slots.',
-      'At the Altar of Ascension in The Pale Bastion, awaken 1 of 16 Endgame Ascensions (2 per Lineage) and respec between siblings using Reaped Souls and Astral Dust.',
+      'At the Altar of Ascension in The Pale Bastion, awaken 1 of 20 Endgame Ascensions (2 per Lineage) and respec between siblings using Reaped Souls and Astral Dust.',
     ],
     featuredArticleIds: [
       'zodiac_astral_loom',
@@ -612,13 +612,10 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Monk (Physical Elementalist — Air, Earth, Storm, Water): Rotates stances on the top bar above the combat bar; ascends into Eight-Limb Grandmaster (3 stances @ 100%, 2T Meditate Hyper-Burst) or Astral Monk (MAG + 75% pierce + Celestial Aegis).',
       'Shadowmancer (Realmshifter — Magic Melee: Curses, Hexes, Astral Rush): Fires spectral rush attacks by default; ascends into Necro-Sovereign (6 summons, Soul-Link & Abomination Sacrifice) or Void-Channeler (True Damage & Hex Siphon with 1 HP recoil floor).',
       'Sword-Dancer (Conjuration — Magic Melee: Astral Blade Swarm, Bleed): Ascends into Master Ansei (start w/ 3 blades, +3/turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split w/ 3-blade refund) or Astral Sword-Dancer.',
-      CRIMSON_MOON_DLC_ENABLED
-        ? 'Blood Mage (Vampire — Physical & Magic, Bleed): Ascends into Crimson Lord (+75% HP, 3.0x Sanguine Detonation w/ 0 self-stun & Crimson Chalice) or Reaver Mage (3.6x Reave Execution, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon).'
-        : 'Exorcist (Occult Investigator — Holy, Curse & Ward, 0 HP Cost): Channels Binding Sigils and Anathema (+25% DMG vs Unholy, Undead, Fiends, Cursed, or Hexed); ascends into Vessel of Grace (4 Grace Sigils, Sanctified Ward) or Vessel of Damnation (5 Infernal Sigils, Hellfire Execution).',
+      'Blood Mage (Sanguine Caster — Crimson, Hemorrhage, Bleed-to-Ward): Spends HP (stopped at 1 HP) to fuel Sanguine Bolt, Scarlet Mist & Exsanguinate; sustains Ward strictly via Bleed ticks & Siphon Pulse (Sanguine Bastion); ascends into Elder Blood Mage or Blood Ward Mage.',
+      'Skald (Frontline Rhythm Bruiser — Rolling Note Buffer & Web Audio Notes I–IV): Chains Iron Strike (D3), Horn Call (F3), Steel Ring (A3), and Battle Cry (C4) through a 3-slot FIFO buffer (4-slot Harmonic) to auto-trigger free Songs and Crescendo; ascends into Harmonic Skald or Iron-Horn Skald.',
     ],
-    keywords: CRIMSON_MOON_DLC_ENABLED
-      ? ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'blood mage']
-      : ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'exorcist', 'anathema', 'sigils'],
+    keywords: ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'exorcist', 'blood mage', 'mist form', 'sanguine bastion', 'skald', 'rolling note buffer', 'crescendo'],
     relatedIds: ['soul_skill_leveling', 'class_resources', 'elemental_triad', 'flow_spirit_blades', 'endgame_ascensions'],
     deepLink: { tab: 'classes', label: 'Open Lineages & Ascensions Tree' },
   },
@@ -639,11 +636,10 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Shadowmancer: Shadow Focus — sustains Hexes, Curses, spectral rush strikes, and Necro-Sovereign summons.',
       'Monk: Chi Mana — flows alongside top-bar Stance Rotation and Harmonic Flow / Elemental Enlightenment.',
       'Sword-Dancer: Flow & Spirit Blades — builds blade count for Master Ansei Atom Split or Astral Sword-Dancer bursts.',
-      CRIMSON_MOON_DLC_ENABLED
-        ? 'Blood Mage: Blood Pact & Blood Charge / Reave — fuels Crimson Lord Blood-Ward & Detonation or Reaver Mage execution cycles.'
-        : 'Exorcist: Binding Sigils & Mana — builds up to 3–5 Sigils from wards and hexes with strictly 0 HP drain to detonate Banishment finishers.',
+      'Exorcist: Binding Sigils & Mana — builds up to 3–5 Sigils from wards and hexes with strictly 0 HP drain to detonate Banishment finishers.',
+      'Blood Mage: HP-as-Mana (Base & Elder) or Standard MP (Blood Ward Mage) — paired with Sanguine Bastion (Bleed-to-Ward only), Crimson Reservoir, Thin Veil, and Mist Form.',
     ],
-    keywords: ['resource', 'mana', 'astral mana', 'stance poise', 'shadow', 'spirit bond', 'chi mana', 'shadow focus', 'flow', 'binding sigils', 'sigils', ...(CRIMSON_MOON_DLC_ENABLED ? ['blood pact', 'reave'] : [])],
+    keywords: ['resource', 'mana', 'astral mana', 'stance poise', 'shadow', 'spirit bond', 'chi mana', 'shadow focus', 'flow', 'binding sigils', 'sigils', 'crimson reservoir', 'sanguine bastion', 'bloodward'],
     relatedIds: ['eight_base_classes', 'soul_skill_leveling', 'elemental_triad', 'flow_spirit_blades'],
   },
   {
@@ -717,11 +713,11 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Monk: Eight-Limb Grandmaster (top-bar 3-stance rotation @ 100%, +35% Martial DMG, 2T Meditate Hyper-Burst w/ 0 Exposed) & Astral Monk (MAG scaling, 75% DEF/RES pierce, +40% MAG, +65% Ward, Celestial Aegis).',
       'Shadowmancer: Necro-Sovereign (6 summons, Soul-Link, Sacrifice -> Abomination & 4-skill summon/support showcase) & Void-Channeler (0 summons, +18–35% True DMG, Hex Siphon, 4% recoil w/ 1 HP floor).',
       'Sword-Dancer: Master Ansei (start w/ 3 blades, +3/turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split w/ 3-blade refund) & Astral Sword-Dancer (135% MAG + 50% Max Mana, 75% RES pierce, +50% Crit DMG, Starlight Ward).',
-      CRIMSON_MOON_DLC_ENABLED
-        ? 'Blood Mage: Crimson Lord (+75% HP, 3.0x Sanguine Detonation w/ 0 self-stun & 50% Ward kept, Crimson Chalice) & Reaver Mage (2x Reave charge, 3.6x True Blood Reave Execution, 2T 1 HP Immunity Shield, +95% DMG <=15% HP & 35% Max HP Bleed siphon).'
-        : 'Exorcist: Vessel of Grace (4 Grace Sigils, cleanses, +20–35% Sanctified Ward conversion & Anathema RES decrees) & Vessel of Damnation (5 Infernal Sigils, +40% Fire/Curse DMG, +12% Crit DMG per Sigil & 75% RES-piercing Condemnation Engine).',
+      'Exorcist: Vessel of Grace (4 Grace Sigils, cleanses, +20–35% Sanctified Ward conversion & Anathema RES decrees) & Vessel of Damnation (5 Infernal Sigils, +40% Fire/Curse DMG, +12% Crit DMG per Sigil & 75% RES-piercing Condemnation Engine).',
+      'Blood Mage: Elder Blood Mage (Sanguine Overflow Crimson Charge, Blood-Bound Grace, Deep Mist & Crimson Ambush, Crimson Rupture) & Blood Ward Mage (Standard MP shift, Universal Bleed on every damaging skill, regenerating dark-crimson Bloodward & Thin Veil).',
+      'Skald: Harmonic Skald (4-slot FIFO chord buffer, Dual-Voice 5th harmony, overlapping Chord-Triggering, Twin-Tongue Saga & Endless Chorus, Symphony of Blood & Iron) & Iron-Horn Skald (2-slot Enemy Echo bar, free Counter-Chants, Horn of Shattering, Dirge of the Fallen & sub-bass Death-Horn).',
     ],
-    keywords: ['ascension', 'ascensions', 'altar of ascension', '16', 'endgame', 'master ansei', 'crimson duelist', 'nightblade', ...(CRIMSON_MOON_DLC_ENABLED ? ['crimson lord', 'reaver mage'] : ['exorcist', 'vessel of grace', 'vessel of damnation'])],
+    keywords: ['ascension', 'ascensions', 'altar of ascension', 'endgame', 'master ansei', 'crimson duelist', 'nightblade', 'exorcist', 'vessel of grace', 'vessel of damnation', 'elder blood mage', 'blood ward mage', 'sanguine overflow', 'bloodward', 'skald', 'harmonic skald', 'iron-horn skald', 'crescendo', 'death-horn'],
     relatedIds: ['eight_base_classes', 'soul_skill_leveling', 'pale_bastion_wings', 'summon_cap_rules'],
     deepLink: { tab: 'classes', label: 'Explore All 16 Ascensions' },
   },
@@ -1012,15 +1008,16 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     category: 'Stronghold & Realms',
     shortTag: 'Realms',
     summary:
-      'Realm Portals open progressively along the Tier Roadmap (T1–T10) for Standard Realm Battles, culminating in the competitive Tier 10 Damage-Push Trial and global Leaderboards.',
+      'Realm Portals open progressively along the Tier Focus Guide (T1–T10) for Standard Realm Battles, culminating in the competitive Tier 10 Damage-Push Trial and global Leaderboards.',
     bullets: [
+      'Enter Realm Portals directly through their physical gates within the world, or via the World Atlas once unlocked/attuned.',
       'Standard Realm Battles open early as you progress through Tiers 1–9, granting a 1% Standard Realm Battle yield flow plus Mythological Artifact drops.',
       'Reaching Tier 10 unlocks the competitive Damage-Push Trial where your highest damage burst and turns survived post to global Firebase Realm Leaderboards.',
       'Character names submitted to Leaderboards pass through the built-in character name profanity filter.',
     ],
-    keywords: ['realm', 'realms', 'portal', 'portals', 'damage push', 'damage-push', 'leaderboard', 'leaderboards', '1%', 'yield', 'tier 10', 'tier roadmap'],
+    keywords: ['realm', 'realms', 'portal', 'portals', 'damage push', 'damage-push', 'leaderboard', 'leaderboards', '1%', 'yield', 'tier 10', 'tier focus guide'],
     relatedIds: ['realm_shrines_iceland', 'pale_bastion_wings', 'mythological_artifacts'],
-    deepLink: { tab: 'tiers', label: 'Open Tier Roadmap & Portals' },
+    deepLink: { tab: 'tiers', label: 'View Tier Focus Guide & Realms' },
   },
   {
     id: 'realm_shrines_iceland',
@@ -1227,6 +1224,7 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   horoscope: ['zodiac astral loom', 'socket', 'luck', 'exp gain', 'stats'],
   constellation: ['zodiac astral loom', 'stars', 'horoscope', 'sky domain'],
   exorcist: ['sigils', 'binding sigils', 'anathema', 'vessel of grace', 'vessel of damnation'],
+  skald: ['rolling note buffer', 'war-hymn', 'shield-wall saga', 'sunder dirge', 'blood-oath chant', 'storm-refrain', 'crescendo', 'harmonic skald', 'iron-horn skald', 'death-horn'],
   affix: ['prefix', 'suffix', 'pact', 'pierce', 'trigger', 'crafting', 'forge'],
   prefix: ['affix', 'suffix', 'pact', 'pierce'],
   suffix: ['affix', 'prefix', 'trigger', 'ward'],
@@ -1539,12 +1537,12 @@ export const TAWERET_TUTORIAL_PHASES: TaweretTutorialPhaseDef[] = [
       {
         id: 'open_realm_portal',
         phaseId: 'phase_3_progression',
-        title: 'Open Realm Portals / Embark on Tier 1 Hunt',
+        title: 'Survey Realm Portals & Tier 1 Hunt Plan',
         description:
-          'Open the Realm Portals view to plan your first Tier 1 Realm hunt and permanent +5% Realm Shrine blessings.',
+          'Review the Realm Portals reference on the Tier Focus Guide, then travel to a portal in the world (or use an unlocked portal on the World Atlas) to start your Tier 1 hunt.',
         coachTip:
-          'Tip: Realm Portals unlock Standard Realm Battles as you progress, with competitive Damage-Push Leaderboards opening at Tier 10.',
-        actionLabel: 'Open Realm Portals',
+          'Tip: Stepping into a Realm Portal in the world unlocks it on the World Atlas for future Standard Battles and Tier 10 Damage-Push Trials.',
+        actionLabel: 'View Realm Guide',
         encyclopediaArticleId: 'realm_portals_damage_push',
       },
     ],

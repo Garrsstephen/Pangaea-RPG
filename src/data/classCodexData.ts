@@ -9,18 +9,12 @@ export interface ClassCodexLore {
   unlockTag?: string;
 }
 
-export const CRIMSON_MOON_DLC_ENABLED = false;
+export const CRIMSON_MOON_DLC_ENABLED = true;
 
 export const BLOOD_MAGE_UNLOCKED_STORAGE_KEY = 'bloodMageUnlocked';
 
 export function isBloodMageAccountUnlocked(): boolean {
-  if (!CRIMSON_MOON_DLC_ENABLED) return false;
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(BLOOD_MAGE_UNLOCKED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return CRIMSON_MOON_DLC_ENABLED;
 }
 
 export function setBloodMageAccountUnlocked(unlocked: boolean): void {
@@ -99,9 +93,9 @@ export const CLASS_CODEX_LORE: Record<ArchetypeId, ClassCodexLore> = {
     className: 'Blood Mage',
     lineageName: 'Blood Mage Lineage',
     origin:
-      'Forbidden heretics who discovered that divine ichor and mortal blood share the same spark.',
+      'High-risk Eastern European gothic hemomancers aligned with Van Helsing lore.',
     creed:
-      'Aristocratic nocturnal predators who burn vitality and weave crimson blood-arts, turning spilled Bleed into impenetrable Blood-Ward and cheating death on a razor’s edge.',
+      'You don’t press a button to Ward—you bleed to Ward. Sacrificing % HP to cast, leveraging low HP via Thin Veil, and weaving Mist Form before ascending into Elder Blood Mage or Blood Ward Mage.',
   },
   exorcist: {
     archetype: 'exorcist',
@@ -111,5 +105,14 @@ export const CLASS_CODEX_LORE: Record<ArchetypeId, ClassCodexLore> = {
       'Street-hardened occult detectives and relic-binders who guard the veil between mortal settlements and ancient astral haunts.',
     creed:
       'Relying strictly on Binding Mana and Binding Sigils with zero HP-cost sacrifice, they draw chalk salt circles, ignite Brimstone Flares, and banish Unholy threats under Anathema.',
+  },
+  skald: {
+    archetype: 'skald',
+    className: 'Skald',
+    lineageName: 'Skald Lineage',
+    origin:
+      'Nordic frontline warrior-poets who hammer iron rhythms into shields and war-horns across frozen fjords and mead-halls.',
+    creed:
+      'Weaving four monotone strikes (Iron Strike, Horn Call, Steel Ring, and Battle Cry) through a rolling note buffer, they trigger free end-of-turn Songs and unleash Crescendo at full Resonance.',
   },
 };

@@ -31,7 +31,6 @@ import { getAscensionDef, getEffectiveAscensionId } from '../data/ascensionData'
 import { SpriteManager } from '../utils/SpriteManager';
 import { ActiveWorldMapId } from '../utils/saveSystem';
 import type { ImmortalId, OuterRealmId, OuterRealmProgressState } from '../data/realmImmortalData';
-import type { ThroneRealmId } from '../data/realmThemes';
 import type { PremiumStoreProduct } from '../data/premiumStoreData';
 import type { PurchaseProductResult } from '../utils/playBillingBridge';
 import { SpriteKey } from '../utils/pixelSprites';
@@ -199,7 +198,6 @@ interface PlayerScreenModalProps {
   isDevRealmsUnlocked?: boolean;
   onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
   onEnterIcelandRealm?: () => void;
-  onOpenRealmThroneRoom?: (realmId: ThroneRealmId) => void;
   onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
   currentBiome?: BiomeDefinition;
@@ -364,7 +362,6 @@ export function PlayerScreenModal({
   isDevRealmsUnlocked,
   onEnterOuterRealm,
   onEnterIcelandRealm,
-  onOpenRealmThroneRoom,
   onOpenRealmShrines,
   onChallengeImmortal,
   currentBiome,
@@ -1015,14 +1012,6 @@ export function PlayerScreenModal({
                 hero.icelandRealmRoomUnlocked || outerRealmProgress?.icelandRealmRoomUnlocked
               )}
               isDevRealmsUnlocked={isDevRealmsUnlocked}
-              onQuickLaunchRealmPortal={
-                onOpenRealmThroneRoom
-                  ? (realmId) => {
-                      onClose();
-                      onOpenRealmThroneRoom(realmId);
-                    }
-                  : undefined
-              }
               onOpenTaweretGuide={
                 onOpenTaweretGuide
                   ? () => {

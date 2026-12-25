@@ -5,6 +5,7 @@ import {
   getActiveResourceUnitLabel,
 } from '../data/classData';
 import { getEffectiveAscensionId } from '../data/ascensionData';
+import { resolveSkillTaxonomy } from '../data/combatTaxonomy';
 import {
   type ActiveStatusEffect,
   type EnemyTemplate,
@@ -21,7 +22,11 @@ import {
   upsertStatModifier,
 } from '../data/combatData';
 import type { LocalForgeEndgameSave } from '../data/forgeEndgameData';
-import { getAdaptedSkillCost, getSkillHpCost } from '../data/lineageData';
+import {
+  getAdaptedSkillCost,
+  getSkillHpCost,
+  isBloodWardMageAscension,
+} from '../data/lineageData';
 import { computeHeroTotalStats } from '../data/lootData';
 import { SHOP_SKILLS } from '../data/shopSkillsData';
 import {
@@ -139,14 +144,14 @@ export function buildCoopUnitSnapshot(
 ): CoopCombatUnitSnapshot {
   const totals = computeHeroTotalStats(hero, forgeEndgame);
   const ascensionId = getEffectiveAscensionId(hero);
-  const isCrimson = ascensionId === 'blood_mage_crimson_lord';
+  const isBloodMage = hero.archetype === 'blood_mage';
   const isWardForbidden = ascensionId === 'warrior_berserker';
   const lin = LINEAGE_PROFICIENCIES[hero.archetype];
   const baseWard = isWardForbidden
     ? 0
     : Math.max(
         25,
-        Math.round((isCrimson ? 45000 : 0) + totals.maxHp * 0.45 * lin.wardPotencyMultiplier + totals.ward)
+        Math.round(totals.maxHp * 0.45 * lin.wardPotencyMultiplier + totals.ward)
       );
 
   const hp = Math.max(0, Math.min(totals.maxHp, overrides?.hp ?? hero.hp));
@@ -158,7 +163,9 @@ export function buildCoopUnitSnapshot(
         (typeof hero.resource === 'number' ? hero.resource : totals.maxResource)
     )
   );
-  const ward = Math.max(0, overrides?.ward ?? (isCrimson ? baseWard : Math.round(baseWard * 0.5)));
+  const ward = isBloodMage
+    ? Math.max(0, overrides?.ward ?? 0)
+    : Math.max(0, overrides?.ward ?? Math.round(baseWard * 0.5));
 
   const isDead = hp <= 0 || Boolean(overrides?.isDead);
 
@@ -185,6 +192,8 @@ export function buildCoopUnitSnapshot(
     isStunned:
       overrides?.isStunned ??
       Boolean(overrides?.statuses?.some((s) => s.id === 'stunned')),
+    mistFormActive: overrides?.mistFormActive ?? false,
+    mistFormTurnsHeld: overrides?.mistFormTurnsHeld ?? 0,
   };
 }
 
@@ -259,6 +268,11 @@ export function executePartnerActionOnHost(params: {
   let nextMods = [...partnerSnap.statMods];
   let nextGuardTurns = Math.max(0, partnerSnap.guardTurns);
   let nextEvadeTurns = Math.max(0, partnerSnap.evadeTurns);
+  let nextMistFormActive = Boolean(partnerSnap.mistFormActive);
+  let nextMistFormTurnsHeld = Math.max(0, partnerSnap.mistFormTurnsHeld ?? 0);
+  const isPartnerBloodMage = partnerHero.archetype === 'blood_mage';
+  const isPartnerBloodWardMage = isBloodWardMageAscension(ascensionId);
+  const isPartnerElderBloodMage = ascensionId === 'blood_mage_elder';
 
   let nextEnemyHp = enemyHp;
   let nextEnemyWard = enemyWard;
@@ -338,45 +352,91 @@ export function executePartnerActionOnHost(params: {
     });
   } else if (action.kind === 'defend') {
     nextGuardTurns = Math.max(nextGuardTurns, 1);
-    const wardGain = Math.max(8, Math.round(partnerSnap.maxWard * 0.25));
+    const wardGain = isPartnerBloodMage
+      ? 0
+      : Math.max(8, Math.round(partnerSnap.maxWard * 0.25));
     nextWard = Math.min(partnerSnap.maxWard, nextWard + wardGain);
     popups.push({
       id: makeId(),
       target: 'partner',
-      text: `GUARD +${wardGain}W`,
+      text: isPartnerBloodMage ? 'GUARD STANCE' : `GUARD +${wardGain}W`,
       color: '#60A5FA',
-      kind: 'ward',
+      kind: isPartnerBloodMage ? 'info' : 'ward',
     });
     logs.push({
       id: makeId(),
       turn: turnNumber,
       kind: 'hero',
       action: `${partnerSnap.name} · Defend`,
-      detail: `${partnerSnap.name} raises Guard (-45% incoming DMG) and fortifies +${wardGain} Ward.`,
+      detail: isPartnerBloodMage
+        ? `${partnerSnap.name} raises Guard (-45% incoming DMG; Sanguine Bastion blocks standard Ward).`
+        : `${partnerSnap.name} raises Guard (-45% incoming DMG) and fortifies +${wardGain} Ward.`,
     });
-  } else if (action.kind === 'blood_ward') {
-    const hpCost = Math.max(5, Math.round(partnerSnap.maxHp * 0.12));
-    nextHp = Math.max(1, nextHp - hpCost);
-    const wardGain = Math.max(25, Math.round(partnerSnap.maxWard * 0.35));
-    nextWard = Math.min(Math.max(partnerSnap.maxWard, nextWard + wardGain), nextWard + wardGain);
-    nextGuardTurns = Math.max(nextGuardTurns, 2);
+  } else if (action.kind === 'mist_enter' || action.kind === 'mist_stay') {
+    const nextTurns = action.kind === 'mist_enter' ? 1 : Math.max(1, nextMistFormTurnsHeld + 1);
+    nextMistFormActive = true;
+    nextMistFormTurnsHeld = nextTurns;
+    nextGuardTurns = Math.max(nextGuardTurns, 1);
+    if (isPartnerBloodWardMage) {
+      const mpDrain = Math.max(4, Math.round(partnerSnap.maxResource * 0.06));
+      nextRes = Math.max(0, nextRes - mpDrain);
+    } else {
+      const rawDrainPct = nextTurns <= 1 ? 0.04 : nextTurns === 2 ? 0.08 : nextTurns === 3 ? 0.14 : 0.2;
+      const drainPct =
+        isPartnerElderBloodMage && nextTurns <= 1 && nextHp <= Math.round(partnerSnap.maxHp * 0.3)
+          ? 0.02
+          : rawDrainPct;
+      const hpDrain = Math.max(1, Math.round(partnerSnap.maxHp * drainPct));
+      nextHp = Math.max(1, nextHp - hpDrain);
+    }
     popups.push({
       id: makeId(),
       target: 'partner',
-      text: `+${wardGain} BLOOD-WARD`,
+      text: action.kind === 'mist_enter' ? 'MIST FORM' : `DEEP MIST T${nextTurns}`,
       color: '#FB7185',
-      kind: 'ward',
+      kind: 'info',
     });
     logs.push({
       id: makeId(),
       turn: turnNumber,
       kind: 'hero',
-      action: `${partnerSnap.name} · Blood Ward`,
-      detail: `${partnerSnap.name} sacrifices ${hpCost} HP to raise +${wardGain} Blood-Ward.`,
+      action: `${partnerSnap.name} · ${action.kind === 'mist_enter' ? 'Mist Form' : `Stay in Mist (T${nextTurns})`}`,
+      detail: `${partnerSnap.name} dissolves into crimson mist (Turn ${nextTurns} mitigation active; spells locked).`,
+    });
+  } else if (action.kind === 'mist_leave') {
+    const heldTurns = Math.max(1, nextMistFormTurnsHeld);
+    nextMistFormActive = false;
+    nextMistFormTurnsHeld = 0;
+    const baseOff = Math.max(modStats.mag, modStats.atk * 0.85);
+    const dmg = Math.max(
+      gapMods.minChipFloor,
+      Math.round((baseOff * (1.2 + heldTurns * 0.15) - enemyTemplate.def * 0.3) * gapMods.heroOutgoingMult)
+    );
+    pushEnemyDmg(dmg, '#FB7185', `LASH OUT -${dmg}`, false, 'blood');
+    const bonusStacks = isPartnerElderBloodMage ? Math.min(2, heldTurns) : 0;
+    for (let i = 0; i < 1 + bonusStacks; i += 1) {
+      nextEnemyStatuses = upsertActiveStatus(nextEnemyStatuses, 'bleeding', partnerHero.level);
+    }
+    nextEnemyStatuses = upsertActiveStatus(nextEnemyStatuses, 'slowed', partnerHero.level);
+    popups.push({
+      id: makeId(),
+      target: 'enemy',
+      text: 'BLEED + SLOW!',
+      color: '#FB7185',
+      kind: 'status',
+    });
+    logs.push({
+      id: makeId(),
+      turn: turnNumber,
+      kind: 'hero',
+      action: `${partnerSnap.name} · Leave Mist (Lash Out)`,
+      damage: dmg,
+      damageType: 'blood',
+      detail: `${partnerSnap.name} surges out of Mist Form, lashing ${enemyTemplate.name} for ${dmg.toLocaleString()} Blood damage and inflicting Bleed + Slow.`,
     });
   } else if (action.kind === 'meditate') {
     const hpGain = Math.round(partnerSnap.maxHp * 0.55);
-    const wardGain = Math.round(partnerSnap.maxWard * 0.55);
+    const wardGain = isPartnerBloodMage ? 0 : Math.round(partnerSnap.maxWard * 0.55);
     const resGain = Math.round(partnerSnap.maxResource * 0.65);
     nextHp = Math.min(partnerSnap.maxHp, nextHp + hpGain);
     nextWard = Math.min(partnerSnap.maxWard, nextWard + wardGain);
@@ -394,7 +454,7 @@ export function executePartnerActionOnHost(params: {
       kind: 'hero',
       action: `${partnerSnap.name} · Meditate`,
       heal: hpGain,
-      detail: `${partnerSnap.name} centers their spirit (+${hpGain} HP, +${wardGain} Ward, +${resGain} ${getActiveResourceUnitLabel(partnerHero.archetype)}).`,
+      detail: `${partnerSnap.name} centers their spirit (+${hpGain} HP, +${wardGain} Ward, +${resGain} ${getActiveResourceUnitLabel(partnerHero.archetype, ascensionId)}).`,
     });
   } else if (action.kind === 'potion') {
     const healAmt = Math.max(20, Math.round(partnerSnap.maxHp * 0.42));
@@ -420,7 +480,7 @@ export function executePartnerActionOnHost(params: {
     popups.push({
       id: makeId(),
       target: 'partner',
-      text: `+${resGain} ${getActiveResourceUnitLabel(partnerHero.archetype)}`,
+      text: `+${resGain} ${getActiveResourceUnitLabel(partnerHero.archetype, ascensionId)}`,
       color: '#38BDF8',
       kind: 'info',
     });
@@ -429,7 +489,7 @@ export function executePartnerActionOnHost(params: {
       turn: turnNumber,
       kind: 'hero',
       action: `${partnerSnap.name} · Resource Draught`,
-      detail: `${partnerSnap.name} restores +${resGain} ${getActiveResourceUnitLabel(partnerHero.archetype)}.`,
+      detail: `${partnerSnap.name} restores +${resGain} ${getActiveResourceUnitLabel(partnerHero.archetype, ascensionId)}.`,
     });
   } else if (action.kind === 'cleansing_potion') {
     nextStatuses = [];
@@ -449,19 +509,29 @@ export function executePartnerActionOnHost(params: {
     });
   } else if (action.kind === 'skill' && action.skillId && skillMap.get(action.skillId)) {
     const skill = skillMap.get(action.skillId)!;
-    const resCost = getAdaptedSkillCost(skill, partnerHero.archetype, costReduction);
-    const hpCost = getSkillHpCost(skill, partnerHero.archetype, partnerSnap.maxHp, costReduction);
+    const resCost = getAdaptedSkillCost(skill, partnerHero.archetype, costReduction, ascensionId);
+    const hpCost = getSkillHpCost(skill, partnerHero.archetype, partnerSnap.maxHp, costReduction, ascensionId);
     nextRes = Math.max(0, nextRes - resCost);
     if (hpCost > 0) nextHp = Math.max(1, nextHp - hpCost);
 
+    const partnerAscensionId = getEffectiveAscensionId(partnerHero);
+    const skillTaxonomy = resolveSkillTaxonomy(skill, partnerAscensionId);
+    const usesMagicStat =
+      skillTaxonomy.scalingStat === 'mag' || skillTaxonomy.scalingStat === 'mag_res';
+    const isEarthPhysicalScaledSpell = skillTaxonomy.subtype === 'Earth';
+    const skillElements = skill.secondaryElement
+      ? [skill.element, skill.secondaryElement]
+      : [skill.element];
+    const isWaterCoopSkill = skillElements.includes('water');
+
     const elVis = ELEMENT_VISUALS[skill.element];
     const baseOffense =
-      skill.element === 'physical'
-        ? Math.max(modStats.atk, modStats.spd * 0.9)
-        : Math.max(modStats.mag, modStats.atk * 0.72);
+      !isEarthPhysicalScaledSpell && usesMagicStat
+        ? modStats.mag
+        : Math.max(modStats.atk, modStats.spd * 0.85);
     const mult = Math.max(0.8, skill.powerMultiplier || 1.35) * Math.max(1, skill.hitCount ?? 1);
     const isCrit = Math.random() * 100 < modStats.crit + (skill.critCascadeBonusPct ?? 0);
-    const elAff = resolveEnemyElementMultiplier(enemyTemplate, [skill.element], 1.25);
+    const elAff = resolveEnemyElementMultiplier(enemyTemplate, skillElements, 1.25);
     let rawDmg =
       skill.powerMultiplier > 0
         ? Math.max(
@@ -475,15 +545,32 @@ export function executePartnerActionOnHost(params: {
           )
         : 0;
     if (rawDmg > 0) {
-      rawDmg = applyWeatherElementMultiplier(rawDmg, skill.element, activeWeather);
-      const reaction = checkSynergyReaction(
+      const weatherMult =
+        Math.max(...skillElements.map((el) => applyWeatherElementMultiplier(100, el, activeWeather))) / 100;
+      rawDmg = Math.max(1, Math.round(rawDmg * weatherMult));
+      const reactionPrimary = checkSynergyReaction(
         nextEnemyStatuses.map((s) => s.id),
         skill.element
       );
+      const reactionSecondary = skill.secondaryElement
+        ? checkSynergyReaction(
+            reactionPrimary && reactionPrimary.consumesStatus !== false
+              ? nextEnemyStatuses.filter((s) => s.id !== reactionPrimary.requiredStatus).map((s) => s.id)
+              : nextEnemyStatuses.map((s) => s.id),
+            skill.secondaryElement
+          )
+        : null;
+      const reaction = reactionPrimary ?? reactionSecondary;
       if (reaction) {
-        rawDmg = Math.round(rawDmg * reaction.bonusMultiplier);
-        if (reaction.consumesStatus !== false) {
-          nextEnemyStatuses = nextEnemyStatuses.filter((s) => s.id !== reaction.requiredStatus);
+        let synMult = reaction.bonusMultiplier;
+        if (reactionPrimary && reactionSecondary) {
+          synMult += (reactionSecondary.bonusMultiplier - 1) * 0.65;
+        }
+        rawDmg = Math.round(rawDmg * synMult);
+        for (const rItem of [reactionPrimary, reactionSecondary]) {
+          if (rItem && rItem.consumesStatus !== false) {
+            nextEnemyStatuses = nextEnemyStatuses.filter((s) => s.id !== rItem.requiredStatus);
+          }
         }
         popups.push({
           id: makeId(),
@@ -513,7 +600,33 @@ export function executePartnerActionOnHost(params: {
         kind: 'heal',
       });
     }
-    if (skill.wardGainPct && skill.wardGainPct > 0) {
+    if (skill.id === 'bm_siphon_pulse') {
+      const enemyBleedEntry = nextEnemyStatuses.find((s) => s.id === 'bleeding');
+      const heroBleedEntry = nextStatuses.find((s) => s.id === 'bleeding');
+      const consumedStacks =
+        (enemyBleedEntry ? Math.max(1, enemyBleedEntry.stacks ?? 1) : 0) +
+        (heroBleedEntry ? Math.max(1, heroBleedEntry.stacks ?? 1) : 0);
+      nextEnemyStatuses = nextEnemyStatuses.filter((s) => s.id !== 'bleeding');
+      nextStatuses = nextStatuses.filter((s) => s.id !== 'bleeding');
+      const wAmt = Math.min(
+        Math.max(0, partnerSnap.maxWard - nextWard),
+        Math.round(partnerSnap.maxWard * (0.14 + Math.min(5, consumedStacks) * 0.08))
+      );
+      if (wAmt > 0) {
+        nextWard += wAmt;
+        popups.push({
+          id: makeId(),
+          target: 'partner',
+          text: `+${wAmt} SIPHON WARD`,
+          color: '#FB7185',
+          kind: 'ward',
+        });
+      }
+      if (isPartnerBloodWardMage && consumedStacks > 0) {
+        const mpRestore = Math.max(4, Math.round(partnerSnap.maxResource * Math.min(0.32, 0.1 + consumedStacks * 0.04)));
+        nextRes = Math.min(partnerSnap.maxResource, nextRes + mpRestore);
+      }
+    } else if (skill.wardGainPct && skill.wardGainPct > 0 && !isPartnerBloodMage) {
       const wAmt = Math.max(10, Math.round(partnerSnap.maxWard * skill.wardGainPct));
       nextWard = Math.min(Math.max(partnerSnap.maxWard, nextWard + wAmt), nextWard + wAmt);
       popups.push({
@@ -527,7 +640,12 @@ export function executePartnerActionOnHost(params: {
     if (skill.selfBuff === 'shadow_evade' || skill.selfBuff === 'wind_veil') {
       nextEvadeTurns = Math.max(nextEvadeTurns, 1);
     }
-    if (skill.appliesStatus) {
+    const canCoopApplyStatus = (stId: keyof typeof STATUS_EFFECT_CATALOG) => {
+      if (isWaterCoopSkill && (stId === 'burning' || stId === 'cursed')) return false;
+      if (stId === 'burning' && nextEnemyStatuses.some((s) => s.id === 'drenched')) return false;
+      return true;
+    };
+    if (skill.appliesStatus && canCoopApplyStatus(skill.appliesStatus)) {
       const stChance = Math.min(
         1,
         (skill.statusChance ?? 0.65) + lineageProf.statusChanceBonusPct / 100
@@ -542,6 +660,25 @@ export function executePartnerActionOnHost(params: {
           kind: 'status',
         });
       }
+    }
+    if (skill.secondaryStatus && canCoopApplyStatus(skill.secondaryStatus.id)) {
+      const secChance = Math.min(
+        1,
+        skill.secondaryStatus.chance + lineageProf.statusChanceBonusPct / 100
+      );
+      if (Math.random() < secChance) {
+        nextEnemyStatuses = upsertActiveStatus(nextEnemyStatuses, skill.secondaryStatus.id, partnerHero.level);
+        popups.push({
+          id: makeId(),
+          target: 'enemy',
+          text: STATUS_EFFECT_CATALOG[skill.secondaryStatus.id].label.toUpperCase(),
+          color: STATUS_EFFECT_CATALOG[skill.secondaryStatus.id].colorHex,
+          kind: 'status',
+        });
+      }
+    }
+    if (isPartnerBloodWardMage && totalDamageDealt > 0 && !nextEnemyStatuses.some((s) => s.id === 'bleeding')) {
+      nextEnemyStatuses = upsertActiveStatus(nextEnemyStatuses, 'bleeding', partnerHero.level);
     }
     logs.push({
       id: makeId(),
@@ -598,6 +735,9 @@ export function executePartnerActionOnHost(params: {
       Math.round((baseAtk * 1.15 - enemyTemplate.def * 0.35) * (isCrit ? 1.55 : 1) * gapMods.heroOutgoingMult)
     );
     pushEnemyDmg(dmg, '#FDE68A', `-${dmg}${isCrit ? ' CRIT!' : ''}`, false, 'physical');
+    if (isPartnerBloodWardMage && dmg > 0) {
+      nextEnemyStatuses = upsertActiveStatus(nextEnemyStatuses, 'bleeding', partnerHero.level);
+    }
     const resRestore = Math.max(4, Math.round(partnerSnap.maxResource * 0.1));
     nextRes = Math.min(partnerSnap.maxResource, nextRes + resRestore);
     logs.push({
@@ -623,7 +763,9 @@ export function executePartnerActionOnHost(params: {
     nextHp <= 0
       ? 0
       : Math.max(
-          action.kind === 'defend' || action.kind === 'blood_ward' ? 140 : 45,
+          action.kind === 'defend' || action.kind === 'mist_enter' || action.kind === 'mist_stay'
+            ? 140
+            : 45,
           Math.round(totalDamageDealt * 1.15)
         );
 
@@ -639,6 +781,8 @@ export function executePartnerActionOnHost(params: {
       guardTurns: Math.max(0, nextGuardTurns - (action.kind === 'defend' ? 0 : 1)),
       evadeTurns: Math.max(0, nextEvadeTurns),
       isStunned: nextStatuses.some((s) => s.id === 'stunned'),
+      mistFormActive: nextMistFormActive,
+      mistFormTurnsHeld: nextMistFormTurnsHeld,
     },
     nextEnemyHp,
     nextEnemyWard,

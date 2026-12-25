@@ -29,7 +29,8 @@ export type ArchetypeId =
   | 'monk'
   | 'sword_dancer'
   | 'blood_mage'
-  | 'exorcist';
+  | 'exorcist'
+  | 'skald';
 
 export const ARCHETYPE_DISPLAY_NAMES: Record<ArchetypeId, string> = {
   warrior: 'Warrior',
@@ -41,6 +42,7 @@ export const ARCHETYPE_DISPLAY_NAMES: Record<ArchetypeId, string> = {
   sword_dancer: 'Sword-Dancer',
   blood_mage: 'Blood Mage',
   exorcist: 'Exorcist',
+  skald: 'Skald',
 };
 
 export function getArchetypeDisplayName(archetype: ArchetypeId): string {
@@ -63,6 +65,7 @@ export function normalizeArchetypeId(
   if (cleaned === 'blood_mage' || cleaned === 'bloodmage') return 'blood_mage';
   if (cleaned === 'sword_dancer' || cleaned === 'sworddancer') return 'sword_dancer';
   if (cleaned === 'exorcist' || cleaned === 'occult_banisher') return 'exorcist';
+  if (cleaned === 'skald' || cleaned === 'rhymer' || cleaned === 'master_skald') return 'skald';
   if (
     cleaned === 'warrior' ||
     cleaned === 'rogue' ||
@@ -196,7 +199,7 @@ export interface SkillDefinition {
   summon?: SummonCompanionSpec;
   packCommand?: PackCommandSpec;
   pactSacrifice?: PactSacrificeSpec;
-  selfBuff?: 'ironwall' | 'eclipse_ward' | 'shadow_evade' | 'wind_veil';
+  selfBuff?: 'ironwall' | 'eclipse_ward' | 'shadow_evade' | 'wind_veil' | 'sanguine_bloodletting' | 'mist_form';
   healPct?: number;
   /** Fraction of Max HP spent as cast cost instead of Mana/Resource (e.g. 0.08 = 8% Max HP) */
   hpCostPct?: number;
@@ -233,7 +236,17 @@ export interface SkillDefinition {
   stunAtFlow?: number;
   ignoresStunResistance?: boolean;
   armorBreakOnCrit?: boolean;
-  skillTag?: 'quarterstaff' | 'unarmed' | 'chi' | 'sword_form' | 'shehai';
+  skillTag?:
+    | 'quarterstaff'
+    | 'unarmed'
+    | 'chi'
+    | 'sword_form'
+    | 'shehai'
+    | 'note_1'
+    | 'note_2'
+    | 'note_3'
+    | 'note_4'
+    | 'crescendo';
   /** Sword-Dancer & Ansei Spirit Blade / Counter-Parry flags */
   spiritBladeGain?: number;
   spiritBladeGainOnCritOrKill?: number;
@@ -495,6 +508,7 @@ export const ARCHETYPE_TO_TIER5_BRIDGE: Record<ArchetypeId, Tier5BridgeNodeId> =
   monk: 'soulweaver_astral_hierophant',
   blood_mage: 'soulweaver_astral_hierophant',
   exorcist: 'soulweaver_astral_hierophant',
+  skald: 'martial_paragon_warlord',
 };
 
 export function getTier5BridgeForArchetype(archetype: ArchetypeId): Tier5BridgeNode {
@@ -680,7 +694,7 @@ export function sanitizeEquippedActiveSkillIds(params: {
     if (!id || result.includes(id)) continue;
     const sk = skillLookup.get(id);
     if (!sk) continue;
-    if (isSkillForbiddenByAscension(sk, ascensionId ?? null).forbidden) continue;
+    if (isSkillForbiddenByAscension(sk, ascensionId ?? null, activeArchetype).forbidden) continue;
 
     if (sk.source === 'shop') {
       if (!purchasedSet.has(id)) continue;
@@ -1474,69 +1488,143 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
     id: 'blood_mage',
     title: 'Blood Mage Lineage',
     fantasy:
-      'Forbidden hemomancy aligned with Abraham Van Helsing’s Crimson Covenant in Eastern Europe. Spends Max HP instead of Mana, turning massive Vitality & Ward barriers into catastrophic crimson blasts and unyielding lifesteal.',
+      'High-risk Eastern European gothic / Van Helsing sanguine caster. Pays % HP instead of Mana (clamped at 1 HP), generates Ward strictly via Bleed ticks & Siphon Pulse, leverages Thin Veil at low HP, and shifts into swirling crimson Mist Form.',
     resourceName: 'Blood Pact (HP)',
     resourceMax: 100,
     resourceGainRule:
-      'Every Blood Mage art pays % Max HP instead of Mana/Energy; stacking Max HP & Ward exponentially amplifies damage, absorption, and vampiric healing.',
+      'Sanguine Bastion locks standard Ward skills/items/pets (0 Ward). Only Enemy & Self Bleed ticks (Crimson Reservoir) and Siphon Pulse generate Ward.',
     accentHex: '#EF4444',
-    baseStats: { hp: 260, atk: 16, mag: 38, def: 28, spd: 20, crit: 3 },
-    milestonesT1toT5: [],
+    baseStats: { hp: 250, atk: 14, mag: 38, def: 24, spd: 22, crit: 5 },
+    milestonesT1toT5: [
+      {
+        tier: 1,
+        levelReq: 1,
+        soulCost: 0,
+        milestoneId: 'blood_mage_1',
+        name: 'Crimson Acolyte',
+        branchFocus: 'Bloodletting Setup & Sanguine Bastion',
+        statFocus: 'HP-as-Mana Casting · 1 HP Floor · Bleed-to-Ward',
+        signaturePassive:
+          'Crimson Reservoir & Thin Veil: Standard Ward skills/items/pets are blocked; Self & Enemy Bleed ticks generate Ward while missing HP boosts Spell Power & Crit.',
+        unlockedSkillName: 'Bloodletting (Open Vein) / Sanguine Bolt',
+      },
+      {
+        tier: 2,
+        levelReq: 25,
+        soulCost: 0,
+        milestoneId: 'blood_mage_2',
+        name: 'Bloodbound Initiate',
+        branchFocus: 'Hemorrhage Stacking & Ward Siphon',
+        statFocus: '+18% MAG, +16% Max HP',
+        signaturePassive:
+          'Hardened Vein: Increases Self-Bleed-to-Ward siphon rate and Crimson Bolt hemorrhage consistency.',
+        unlockedSkillName: 'Scarlet Mist',
+      },
+      {
+        tier: 3,
+        levelReq: 50,
+        soulCost: 0,
+        milestoneId: 'blood_mage_3',
+        name: 'Hematic Scholar',
+        branchFocus: 'AoE Bleed Multiplication & Pulse Cashout',
+        statFocus: '+34% MAG, +28% Max HP',
+        signaturePassive:
+          'Veinweaver Flow: Multi-target Hemorrhage spreads thicken passive Ward generation per turn.',
+        unlockedSkillName: 'Siphon Pulse',
+      },
+      {
+        tier: 4,
+        levelReq: 75,
+        soulCost: 0,
+        milestoneId: 'blood_mage_4',
+        name: 'Sanguine Conjurer',
+        branchFocus: 'Mist Form Defense & Lash Out Tempo',
+        statFocus: '+52% MAG, +44% Max HP, +10% Crit',
+        signaturePassive:
+          'Spectral Mist: Mist Form swaps Defend for escalating Damage Reduction while active Bleeds keep ticking.',
+        unlockedSkillName: 'Mist Form',
+      },
+      {
+        tier: 5,
+        levelReq: 100,
+        soulCost: 0,
+        milestoneId: 'blood_mage_5',
+        name: 'Gothic Hexbinder',
+        branchFocus: 'Low-HP Execution & Thin Veil Surge',
+        statFocus: '+72% MAG, +60% Max HP, +14% SPD',
+        signaturePassive:
+          'Razor Thin Veil: Sitting below half HP sharply amplifies Exsanguinate burst and Spell Crit.',
+        unlockedSkillName: 'Exsanguinate',
+      },
+    ],
     milestonesT6toT10: [
+      {
+        tier: 6,
+        levelReq: 125,
+        soulCost: 0,
+        milestoneId: 'blood_mage_6',
+        name: 'Vesper Warlock',
+        branchFocus: 'Carpathian Bloodcraft & Mist Mastery',
+        statFocus: '+90% MAG, +78% Max HP, +18% RES',
+        signaturePassive:
+          'Carpathian Coagulation: Increases per-turn Bleed-to-Ward capacity while keeping the 1 HP anti-suicide floor.',
+        unlockedSkillName: 'Siphon Pulse · Mist Mastery',
+      },
       {
         tier: 7,
         levelReq: 150,
         soulCost: 0,
         milestoneId: 'blood_mage_7',
-        name: 'Blood Acolyte',
-        branchFocus: 'Blood-for-Power Casting & DEF/RES/HP Mitigation',
-        statFocus: '+32% Max HP, +28% DEF, +18% MAG & RES Mastery',
+        name: 'Sanguimancer',
+        branchFocus: 'Stat-Scaled Hemorrhage & Crimson Reservoir',
+        statFocus: '+112% MAG, +96% Max HP, +22% DEF/RES',
         signaturePassive:
-          'Hemomantic Covenant: Skills spend Max HP instead of Mana; from Tier 7+, DEF, Resistance (RES), and Max Vitality become your primary damage mitigation. (Unlocked via Van Helsing in Eastern Europe)',
-        unlockedSkillName: 'Crimson Lancet / Sanguine Aegis',
+          'Sanguine Conduit: Hemorrhage scales off caster MAG & Tier for steady high-tier pressure.',
+        unlockedSkillName: 'Crimson Reservoir Apex',
       },
       {
         tier: 8,
         levelReq: 175,
-        soulCost: 240000,
+        soulCost: 0,
         milestoneId: 'blood_mage_8',
         name: 'Hemomancer',
-        branchFocus: 'Iron-Blood Bastion & Soul-Siphon',
-        statFocus: '+105% HP & DEF/RES Mitigation, +90% MAG',
+        branchFocus: 'Deep Hemorrhage & Lash Out Synergy',
+        statFocus: '+135% MAG, +115% Max HP, +14% Crit',
         signaturePassive:
-          'Coagulated Bastion: DEF, RES, and Max HP harden incoming blows while crimson rites trigger heavy Lifesteal siphons.',
-        unlockedSkillName: 'Vein-Shatter Ward / Scarlet Exsanguinate',
+          'Lash Out Ambush: Leaving Mist Form empowers DMG, DEF, and RES while opening fresh Bleed + Slow windows.',
+        unlockedSkillName: 'Mist Lash Out Mastery',
       },
       {
         tier: 9,
         levelReq: 200,
-        soulCost: 480000,
+        soulCost: 0,
         milestoneId: 'blood_mage_9',
-        name: 'Crimson Lord',
-        branchFocus: 'Carpathian Undying Dominion & Hex Mastery',
-        statFocus: '+140% Vitality & DEF/RES Power, +125% Hex/MAG',
+        name: 'Carpathian Lord',
+        branchFocus: 'Gothic Covenant & Bleed Amplification',
+        statFocus: '+160% MAG, +140% Max HP, +28% RES',
         signaturePassive:
-          'Crimson Tithe: High Vitality, DEF, and RES sustain every Blood Mage cast; Blood Pact sacrifices cleave straight through defenses.',
-        unlockedSkillName: 'Carpathian Crimson Tide / Voivode Ward-Burst',
+          'Gothic Dominion: Thin Veil and Siphon Pulse convert deep missing HP into decisive crimson swings.',
+        unlockedSkillName: 'Sanguine Covenant',
       },
       {
         tier: 10,
         levelReq: 225,
-        soulCost: 960000,
+        soulCost: 0,
         milestoneId: 'blood_mage_10',
-        name: 'Blood Lord',
-        branchFocus: 'Immortal Night Sovereign & Total HP/DEF/RES Apocalypse',
-        statFocus: '+185% Max HP/DEF/RES Scaling, +160% MAG',
+        name: 'Crimson Archon',
+        branchFocus: 'Level 250 Ascension Gateway',
+        statFocus: '+185% MAG, +165% Max HP, +32% RES',
         signaturePassive:
-          'Eternal Blood-Moon: Sacrificed HP surges into undying DEF/RES resilience while draining enemies for massive healing.',
-        unlockedSkillName: 'Immortal Blood-Moon Eclipse / Count Apocalypse',
+          'Ascension Threshold: Prepares the Blood Mage for Elder Blood Mage (Crimson Charge Overflow) or Blood Ward Mage (Standard MP Bloodward).',
+        unlockedSkillName: 'Ascension: Elder Blood Mage / Blood Ward Mage',
       },
     ],
     apexHorizonT6toT10: [
-      { tier: 7, levelReq: 150, name: 'Blood Acolyte', focus: 'Unlock via Van Helsing T7 Quest · HP-cost spells & DEF/RES/HP mitigation' },
-      { tier: 8, levelReq: 175, name: 'Hemomancer', focus: 'Hardened DEF/RES fortification & heavy vampiric lifesteal' },
-      { tier: 9, levelReq: 200, name: 'Crimson Lord', focus: 'Crimson hex dominion & unyielding vitality scaling' },
-      { tier: 10, levelReq: 225, name: 'Blood Lord', focus: 'Apex HP + DEF + RES mitigation apocalypse & immortal sustain' },
+      { tier: 6, levelReq: 125, name: 'Vesper Warlock', focus: 'Bleed-to-Ward cap scaling & Mist Form tempo' },
+      { tier: 7, levelReq: 150, name: 'Sanguimancer', focus: 'Stat-scaled Hemorrhage & Crimson Reservoir' },
+      { tier: 8, levelReq: 175, name: 'Hemomancer', focus: 'Mist Form Lash Out buffs & multi-stack Bleeds' },
+      { tier: 9, levelReq: 200, name: 'Carpathian Lord', focus: 'High-risk Thin Veil Spell Power & Crit bursts' },
+      { tier: 10, levelReq: 225, name: 'Crimson Archon', focus: 'Ascends to Elder Blood Mage or Blood Ward Mage' },
     ],
   },
   exorcist: {
@@ -2110,6 +2198,149 @@ export const ARCHETYPE_TREES: Record<ArchetypeId, ArchetypeTree> = {
       { tier: 10, levelReq: 225, name: 'Sword Saint', focus: 'Saint of the Sword: Atom Split (4.2× DEX+INT True Damage) & Sword Requiem' },
     ],
   },
+  skald: {
+    id: 'skald',
+    title: 'Skald Lineage',
+    fantasy:
+      'Frontline Nordic rhythm & melody bruiser. Plays 4 monotone melee Notes (Iron Strike D3, Horn Call F3, Steel Ring A3, Battle Cry C4) into a rolling FIFO note buffer to auto-trigger free Songs at end of turn and unleash Crescendo at full Resonance.',
+    resourceName: 'Skaldic Cadence',
+    resourceMax: 100,
+    resourceGainRule:
+      'Each Note (I, II, III, IV) plays a synthesized Web Audio pitch, triggers a melee strike + baseline effect, and enters a 3-slot rolling FIFO buffer (4-slot on Harmonic Skald) to auto-trigger Songs at end of turn and charge Song Resonance (0 -> 3) for Crescendo.',
+    accentHex: '#D9A441',
+    baseStats: { hp: 235, atk: 34, mag: 22, def: 28, spd: 25, crit: 6 },
+    milestonesT1toT5: [
+      {
+        tier: 1,
+        levelReq: 1,
+        soulCost: 0,
+        milestoneId: 'skald_1',
+        name: 'Rhymer',
+        branchFocus: 'Rolling Note Buffer & Monotone Notes I–IV',
+        statFocus: 'ATK, DEF & Cadence Scaling · 3-Slot FIFO Buffer',
+        signaturePassive:
+          'Worn Fur Cloak & Wooden Shield: Playing Notes I–IV (D3/F3/A3/C4) fills the 3-slot FIFO buffer and auto-triggers free Songs at turn end without timing reflexes.',
+        unlockedSkillName: 'Iron Strike (Note I) / Horn Call (Note II) / Steel Ring (Note III) / Battle Cry (Note IV)',
+      },
+      {
+        tier: 2,
+        levelReq: 25,
+        soulCost: 0,
+        milestoneId: 'skald_2',
+        name: 'Chanter',
+        branchFocus: 'Leather Jerkin & Iron-Rimmed Horn Cadence',
+        statFocus: '+16% ATK, +14% DEF, +12% Max HP',
+        signaturePassive:
+          'Chanted Tempo: Overlapping the trailing note of War-Hymn, Shield-Wall Saga, or Sunder Dirge chains melodies seamlessly.',
+        unlockedSkillName: 'Skaldic Guard / War-Hymn & Shield-Wall Saga',
+      },
+      {
+        tier: 3,
+        levelReq: 50,
+        soulCost: 0,
+        milestoneId: 'skald_3',
+        name: 'Skald',
+        branchFocus: 'Chainmail & Bronze-Banded War-Axe',
+        statFocus: '+30% ATK, +24% DEF, +22% MAG',
+        signaturePassive:
+          'Echoed Discipline: Triggering a Song applies 1-turn Echoed anti-spam lock and advances Song Resonance (1/3 -> 3/3).',
+        unlockedSkillName: 'Thunder Drum / Blood-Oath Chant',
+      },
+      {
+        tier: 4,
+        levelReq: 75,
+        soulCost: 0,
+        milestoneId: 'skald_4',
+        name: 'Drum-Bearer',
+        branchFocus: 'Studded Hide & War-Drum Percussion',
+        statFocus: '+46% ATK, +36% DEF, +14% SPD',
+        signaturePassive:
+          'Heavy Bearded Beat: Storm-Refrain sonic thunder damage and Dissonance debuffs carry extra AoE percussion.',
+        unlockedSkillName: 'Storm-Refrain & Sunder Dirge Mastery',
+      },
+      {
+        tier: 5,
+        levelReq: 100,
+        soulCost: 0,
+        milestoneId: 'skald_5',
+        name: 'Runesinger',
+        branchFocus: 'Carved Shoulder Rune-Plates & Glowing Axe',
+        statFocus: '+65% ATK, +48% DEF, +10% CRIT',
+        signaturePassive:
+          'Rune-Etched Crescendo: Reaching 3/3 Resonance unlocks Crescendo (I→II→III→IV) for a massive multi-hit finale.',
+        unlockedSkillName: 'Crescendo & Saga Step',
+      },
+    ],
+    milestonesT6toT10: [
+      {
+        tier: 6,
+        levelReq: 125,
+        soulCost: 0,
+        milestoneId: 'skald_6',
+        name: 'Battle-Skald',
+        branchFocus: 'Half-Plate Fur Mantle & Double-Bitted Axe',
+        statFocus: '+85% ATK, +65% DEF, +32% Max HP',
+        signaturePassive:
+          'Horned Iron War-Horn: Amplifies physical burst on War-Hymn and Ward restoration on Shield-Wall Saga.',
+        unlockedSkillName: 'Valkyrie Cleave',
+      },
+      {
+        tier: 7,
+        levelReq: 150,
+        soulCost: 0,
+        milestoneId: 'skald_7',
+        name: 'Saga-Weaver',
+        branchFocus: 'Gold-Trimmed Lamellar & Sonic Weapon Rings',
+        statFocus: '+108% ATK, +82% DEF, +45% MAG',
+        signaturePassive:
+          'Twin Rune-Charms: Sunder Dirge shreds heavy Stagger bars and strips enemy Ward/positive buffs cleanly.',
+        unlockedSkillName: 'Twin-Rune Song Resonance',
+      },
+      {
+        tier: 8,
+        levelReq: 175,
+        soulCost: 0,
+        milestoneId: 'skald_8',
+        name: 'Storm-Chanter',
+        branchFocus: 'Dark Iron Plate, Static Cloak & Brass Horn',
+        statFocus: '+132% ATK, +98% DEF, +22% SPD',
+        signaturePassive:
+          'Storm-Charged Brass: Storm-Refrain sonic surges arc crackling Dissonance across multi-enemy waves.',
+        unlockedSkillName: 'Storm-Chant Surge',
+      },
+      {
+        tier: 9,
+        levelReq: 200,
+        soulCost: 0,
+        milestoneId: 'skald_9',
+        name: 'High Skald',
+        branchFocus: 'Winged Helm & Wolf-Pelt Rune Halberd',
+        statFocus: '+158% ATK, +118% DEF, +16% CRIT',
+        signaturePassive:
+          'War-Chorus Dominion: Blood-Oath Chant lifesteal and Battle Cry next-hit Crit windows sustain brutal frontline duels.',
+        unlockedSkillName: 'High-Skald War Chorus',
+      },
+      {
+        tier: 10,
+        levelReq: 225,
+        soulCost: 0,
+        milestoneId: 'skald_10',
+        name: 'Master Skald',
+        branchFocus: 'Regal Nordic High-King & Golden/Astral Runes',
+        statFocus: '+188% ATK, +140% DEF, +60% Max HP',
+        signaturePassive:
+          'Level 250 Ascension Gateway: Ascend into Harmonic Skald (4-Slot Polyphony Chord Engine) or Iron-Horn Skald (Reverse Tempo Counter-Songs & Death-Horn).',
+        unlockedSkillName: 'Ascension: Harmonic Skald / Iron-Horn Skald',
+      },
+    ],
+    apexHorizonT6toT10: [
+      { tier: 6, levelReq: 125, name: 'Battle-Skald', focus: 'Half-plate vanguard & War-Hymn burst scaling' },
+      { tier: 7, levelReq: 150, name: 'Saga-Weaver', focus: 'Sonic rune-rings & Sunder Dirge breaker tempo' },
+      { tier: 8, levelReq: 175, name: 'Storm-Chanter', focus: 'Static brass storm-refrains & AoE Dissonance' },
+      { tier: 9, levelReq: 200, name: 'High Skald', focus: 'Winged wolf-pelt vanguard & high-crit melody chains' },
+      { tier: 10, levelReq: 225, name: 'Master Skald', focus: 'Ascends to Harmonic Skald or Iron-Horn Skald (Lv 250+)' },
+    ],
+  },
 };
 
 export {
@@ -2161,6 +2392,7 @@ export const ARCHETYPE_STAT_GROWTH_PER_LEVEL: Record<ArchetypeId, ArchetypeStatG
   shadowmancer: { hp: 11.5, atk: 1.75, mag: 1.85, def: 1.1, spd: 0.6, critPerLevel: 0.04 },
   monk: { hp: 11.5, atk: 1.95, mag: 1.15, def: 1.15, spd: 0.72, critPerLevel: 0.05 },
   sword_dancer: { hp: 10.8, atk: 1.75, mag: 1.75, def: 1.1, spd: 0.7, critPerLevel: 0.05 },
+  skald: { hp: 13.8, atk: 1.95, mag: 1.25, def: 1.75, spd: 0.62, critPerLevel: 0.05 },
 };
 
 export interface ArchetypeScaledBaseStats {
@@ -2217,10 +2449,18 @@ export function getAllArchetypeMilestones(archId: ArchetypeId): ClassTierMilesto
 export function getArchetypeTierSpriteKey(archId: ArchetypeId, tier: number): string {
   const clampedIdx = Math.min(9, Math.max(0, tier - 1));
   if (archId === 'blood_mage') {
-    if (tier >= 10) return 'blood_mage_t10_nosferatu_archon';
-    if (tier === 9) return 'blood_mage_t9_revenant_lord';
-    if (tier === 8) return 'blood_mage_t8_hemomancer';
-    return 'blood_mage_t7_sanguimancer';
+    return [
+      'blood_mage_t1_acolyte',
+      'blood_mage_t2_initiate',
+      'blood_mage_t3_crimson_adept',
+      'blood_mage_t4_sanguine_scholar',
+      'blood_mage_t5_hematic_binder',
+      'blood_mage_t6_vesper_mage',
+      'blood_mage_t7_sanguimancer',
+      'blood_mage_t8_hemomancer',
+      'blood_mage_t9_revenant_lord',
+      'blood_mage_t10_nosferatu_archon',
+    ][clampedIdx];
   }
   if (archId === 'warrior') {
     return [
@@ -2318,6 +2558,20 @@ export function getArchetypeTierSpriteKey(archId: ArchetypeId, tier: number): st
       'exorcist_t8_covenant_arbiter',
       'exorcist_t9_arch_banisher',
       'exorcist_t10_sovereign_of_the_veil',
+    ][clampedIdx];
+  }
+  if (archId === 'skald') {
+    return [
+      'skald_t1_rhymer',
+      'skald_t2_chanter',
+      'skald_t3_skald',
+      'skald_t4_drum_bearer',
+      'skald_t5_runesinger',
+      'skald_t6_battle_skald',
+      'skald_t7_saga_weaver',
+      'skald_t8_storm_chanter',
+      'skald_t9_high_skald',
+      'skald_t10_master_skald',
     ][clampedIdx];
   }
   return [
@@ -2540,8 +2794,7 @@ export function getMaxActiveSummons(
 ): number {
   if (
     ascensionId === 'warden_druid' ||
-    ascensionId === 'shadowmancer_void_channeler' ||
-    ascensionId === 'blood_mage_reaver'
+    ascensionId === 'shadowmancer_void_channeler'
   ) {
     return 0;
   }
@@ -2659,7 +2912,17 @@ export const CLASS_RESOURCE_BAR_THEMES: Record<ArchetypeId, ClassResourceBarThem
     borderColor: 'rgba(234,179,8,0.45)',
     textColorClass: 'text-yellow-300',
     badgeBgClass: 'bg-yellow-500/20 text-yellow-200 border-yellow-400/40',
-  }
+  },
+  skald: {
+    archetype: 'skald',
+    shortLabel: 'CADENCE',
+    resourceName: 'Skaldic Cadence',
+    accentHex: '#D9A441',
+    fillGradient: 'linear-gradient(90deg, #B45309 0%, #D9A441 52%, #FDE047 100%)',
+    borderColor: 'rgba(217,164,65,0.52)',
+    textColorClass: 'text-amber-200',
+    badgeBgClass: 'bg-amber-500/20 text-amber-200 border-amber-400/45',
+  },
 };
 
 export interface ClassManaPotionConfig {
@@ -2672,7 +2935,10 @@ export interface ClassManaPotionConfig {
   accentHex: string;
 }
 
-export function getClassManaPotionConfig(archetype: ArchetypeId): ClassManaPotionConfig {
+export function getClassManaPotionConfig(
+  archetype: ArchetypeId,
+  ascensionId?: ClassAscensionId | null
+): ClassManaPotionConfig {
   switch (archetype) {
     case 'warrior':
       return {
@@ -2685,13 +2951,24 @@ export function getClassManaPotionConfig(archetype: ArchetypeId): ClassManaPotio
         accentHex: '#F97316',
       };
     case 'blood_mage':
+      if (ascensionId === 'blood_mage_ward_mage' || ascensionId === 'blood_mage_reaver') {
+        return {
+          usesManaPotion: true,
+          potionName: 'Crimson Sanguine Mana Philtre',
+          shortName: 'Mana Philtre',
+          resourceName: 'Sanguine Mana',
+          restoreLabel: '+65% Max Mana (Blood Ward Mage Standard MP)',
+          disabledReason: '',
+          accentHex: '#991B1B',
+        };
+      }
       return {
         usesManaPotion: false,
         potionName: 'Mana Philtre (Unused by Blood Mage)',
         shortName: 'Mana Philtre',
         resourceName: 'Blood Pact (HP)',
         restoreLabel: 'Casts from Max HP',
-        disabledReason: 'Blood Mages cast directly from Max HP—use Health Potions or Lifesteal instead of Mana Potions.',
+        disabledReason: 'Blood Mages cast directly from % HP—use Health Potions or Siphon Pulse instead of Mana Potions.',
         accentHex: '#EF4444',
       };
     case 'mage':
@@ -2753,6 +3030,16 @@ export function getClassManaPotionConfig(archetype: ArchetypeId): ClassManaPotio
         restoreLabel: '+65% Max Astral Mana (Full Out of Combat)',
         disabledReason: '',
         accentHex: '#38BDF8',
+      };
+    case 'skald':
+      return {
+        usesManaPotion: true,
+        potionName: 'Runic Mead-Horn Draught',
+        shortName: 'Mead-Horn Draught',
+        resourceName: 'Skaldic Cadence',
+        restoreLabel: '+65% Max Cadence (Full Out of Combat)',
+        disabledReason: '',
+        accentHex: '#D9A441',
       };
     default:
       return {
@@ -2862,15 +3149,12 @@ const SWORD_DANCER_EXCLUSIVE_9 = [
 ];
 
 const BLOOD_MAGE_EXCLUSIVE_9 = [
-  'bm_nosferatu_fang',
-  'bm_sanguine_carapace',
-  'bm_crimson_feast',
-  'bm_vampiric_drain',
-  'bm_nightlords_scythe',
-  'bm_reave_execution',
-  'bm_hemorrhage_detonation',
-  'bm_mist_form_evade',
-  'bm_vampiric_apotheosis',
+  'bm_bloodletting',
+  'bm_sanguine_bolt',
+  'bm_scarlet_mist',
+  'bm_siphon_pulse',
+  'bm_mist_form',
+  'bm_exsanguinate',
 ];
 
 const EXORCIST_EXCLUSIVE_9 = [
@@ -2883,6 +3167,18 @@ const EXORCIST_EXCLUSIVE_9 = [
   'exorcist_reliquary_anchor',
   'exorcist_covenant_bargain',
   'exorcist_rite_of_banishment',
+];
+
+const SKALD_EXCLUSIVE_9 = [
+  'skald_iron_strike',
+  'skald_horn_call',
+  'skald_steel_ring',
+  'skald_battle_cry',
+  'skald_crescendo',
+  'skald_skaldic_guard',
+  'skald_thunder_drum',
+  'skald_saga_step',
+  'skald_valkyrie_cleave',
 ];
 
 const allTiersLoadout = (skills: string[]): Record<number, string[]> => ({
@@ -2918,6 +3214,8 @@ export function getLineageDefaultSkillKit(archetype: ArchetypeId): string[] {
       return [...BLOOD_MAGE_EXCLUSIVE_9];
     case 'exorcist':
       return [...EXORCIST_EXCLUSIVE_9];
+    case 'skald':
+      return [...SKALD_EXCLUSIVE_9];
     default:
       return [];
   }
@@ -3022,7 +3320,18 @@ export const CLASS_SHOWCASE_LOADOUTS: Record<ArchetypeId, ClassShowcaseLoadoutSp
       'Open with Hexed Chalk Sigil & Salt-Circle Ward to lock Turn-1 Anathema & build Sigils, weave Brimstone Flare & Silver-Dusted Shot, and Stagger at max Sigils with Rite of Banishment.',
     minTier: 1,
     tierLoadouts: allTiersLoadout(EXORCIST_EXCLUSIVE_9),
-  }
+  },
+  skald: {
+    archetype: 'skald',
+    loadoutName: 'Skaldic Cadence — 9-Skill Lineage Kit',
+    playstyleTag: 'Rolling 3-Slot Note Buffer · Web Audio Notes I–IV · Free Songs & Crescendo',
+    summary:
+      'Complete 9-skill Skald roster: weave Notes I–IV (Iron Strike D3, Horn Call F3, Steel Ring A3, Battle Cry C4) through your rolling FIFO buffer to auto-trigger Songs at end of turn and unleash Crescendo at 3/3 Resonance.',
+    rotationGuide:
+      'Chain Notes I→II→IV (War-Hymn), I→III→III (Shield-Wall Saga), II→II→I (Sunder Dirge), IV→II→III (Blood-Oath Chant), and III→IV→II (Storm-Refrain), avoiding 1T Echoed repeats until Resonance hits 3/3 for Crescendo (I→II→III→IV).',
+    minTier: 1,
+    tierLoadouts: allTiersLoadout(SKALD_EXCLUSIVE_9),
+  },
 };
 
 export interface AscensionShowcaseLoadoutSpec {
@@ -3190,26 +3499,48 @@ export const ASCENSION_SHOWCASE_LOADOUTS: Record<ClassAscensionId, AscensionShow
       'Shred resistance with Astral Armory Volley, unleash Starfall Flourish & Sanguine Blade-Waltz to convert Mana into Starlight Ward, and finish with Sovereign Star-Tempest.',
     tier10Loadout: SWORD_DANCER_EXCLUSIVE_9,
   },
-  blood_mage_crimson_lord: {
-    ascensionId: 'blood_mage_crimson_lord',
+  blood_mage_elder: {
+    ascensionId: 'blood_mage_elder',
     archetype: 'blood_mage',
-    loadoutName: 'Crimson Lord Blood-Ward',
-    playstyleTag: '+55% HP · RES Blood-Ward · 45% Hit->Bleed · 2.5× True Blood Detonation',
+    loadoutName: 'Elder Blood Mage — Overflow Surgeon',
+    playstyleTag: 'Sanguine Overflow -> Crimson Charge · Blood-Bound Grace · Deep Mist · Crimson Rupture',
     summary:
-      'Full 9-skill Crimson Lord Vampire kit anchoring RES-amplified Blood-Ward, Bleed-absorption overheals, and massive 100% Charge Hemorrhage Detonations.',
+      'High-risk burst surgeon converting excess Bleed Ward into Crimson Charge stacks to empower Siphon Pulse & Exsanguinate (Crimson Rupture) while weathering heavy hits in Deep Mist.',
     rotationGuide:
-      'Keep Sanguine Carapace active, stack Bleed with Nosferatu Fang & Crimson Feast, heal via Vampiric Drain, and fire Hemorrhage Detonation at 100% Charge.',
+      'Open with Bloodletting to spark Self-Bleed + Spell Power, stack Hemorrhage with Sanguine Bolt & Scarlet Mist, tank heavy turns inside Deep Mist -> Lash Out (Crimson Ambush), and detonate Crimson Charge with Siphon Pulse or Exsanguinate.',
+    tier10Loadout: BLOOD_MAGE_EXCLUSIVE_9,
+  },
+  blood_mage_ward_mage: {
+    ascensionId: 'blood_mage_ward_mage',
+    archetype: 'blood_mage',
+    loadoutName: 'Blood Ward Mage — Attritional Drain-Caster',
+    playstyleTag: 'Standard MP · Universal Bleed · Regenerating Dark-Crimson Bloodward · Thin Veil',
+    summary:
+      'Methodical drain-caster spending standard MP instead of HP-as-mana, applying Hemorrhage on every damaging skill and regenerating dark-crimson Bloodward directly off enemy Bleed stacks.',
+    rotationGuide:
+      'Open with Bloodletting to amplify Bloodward absorption per Bleed stack, blanket foes with Sanguine Bolt & Scarlet Mist, cycle light-MP Mist Form, and cash out stacks via Siphon Pulse or Thin Veil Exsanguinate.',
+    tier10Loadout: BLOOD_MAGE_EXCLUSIVE_9,
+  },
+  blood_mage_crimson_lord: {
+    ascensionId: 'blood_mage_elder',
+    archetype: 'blood_mage',
+    loadoutName: 'Elder Blood Mage — Overflow Surgeon',
+    playstyleTag: 'Sanguine Overflow -> Crimson Charge · Blood-Bound Grace · Deep Mist · Crimson Rupture',
+    summary:
+      'High-risk burst surgeon converting excess Bleed Ward into Crimson Charge stacks to empower Siphon Pulse & Exsanguinate (Crimson Rupture) while weathering heavy hits in Deep Mist.',
+    rotationGuide:
+      'Open with Bloodletting to spark Self-Bleed + Spell Power, stack Hemorrhage with Sanguine Bolt & Scarlet Mist, tank heavy turns inside Deep Mist -> Lash Out (Crimson Ambush), and detonate Crimson Charge with Siphon Pulse or Exsanguinate.',
     tier10Loadout: BLOOD_MAGE_EXCLUSIVE_9,
   },
   blood_mage_reaver: {
-    ascensionId: 'blood_mage_reaver',
+    ascensionId: 'blood_mage_ward_mage',
     archetype: 'blood_mage',
-    loadoutName: 'Reaver Mage 1 HP Execution',
-    playstyleTag: '0 Summons · +180% True Blood Reave · 1T 1 HP Immunity · +65% DMG at ≤1% HP',
+    loadoutName: 'Blood Ward Mage — Attritional Drain-Caster',
+    playstyleTag: 'Standard MP · Universal Bleed · Regenerating Dark-Crimson Bloodward · Thin Veil',
     summary:
-      'Full 9-skill Reaver Mage Vampire kit charging Reave from Bleed ticks to unleash 2.8× True Blood executions protected by the 1T 1 HP Immunity Shield.',
+      'Methodical drain-caster spending standard MP instead of HP-as-mana, applying Hemorrhage on every damaging skill and regenerating dark-crimson Bloodward directly off enemy Bleed stacks.',
     rotationGuide:
-      'Stack Bleeds with Nosferatu Fang, Nightlord’s Scythe & Crimson Feast to hit 100% Reave, unleash Reave Execution, and exploit +65% Blood DMG at 1 HP.',
+      'Open with Bloodletting to amplify Bloodward absorption per Bleed stack, blanket foes with Sanguine Bolt & Scarlet Mist, cycle light-MP Mist Form, and cash out stacks via Siphon Pulse or Thin Veil Exsanguinate.',
     tier10Loadout: BLOOD_MAGE_EXCLUSIVE_9,
   },
   exorcist_damnation: {
@@ -3233,7 +3564,29 @@ export const ASCENSION_SHOWCASE_LOADOUTS: Record<ClassAscensionId, AscensionShow
     rotationGuide:
       'Maintain Salt-Circle Ward & Reliquary Anchor, convert Pact Marks via Judicator’s Vow, and cash in 4 Grace Sigils with Decree of Absolution.',
     tier10Loadout: EXORCIST_EXCLUSIVE_9,
-  }
+  },
+  skald_harmonic: {
+    ascensionId: 'skald_harmonic',
+    archetype: 'skald',
+    loadoutName: 'Harmonic Skald — Polyphony Chord Engine',
+    playstyleTag: '4-Slot FIFO Buffer · Dual-Voice 5th Echo · Overlapping Chord-Triggering · Symphony',
+    summary:
+      'Expands the Rolling Note Buffer to 4 slots with Dual-Voice 5th harmony damage, back-to-back overlapping 3-note Songs, Twin-Tongue Saga (I→II→III→II), Endless Chorus (IV→III→IV→I), and Symphony of Blood & Iron.',
+    rotationGuide:
+      'Overlap Storm-Refrain (III→IV→II) into Blood-Oath Chant (IV→II→III) for simultaneous Chord-Triggering, weave Twin-Tongue Saga & Endless Chorus, and finish with Symphony of Blood & Iron.',
+    tier10Loadout: SKALD_EXCLUSIVE_9,
+  },
+  skald_iron_horn: {
+    ascensionId: 'skald_iron_horn',
+    archetype: 'skald',
+    loadoutName: 'Iron-Horn Skald — Dissonance & War-Banner',
+    playstyleTag: '2-Slot Enemy Echo · Out-of-Turn Counter-Chant · Horn of Shattering · Death-Horn',
+    summary:
+      'Adds a 2-slot Enemy Echo bar that automatically triggers free out-of-turn Counter-Chants when foes strike or buff, plus Horn of Shattering (III→II→II), Dirge of the Fallen (III→I→III), and sub-bass Death-Horn.',
+    rotationGuide:
+      'Taunt enemies with Dirge of the Fallen (III→I→III) to stack War-Hymn multipliers and fill the 2-slot Enemy Echo bar for free Counter-Chants, then shatter Ward with III→II→II and reset enemy turns with Death-Horn.',
+    tier10Loadout: SKALD_EXCLUSIVE_9,
+  },
 };
 
 export function resolveClassShowcaseSkills(
@@ -3263,7 +3616,7 @@ export function resolveClassShowcaseSkills(
   const skillById = new Map(SKILL_CATALOG.map((s) => [s.id, s]));
 
   const isAllowedByAscension = (s: SkillDefinition) =>
-    !ascensionId || !isSkillForbiddenByAscension(s, ascensionId).forbidden;
+    !ascensionId || !isSkillForbiddenByAscension(s, ascensionId, archetype).forbidden;
 
   const validRaw = rawList.filter((id) => {
     const def = skillById.get(id);

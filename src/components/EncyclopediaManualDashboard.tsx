@@ -194,8 +194,48 @@ export function UniversalEncyclopediaSearchBar({
       }
     }
 
+    // 2c. Core Encyclopaedia Sections (Tier Focus Guide & Classes & Progression)
+    const tierFocusScore = fuzzyScoreFields(trimmed, [
+      'Tier Focus Guide',
+      'Core Systems',
+      'tier focus guide priorities progression t1 t10',
+    ]);
+    if (tierFocusScore > 0) {
+      results.push({
+        id: 'section:tiers',
+        title: 'Tier Focus Guide',
+        subtitle: 'Core Systems · Decide what to prioritize at your current tier',
+        category: 'Manual & Glossary',
+        score: tierFocusScore + 26,
+        onSelect: () => {
+          onJumpToCatalog({ tab: 'tiers' });
+          onQueryChange('');
+        },
+      });
+    }
+
+    const classesGuideScore = fuzzyScoreFields(trimmed, [
+      'Classes & Progression',
+      'Playable Classes Sprite Tier Progression',
+      'warrior omnimancer rogue warden shadowmancer exorcist sword dancer monk blood mage skald',
+    ]);
+    if (classesGuideScore > 0) {
+      results.push({
+        id: 'section:classes',
+        title: 'Classes & Progression',
+        subtitle: 'Core Systems · Sprite & Tier Progression and Playable Classes',
+        category: 'Classes',
+        score: classesGuideScore + 24,
+        onSelect: () => {
+          onJumpToCatalog({ tab: 'classes' });
+          onQueryChange('');
+        },
+      });
+    }
+
     // 3. Base Classes (incl. Omnimancer)
     for (const [archId, tree] of Object.entries(ARCHETYPE_TREES)) {
+      if (archId === 'blood_mage') continue;
       const score = fuzzyScoreFields(trimmed, [tree.title, tree.fantasy, archId === 'mage' ? 'omnimancer mage triad' : archId]);
       if (score > 0) {
         results.push({
@@ -319,23 +359,23 @@ export function UniversalEncyclopediaSearchBar({
   }, [hits]);
 
   return (
-    <div className="bg-[#101521] border border-sky-400/35 rounded-2xl p-3 sm:p-3.5 space-y-2.5 min-w-0 max-w-full overflow-x-hidden">
-      <div className="relative flex items-center gap-2 min-w-0">
-        <Search className="w-4 h-4 text-sky-300 absolute left-3 pointer-events-none" />
+    <div className="relative min-w-0 max-w-full">
+      <div className="relative flex items-center min-w-0">
+        <Search className="w-4 h-4 text-[#8892A0] absolute left-3 pointer-events-none" />
         <input
           type="search"
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Search Astral Loom, Horoscopes, Midwinter, Ymir-Vane, Loadouts, 30m Cooldowns..."
+          placeholder="Search all manuals, damage types, classes, skills, pets, items, or bosses..."
           aria-label="Universal Encyclopedia Fuzzy Search"
-          className="w-full min-w-0 min-h-[42px] pl-9 pr-9 py-2 rounded-xl bg-[#090D16] border border-white/15 focus:border-sky-400/75 text-xs sm:text-sm text-[#F3F4F6] placeholder:text-[#64748B] outline-none"
+          className="w-full min-w-0 min-h-[38px] pl-9 pr-9 py-1.5 rounded-lg bg-[#0B0F17] border border-white/15 focus:border-sky-400/70 text-xs sm:text-sm text-[#F3F4F6] placeholder:text-[#64748B] outline-none"
         />
         {query && (
           <button
             type="button"
             onClick={() => onQueryChange('')}
             aria-label="Clear Wiki Search"
-            className="absolute right-2.5 w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#9AA4B2] hover:text-white flex items-center justify-center cursor-pointer"
+            className="absolute right-2 w-6 h-6 rounded bg-white/5 hover:bg-white/15 text-[#9AA4B2] hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -344,10 +384,10 @@ export function UniversalEncyclopediaSearchBar({
 
       {/* Live Grouped Fuzzy Search Results */}
       {query.trim().length >= 2 && (
-        <div className="rounded-xl bg-[#090D16] border border-white/10 p-2.5 max-h-[300px] overflow-y-auto space-y-2.5">
+        <div className="mt-2 rounded-xl bg-[#0B0F17] border border-sky-400/30 p-2.5 max-h-[320px] overflow-y-auto space-y-2.5 shadow-2xl">
           {groupedHits.length === 0 ? (
             <p className="text-xs font-mono text-[#9AA4B2] py-2 text-center break-words">
-              No entries matched “{query.trim()}”. Try searching Astral Loom, Horoscope, Midwinter, Ymir-Vane, Loadouts, or a class (Omnimancer, Warden).
+              No entries matched “{query.trim()}”. Try searching Astral Loom, Horoscope, Midwinter, Loadouts, or a class.
             </p>
           ) : (
             groupedHits.map(([category, items]) => (
@@ -355,15 +395,15 @@ export function UniversalEncyclopediaSearchBar({
                 <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C] px-1">
                   {category} ({items.length})
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                   {items.map((hit) => (
                     <button
                       key={hit.id}
                       type="button"
                       onClick={hit.onSelect}
-                      className="rounded-lg bg-[#121826] hover:bg-[#1B253A] border border-white/10 hover:border-sky-400/50 px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0"
+                      className="rounded-lg bg-[#131926] hover:bg-[#1B253A] border border-white/8 hover:border-sky-400/45 px-2.5 py-1.5 text-left transition-colors cursor-pointer min-w-0"
                     >
-                      <p className="text-xs font-bold text-[#F6E2B3] truncate">{hit.title}</p>
+                      <p className="text-xs font-semibold text-[#F6E2B3] truncate">{hit.title}</p>
                       <p className="text-[10.5px] font-mono text-[#9AA4B2] truncate">{hit.subtitle}</p>
                     </button>
                   ))}
@@ -404,6 +444,7 @@ export function EncyclopediaManualDashboard({
   onOpenTaweretGuide,
 }: EncyclopediaManualDashboardProps) {
   const [selectedLetter, setSelectedLetter] = useState<string>('ALL');
+  const [showChecklist, setShowChecklist] = useState(false);
 
   const activeChapter =
     ENCYCLOPEDIA_MANUAL_CHAPTERS.find((c) => c.id === activeChapterId) ??
@@ -434,124 +475,72 @@ export function EncyclopediaManualDashboard({
   const taweretProgress = useMemo(() => computeTaweretTutorialProgress(hero), [hero]);
 
   return (
-    <div className="space-y-5 min-w-0 max-w-full overflow-x-hidden">
-      {/* 8 Authoritative Game Basics Chapter Tabs */}
-      <div className="bg-[#121622] border border-[#D4A24C]/35 rounded-2xl p-3.5 sm:p-4 space-y-3 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#7DD3FC]">
-              Pangaea RPG · First-Stop In-Game Wiki Manual
-            </p>
-            <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3] break-words">
-              {ENCYCLOPEDIA_MANUAL_CHAPTERS.length} Complete Game Basics &amp; Mechanics Chapters
-            </h3>
-          </div>
-          <span className="text-[10.5px] font-mono text-[#9AA4B2]">
-            Shortcut: Press <strong className="text-[#FDE68A]">H</strong> or{' '}
-            <strong className="text-[#FDE68A]">F1</strong> anytime
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          {ENCYCLOPEDIA_MANUAL_CHAPTERS.map((chap) => {
-            const isSel = chap.id === activeChapter.id;
-            return (
-              <button
-                key={chap.id}
-                type="button"
-                onClick={() => {
-                  setSelectedLetter('ALL');
-                  onSelectChapter(chap.id);
-                  if (chap.featuredArticleIds[0]) {
-                    onSelectArticle(chap.featuredArticleIds[0]);
-                  }
-                }}
-                className={`rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer min-w-0 ${
-                  isSel
-                    ? 'bg-[#1B2336] border-[#FDE68A] shadow-md'
-                    : 'bg-[#0B0F18] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <p
-                  className="text-[9.5px] font-mono font-bold uppercase tracking-wider truncate"
-                  style={{ color: chap.accentHex }}
-                >
-                  {chap.badgeText}
-                </p>
-                <p className="text-xs font-bold text-[#F3F4F6] leading-snug break-words mt-0.5">
-                  {chap.shortTitle}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Chapter Overview + Live Interactive Article Reader */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 min-w-0">
-        {/* Left: Chapter Key Takeaways + A-Z Index */}
-        <div className="space-y-3 min-w-0">
-          <div className="bg-[#121723] border border-white/12 rounded-2xl p-4 space-y-2.5">
-            <p
-              className="text-[10px] font-mono uppercase tracking-wider font-bold"
-              style={{ color: activeChapter.accentHex }}
-            >
-              {activeChapter.badgeText} · {activeChapter.title}
-            </p>
-            <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">
-              {activeChapter.summary}
-            </p>
-            <ul className="space-y-1.5 pt-1">
-              {activeChapter.keyTakeaways.map((point, idx) => (
-                <li
-                  key={idx}
-                  className="text-[11.5px] text-[#DCE3EE] leading-relaxed flex items-start gap-2 break-words"
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
-                    style={{ backgroundColor: activeChapter.accentHex }}
-                  />
-                  <span className="min-w-0">{point}</span>
-                </li>
-              ))}
-            </ul>
+    <div className="space-y-4 min-w-0 max-w-full overflow-x-hidden">
+      {/* Compact Editorial Manual Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-[260px_minmax(0,1fr)] gap-4 items-start min-w-0">
+        {/* Left Rail: Chapters + Topic Index */}
+        <div className="bg-[#121622] border border-white/10 rounded-xl p-3 space-y-4 min-w-0">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between px-1.5 pb-1">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#8892A0]">
+                Manual Chapters
+              </span>
+              <span className="text-[10px] font-mono text-[#64748B]">H / F1</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-1 gap-1">
+              {ENCYCLOPEDIA_MANUAL_CHAPTERS.map((chap) => {
+                const isSel = chap.id === activeChapter.id;
+                return (
+                  <button
+                    key={chap.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLetter('ALL');
+                      onSelectChapter(chap.id);
+                      if (chap.featuredArticleIds[0]) {
+                        onSelectArticle(chap.featuredArticleIds[0]);
+                      }
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer min-w-0 border ${
+                      isSel
+                        ? 'bg-[#1B2232] border-white/15 text-[#F6E2B3]'
+                        : 'bg-transparent border-transparent text-[#9AA4B2] hover:bg-white/[0.04] hover:text-[#E2E8F0]'
+                    }`}
+                  >
+                    <span
+                      className="block text-[9.5px] font-mono uppercase tracking-wider truncate"
+                      style={{ color: chap.accentHex }}
+                    >
+                      {chap.badgeText}
+                    </span>
+                    <span className="block text-xs font-semibold truncate">{chap.shortTitle}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* A-Z Quick Glossary Index */}
-          <div className="bg-[#121723] border border-white/12 rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#FDE68A] font-bold">
-                A–Z Glossary Index
-              </p>
-              <button
-                type="button"
-                onClick={() => setSelectedLetter('ALL')}
-                className={`px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
-                  selectedLetter === 'ALL'
-                    ? 'bg-[#D4A24C]/25 border border-[#D4A24C] text-[#FDE68A]'
-                    : 'bg-[#090D16] border border-white/10 text-[#9AA4B2]'
-                }`}
+          <div className="pt-3 border-t border-white/10 space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#8892A0]">
+                Topics &amp; A–Z
+              </span>
+              <select
+                value={selectedLetter}
+                onChange={(e) => setSelectedLetter(e.target.value)}
+                aria-label="Filter Glossary by Letter"
+                className="bg-[#0B0F17] border border-white/12 rounded-md px-2 py-1 text-[10.5px] font-mono text-[#CBD5E1] outline-none cursor-pointer"
               >
-                Chapter ({ENCYCLOPEDIA_GLOSSARY_ENTRIES.filter((e) => e.chapterId === activeChapter.id).length})
-              </button>
+                <option value="ALL">This Chapter ({ENCYCLOPEDIA_GLOSSARY_ENTRIES.filter((e) => e.chapterId === activeChapter.id).length})</option>
+                {availableLetters.map((letter) => (
+                  <option key={letter} value={letter}>
+                    Letter {letter}
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {availableLetters.map((letter) => (
-                <button
-                  key={letter}
-                  type="button"
-                  onClick={() => setSelectedLetter(letter)}
-                  className={`w-6 h-6 rounded text-[10px] font-mono font-bold cursor-pointer transition-colors ${
-                    selectedLetter === letter
-                      ? 'bg-sky-500/30 border border-sky-300 text-sky-100'
-                      : 'bg-[#090D16] border border-white/10 text-[#9AA4B2] hover:text-white'
-                  }`}
-                >
-                  {letter}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-1 max-h-[240px] overflow-y-auto pr-0.5">
+
+            <div className="space-y-0.5 max-h-[260px] overflow-y-auto pr-0.5">
               {azEntries.map((entry) => {
                 const isSel = entry.id === activeArticle.id;
                 return (
@@ -562,16 +551,13 @@ export function EncyclopediaManualDashboard({
                       onSelectChapter(entry.chapterId);
                       onSelectArticle(entry.id);
                     }}
-                    className={`w-full px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer min-w-0 ${
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition-colors cursor-pointer truncate ${
                       isSel
-                        ? 'bg-[#1A2438] border-sky-400/70 text-[#F6E2B3]'
-                        : 'bg-[#0B0F18] border-white/10 hover:border-white/25 text-[#CBD5E1]'
+                        ? 'bg-sky-500/15 text-[#7DD3FC] font-semibold'
+                        : 'text-[#B7C0CE] hover:bg-white/[0.04] hover:text-white'
                     }`}
                   >
-                    <p className="text-xs font-bold leading-snug break-words">{entry.title}</p>
-                    <p className="text-[10px] font-mono text-[#8892A0] truncate">
-                      {entry.category} · {entry.shortTag}
-                    </p>
+                    {entry.title}
                   </button>
                 );
               })}
@@ -579,21 +565,19 @@ export function EncyclopediaManualDashboard({
           </div>
         </div>
 
-        {/* Right: Active Wiki Article Reader + Clickable Cross-Links */}
-        <div className="xl:col-span-2 bg-[#141925] border border-sky-400/30 rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
-          <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-white/10">
+        {/* Right Reader: Clean Editorial Article View */}
+        <div className="bg-[#131824] border border-white/12 rounded-xl p-4 sm:p-6 space-y-4 min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-white/10">
             <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-400/45 text-[10px] font-mono font-bold uppercase text-sky-200">
-                  {activeArticle.category}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-[#090D16] border border-[#D4A24C]/45 text-[10px] font-mono text-[#FDE68A]">
-                  {activeArticle.shortTag}
-                </span>
-              </div>
-              <h4 className="text-lg sm:text-xl font-display font-bold text-[#F6E2B3] leading-snug break-words">
+              <p className="text-[10.5px] font-mono uppercase tracking-wider text-[#8892A0]">
+                <span style={{ color: activeChapter.accentHex }} className="font-semibold">
+                  {activeChapter.shortTitle}
+                </span>{' '}
+                · {activeArticle.category} · {activeArticle.shortTag}
+              </p>
+              <h3 className="text-lg sm:text-xl font-display font-bold text-[#F6E2B3] leading-snug break-words">
                 {activeArticle.title}
-              </h4>
+              </h3>
             </div>
 
             {activeArticle.deepLink && (
@@ -606,7 +590,7 @@ export function EncyclopediaManualDashboard({
                     effectId: activeArticle.deepLink!.effectId,
                   })
                 }
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#D4A24C] hover:bg-[#E0B15E] text-[#090D16] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#D4A24C] hover:bg-[#E0B15E] text-[#090D16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Compass className="w-3.5 h-3.5 shrink-0" />
                 <span>{activeArticle.deepLink.label}</span>
@@ -619,9 +603,9 @@ export function EncyclopediaManualDashboard({
           </p>
 
           {activeArticle.formulaLine && (
-            <div className="rounded-xl bg-[#090D16] border border-[#D4A24C]/45 p-3 space-y-1">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C] font-bold">
-                Authoritative Rule / Formula
+            <div className="rounded-lg bg-[#0B0F17] border border-white/10 px-3.5 py-2.5 space-y-0.5">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C]">
+                Rule / Formula
               </p>
               <p className="text-xs font-mono text-[#FDE68A] leading-relaxed break-words">
                 {activeArticle.formulaLine}
@@ -629,127 +613,138 @@ export function EncyclopediaManualDashboard({
             </div>
           )}
 
-          <div className="space-y-2">
+          <ul className="divide-y divide-white/[0.06] text-xs sm:text-[13px] text-[#CBD5E1]">
             {activeArticle.bullets.map((b, i) => (
-              <div
-                key={i}
-                className="rounded-xl bg-[#0C111C] border border-white/8 px-3.5 py-2.5 text-xs text-[#DCE3EE] leading-relaxed break-words"
-              >
+              <li key={i} className="py-2.5 first:pt-1 last:pb-1 leading-relaxed break-words">
                 {b}
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
 
-          {/* Clickable Related Keyword Cross-Links */}
-          {activeArticle.relatedIds.length > 0 && (
-            <div className="pt-3 border-t border-white/10 space-y-2">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-[#7DD3FC]">
-                Related Encyclopedia Topics (Click to Jump)
+          {activeChapter.keyTakeaways.length > 0 && (
+            <div className="pt-3 border-t border-white/10 space-y-1.5">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-[#8892A0]">
+                {activeChapter.shortTitle} Key Takeaways
               </p>
-              <div className="flex flex-wrap gap-2">
-                {activeArticle.relatedIds.map((relId) => {
-                  const rel = ENCYCLOPEDIA_GLOSSARY_BY_ID[relId];
-                  if (!rel) return null;
-                  return (
-                    <button
-                      key={rel.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectChapter(rel.chapterId);
-                        onSelectArticle(rel.id);
-                      }}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#0E1826] hover:bg-[#192A42] border border-sky-400/45 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                      <span>{rel.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <ul className="space-y-1 text-xs text-[#9AA4B2]">
+                {activeChapter.keyTakeaways.map((point, idx) => (
+                  <li key={idx} className="leading-relaxed break-words">
+                    • {point}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {activeArticle.relatedIds.length > 0 && (
+            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#8892A0]">
+                Related:
+              </span>
+              {activeArticle.relatedIds.map((relId) => {
+                const rel = ENCYCLOPEDIA_GLOSSARY_BY_ID[relId];
+                if (!rel) return null;
+                return (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectChapter(rel.chapterId);
+                      onSelectArticle(rel.id);
+                    }}
+                    className="text-xs font-medium text-[#7DD3FC] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="w-3 h-3 shrink-0" />
+                    <span>{rel.title}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
-      {/* Replayable Taweret 3-Phase Tutorial Review inside Getting Started */}
-      <div className="bg-[#101A22] border border-teal-400/40 rounded-2xl p-4 sm:p-5 space-y-3.5">
+      {/* Collapsible Taweret Tutorial Checklist Strip */}
+      <div className="bg-[#121622] border border-white/10 rounded-xl px-4 py-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-teal-300">
-              Getting Started · Replayable Onboarding Reference
-            </p>
-            <h4 className="text-base font-display font-bold text-[#F6E2B3] break-words">
-              Taweret’s 3-Phase Tutorial Checklist ({taweretProgress.completedCount}/{taweretProgress.totalSteps})
-            </h4>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-xs font-semibold text-[#F6E2B3]">
+              Taweret’s Onboarding Checklist
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-teal-300">
+              {taweretProgress.completedCount}/{taweretProgress.totalSteps} Complete
+            </span>
           </div>
-          {onOpenTaweretGuide && (
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenTaweretGuide && (
+              <button
+                type="button"
+                onClick={onOpenTaweretGuide}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/40 text-[11px] font-semibold text-teal-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3 shrink-0" />
+                <span>Interactive Guide</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={onOpenTaweretGuide}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-300/60 text-xs font-bold text-teal-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              onClick={() => setShowChecklist((v) => !v)}
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-medium text-[#CBD5E1] hover:text-white cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>Open Interactive Taweret Guide</span>
+              {showChecklist ? 'Hide Steps' : 'Show Steps'}
             </button>
-          )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {TAWERET_TUTORIAL_PHASES.map((phase) => {
-            const done = taweretProgress.phaseDone[phase.id];
-            return (
-              <div
-                key={phase.id}
-                className={`rounded-xl border p-3 space-y-2 min-w-0 ${
-                  done
-                    ? 'bg-emerald-950/25 border-emerald-400/45'
-                    : 'bg-[#0B1219] border-white/10'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-[#F6E2B3] break-words">{phase.title}</p>
-                  {done && (
-                    <span className="text-[10px] font-mono font-bold text-emerald-300 shrink-0">
-                      DONE
-                    </span>
-                  )}
+        {showChecklist && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-white/10">
+            {TAWERET_TUTORIAL_PHASES.map((phase) => {
+              const done = taweretProgress.phaseDone[phase.id];
+              return (
+                <div key={phase.id} className="space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#F6E2B3] break-words">{phase.title}</p>
+                    {done && (
+                      <span className="text-[10px] font-mono text-emerald-300 shrink-0">Done</span>
+                    )}
+                  </div>
+                  <ul className="space-y-1.5">
+                    {phase.steps.map((step) => {
+                      const stepDone = taweretProgress.steps[step.id];
+                      return (
+                        <li key={step.id} className="flex items-start gap-1.5 text-[11px] leading-snug">
+                          {stepDone ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                          ) : (
+                            <Circle className="w-3.5 h-3.5 text-[#64748B] shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[step.encyclopediaArticleId];
+                                if (art) {
+                                  onSelectChapter(art.chapterId);
+                                  onSelectArticle(art.id);
+                                }
+                              }}
+                              className={`text-left hover:underline cursor-pointer break-words ${
+                                stepDone ? 'text-emerald-200/90' : 'text-[#DCE3EE]'
+                              }`}
+                            >
+                              {step.title}
+                            </button>
+                            <p className="text-[10px] text-[#8892A0] break-words">{step.coachTip}</p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-                <ul className="space-y-1.5">
-                  {phase.steps.map((step) => {
-                    const stepDone = taweretProgress.steps[step.id];
-                    return (
-                      <li key={step.id} className="flex items-start gap-1.5 text-[11px] leading-snug">
-                        {stepDone ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        ) : (
-                          <Circle className="w-3.5 h-3.5 text-[#64748B] shrink-0 mt-0.5" />
-                        )}
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const art = ENCYCLOPEDIA_GLOSSARY_BY_ID[step.encyclopediaArticleId];
-                              if (art) {
-                                onSelectChapter(art.chapterId);
-                                onSelectArticle(art.id);
-                              }
-                            }}
-                            className={`text-left hover:underline cursor-pointer break-words ${
-                              stepDone ? 'text-emerald-200/90' : 'text-[#DCE3EE]'
-                            }`}
-                          >
-                            {step.title}
-                          </button>
-                          <p className="text-[10px] text-[#8892A0] break-words">{step.coachTip}</p>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

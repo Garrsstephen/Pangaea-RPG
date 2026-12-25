@@ -538,8 +538,8 @@ export function stepOverworldMonsterAI(
     if (ent.defeated) continue;
     liveIds.add(ent.id);
 
-    // World Raid anchors stay stationary until clicked; ALL Champions, Elites, and Zone Bosses participate!
-    if (ent.isRaid) {
+    // World Raid anchors & Act Summoning Pad occupants stay stationary until clicked!
+    if (ent.isRaid || ent.isPadSummon) {
       continue;
     }
 

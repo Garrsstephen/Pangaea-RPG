@@ -38,6 +38,12 @@ import {
   type GeneratedThemedZone,
 } from './utils/themedZoneGenerator';
 import {
+  materializePadOccupantEntity,
+  reconcileZoneSummoningPad,
+  type PadBossOption,
+  type PadRaidOption,
+} from './data/summoningPadData';
+import {
   getAutoTransformationSkinForLevel,
   isTierClassSkinPurchased,
   isTransformationSkinUnlocked,
@@ -166,7 +172,6 @@ import {
   EnemyTemplate,
   WEATHER_CATALOG,
   WeatherDefinition,
-  rollBossRuneSummonSpec,
   rollDynamicRegionalWeather,
   scaleEnemyForHeroTier,
 } from './data/combatData';
@@ -248,8 +253,6 @@ import {
   RAID_INTENSITY_CONFIG,
   computeRaidWorldEventMarks,
   createInitialRaidState,
-  rollAutomatedRaidRuneSummon,
-  rollRandomRaidBossForTier,
 } from './data/raidData';
 import {
   IMMORTAL_ENCOUNTERS,
@@ -401,6 +404,7 @@ import {
   RoamingEntity,
   ShrineBuffId,
   SkillSupportSocketState,
+  SummonedPadOccupant,
   SupportRuneId,
   SwordDancerMasteryBranchId,
   WanderingMerchantState,
@@ -519,6 +523,7 @@ import {
   writeSaveSlotRecord,
 } from './utils/saveSystem';
 import {
+  ActSummoningPadModal,
   CampaignWaypointsModal,
   CaravanAmbushModal,
   SanctuaryBoonChoice,
@@ -1694,7 +1699,8 @@ const BASE_UNLOCKED_SUBCLASSES = [
   'monk_1',
   'sword_dancer_1',
   'exorcist_1',
-  ...(CRIMSON_MOON_DLC_ENABLED ? ['blood_mage_7'] : []),
+  ...(CRIMSON_MOON_DLC_ENABLED ? ['blood_mage_1'] : []),
+  'skald_1',
 ];
 
 function computeActiveHeroTier(level: number, archetype: ArchetypeId, unlockedSubClasses: string[]): number {
@@ -1723,6 +1729,7 @@ const DEFAULT_ARCHETYPE_HERO_NAMES: Record<ArchetypeId, string> = {
   shadowmancer: 'Nyx Veilbinder',
   monk: 'Sifu Kai',
   sword_dancer: 'Amina Al-Shehai',
+  skald: 'Torvald Skaldson',
 };
 
 const DEFAULT_STARTER_SKILL_BY_ARCHETYPE: Record<ArchetypeId, string> = {
@@ -1730,12 +1737,13 @@ const DEFAULT_STARTER_SKILL_BY_ARCHETYPE: Record<ArchetypeId, string> = {
   mage: 'omnimancer_cinder_lance',
   rogue: 'rogue_decoy_feint',
   warden: 'warden_spirit_hound_lunge',
-  blood_mage: 'bm_nosferatu_fang',
+  blood_mage: 'bm_sanguine_bolt',
 
   exorcist: 'exorcist_hexed_chalk_sigil',
   shadowmancer: 'shadowmancer_rift_edge_slash',
   monk: 'monk_tiger_storm_stance',
   sword_dancer: 'sd_conjure_twin_blades',
+  skald: 'skald_iron_strike',
 };
 
 const getLineageDefaultSkillKit = (archetype: ArchetypeId): string[] => {
@@ -1758,6 +1766,7 @@ const DEFAULT_ECHOES_BY_ARCHETYPE: Record<ArchetypeId, string[]> = {
   shadowmancer: ['echo_shadowmancer_1_acolyte', 'echo_rogue_windrunner'],
   monk: ['echo_monk_1_initiate', 'echo_solar_zenith'],
   sword_dancer: ['echo_sword_dancer_1_initiate', 'echo_solar_zenith'],
+  skald: ['echo_colossus_bastion', 'echo_solar_zenith'],
 };
 
 function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: string): HeroBuildState {
@@ -1905,6 +1914,7 @@ function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: stri
       shadowmancer: getLineageDefaultSkillKit('shadowmancer'),
       monk: getLineageDefaultSkillKit('monk'),
       sword_dancer: getLineageDefaultSkillKit('sword_dancer'),
+      skald: getLineageDefaultSkillKit('skald'),
     },
     classEquipmentLoadouts: {
       warrior: archetype === 'warrior' ? baseEquipped : {},
@@ -1916,6 +1926,7 @@ function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: stri
       shadowmancer: archetype === 'shadowmancer' ? baseEquipped : {},
       monk: archetype === 'monk' ? baseEquipped : {},
       sword_dancer: archetype === 'sword_dancer' ? baseEquipped : {},
+      skald: archetype === 'skald' ? baseEquipped : {},
     },
     ownedSupportRunes: [],
     skillSupportSockets: {},
@@ -2070,7 +2081,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
         if (!ascVal) continue;
         const def = getAscensionDef(ascVal);
         if (def && def.archetype === archKey) {
-          sanitizedClassAscensions[archKey] = ascVal;
+          sanitizedClassAscensions[archKey] = def.id;
         }
       }
     }
@@ -2215,6 +2226,9 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       sword_dancer: Array.isArray(rawLegacySkillLoadouts?.sword_dancer)
         ? rawLegacySkillLoadouts.sword_dancer
         : [...SWORD_DANCER_STARTER_SKILL_KIT],
+      skald: Array.isArray(rawLegacySkillLoadouts?.skald)
+        ? rawLegacySkillLoadouts.skald
+        : getLineageDefaultSkillKit('skald'),
     };
     const validPurchased = Array.isArray(parsed.purchasedSkillIds)
       ? parsed.purchasedSkillIds.filter((id) => SHOP_SKILLS.some((s) => s.id === id))
@@ -2269,6 +2283,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       shadowmancer: sanitizeClassLoadout(savedLoadouts.shadowmancer, getLineageDefaultSkillKit('shadowmancer'), 'shadowmancer'),
       monk: sanitizeClassLoadout(savedLoadouts.monk, [...MONK_STARTER_SKILL_KIT], 'monk'),
       sword_dancer: sanitizeClassLoadout(savedLoadouts.sword_dancer, [...SWORD_DANCER_STARTER_SKILL_KIT], 'sword_dancer'),
+      skald: sanitizeClassLoadout(savedLoadouts.skald, getLineageDefaultSkillKit('skald'), 'skald'),
     };
     const activeAscForSave = sanitizedClassAscensions[arch] ?? sanitizedAscensionId;
     const savedActiveSkills = Array.isArray(parsed.equippedActiveSkillIds)
@@ -2351,6 +2366,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       shadowmancer: sanitizeEquipSlots(rawLegacyEquipLoadouts?.shadowmancer, 'shadowmancer'),
       monk: sanitizeEquipSlots(rawLegacyEquipLoadouts?.monk, 'monk'),
       sword_dancer: sanitizeEquipSlots(rawLegacyEquipLoadouts?.sword_dancer, 'sword_dancer'),
+      skald: sanitizeEquipSlots(rawLegacyEquipLoadouts?.skald, 'skald'),
     };
     savedEquipLoadouts[arch] = sanitizedSlots;
 
@@ -2548,6 +2564,43 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
           ? parsed.raidIntensity
           : 'standard',
       activeRaids: sanitizedActiveRaids,
+      summoningPads: (() => {
+        const cleanPads: Record<string, SummonedPadOccupant> = {};
+        if (
+          parsed.summoningPads &&
+          typeof parsed.summoningPads === 'object' &&
+          !Array.isArray(parsed.summoningPads)
+        ) {
+          for (const [zId, rawOcc] of Object.entries(parsed.summoningPads)) {
+            if (
+              rawOcc &&
+              typeof rawOcc === 'object' &&
+              (rawOcc.kind === 'boss' || rawOcc.kind === 'raid') &&
+              typeof rawOcc.enemyId === 'string' &&
+              typeof rawOcc.name === 'string'
+            ) {
+              cleanPads[zId] = {
+                zoneId: typeof rawOcc.zoneId === 'string' ? rawOcc.zoneId : zId,
+                kind: rawOcc.kind,
+                enemyId: rawOcc.enemyId,
+                name: rawOcc.name,
+                sprite: rawOcc.sprite,
+                tier: Math.max(1, Math.min(12, Number(rawOcc.tier) || 1)),
+                level: Math.max(1, Math.min(300, Number(rawOcc.level) || 1)),
+                biome: rawOcc.biome,
+                raidIntensity:
+                  rawOcc.raidIntensity === 'hardened' || rawOcc.raidIntensity === 'mythic'
+                    ? rawOcc.raidIntensity
+                    : rawOcc.kind === 'raid'
+                      ? 'standard'
+                      : undefined,
+                summonedAt: Number(rawOcc.summonedAt) || Date.now(),
+              };
+            }
+          }
+        }
+        return cleanPads;
+      })(),
       equippedSlots: sanitizedSlots,
       lootInventory: inv,
       unlockedSpecialisationIds: validUnlockedSpecs,
@@ -3294,6 +3347,7 @@ export default function App() {
   const [activeTownProvisionerModal, setActiveTownProvisionerModal] =
     useState<SafeTownDef | null>(null);
   const [showTownWaystoneModal, setShowTownWaystoneModal] = useState(false);
+  const [activeSummoningPadZoneId, setActiveSummoningPadZoneId] = useState<string | null>(null);
   const [showPeddlerModal, setShowPeddlerModal] = useState(false);
   const [showCaravanModal, setShowCaravanModal] = useState(false);
   const [showGauntletModal, setShowGauntletModal] = useState(false);
@@ -6630,6 +6684,7 @@ export default function App() {
       setActiveTownInnModal(null);
       setActiveTownProvisionerModal(null);
       setShowTownWaystoneModal(false);
+      setActiveSummoningPadZoneId(null);
       setShowZoneWaypointsModal(false);
       setShowDeathsBastionModal(false);
       setShowAquariusSpireModal(false);
@@ -6669,11 +6724,15 @@ export default function App() {
         targetPos = cached.mapGrid[candidatePos.y]?.[candidatePos.x]?.walkable
           ? candidatePos
           : { ...cached.spawnPos };
-        nextInst = {
-          ...cached,
-          entities: cached.entities.filter((e) => !e.id.startsWith('live-ev-')),
-          fogGrid: revealThemedZoneFog(cached.fogGrid, targetPos.x, targetPos.y, 7),
-        };
+        nextInst = reconcileZoneSummoningPad(
+          {
+            ...cached,
+            entities: cached.entities.filter((e) => !e.id.startsWith('live-ev-')),
+            fogGrid: revealThemedZoneFog(cached.fogGrid, targetPos.x, targetPos.y, 7),
+          },
+          heroRef.current.summoningPads,
+          heroRef.current.activeRaids
+        );
       } else {
         const generated = generateThemedZone(def, {
           heroLevel: heroRef.current.level,
@@ -6681,6 +6740,8 @@ export default function App() {
           timeOfDay: timeOfDayRef.current,
           entryFromId: opts?.entryFromId,
           seedOverride: opts?.forceFresh ? Math.floor(Math.random() * 1_000_000) + 1 : undefined,
+          summoningPads: heroRef.current.summoningPads,
+          activeRaids: heroRef.current.activeRaids,
         });
         targetPos =
           opts?.customPos && generated.mapGrid[opts.customPos.y]?.[opts.customPos.x]?.walkable
@@ -7557,7 +7618,7 @@ export default function App() {
       return;
     }
     if (type === 'mana') {
-      const manaCfg = getClassManaPotionConfig(current.archetype);
+      const manaCfg = getClassManaPotionConfig(current.archetype, getEffectiveAscensionId(current));
       if (!manaCfg.usesManaPotion) {
         setWorldMessage(manaCfg.disabledReason);
         return;
@@ -8336,10 +8397,25 @@ export default function App() {
 
   const handleEnterOuterRealm = useCallback(
     (realmId: OuterRealmId, _source: 'anchor' | 'overview') => {
+      const devModeActive = Boolean(
+        devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+      );
+      const isAttuned =
+        devModeActive ||
+        outerRealmProgressRef.current.attunedRealmIds.includes(realmId) ||
+        (heroRef.current.defeatedStandardRealms ?? []).includes(realmId);
+      if (!isAttuned) {
+        soundFx.playLockedLatch();
+        const realmDef = OUTER_REALM_MAP[realmId];
+        setWorldMessage(
+          `${realmDef.name} Portal is locked on the Atlas. Visit its portal within the world (${realmDef.anchorLabel}) to attune it.`
+        );
+        return;
+      }
       soundFx.playObelisk();
       setActiveOuterRealmSanctuaryId(realmId);
     },
-    []
+    [setWorldMessage]
   );
 
   const handleEnterPortal = (node: WorldNode) => {
@@ -8442,22 +8518,42 @@ export default function App() {
       }
     }
     if (node.portalTargetRealmId === PALE_BASTION_REALM_ID) {
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes('pale_bastion')
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, 'pale_bastion'] }
+      );
       soundFx.playObelisk();
       setActiveOuterRealmSanctuaryId('pale_bastion');
       return;
     }
     if (node.portalTargetRealmId === ASTRAL_SPIRE_REALM_ID) {
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes('astral_archive')
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, 'astral_archive'] }
+      );
       soundFx.playObelisk();
       setActiveOuterRealmSanctuaryId('astral_archive');
       return;
     }
     if (node.outerRealmId && node.outerRealmId in OUTER_REALM_MAP) {
       const realmId = node.outerRealmId as OuterRealmId;
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes(realmId)
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, realmId] }
+      );
       soundFx.playObelisk();
       setActiveOuterRealmSanctuaryId(realmId);
       return;
     }
     if (node.portalRaidBossId === 'raid_beelzebub') {
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes('hell')
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, 'hell'] }
+      );
       soundFx.playObelisk();
       setActiveOuterRealmSanctuaryId('hell');
       return;
@@ -8775,6 +8871,7 @@ export default function App() {
         shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
         monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
         sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+        skald: { ...(prev.classEquipmentLoadouts?.skald ?? {}) },
       };
       currentEquipLoadouts[prev.archetype] = { ...(prev.equippedSlots ?? {}) };
 
@@ -8907,6 +9004,7 @@ export default function App() {
         shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
         monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
         sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
       };
       currentLoadouts[prev.archetype] = prev.equippedActiveSkillIds ?? [];
 
@@ -8959,7 +9057,9 @@ export default function App() {
         prev.equippedSpriteSkin.startsWith('blood_mage_') ||
         prev.equippedSpriteSkin.startsWith('shadowmancer_') ||
         prev.equippedSpriteSkin.startsWith('monk_') ||
-        prev.equippedSpriteSkin.startsWith('sword_dancer_');
+        prev.equippedSpriteSkin.startsWith('sword_dancer_') ||
+        prev.equippedSpriteSkin.startsWith('exorcist_') ||
+        prev.equippedSpriteSkin.startsWith('skald_');
 
       const nextSkillSupportLoadouts = saveSupportSocketsForArchetype(
         prev.classSkillSupportLoadouts,
@@ -9049,7 +9149,7 @@ export default function App() {
         const targetSkillObj = toggleSkillLookup.get(skillId);
         if (!targetSkillObj) return prev;
 
-        const ascBlock = isSkillForbiddenByAscension(targetSkillObj, effAscId);
+        const ascBlock = isSkillForbiddenByAscension(targetSkillObj, effAscId, prev.archetype);
         if (ascBlock.forbidden) return prev;
 
         if (isSpecialisationSkillId(skillId)) {
@@ -9112,6 +9212,7 @@ export default function App() {
         shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
         monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
         sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
       };
       currentLoadouts[prev.archetype] = nextActive;
 
@@ -9242,6 +9343,7 @@ export default function App() {
         shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
         monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
         sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
       };
       currentLoadouts[prev.archetype] = prev.equippedActiveSkillIds ?? [];
       currentLoadouts[destArch] = deduped;
@@ -9275,6 +9377,7 @@ export default function App() {
         shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
         monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
         sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+        skald: { ...(prev.classEquipmentLoadouts?.skald ?? {}) },
       };
       currentEquipLoadouts[prev.archetype] = { ...(prev.equippedSlots ?? {}) };
       const nextSlots: Partial<Record<EquipmentSlot, string>> = {};
@@ -9381,7 +9484,9 @@ export default function App() {
         prev.equippedSpriteSkin.startsWith('blood_mage_') ||
         prev.equippedSpriteSkin.startsWith('shadowmancer_') ||
         prev.equippedSpriteSkin.startsWith('monk_') ||
-        prev.equippedSpriteSkin.startsWith('sword_dancer_');
+        prev.equippedSpriteSkin.startsWith('sword_dancer_') ||
+        prev.equippedSpriteSkin.startsWith('exorcist_') ||
+        prev.equippedSpriteSkin.startsWith('skald_');
 
       const nextSkillSupportLoadouts = saveSupportSocketsForArchetype(
         prev.classSkillSupportLoadouts,
@@ -9507,6 +9612,7 @@ export default function App() {
         shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
         monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
         sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
       };
       currentLoadouts[prev.archetype] = nextActive;
 
@@ -9900,6 +10006,7 @@ export default function App() {
         shadowmancer: sanitizeArchSkills('shadowmancer', prev.classSkillLoadouts?.shadowmancer),
         monk: sanitizeArchSkills('monk', prev.classSkillLoadouts?.monk),
         sword_dancer: sanitizeArchSkills('sword_dancer', prev.classSkillLoadouts?.sword_dancer),
+        skald: sanitizeArchSkills('skald', prev.classSkillLoadouts?.skald),
       };
       nextClassLoadouts[prev.archetype] = nextActiveSkills;
 
@@ -10013,6 +10120,7 @@ export default function App() {
       shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
       monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
       sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+      skald: { ...(prev.classEquipmentLoadouts?.skald ?? {}) },
     };
     nextClassEquipLoadouts[targetArch] = prevSlotsForTarget;
 
@@ -10036,6 +10144,7 @@ export default function App() {
       shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
       monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
       sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
     };
     const sanitizedTarget = sanitizeEquippedActiveSkillIds({
       skillIds: isActiveArch ? prev.equippedActiveSkillIds : nextClassSkillLoadouts[targetArch],
@@ -10391,6 +10500,7 @@ export default function App() {
         shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
         monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
         sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+        skald: { ...(prev.classEquipmentLoadouts?.skald ?? {}) },
       };
       nextEquipLoadouts[prev.archetype] = nextSlots;
       const draft = { ...prev, equippedSlots: nextSlots, classEquipmentLoadouts: nextEquipLoadouts };
@@ -12608,14 +12718,31 @@ export default function App() {
       );
     }
 
-    // Mark defeated enemies inside the active PoE2 themed zone instance and apply per-mob de-aggro cooldown
+    // Mark defeated enemies inside the active PoE2 themed zone instance and clear Summoning Pad ONLY on defeat
     const clearedEngagementIds = Array.from(newlyClearedIds);
     const activeZoneSnap = activeZoneInstanceRef.current;
+    const slainPadZoneId: string | null =
+      currentCombat?.isPadSummon
+        ? currentCombat.summoningPadZoneId ?? activeZoneSnap?.zoneId ?? null
+        : null;
+    if (slainPadZoneId && (!activeZoneSnap || activeZoneSnap.zoneId !== slainPadZoneId)) {
+      const cachedPadZone = zoneSessionCacheRef.current.get(slainPadZoneId);
+      if (cachedPadZone) {
+        zoneSessionCacheRef.current.set(slainPadZoneId, {
+          ...cachedPadZone,
+          entities: cachedPadZone.entities.filter((e) => !e.isPadSummon),
+        });
+      }
+    }
     let nextZoneEntitiesSnapshot = activeZoneSnap?.entities ?? null;
-    if (activeZoneSnap && !activeGauntletFloorRef.current && clearedEngagementIds.length > 0) {
-      const nextZoneEntities = activeZoneSnap.entities.map((e) =>
-        newlyClearedIds.has(e.id) ? { ...e, defeated: true } : e
-      );
+    if (
+      activeZoneSnap &&
+      !activeGauntletFloorRef.current &&
+      (clearedEngagementIds.length > 0 || (slainPadZoneId && activeZoneSnap.zoneId === slainPadZoneId))
+    ) {
+      const nextZoneEntities = activeZoneSnap.entities
+        .filter((e) => !(slainPadZoneId === activeZoneSnap.zoneId && e.isPadSummon && newlyClearedIds.has(e.id)))
+        .map((e) => (newlyClearedIds.has(e.id) ? { ...e, defeated: true } : e));
       nextZoneEntitiesSnapshot = nextZoneEntities;
       const updatedZoneInst: GeneratedThemedZone = {
         ...activeZoneSnap,
@@ -13249,11 +13376,10 @@ export default function App() {
           updatedForgeSnap
         );
         const projLeveledUp = projXp.levelsGained > 0;
-        const isReaverProj = getEffectiveAscensionId(curH) === 'blood_mage_reaver';
         const leylineHp = Math.round(projTotals.maxHp * 0.15);
         const leylineRes = Math.round(projTotals.maxResource * 0.25);
         const recoveredHp =
-          isReaverProj || projLeveledUp
+          projLeveledUp
             ? projTotals.maxHp
             : Math.min(
                 projTotals.maxHp,
@@ -13415,6 +13541,14 @@ export default function App() {
         raidRunes: (prev.raidRunes ?? 0) + droppedRaidRunes,
         raidConsumables: nextRaidConsumables,
         activeRaids: nextActiveRaids,
+        summoningPads:
+          slainPadZoneId && prev.summoningPads?.[slainPadZoneId]
+            ? (() => {
+                const nextPads = { ...prev.summoningPads };
+                delete nextPads[slainPadZoneId];
+                return nextPads;
+              })()
+            : prev.summoningPads,
         dungeonClears: nextDungeonClears,
         unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
         unlockedMerchantSkins: mergedMerchantSkins,
@@ -13645,12 +13779,11 @@ export default function App() {
         isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
           ? Math.round(maxResource * 0.25)
           : 0;
-      const isReaverMage = getEffectiveAscensionId(draft) === 'blood_mage_reaver';
       return {
         ...draft,
         maxHp: totals.maxHp,
         hp:
-          isReaverMage || leveledUp
+          leveledUp
             ? totals.maxHp
             : Math.min(totals.maxHp, baseVictoryHp + leylineHpBonus),
         resource: leveledUp
@@ -14099,6 +14232,8 @@ export default function App() {
         worldEventId: ent.worldEventId ?? verified.worldEventId,
         isRoamingChampion: ent.isRoamingChampion ?? verified.isRoamingChampion,
         isAmbushSpawn: ent.isAmbushSpawn ?? verified.isAmbushSpawn,
+        isPadSummon: ent.isPadSummon ?? verified.isPadSummon,
+        summoningPadZoneId: ent.summoningPadZoneId ?? verified.summoningPadZoneId,
         bonusLootMult: ent.bonusLootMult ?? verified.bonusLootMult,
       };
       const resolveGauntletOrCustomAddTemplate =
@@ -14433,7 +14568,7 @@ export default function App() {
           tab: 'tiers',
           returnTo: { label: 'Return to World', closeToOverlay: true },
         });
-        setWorldMessage('Taweret Phase 3: Explore the Tier Roadmap & Realm Portals.');
+        setWorldMessage('Taweret Phase 3: Explore the Tier Focus Guide & Realm Portals.');
       }
     },
     [handleOpenEncyclopaedia, handleSummonTrainingEncounter]
@@ -14524,230 +14659,194 @@ export default function App() {
     [initiateCombat]
   );
 
-  const findAdjacentRaidSpawnTile = useCallback(
-    (origin: { x: number; y: number }): { x: number; y: number } => {
-      const occupied = new Set<string>([`${origin.x},${origin.y}`]);
-      for (const e of entitiesRef.current) {
-        if (!e.defeated) occupied.add(`${e.x},${e.y}`);
+  const syncPadOccupantIntoZone = useCallback(
+    (
+      zoneId: string,
+      nextSummoningPads: Record<string, SummonedPadOccupant>,
+      nextActiveRaids: Record<string, PersistentRaidState>
+    ) => {
+      const curZone = activeZoneInstanceRef.current;
+      if (curZone && curZone.zoneId === zoneId) {
+        const reconciled = reconcileZoneSummoningPad(curZone, nextSummoningPads, nextActiveRaids);
+        const padPos = reconciled.summoningPadPos;
+        const withFog = padPos
+          ? {
+              ...reconciled,
+              fogGrid: revealThemedZoneFog(reconciled.fogGrid, padPos.x, padPos.y, 4),
+            }
+          : reconciled;
+        activeZoneInstanceRef.current = withFog;
+        zoneSessionCacheRef.current.set(zoneId, withFog);
+        setActiveZoneInstance(withFog);
+        return;
       }
-      const rows = activeMapGrid.length;
-      const cols = activeMapGrid[0]?.length ?? MAP_WIDTH;
-      const candidates: { x: number; y: number; dist: number }[] = [];
-      for (let r = 1; r <= 5; r++) {
-        for (let dy = -r; dy <= r; dy++) {
-          for (let dx = -r; dx <= r; dx++) {
-            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-            const nx = origin.x + dx;
-            const ny = origin.y + dy;
-            if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
-            const cell = activeMapGrid[ny]?.[nx];
-            if (!cell?.walkable) continue;
-            if (occupied.has(`${nx},${ny}`)) continue;
-            if (getPortAt(nx, ny, activePorts)) continue;
-            candidates.push({ x: nx, y: ny, dist: Math.hypot(dx, dy) });
-          }
-        }
-        if (candidates.length > 0) break;
+      const cached = zoneSessionCacheRef.current.get(zoneId);
+      if (cached) {
+        zoneSessionCacheRef.current.set(
+          zoneId,
+          reconcileZoneSummoningPad(cached, nextSummoningPads, nextActiveRaids)
+        );
       }
-      if (candidates.length === 0) return { ...origin };
-      candidates.sort((a, b) => a.dist - b.dist);
-      const topBucket = candidates.slice(0, Math.min(4, candidates.length));
-      return topBucket[Math.floor(Math.random() * topBucket.length)];
     },
-    [activeMapGrid, activePorts]
+    []
   );
 
-  const handleActivateRaidRune = () => {
-    const current = heroRef.current;
-    const ownedRaidRunes = current.raidRunes ?? 0;
-    if (ownedRaidRunes <= 0) return;
+  const handleSummonBossOnPad = useCallback(
+    (zoneId: string, option: PadBossOption) => {
+      const current = heroRef.current;
+      if (current.summoningPads?.[zoneId]) {
+        soundFx.playLockedLatch();
+        setWorldMessage('A summoned foe is already bound to this Summoning Pad. Defeat it first.');
+        return;
+      }
+      if ((current.bossRunes ?? 0) <= 0) {
+        soundFx.playLockedLatch();
+        setWorldMessage('You need a Boss Summoning Rune to summon a boss here.');
+        return;
+      }
 
-    const isAscended = Boolean(getEffectiveAscensionId(current));
-    const activeMapRaidBossIds = entitiesRef.current
-      .filter((e) => e.isRaid && !e.defeated)
-      .map((e) => e.enemyId);
-    const { bossDef, spawnTier } = rollAutomatedRaidRuneSummon(
-      current.tier,
-      activeMapRaidBossIds,
-      Math.random,
-      { isAscended }
-    );
-    const existingSiege = current.activeRaids?.[bossDef.id];
-    const chosenIntensity: RaidIntensity = current.raidIntensity ?? 'standard';
-    const baseState = createInitialRaidState(bossDef.id, spawnTier, chosenIntensity);
-    const initialState: PersistentRaidState = {
-      ...baseState,
-      defeatedCount: existingSiege?.defeatedCount ?? 0,
-    };
+      const isAscended = Boolean(getEffectiveAscensionId(current));
+      const tier = isAscended ? 12 : option.tier;
+      const level = isAscended ? 300 : option.level;
+      const occ: SummonedPadOccupant = {
+        zoneId,
+        kind: 'boss',
+        enemyId: option.enemyId,
+        name: option.name,
+        sprite: option.sprite,
+        tier,
+        level,
+        biome: option.biome,
+        summonedAt: Date.now(),
+      };
+      const nextPads: Record<string, SummonedPadOccupant> = {
+        ...(current.summoningPads ?? {}),
+        [zoneId]: occ,
+      };
+      setHero((prev) => ({
+        ...prev,
+        bossRunes: Math.max(0, (prev.bossRunes ?? 0) - 1),
+        summoningPads: {
+          ...(prev.summoningPads ?? {}),
+          [zoneId]: occ,
+        },
+      }));
+      syncPadOccupantIntoZone(zoneId, nextPads, current.activeRaids ?? {});
+      soundFx.playObelisk();
+      const zoneName = CAMPAIGN_ZONES_BY_ID[zoneId]?.name ?? 'this zone';
+      setWorldMessage(
+        `${option.name} (Tier ${tier} · Lv.${level}) summoned onto the ${zoneName} Summoning Pad! It will stay bound there until defeated.`
+      );
+    },
+    [syncPadOccupantIntoZone]
+  );
 
-    const spawnTile = findAdjacentRaidSpawnTile(heroPosRef.current);
-    const spawnBiome = activeMapGrid[spawnTile.y]?.[spawnTile.x]?.biome ?? currentBiome.id;
+  const handleSummonRaidOnPad = useCallback(
+    (zoneId: string, option: PadRaidOption, payment: 'raid_consumable' | 'raid_rune') => {
+      const current = heroRef.current;
+      if (current.summoningPads?.[zoneId]) {
+        soundFx.playLockedLatch();
+        setWorldMessage('A summoned foe is already bound to this Summoning Pad. Defeat it first.');
+        return;
+      }
+      if (payment === 'raid_consumable') {
+        if ((current.raidConsumables?.[option.effectiveTier] ?? 0) <= 0) {
+          soundFx.playLockedLatch();
+          setWorldMessage(`You have no Tier ${option.effectiveTier} Raid Tomes left.`);
+          return;
+        }
+      } else if ((current.raidRunes ?? 0) <= 0) {
+        soundFx.playLockedLatch();
+        setWorldMessage('You have no Pantheon Raid Runes left.');
+        return;
+      }
 
-    const spawnedEntity: RoamingEntity = {
-      id: `raid-world-${bossDef.id}-${Date.now()}`,
-      enemyId: bossDef.id,
-      sprite: bossDef.sprite,
-      name: bossDef.name,
-      x: spawnTile.x,
-      y: spawnTile.y,
-      biome: spawnBiome,
-      terrainTile: activeMapGrid[spawnTile.y]?.[spawnTile.x]?.tile,
-      tier: spawnTier,
-      level: initialState.level,
-      isBoss: true,
-      isRaid: true,
-      raidTier: spawnTier,
-      raidIntensity: chosenIntensity,
-      raidState: initialState,
-      defeated: false,
-      aiStance: 'breathe',
-      bobSpeed: Math.round((0.72 + Math.random() * 0.28) * 100) / 100,
-      bobPhase: Math.random() * Math.PI * 2,
-    };
+      const isAscended = Boolean(getEffectiveAscensionId(current));
+      const summonTier = isAscended ? 12 : option.effectiveTier;
+      const chosenIntensity: RaidIntensity = current.raidIntensity ?? 'standard';
+      const existingSiege = current.activeRaids?.[option.raid.id];
+      const baseState = createInitialRaidState(option.raid.id, summonTier, chosenIntensity);
+      const initialState: PersistentRaidState = {
+        ...baseState,
+        defeatedCount: existingSiege?.defeatedCount ?? 0,
+      };
+      const occ: SummonedPadOccupant = {
+        zoneId,
+        kind: 'raid',
+        enemyId: option.raid.id,
+        name: option.raid.name,
+        sprite: option.raid.sprite,
+        tier: summonTier,
+        level: initialState.level,
+        biome: option.raid.biome,
+        raidIntensity: chosenIntensity,
+        summonedAt: Date.now(),
+      };
+      const nextPads: Record<string, SummonedPadOccupant> = {
+        ...(current.summoningPads ?? {}),
+        [zoneId]: occ,
+      };
+      const nextRaids: Record<string, PersistentRaidState> = {
+        ...(current.activeRaids ?? {}),
+        [option.raid.id]: initialState,
+      };
 
-    setHero((prev) => ({
-      ...prev,
-      raidRunes: Math.max(0, (prev.raidRunes ?? 0) - 1),
-      activeRaids: {
-        ...(prev.activeRaids ?? {}),
-        [bossDef.id]: initialState,
-      },
-    }));
+      setHero((prev) => ({
+        ...prev,
+        raidRunes:
+          payment === 'raid_rune'
+            ? Math.max(0, (prev.raidRunes ?? 0) - 1)
+            : prev.raidRunes,
+        raidConsumables:
+          payment === 'raid_consumable'
+            ? {
+                ...(prev.raidConsumables ?? {}),
+                [option.effectiveTier]: Math.max(
+                  0,
+                  (prev.raidConsumables?.[option.effectiveTier] ?? 0) - 1
+                ),
+              }
+            : prev.raidConsumables,
+        activeRaids: {
+          ...(prev.activeRaids ?? {}),
+          [option.raid.id]: initialState,
+        },
+        summoningPads: {
+          ...(prev.summoningPads ?? {}),
+          [zoneId]: occ,
+        },
+      }));
+      syncPadOccupantIntoZone(zoneId, nextPads, nextRaids);
+      soundFx.playObelisk();
+      const zoneName = CAMPAIGN_ZONES_BY_ID[zoneId]?.name ?? 'this zone';
+      setWorldMessage(
+        `${option.raid.name} [${RAID_INTENSITY_CONFIG[chosenIntensity].shortLabel}] bound onto the ${zoneName} Summoning Pad! It will remain on the pad until defeated.`
+      );
+    },
+    [syncPadOccupantIntoZone]
+  );
 
-    setEntities((prev) => [
-      ...prev.filter((e) => !(e.isRaid && e.enemyId === bossDef.id)),
-      spawnedEntity,
-    ]);
-    setPlayerScreenOpen(false);
-    soundFx.playObelisk();
-    setWorldMessage(
-      spawnTier >= 12
-        ? `Raid Rune Activated [${RAID_INTENSITY_CONFIG[chosenIntensity].shortLabel}]! Ascension Apex summoned Tier 12 (Lv.${initialState.level}) ${bossDef.name} (${bossDef.pantheon}) at (${spawnTile.x}, ${spawnTile.y})!`
-        : `Raid Rune Activated [${RAID_INTENSITY_CONFIG[chosenIntensity].shortLabel}]! Background Tier [T${Math.max(1, current.tier - 1)}–T${Math.min(
-            10,
-            current.tier + 1
-          )}] rolled Tier ${spawnTier} ${bossDef.name} (${bossDef.pantheon}) at (${spawnTile.x}, ${
-            spawnTile.y
-          })!`
-    );
-  };
-
-  const handleActivateBossRune = () => {
-    const current = heroRef.current;
-    const ownedBossRunes = current.bossRunes ?? 0;
-    if (ownedBossRunes <= 0) return;
-
-    const isAscended = Boolean(getEffectiveAscensionId(current));
-    const rolled = rollBossRuneSummonSpec(current.tier, currentBiome.id, Math.random, timeOfDayRef.current, {
-      isBloodMoonWeather: Boolean(activeWeather.nightOnly),
-      isAscended,
-    });
-    const spawnTile = findAdjacentRaidSpawnTile(heroPosRef.current);
-    const spawnBiome = activeMapGrid[spawnTile.y]?.[spawnTile.x]?.biome ?? rolled.biome;
-
-    const spawnedBoss: RoamingEntity = {
-      id: `boss-rune-${rolled.enemyId}-${Date.now()}`,
-      enemyId: rolled.enemyId,
-      sprite: rolled.enemyId as RoamingEntity['sprite'],
-      name: rolled.name,
-      x: spawnTile.x,
-      y: spawnTile.y,
-      biome: spawnBiome,
-      terrainTile: activeMapGrid[spawnTile.y]?.[spawnTile.x]?.tile,
-      tier: rolled.tier,
-      level: rolled.level,
-      isBoss: true,
-      isBossRuneSpawn: true,
-      defeated: false,
-      aiStance: 'breathe',
-      bobSpeed: 0.85,
-      bobPhase: Math.random() * Math.PI * 2,
-      idleDelayMs: 1200,
-    };
-
-    setHero((prev) => ({
-      ...prev,
-      bossRunes: Math.max(0, (prev.bossRunes ?? 0) - 1),
-    }));
-    setEntities((prev) => [...prev, spawnedBoss]);
-    setPlayerScreenOpen(false);
-    soundFx.playObelisk();
-    setWorldMessage(
-      `Boss Rune Activated! Summoned Tier ${rolled.tier} ${rolled.name} (Lv.${rolled.level}) at (${spawnTile.x}, ${spawnTile.y}) — 50% XP/Gold/Material rewards, Mythic drops excluded.`
-    );
-  };
-
-  const handleSummonRaid = (
-    _bossId: string,
-    targetTier: RaidConsumableTier,
-    runeTier: RaidConsumableTier
-  ) => {
-    const currentOwned = hero.raidConsumables?.[runeTier] ?? 0;
-    if (currentOwned <= 0 || hero.tier < runeTier) {
-      return;
-    }
-
-    const isAscended = Boolean(getEffectiveAscensionId(hero));
-    const effectiveSummonTier = isAscended ? 12 : targetTier;
-    const activeMapRaidBossIds = entitiesRef.current
-      .filter((e) => e.isRaid && !e.defeated)
-      .map((e) => e.enemyId);
-    const rolledDef = rollRandomRaidBossForTier(isAscended ? 10 : targetTier, activeMapRaidBossIds);
-    const existingSiege = hero.activeRaids?.[rolledDef.id];
-    const chosenIntensity: RaidIntensity = hero.raidIntensity ?? 'standard';
-    const baseState = createInitialRaidState(rolledDef.id, effectiveSummonTier, chosenIntensity);
-    const initialState: PersistentRaidState = {
-      ...baseState,
-      defeatedCount: existingSiege?.defeatedCount ?? 0,
-    };
-
-    const spawnTile = findAdjacentRaidSpawnTile(heroPosRef.current);
-    const spawnBiome = activeMapGrid[spawnTile.y]?.[spawnTile.x]?.biome ?? currentBiome.id;
-
-    const spawnedEntity: RoamingEntity = {
-      id: `raid-world-${rolledDef.id}-${Date.now()}`,
-      enemyId: rolledDef.id,
-      sprite: rolledDef.sprite,
-      name: rolledDef.name,
-      x: spawnTile.x,
-      y: spawnTile.y,
-      biome: spawnBiome,
-      terrainTile: activeMapGrid[spawnTile.y]?.[spawnTile.x]?.tile,
-      tier: effectiveSummonTier,
-      level: initialState.level,
-      isBoss: true,
-      isRaid: true,
-      raidTier: effectiveSummonTier,
-      raidIntensity: chosenIntensity,
-      raidState: initialState,
-      defeated: false,
-      aiStance: 'breathe',
-      bobSpeed: Math.round((0.72 + Math.random() * 0.28) * 100) / 100,
-      bobPhase: Math.random() * Math.PI * 2,
-    };
-
-    setHero((prev) => ({
-      ...prev,
-      raidConsumables: {
-        ...(prev.raidConsumables ?? {}),
-        [runeTier]: Math.max(0, (prev.raidConsumables?.[runeTier] ?? 0) - 1),
-      },
-      activeRaids: {
-        ...(prev.activeRaids ?? {}),
-        [rolledDef.id]: initialState,
-      },
-    }));
-
-    setEntities((prev) => [
-      ...prev.filter((e) => !(e.isRaid && e.enemyId === rolledDef.id)),
-      spawnedEntity,
-    ]);
-    setPlayerScreenOpen(false);
-    soundFx.playObelisk();
-    setWorldMessage(
-      `Tier ${effectiveSummonTier}${effectiveSummonTier >= 12 ? ' (Lv.300 · Ascension)' : ''} Raid Summoned! ${rolledDef.name} (${rolledDef.pantheon}) materialized at (${spawnTile.x}, ${spawnTile.y}) — approach or tap its aura on the map to fight!`
-    );
-  };
+  const handleFightPadOccupant = useCallback(
+    (zoneId: string) => {
+      const current = heroRef.current;
+      const occ = current.summoningPads?.[zoneId];
+      if (!occ) return;
+      const curZone = activeZoneInstanceRef.current;
+      const fromZone =
+        curZone && curZone.zoneId === zoneId
+          ? curZone.entities.find(
+              (e) => !e.defeated && e.isPadSummon && e.enemyId === occ.enemyId
+            )
+          : undefined;
+      const fallbackPos = curZone?.summoningPadPos ?? zoneHeroPosRef.current;
+      const targetEntity =
+        fromZone ?? materializePadOccupantEntity(occ, fallbackPos, current.activeRaids);
+      setActiveSummoningPadZoneId(null);
+      soundFx.playEncounter();
+      initiateCombat(targetEntity, { closeModals: true });
+    },
+    [initiateCombat]
+  );
 
   const handleSetRaidIntensity = (intensity: RaidIntensity) => {
     soundFx.playStep();
@@ -14795,6 +14894,37 @@ export default function App() {
         [bossId]: nextAttemptState,
       },
     }));
+    const curZone = activeZoneInstanceRef.current;
+    const boundPad = Object.values(heroRef.current.summoningPads ?? {}).find(
+      (occ) => occ.kind === 'raid' && occ.enemyId === bossId
+    );
+    if (boundPad) {
+      const zName = CAMPAIGN_ZONES_BY_ID[boundPad.zoneId]?.name ?? boundPad.zoneId;
+      soundFx.playLockedLatch();
+      setPlayerScreenOpen(false);
+      setWorldMessage(
+        `${boundPad.name} is bound on the Summoning Pad in ${zName}. Travel to that pad in the world to fight it.`
+      );
+      return;
+    }
+    const onPadInCurrentZone = curZone?.entities.find(
+      (e) => !e.defeated && e.isRaid && e.enemyId === bossId
+    );
+    if (onPadInCurrentZone) {
+      soundFx.playEncounter();
+      initiateCombat(
+        {
+          ...onPadInCurrentZone,
+          tier: nextAttemptState.tier,
+          level: nextAttemptState.level,
+          raidTier: nextAttemptState.tier,
+          raidIntensity: onPadInCurrentZone.raidIntensity ?? effectiveIntensity,
+          raidState: nextAttemptState,
+        },
+        { closeModals: true }
+      );
+      return;
+    }
     const onMap = entitiesRef.current.find((e) => !e.defeated && e.isRaid && e.enemyId === bossId);
     if (onMap) {
       soundFx.playEncounter();
@@ -15215,12 +15345,18 @@ export default function App() {
           heroTier: heroRef.current.tier,
           timeOfDay: timeOfDayRef.current,
           seedOverride: curZoneSnap.seed,
+          summoningPads: snapshotHero.summoningPads,
+          activeRaids: snapshotHero.activeRaids,
         });
-        const refreshedZone: GeneratedThemedZone = {
-          ...curZoneSnap,
-          entities: freshZone.entities.map((e) => ({ ...e, defeated: false })),
-          fogGrid: revealThemedZoneFog(curZoneSnap.fogGrid, safeZoneSpawn.x, safeZoneSpawn.y, 7),
-        };
+        const refreshedZone: GeneratedThemedZone = reconcileZoneSummoningPad(
+          {
+            ...curZoneSnap,
+            entities: freshZone.entities.map((e) => ({ ...e, defeated: false })),
+            fogGrid: revealThemedZoneFog(curZoneSnap.fogGrid, safeZoneSpawn.x, safeZoneSpawn.y, 7),
+          },
+          snapshotHero.summoningPads,
+          snapshotHero.activeRaids
+        );
         activeZoneInstanceRef.current = refreshedZone;
         zoneSessionCacheRef.current.set(curZoneSnap.zoneId, refreshedZone);
         setActiveZoneInstance(refreshedZone);
@@ -15346,6 +15482,18 @@ export default function App() {
           e.isRaid && e.enemyId === raidState.bossId ? { ...e, raidState } : e
         )
       );
+      const curZoneForFlee = activeZoneInstanceRef.current;
+      if (curZoneForFlee && curZoneForFlee.entities.some((e) => e.isRaid && e.enemyId === raidState.bossId)) {
+        const updatedZoneForFlee: GeneratedThemedZone = {
+          ...curZoneForFlee,
+          entities: curZoneForFlee.entities.map((e) =>
+            e.isRaid && e.enemyId === raidState.bossId ? { ...e, raidState } : e
+          ),
+        };
+        activeZoneInstanceRef.current = updatedZoneForFlee;
+        zoneSessionCacheRef.current.set(curZoneForFlee.zoneId, updatedZoneForFlee);
+        setActiveZoneInstance(updatedZoneForFlee);
+      }
     }
     if (fledCombat) {
       const pulledIds = new Set(activeCombatReinforcementsRef.current.map((a) => a.entity.id));
@@ -15390,10 +15538,9 @@ export default function App() {
     }
     setCoopSession(null);
     setHero((prev) => {
-      const isReaverMage = getEffectiveAscensionId(prev) === 'blood_mage_reaver';
       const fleeDmgPct = 0.05 + Math.random() * 0.10; // 5% to 15% max HP damage
       const dmg = Math.round(prev.maxHp * fleeDmgPct);
-      const newHp = isReaverMage ? prev.maxHp : Math.max(1, remainingHp - dmg);
+      const newHp = Math.max(1, remainingHp - dmg);
       const maxResource = getHeroMaxResource(prev, forgeEndgameRef.current);
       return {
         ...prev,
@@ -15439,7 +15586,6 @@ export default function App() {
     setActiveCombatEntity(null);
     setActiveDungeonRun(null);
     setDungeonIntermissionMode(null);
-    const fledAsReaver = getEffectiveAscensionId(heroRef.current) === 'blood_mage_reaver';
     setWorldMessage(
       raidState
         ? `Withdrew from Raid! Boss remains at ${raidState.currentHp.toLocaleString()} HP on the map and in your Item Bag Raid Chamber.`
@@ -15447,8 +15593,6 @@ export default function App() {
         ? 'Retreated from the Dungeon gauntlet. All spoils from previously cleared waves remain safely banked.'
         : wasGauntlet
         ? 'Withdrew from the Shattered Gauntlet. Climb ended.'
-        : fledAsReaver
-        ? 'Retreated from combat; Reaver hemorrhage subsided and restored HP to 100%.'
         : 'Retreated safely from combat, but suffered escape injuries (up to 15% max HP damage)!'
     );
   };
@@ -15564,7 +15708,6 @@ export default function App() {
     setHero((prev) => ({
       ...prev,
       dungeonCarryover: null,
-      hp: getEffectiveAscensionId(prev) === 'blood_mage_reaver' ? prev.maxHp : prev.hp,
     }));
     if (run) {
       setWorldMessage(
@@ -15633,7 +15776,6 @@ export default function App() {
     soundFx.playObelisk();
     const nextHero: HeroBuildState = {
       ...snap,
-      trackedQuestId: snap.trackedQuestId ?? VAN_HELSING_BLOOD_MAGE_QUEST.id,
       vanHelsingQuest: {
         accepted: true,
         vampiresSlain: snap.vanHelsingQuest?.vampiresSlain ?? 0,
@@ -15738,11 +15880,7 @@ export default function App() {
     if (!def) return;
     soundFx.playObelisk();
     const snap = heroRef.current;
-    const acceptedHero = acceptZoneQuest(snap, questId);
-    const nextHero: HeroBuildState = {
-      ...acceptedHero,
-      trackedQuestId: acceptedHero.trackedQuestId ?? questId,
-    };
+    const nextHero: HeroBuildState = acceptZoneQuest(snap, questId);
     heroRef.current = nextHero;
     setHero(nextHero);
     persistGameState('inventory_change', nextHero);
@@ -16034,6 +16172,8 @@ export default function App() {
       heroLevel: freshHeroWithZone.level,
       heroTier: freshHeroWithZone.tier,
       timeOfDay: getTimeOfDay(),
+      summoningPads: freshHeroWithZone.summoningPads,
+      activeRaids: freshHeroWithZone.activeRaids,
     });
     zoneSessionCacheRef.current.set(startZoneDef.id, startZoneInst);
     activeZoneInstanceRef.current = startZoneInst;
@@ -16277,6 +16417,8 @@ export default function App() {
       heroLevel: loadedHero.level,
       heroTier: loadedHero.tier,
       timeOfDay: nowPhase,
+      summoningPads: loadedHero.summoningPads,
+      activeRaids: loadedHero.activeRaids,
     });
     const validZonePos =
       record.zoneHeroPos &&
@@ -16824,6 +16966,8 @@ export default function App() {
       heroLevel: freshHero.level,
       heroTier: freshHero.tier,
       timeOfDay: getTimeOfDay(),
+      summoningPads: freshHero.summoningPads,
+      activeRaids: freshHero.activeRaids,
     });
     zoneSessionCacheRef.current.set(startZoneDef.id, startZoneInst);
     activeZoneInstanceRef.current = startZoneInst;
@@ -16960,6 +17104,7 @@ export default function App() {
     Boolean(activeTownInnModal) ||
     Boolean(activeTownProvisionerModal) ||
     showTownWaystoneModal ||
+    Boolean(activeSummoningPadZoneId) ||
     showZoneWaypointsModal ||
     showPeddlerModal ||
     showCaravanModal ||
@@ -17752,6 +17897,9 @@ export default function App() {
         onInteractStygianRift={() => {
           if (hero.tier >= 10) setShowStygianRiftModal(true);
         }}
+        onInteractSummoningPad={(padZoneId) => {
+          setActiveSummoningPadZoneId(padZoneId);
+        }}
         remotePlayer={mp.isConnected && !activeGauntletFloor ? remotePresence : null}
         remotePeerSummons={mp.isConnected && !activeGauntletFloor ? remoteOverworldSummons : []}
         currentMapScopeId={
@@ -17956,7 +18104,6 @@ export default function App() {
             soundFx.playUiConfirm();
             setShowSoulReliquaryModal(true);
           }}
-          onOpenHorsemanTracker={handleOpenHorsemanQuest}
           onOpenEncyclopaedia={() => {
             soundFx.playUiConfirm();
             handleOpenEncyclopaedia({
@@ -18550,9 +18697,6 @@ export default function App() {
         onChallengeBoss={handleChallengeBoss}
         onUseOverworldPotion={handleUseOverworldPotion}
         onUseConsumable={handleUseConsumable}
-        onActivateRaidRune={handleActivateRaidRune}
-        onActivateBossRune={handleActivateBossRune}
-        onSummonRaid={handleSummonRaid}
         onResumeRaid={handleResumeRaid}
         onSetRaidIntensity={handleSetRaidIntensity}
         onUnlockSubClass={handleUnlockSubClass}
@@ -18578,11 +18722,6 @@ export default function App() {
           setPlayerScreenOpen(false);
           soundFx.playObelisk();
           setActiveOuterRealmSanctuaryId('iceland');
-        }}
-        onOpenRealmThroneRoom={(rId) => {
-          setPlayerScreenOpen(false);
-          soundFx.playObelisk();
-          setActiveOuterRealmSanctuaryId(rId);
         }}
         onOpenRealmShrines={() => {
           setPlayerScreenOpen(false);
@@ -18829,6 +18968,21 @@ export default function App() {
           onClose={() => setShowCaravanModal(false)}
         />
       )}
+
+      {activeSummoningPadZoneId &&
+        CAMPAIGN_ZONES_BY_ID[activeSummoningPadZoneId] &&
+        !activeCombatEntity && (
+          <ActSummoningPadModal
+            zoneDef={CAMPAIGN_ZONES_BY_ID[activeSummoningPadZoneId]}
+            hero={hero}
+            activePadOccupant={hero.summoningPads?.[activeSummoningPadZoneId] ?? null}
+            onSummonBoss={handleSummonBossOnPad}
+            onSummonRaid={handleSummonRaidOnPad}
+            onSetRaidIntensity={handleSetRaidIntensity}
+            onFightOccupant={handleFightPadOccupant}
+            onClose={() => setActiveSummoningPadZoneId(null)}
+          />
+        )}
 
       {showGauntletModal && !activeCombatEntity && (
         <ShatteredGauntletModal

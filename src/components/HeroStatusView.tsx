@@ -152,6 +152,8 @@ export const HeroStatusView = memo(function HeroStatusView({
           'shadowmancer_1',
           'monk_1',
           'sword_dancer_1',
+          'exorcist_1',
+          'skald_1',
         ]
       ),
     [hero.unlockedSubClasses]
@@ -173,6 +175,8 @@ export const HeroStatusView = memo(function HeroStatusView({
         'shadowmancer_1',
         'monk_1',
         'sword_dancer_1',
+        'exorcist_1',
+        'skald_1',
       ]
     )
   );

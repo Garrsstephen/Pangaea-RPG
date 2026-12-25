@@ -172,7 +172,7 @@ export function buildSkillCardData(
   const skInfo = getSkillClassification(sk, resolvedAscId);
   const basis = skInfo.scalingShortTag;
   const hasCostReduction = getSpecCostReductionFraction(hero);
-  const adaptedCost = getAdaptedSkillCost(sk, hero.archetype, hasCostReduction);
+  const adaptedCost = getAdaptedSkillCost(sk, hero.archetype, hasCostReduction, resolvedAscId);
   const isShop = sk.source === 'shop';
   const isSpec = sk.source === 'specialisation';
   const parentSpec = isSpec ? SPECIALISATION_BY_ID[sk.milestoneId] : undefined;
@@ -945,7 +945,7 @@ export function buildClassCardData(
       ? 'emerald'
       : c.archetype === 'shadowmancer'
       ? 'astral'
-      : c.archetype === 'monk'
+      : c.archetype === 'monk' || c.archetype === 'skald'
       ? 'storm'
       : c.archetype === 'sword_dancer'
       ? 'water'

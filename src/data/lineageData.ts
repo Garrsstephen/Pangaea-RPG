@@ -322,6 +322,35 @@ export const LINEAGE_PROFICIENCIES: Record<ArchetypeId, LineageProficiencySpec> 
     summonBlockChance: 0,
     combatStartAutoSummon: false,
   },
+  skald: {
+    archetype: 'skald',
+    title: 'Runic Cadence, Rolling Buffer & War-Horn Proficiency',
+    shortTag: '+18% ATK · +14% DEF · +14% HP · +12% MAG · Rolling Note Songs',
+    accentHex: '#D9A441',
+    summary:
+      'Frontline Rhythm & Melody Bruiser: chains 4 monotone melee Notes (Iron Strike D3, Horn Call F3, Steel Ring A3, Battle Cry C4) into a rolling FIFO note buffer, auto-firing free end-of-turn Songs and Crescendo finales.',
+    statBoostSummary: '+18% ATK, +14% DEF, +14% HP, +12% MAG, +10% SPD, +6% CRIT',
+    statBoosts: { hpPct: 14, atkPct: 18, magPct: 12, defPct: 14, spdPct: 10, critFlat: 6 },
+    bonuses: [
+      '+18% ATK, +14% DEF, +14% Max HP, +12% MAG, +10% SPD & +6% CRIT (Applied to Hero Totals)',
+      'Rolling Note Buffer (3 slots FIFO; 4 on Harmonic Skald): Playing Note I–IV triggers a monotone Web Audio tone + melee strike and chains auto-triggered Songs for free at turn end',
+      'Anti-Spam Tactical Tempo: Completed Songs reset the buffer and gain Echoed (1T) so players weave overlapping melodies',
+      '+20% Physical & +18% Storm/Sonic Song Damage + +20% Ward Potency (Shield-Wall Saga & Steel Ring)',
+    ],
+    elementalDmgBonusPct: 18,
+    astralDmgBonusPct: 10,
+    physicalBleedDmgBonusPct: 20,
+    bloodMagicBonusPct: 0,
+    hexPotencyBonusPct: 0,
+    statusDotPotencyBonusPct: 12,
+    statusDurationBonusTurns: 0,
+    statusChanceBonusPct: 15,
+    dodgeChanceBonusPct: 0,
+    wardPotencyMultiplier: 1.2,
+    summonStrengthBonusPct: 0,
+    summonBlockChance: 0,
+    combatStartAutoSummon: false,
+  },
 };
 
 export const LINEAGE_THEME_CLASSES: Record<
@@ -381,6 +410,12 @@ export const LINEAGE_THEME_CLASSES: Record<
     border: 'border-[#EAB308]/50',
     badge: 'border-[#EAB308]/55 bg-[#EAB308]/15 text-[#FEF9C3]',
     panelBorder: 'border-[#EAB308]/45',
+  },
+  skald: {
+    text: 'text-[#FBBF24]',
+    border: 'border-[#D9A441]/55',
+    badge: 'border-[#D9A441]/60 bg-[#D9A441]/15 text-[#FEF3C7]',
+    panelBorder: 'border-[#D9A441]/45',
   },
 };
 
@@ -459,12 +494,22 @@ function getSkillTierRelativeWeight(skill: SkillDefinition): number {
   return Math.max(0.72, Math.min(1.36, skill.resourceCost / expectedRaw));
 }
 
+export function isBloodWardMageAscension(
+  ascId?: ClassAscensionId | null
+): boolean {
+  return ascId === 'blood_mage_ward_mage' || ascId === 'blood_mage_reaver';
+}
+
 export function getSkillHpCost(
   skill: SkillDefinition,
   activeArchetype: ArchetypeId,
   heroMaxHp: number,
-  hasCostReduction: boolean | number = false
+  hasCostReduction: boolean | number = false,
+  ascId?: ClassAscensionId | null
 ): number {
+  if (activeArchetype === 'blood_mage' && isBloodWardMageAscension(ascId)) {
+    return 0;
+  }
   const safeMaxHp = Math.max(1, Math.round(heroMaxHp));
   const reductionFrac =
     typeof hasCostReduction === 'number' ? hasCostReduction : hasCostReduction ? 0.15 : 0;
@@ -486,15 +531,17 @@ export function getSkillHpCost(
 export function getAdaptedSkillCost(
   skill: SkillDefinition,
   activeArchetype: ArchetypeId,
-  hasCostReduction: boolean | number = false
+  hasCostReduction: boolean | number = false,
+  ascId?: ClassAscensionId | null
 ): number {
-  if (typeof skill.hpCostPct === 'number' && skill.hpCostPct > 0) {
+  const isWardMage = activeArchetype === 'blood_mage' && isBloodWardMageAscension(ascId);
+  if (!isWardMage && typeof skill.hpCostPct === 'number' && skill.hpCostPct > 0) {
     return 0;
   }
-  if (activeArchetype === 'blood_mage') {
+  if (activeArchetype === 'blood_mage' && !isWardMage) {
     return 0;
   }
-  if (skill.resourceCost <= 0) {
+  if (skill.resourceCost <= 0 && !isWardMage) {
     return 0;
   }
 
@@ -520,7 +567,14 @@ export function getAdaptedSkillCost(
   }
 
   const anchor = TIER_RESOURCE_COST_ANCHORS[tier] ?? 15;
-  const rel = getSkillTierRelativeWeight(skill);
+  const effectiveRawCost =
+    skill.resourceCost > 0
+      ? skill.resourceCost
+      : isWardMage && skill.hpCostPct
+        ? Math.max(10, Math.round(skill.hpCostPct * 260))
+        : skill.resourceCost;
+  const expectedRaw = 16 + (tier - 1) * 3.8;
+  const rel = effectiveRawCost > 0 ? Math.max(0.72, Math.min(1.45, effectiveRawCost / expectedRaw)) : 0.72;
   const classPoolScale =
     activeArchetype === 'monk' ? 0.84 : activeArchetype === 'warrior' ? 0.9 : 1.0;
 
@@ -531,7 +585,10 @@ export function getAdaptedSkillCost(
   return baseCost;
 }
 
-export function getActiveResourceUnitLabel(archetype: ArchetypeId): string {
+export function getActiveResourceUnitLabel(
+  archetype: ArchetypeId,
+  ascId?: ClassAscensionId | null
+): string {
   switch (archetype) {
     case 'warrior':
       return 'Poise';
@@ -542,7 +599,7 @@ export function getActiveResourceUnitLabel(archetype: ArchetypeId): string {
     case 'warden':
       return 'Spirit';
     case 'blood_mage':
-      return 'Blood HP';
+      return isBloodWardMageAscension(ascId) ? 'MP' : 'Blood HP';
     case 'shadowmancer':
       return 'Focus';
     case 'monk':
@@ -643,6 +700,20 @@ export function getHeroResourceDisplayInfo(
           'Scales with MAG, Max HP, Level, and Gear bonuses; replenished via Strikes, Spirit-Mana Draughts, and pack resonance.',
       };
     case 'blood_mage':
+      if (isBloodWardMageAscension(ascId)) {
+        return {
+          label: 'Bloodward MP',
+          uppercaseLabel: 'BLOODWARD MP',
+          shortUnit: 'MP',
+          accentHex: '#E11D48',
+          usesHpAsResource: false,
+          usesManaPotions: true,
+          roleSummary:
+            'Blood Ward Mage shifts casting to standard MP, applies Hemorrhage on every damaging skill, and regenerates dark-crimson Bloodward off enemy Bleed stacks.',
+          generationRule:
+            'Scales with MAG, Level, Tier, and Gear Mana bonuses; restored by Siphon Pulse, Basic Strikes, and Mana Philtres.',
+        };
+      }
       return {
         label: 'Blood Pact (HP)',
         uppercaseLabel: 'BLOOD PACT (HP)',
@@ -651,11 +722,11 @@ export function getHeroResourceDisplayInfo(
         usesHpAsResource: true,
         usesManaPotions: false,
         roleSummary:
-          ascId === 'blood_mage_reaver'
-            ? 'Blood Mage skills spend a percentage of Max HP directly, pairing Crimson Reaver scythe cleaves with heavy Drain & Siphon sustain.'
-            : 'Blood Mage spells spend a percentage of Max HP instead of Mana—your vitality is both lifeblood and casting fuel.',
+          ascId === 'blood_mage_elder' || ascId === 'blood_mage_crimson_lord'
+            ? 'Elder Blood Mage spends HP (stopped at 1 HP) to stack Crimson Charge overflow bursts and shelter inside Deep Mist.'
+            : 'Blood Mage spells spend a percentage of HP instead of Mana (clamped at 1 HP); Ward is sustained strictly via Bleed ticks and Siphon Pulse.',
         generationRule:
-          'Mirrors Max HP directly. Sustain through Blood Drain, Lifesteal, Bleeding ticks, and Health Potions rather than Mana Philtres.',
+          'Mirrors Max HP directly. Sustain HP via Siphon Pulse and Health Potions while generating Ward strictly from Hemorrhage bleed ticks.',
       };
     case 'shadowmancer':
       return {
@@ -1286,11 +1357,11 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ignoreDefPct: 0.45,
     inflictStatuses: [
       { id: 'burning', chance: 1.0, duration: 3 },
-      { id: 'oiled', chance: 0.75, duration: 2 },
+      { id: 'blind', chance: 0.75, duration: 2 },
     ],
     tideTurnTag: 'Elemental Burn · 295% Crit + Burn',
     description:
-      'Omnimancer T1 (Apprentice) Signature Fragment [Elemental Burn]: Call down a 295% Fire solar lance that always Crits, pierces 45% DEF, and inflicts Burning (3T) & Oiled.',
+      'Omnimancer T1 (Apprentice) Signature Fragment [Elemental Burn]: Call down a 295% Fire solar lance that always Crits, pierces 45% DEF, and inflicts Burning (3T) & Blind.',
   },
   {
     id: 'echo_mage_mana_drain',
@@ -1336,17 +1407,17 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     evadeTurns: 2,
     inflictStatuses: [
       { id: 'cursed', chance: 1.0, duration: 3 },
-      { id: 'burning', chance: 0.95, duration: 3 },
-      { id: 'venom', chance: 0.9, duration: 3 },
+      { id: 'slowed', chance: 0.95, duration: 3 },
+      { id: 'blind', chance: 0.9, duration: 3 },
     ],
     tideTurnTag: 'AoE Detonation · Triple Status + Evade',
     description:
-      'Omnimancer T3 (Sorcerer) Signature Fragment [AoE Detonation]: Erupt a 230% Curse shockwave applying Cursed, Burning & Venom while cloaking you in 2T Shadow Evade.',
+      'Omnimancer T3 (Sorcerer) Signature Fragment [AoE Detonation]: Erupt a 230% Curse shockwave applying Cursed, Slowed & Blind while cloaking you in 2T Shadow Evade.',
   },
   {
     id: 'echo_elemental_convergence',
     name: 'Storm Deluge',
-    title: 'Storm-Oil AoE Detonation',
+    title: 'Storm-Gale AoE Detonation',
     linkedMilestoneId: 'mage_4',
     sourceArchetype: 'mage',
     sourceClassTitle: 'Omnimancer T4 · Warlock',
@@ -1361,20 +1432,20 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     restoreResourcePct: 0.35,
     inflictStatuses: [
       { id: 'drenched', chance: 1.0, duration: 3 },
-      { id: 'oiled', chance: 1.0, duration: 3 },
       { id: 'slowed', chance: 1.0, duration: 3 },
+      { id: 'stunned', chance: 0.85, duration: 1 },
     ],
     statModifiers: [
       { id: 'temp_def_down', target: 'enemy', stat: 'def', direction: 'down', durationType: 'temp', pct: 32, turns: 3 },
     ],
-    tideTurnTag: 'AoE Detonation · Prime All + -32% DEF',
+    tideTurnTag: 'AoE Detonation · Drenched + Stun + -32% DEF',
     description:
-      'Omnimancer T4 (Warlock) Signature Fragment [AoE Detonation]: Crash a 265% Storm tempest priming Drenched, Oiled & Slowed, -32% DEF (3T), and restoring 35% Resource.',
+      'Omnimancer T4 (Warlock) Signature Fragment [AoE Detonation]: Crash a 265% Storm tempest priming Drenched, Slowed & 85% Stun, -32% DEF (3T), and restoring 35% Resource.',
   },
   {
     id: 'echo_sage_eclipse_siphon',
     name: 'Star Conduit',
-    title: 'Grand Mana Drain & Cosmic Burn',
+    title: 'Grand Mana Drain & Cosmic Suspend',
     linkedMilestoneId: 'mage_5',
     sourceArchetype: 'mage',
     sourceClassTitle: 'Omnimancer T5 · Sage',
@@ -1388,12 +1459,12 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ignoreDefPct: 0.65,
     restoreResourcePct: 0.75,
     inflictStatuses: [
-      { id: 'burning', chance: 1.0, duration: 3 },
-      { id: 'cursed', chance: 1.0, duration: 3 },
+      { id: 'suspended', chance: 0.8, duration: 1 },
+      { id: 'slowed', chance: 1.0, duration: 3 },
     ],
     tideTurnTag: 'Mana Drain · 345% Astral + 75% Resource',
     description:
-      'Omnimancer T5 (Sage) Signature Fragment [Mana Drain]: Unleash a 345% Astral beam ignoring 65% DEF, recharging 75% Resource, and scorching with Burning & Cursed.',
+      'Omnimancer T5 (Sage) Signature Fragment [Mana Drain]: Unleash a 345% Astral beam ignoring 65% DEF, recharging 75% Resource, and locking foes with Suspended & Slowed.',
   },
   {
     id: 'echo_mage_6_battlemage',
@@ -1413,11 +1484,11 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     guardTurns: 2,
     inflictStatuses: [
       { id: 'burning', chance: 1.0, duration: 4 },
-      { id: 'oiled', chance: 1.0, duration: 3 },
+      { id: 'armor_break', chance: 1.0, duration: 3 },
     ],
     tideTurnTag: 'Elemental Burn · 295% Fire + 4T Burn',
     description:
-      'Omnimancer T6 (Wizard) Signature Fragment [Elemental Burn]: 295% Fire Qi blast inflicting 4T Burning & Oiled while raising 2T Eclipse Ward.',
+      'Omnimancer T6 (Wizard) Signature Fragment [Elemental Burn]: 295% Fire Qi blast inflicting 4T Burning & Armor-Broken while raising 2T Eclipse Ward.',
   },
   {
     id: 'echo_mage_7_spellweaver',
@@ -1461,12 +1532,12 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     guaranteedCrit: true,
     ignoreDefPct: 0.65,
     inflictStatuses: [
-      { id: 'burning', chance: 1.0, duration: 3 },
-      { id: 'cursed', chance: 1.0, duration: 3 },
+      { id: 'suspended', chance: 0.85, duration: 1 },
+      { id: 'blind', chance: 1.0, duration: 3 },
     ],
-    tideTurnTag: 'AoE Detonation · 375% Crit + Burn/Curse',
+    tideTurnTag: 'AoE Detonation · 375% Crit + Suspend/Blind',
     description:
-      'Omnimancer T8 (Magus) Signature Fragment [AoE Detonation]: Guaranteed-Crit 375% Astral beam ignoring 65% DEF and scorching with Burning & Cursed.',
+      'Omnimancer T8 (Magus) Signature Fragment [AoE Detonation]: Guaranteed-Crit 375% Astral beam ignoring 65% DEF and inflicting Suspended & Blind.',
   },
   {
     id: 'echo_mage_9_grandmagus',
@@ -1486,14 +1557,14 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     restoreResourcePct: 0.65,
     inflictStatuses: [
       { id: 'cursed', chance: 1.0, duration: 4 },
-      { id: 'venom', chance: 0.9, duration: 3 },
+      { id: 'slowed', chance: 0.9, duration: 3 },
     ],
     statModifiers: [
       { id: 'perm_def_down', target: 'enemy', stat: 'def', direction: 'down', durationType: 'permanent', pct: 35 },
     ],
     tideTurnTag: 'AoE Detonation · -35% DEF ∞ + 65% Mana',
     description:
-      'Omnimancer T9 (High Magus) Signature Fragment [AoE Detonation]: 340% Curse collapse applying Cursed & Venom, +65% Resource, and Perm -35% Enemy DEF (∞).',
+      'Omnimancer T9 (High Magus) Signature Fragment [AoE Detonation]: 340% Curse collapse applying Cursed & Slowed, +65% Resource, and Perm -35% Enemy DEF (∞).',
   },
   {
     id: 'echo_mage_10_archsage',
@@ -1514,12 +1585,12 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     restoreResourcePct: 0.85,
     inflictStatuses: [
       { id: 'burning', chance: 1.0, duration: 4 },
-      { id: 'drenched', chance: 1.0, duration: 3 },
-      { id: 'cursed', chance: 1.0, duration: 3 },
+      { id: 'armor_break', chance: 1.0, duration: 3 },
+      { id: 'stunned', chance: 0.85, duration: 1 },
     ],
     tideTurnTag: 'Elemental Burn · 450% Crit + 85% Mana',
     description:
-      'Omnimancer T10 (Archon) Signature Fragment [Elemental Burn]: Guaranteed-Crit 450% Origin blast (80% pierce) restoring 85% Resource and applying Burning, Drenched & Cursed.',
+      'Omnimancer T10 (Archon) Signature Fragment [Elemental Burn]: Guaranteed-Crit 450% Fire blast (80% pierce) restoring 85% Resource and applying Burning, Armor-Broken & Stun.',
   },
 
   // ======================== ROGUE LINE (Speed Buffs · Critical Multipliers · Cleanse & Dispel) ========================
@@ -1554,7 +1625,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Rogue T2 · Marksman',
     flavorCategory: 'crit_multiplier',
     fragmentRole: 'heavy_damage',
-    element: 'curse',
+    element: 'physical',
     tierUnlock: 2,
     usesPerBattle: 2,
     scalingBasis: 'atk',
@@ -1655,7 +1726,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Rogue T6 · Sharpshooter',
     flavorCategory: 'cleanse_dispel',
     fragmentRole: 'cleanse',
-    element: 'astral',
+    element: 'physical',
     tierUnlock: 6,
     usesPerBattle: 1,
     scalingBasis: 'hybrid',
@@ -1672,14 +1743,14 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
   },
   {
     id: 'echo_rogue_7_masterassassin',
-    name: 'Curse Fang',
+    name: 'Viper Fang',
     title: 'Deadeye Vulnerability Toxin',
     linkedMilestoneId: 'rogue_7',
     sourceArchetype: 'rogue',
     sourceClassTitle: 'Rogue T7 · Deadeye',
     flavorCategory: 'crit_multiplier',
     fragmentRole: 'vulnerability',
-    element: 'curse',
+    element: 'physical',
     tierUnlock: 7,
     usesPerBattle: 1,
     scalingBasis: 'atk',
@@ -1740,10 +1811,10 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     guaranteedCrit: true,
     ignoreDefPct: 0.85,
     executeBonusBelow50Pct: 0.45,
-    inflictStatuses: [{ id: 'cursed', chance: 1.0, duration: 3 }],
+    inflictStatuses: [{ id: 'suspended', chance: 0.85, duration: 1 }],
     tideTurnTag: 'Critical Multipliers · 395% Crit (85% Pierce)',
     description:
-      'Rogue T9 (Reaper) Signature Fragment [Critical Multipliers]: Guaranteed-Crit 395% Astral shot ignoring 85% DEF (+45% execute) & inflicting Cursed.',
+      'Rogue T9 (Reaper) Signature Fragment [Critical Multipliers]: Guaranteed-Crit 395% Astral shot ignoring 85% DEF (+45% execute) & inflicting Suspended.',
   },
   {
     id: 'echo_rogue_10_shadowlord',
@@ -1754,7 +1825,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Rogue T10 · Nightblade',
     flavorCategory: 'cleanse_dispel',
     fragmentRole: 'heavy_damage',
-    element: 'curse',
+    element: 'physical',
     tierUnlock: 10,
     usesPerBattle: 1,
     freeTurn: true,
@@ -1829,7 +1900,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     powerMultiplier: 2.0,
     healSummonsPct: 0.5,
     inflictStatuses: [
-      { id: 'bleeding', chance: 0.9, duration: 3 },
+      { id: 'drenched', chance: 1.0, duration: 3 },
       { id: 'slowed', chance: 0.85, duration: 2 },
     ],
     statModifiers: [
@@ -1837,7 +1908,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Speed Buffs · +35% SPD + Heal Pact',
     description:
-      'Warden T2 (Naturalist) Signature Fragment [Speed Buffs]: 200% primal rush inflicting Bleeding & Slowed, granting +35% SPD (3T) and mending active companions 50%.',
+      'Warden T2 (Naturalist) Signature Fragment [Speed Buffs]: 200% Water rush inflicting Drenched & Slowed, granting +35% SPD (3T) and mending active companions 50%.',
   },
   {
     id: 'echo_warden_spirit_siphon',
@@ -1904,11 +1975,11 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     guardTurns: 2,
     inflictStatuses: [
       { id: 'burning', chance: 1.0, duration: 3 },
-      { id: 'oiled', chance: 1.0, duration: 3 },
+      { id: 'armor_break', chance: 1.0, duration: 3 },
     ],
     tideTurnTag: 'AoE Detonation · 330% Pyre + Pact Heal',
     description:
-      'Warden T5 (Keeper) Signature Fragment [AoE Detonation]: 330% Fire/Earth eruption scorching with Burning & Oiled while healing Hero 25% & Pact 100%.',
+      'Warden T5 (Keeper) Signature Fragment [AoE Detonation]: 330% Fire eruption scorching with Burning & Armor-Broken while healing Hero 25% & Pact 100%.',
   },
   {
     id: 'echo_warden_6_hierophant',
@@ -1927,12 +1998,12 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     healSummonsPct: 0.75,
     inflictStatuses: [
       { id: 'burning', chance: 1.0, duration: 4 },
-      { id: 'bleeding', chance: 1.0, duration: 3 },
-      { id: 'venom', chance: 0.9, duration: 3 },
+      { id: 'armor_break', chance: 1.0, duration: 3 },
+      { id: 'stunned', chance: 0.75, duration: 1 },
     ],
-    tideTurnTag: 'AoE Detonation · Triple DoT + 75% Pact',
+    tideTurnTag: 'AoE Detonation · Triple Impact + 75% Pact',
     description:
-      'Warden T6 (Wildshaper) Signature Fragment [AoE Detonation]: 315% Chimeric blast applying Burning, Bleeding & Venom while healing companions 75%.',
+      'Warden T6 (Wildshaper) Signature Fragment [AoE Detonation]: 315% Fire blast applying Burning, Armor-Broken & 75% Stun while healing companions 75%.',
   },
   {
     id: 'echo_warden_7_totemsovereign',
@@ -1969,7 +2040,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Warden T8 · Stormcaller',
     flavorCategory: 'heavy_stun',
     fragmentRole: 'stun',
-    element: 'water',
+    element: 'storm',
     tierUnlock: 8,
     usesPerBattle: 1,
     scalingBasis: 'mag',
@@ -1981,9 +2052,9 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     statModifiers: [
       { id: 'temp_spd_down', target: 'enemy', stat: 'spd', direction: 'down', durationType: 'temp', pct: 42, turns: 3 },
     ],
-    tideTurnTag: 'Heavy Stun · 95% Stun + 335% Water',
+    tideTurnTag: 'Heavy Stun · 95% Stun + 335% Storm',
     description:
-      'Warden T8 (Stormcaller) Signature Fragment [Heavy Stun]: 335% World-Serpent coil surge with 95% Stun, Drenched (4T), and -42% Enemy SPD (3T).',
+      'Warden T8 (Stormcaller) Signature Fragment [Heavy Stun]: 335% Storm serpent-coil surge with 95% Stun, Drenched (4T), and -42% Enemy SPD (3T).',
   },
   {
     id: 'echo_warden_9_chimerabinder',
@@ -2002,15 +2073,15 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     shredEnemyDef: true,
     ignoreDefPct: 0.65,
     inflictStatuses: [
-      { id: 'cursed', chance: 1.0, duration: 4 },
       { id: 'drenched', chance: 1.0, duration: 4 },
+      { id: 'slowed', chance: 1.0, duration: 4 },
     ],
     statModifiers: [
       { id: 'perm_def_down', target: 'enemy', stat: 'def', direction: 'down', durationType: 'permanent', pct: 35 },
     ],
     tideTurnTag: 'Armor Break · 355% DMG + -35% DEF ∞',
     description:
-      'Warden T9 (High Druid) Signature Fragment [Armor Break]: 355% Abyssal strike ignoring 65% DEF, inflicting Cursed & Drenched, and Perm -35% Enemy DEF (∞).',
+      'Warden T9 (High Druid) Signature Fragment [Armor Break]: 355% Water abyssal strike ignoring 65% DEF, inflicting Drenched & Slowed, and Perm -35% Enemy DEF (∞).',
   },
   {
     id: 'echo_warden_10_avatargaia',
@@ -2050,7 +2121,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Blood Mage T7 · Blood Acolyte',
     flavorCategory: 'ward_recovery',
     fragmentRole: 'ward_recovery',
-    element: 'curse',
+    element: 'blood',
     tierUnlock: 7,
     usesPerBattle: 2,
     scalingBasis: 'mag',
@@ -2064,7 +2135,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Ward Recovery · 35% HP + 3T Blood-Ward',
     description:
-      'Blood Mage T7 (Blood Acolyte) Signature Fragment [Ward Recovery]: 265% Curse blood-surge restoring 35% HP, raising 3T Crimson Ward + +40% DEF (3T), and Bleeding.',
+      'Blood Mage T7 (Blood Acolyte) Signature Fragment [Ward Recovery]: 265% Blood surge restoring 35% HP, raising 3T Crimson Ward + +40% DEF (3T), and Bleeding.',
   },
   {
     id: 'echo_revenant_8_hemomancer',
@@ -2085,11 +2156,11 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     guardTurns: 2,
     inflictStatuses: [
       { id: 'bleeding', chance: 1.0, duration: 4 },
-      { id: 'cursed', chance: 1.0, duration: 3 },
+      { id: 'maimed', chance: 1.0, duration: 3 },
     ],
     tideTurnTag: 'Blood Siphon · 320% Blood + 42% Heal',
     description:
-      'Blood Mage T8 (Hemomancer) Signature Fragment [Blood Siphon]: Drain 320% Blood damage, mend 42% HP, raise 2T Ward, and inflict 4T Bleeding & Cursed.',
+      'Blood Mage T8 (Hemomancer) Signature Fragment [Blood Siphon]: Drain 320% Blood damage, mend 42% HP, raise 2T Ward, and inflict 4T Bleeding & Maimed.',
   },
   {
     id: 'echo_revenant_9_revenantlord',
@@ -2108,24 +2179,24 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ignoreDefPct: 0.65,
     shredEnemyDef: true,
     healPct: 0.38,
-    inflictStatuses: [{ id: 'cursed', chance: 1.0, duration: 4 }],
+    inflictStatuses: [{ id: 'suspended', chance: 0.85, duration: 1 }],
     statModifiers: [
       { id: 'perm_def_down', target: 'enemy', stat: 'def', direction: 'down', durationType: 'permanent', pct: 35 },
     ],
     tideTurnTag: 'Armor Break · 65% Pierce + -35% DEF ∞',
     description:
-      'Blood Mage T9 (Crimson Lord) Signature Fragment [Armor Break]: 365% Astral-blood lance ignoring 65% DEF, restoring 38% HP & Perm -35% DEF (∞).',
+      'Blood Mage T9 (Crimson Lord) Signature Fragment [Armor Break]: 365% Astral lance ignoring 65% DEF, inflicting Suspended, restoring 38% HP & Perm -35% DEF (∞).',
   },
   {
     id: 'echo_revenant_10_nosferatu',
-    name: 'Eclipse Curse',
+    name: 'Eclipse Crimson',
     title: 'Blood Lord Crimson Finale',
     linkedMilestoneId: 'blood_mage_10',
     sourceArchetype: 'blood_mage',
     sourceClassTitle: 'Blood Mage T10 · Blood Lord',
     flavorCategory: 'aoe_detonation',
     fragmentRole: 'heavy_damage',
-    element: 'curse',
+    element: 'blood',
     tierUnlock: 10,
     usesPerBattle: 1,
     scalingBasis: 'mag',
@@ -2136,12 +2207,12 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     selfBuff: 'eclipse_ward',
     guardTurns: 3,
     inflictStatuses: [
-      { id: 'cursed', chance: 1.0, duration: 4 },
       { id: 'bleeding', chance: 1.0, duration: 4 },
+      { id: 'maimed', chance: 1.0, duration: 4 },
     ],
     tideTurnTag: 'Blood-Moon · 455% Crit + 50% HP + 3T Ward',
     description:
-      'Blood Mage T10 (Blood Lord) Signature Fragment [Heavy Damage]: Guaranteed-Crit 455% Curse cataclysm ignoring 75% DEF, mending 50% HP, and 3T Ward.',
+      'Blood Mage T10 (Blood Lord) Signature Fragment [Heavy Damage]: Guaranteed-Crit 455% Blood cataclysm ignoring 75% DEF, inflicting Bleeding & Maimed, mending 50% HP, and 3T Ward.',
   },
 
   // ======================== SHADOWMANCER LINE (Spectral · Ghost Buff · Shadow Hex · Melee Combo) ========================
@@ -2154,7 +2225,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Shadowmancer T1 · Acolyte',
     flavorCategory: 'crit_multiplier',
     fragmentRole: 'vulnerability',
-    element: 'astral',
+    element: 'curse',
     tierUnlock: 1,
     usesPerBattle: 2,
     scalingBasis: 'hybrid',
@@ -2166,7 +2237,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     ],
     tideTurnTag: 'Spectral Hex · +22% CRIT + -22% DEF',
     description:
-      'Shadowmancer T1 (Acolyte) Signature Fragment [Vulnerability]: 175% Astral-melee surge inflicting Cursed, -22% DEF & +22% CRIT (3T).',
+      'Shadowmancer T1 (Acolyte) Signature Fragment [Vulnerability]: 175% Curse surge inflicting Cursed, -22% DEF & +22% CRIT (3T).',
   },
   {
     id: 'echo_shadowmancer_2_adept',
@@ -2230,14 +2301,14 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     shredEnemyDef: true,
     inflictStatuses: [
       { id: 'cursed', chance: 1.0, duration: 4 },
-      { id: 'bleeding', chance: 0.9, duration: 4 },
+      { id: 'slowed', chance: 0.9, duration: 4 },
     ],
     statModifiers: [
       { id: 'perm_def_down', target: 'enemy', stat: 'def', direction: 'down', durationType: 'permanent', pct: 26 },
     ],
     tideTurnTag: 'Shadow Hex · Perm -26% DEF + Cursed',
     description:
-      'Shadowmancer T4 (Conjurer) Signature Fragment [Elemental DoT]: 230% Curse eruption with Cursed/Bleed & Perm -26% DEF (∞).',
+      'Shadowmancer T4 (Conjurer) Signature Fragment [Elemental DoT]: 230% Curse eruption with Cursed/Slowed & Perm -26% DEF (∞).',
   },
   {
     id: 'echo_shadowmancer_5_duskweaver',
@@ -2271,7 +2342,7 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     sourceClassTitle: 'Shadowmancer T6 · Reaver',
     flavorCategory: 'heavy_stun',
     fragmentRole: 'stun',
-    element: 'curse',
+    element: 'physical',
     tierUnlock: 6,
     usesPerBattle: 1,
     scalingBasis: 'hybrid',
@@ -2349,12 +2420,12 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     guaranteedCrit: true,
     restoreResourcePct: 0.75,
     inflictStatuses: [
-      { id: 'cursed', chance: 1.0, duration: 4 },
-      { id: 'bleeding', chance: 1.0, duration: 4 },
+      { id: 'suspended', chance: 0.85, duration: 1 },
+      { id: 'blind', chance: 1.0, duration: 3 },
     ],
     tideTurnTag: 'Abyssal Crit · 390% DMG + 75% Focus',
     description:
-      'Shadowmancer T9 (Archon) Signature Fragment [Heavy Damage]: Guaranteed-Crit 390% Astral surge, 75% Focus recovery, Cursed & Bleeding.',
+      'Shadowmancer T9 (Archon) Signature Fragment [Heavy Damage]: Guaranteed-Crit 390% Astral surge, 75% Focus recovery, Suspended & Blind.',
   },
   {
     id: 'echo_shadowmancer_10_shadowlord',
@@ -2375,15 +2446,15 @@ export const ANCESTRAL_ECHO_CATALOG: AncestralEchoDefinition[] = [
     cleanseHeroNegativeStatuses: true,
     healPct: 0.35,
     inflictStatuses: [
-      { id: 'cursed', chance: 1.0, duration: 4 },
-      { id: 'bleeding', chance: 1.0, duration: 4 },
+      { id: 'suspended', chance: 0.9, duration: 1 },
+      { id: 'blind', chance: 1.0, duration: 3 },
     ],
     statModifiers: [
       { id: 'temp_all_up', target: 'self', stat: 'all', direction: 'up', durationType: 'temp', pct: 35, turns: 3 },
     ],
     tideTurnTag: 'Shadow Apotheosis · 455% Crit + +35% ALL',
     description:
-      'Shadowmancer T10 (Phantom) Signature Fragment [Heavy Damage]: Guaranteed-Crit 455% Hybrid cataclysm ignoring 75% DEF, 35% HP mend & +35% All Stats (3T).',
+      'Shadowmancer T10 (Phantom) Signature Fragment [Heavy Damage]: Guaranteed-Crit 455% Astral cataclysm ignoring 75% DEF, inflicting Suspended & Blind, 35% HP mend & +35% All Stats (3T).',
   },
   // === MONK FRAGMENTS (T1-T10) ===
   {

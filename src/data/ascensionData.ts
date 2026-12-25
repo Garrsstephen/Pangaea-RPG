@@ -385,52 +385,109 @@ export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
 
   // 8. BLOOD MAGE
   {
-    id: 'blood_mage_crimson_lord',
+    id: 'blood_mage_elder',
     archetype: 'blood_mage',
-    name: 'Crimson Lord Blood Mage',
-    title: 'Immortal Ichor Sovereign',
+    name: 'Elder Blood Mage',
+    title: 'High-Risk Burst Surgeon',
     tagline:
-      '+75% HP · RES Blood-Ward (55% hit->Bleed, 70% DR cap, 100% Bleed tick heal/overflow) · (300% MAG + 120% Ward) x 3.0x Detonation (No Self-Stun) · Crimson Chalice.',
+      'Sanguine Overflow (excess Bleed Ward -> Crimson Charge) · Blood-Bound Grace (reduced Mist Turn 1 drain <30% HP) · Deep Mist & Crimson Rupture.',
     accentHex: '#DC2626',
     secondaryHex: '#FDA4AF',
-    lore: 'Floating above boiling ruby tides, the Crimson Lord turns every Bleed tick into vitality and Blood-Ward, unleashing a 3.0x True Blood Sanguine Detonation with zero self-stun and Crimson Chalice charges.',
+    lore: 'Crowned in jagged dark-crimson over charcoal Van Helsing vestments with orbiting blood sigils, the Elder Blood Mage weaponizes every drop spilled on the razor’s edge—converting excess Bleed Ward into Crimson Charge bursts and fading into ember-lit Deep Mist.',
     bonusesSummary: [
-      '+75% base HP, RES-amplified Blood-Ward (55% hit-to-Bleed conversion inside a 70% passive DR cap, plus 100% of Bleed damage ticks heal HP and overflow into Blood-Ward)',
-      'Sanguine Detonation (100% Blood Charge) deals (300% MAG + 120% Blood-Ward) x Bleed-Turn Ramp (up to 3.0x) True Blood AoE damage, heals for 30% of damage dealt, and has zero 1T Self-Stun or Exposed penalty (retaining 50% Blood-Ward after detonation)',
-      'Replaces Health Potions with Crimson Chalice (2 charges per battle, restoring 45% Max HP + 45% Blood-Ward without using a turn)',
+      'Sanguine Overflow (Upgrades Crimson Reservoir): Bleed ticks exceeding your Ward cap or per-turn cap convert into stacking Crimson Charge (up to 5 stacks), empowering your next Siphon Pulse or Exsanguinate with bonus burst damage',
+      'Blood-Bound Grace (Upgrades Thin Veil): In addition to Thin Veil low-HP Spell Power / Crit scaling, dropping below ~30% HP reduces Mist Form Turn 1 HP drain for cleaner telegraphed dodges',
+      'Deep Mist & Crimson Ambush: Unlocks an extra Turn 4+ mitigation ceiling in Mist Form, while Lash Out applies +1 extra Hemorrhage stack per turn spent in Mist (up to +2 bonus stacks); Exsanguinate becomes Crimson Rupture, refunding a portion of HP cost into Ward when Self-Bleed + Crimson Charge are active',
     ],
     sacrificeSummary:
-      'Replaces standard Health Potions with Crimson Chalice (2 charges/battle).',
-    statHighlights: ['+75% HP · 3.0x Detonation', '0 Self-Stun · 50% Ward Kept', 'Crimson Chalice (2/Battle)'],
+      'Hard Rule Kept: Sanguine Bastion remains locked—standard Ward skills, items, and pet buffs stay blocked (0 Ward).',
+    statHighlights: ['Sanguine Overflow -> Charge', 'Deep Mist & Crimson Ambush', '0 Standard Ward (Bleed Only)'],
   },
   {
-    id: 'blood_mage_reaver',
+    id: 'blood_mage_ward_mage',
     archetype: 'blood_mage',
-    name: 'Reaver Mage',
-    title: 'Abyssal Scythe Executioner',
+    name: 'Blood Ward Mage',
+    title: 'Methodical Attritional Drain-Caster',
     tagline:
-      '2x Reave charge speed (25–35%/action) · 3.6x True Blood Reave Execution + Stagger + 5 Bleed · 2T 1 HP Immunity Shield · +95% DMG <=15% HP · 35% Bleed Siphon on end.',
+      'Standard MP casting · Universal Bleed on every damaging skill · Regenerating dark-crimson Bloodward · Thin Veil low-HP bonus retained.',
     accentHex: '#991B1B',
-    secondaryHex: '#FB7185',
-    lore: 'Trading every undead thrall for a colossal sanguine scythe, the Reaver charges Reave at double speed to unleash a 3.6x True Blood execution, dropping to 1 HP inside a 2-turn Undying Immunity Shield before siphoning 35% Max HP from active Bleeds.',
+    secondaryHex: '#F43F5E',
+    lore: 'Cloaked in layered dark-crimson and slate with a pulsing scarlet Bloodward halo, the Blood Ward Mage casts from standard MP, spreads Hemorrhage with every strike, and sustains an attritional dark-crimson barrier off enemy Bleed stacks.',
     bonusesSummary: [
-      '0 summons; double Reave Charge speed (+25–35% per action) from Bleed ticks, siphons, and blood skills',
-      'At 100% Reave, unleashes Reave Execution dealing +260% additive (3.6x total) True Blood damage, inflicts Stagger (Stun) + 5 stacks of Arterial Bleed, sets HP to 1, and raises a 2-Turn Undying 1 HP Immunity Shield (negating lethal damage & crowd control while boosting Blood Skill DMG by +95% at <=15% HP)',
-      'When the 2T shield expires, automatically siphons 35% Max HP from active Bleed stacks',
+      'Resource Shift (Standard MP) & Universal Bleed: Spells cost standard MP instead of HP-as-mana, and every damaging skill applies 1 stack of Hemorrhage (AoE applies 1 stack per enemy)',
+      'Bloodward (Upgrades Sanguine Bastion / Crimson Reservoir): Standard Ward skills remain blocked; your Ward turns into dark-crimson Bloodward that actively regenerates each turn and when hit by absorbing active enemy Bleed stacks',
+      'Thin Veil Retained & MP Kit Adaptation: Missing HP still amplifies Spell Power / Crit chance by choice, Bloodletting boosts Bloodward absorption per stack, Siphon Pulse surges Bloodward + restores MP/HP, and Mist Form uses light MP drain',
     ],
     sacrificeSummary:
-      'Sacrifices all Summon skills (0 active summons) and fights on a high-risk 1 HP Immunity cycle.',
-    statHighlights: ['3.6x Reave + 5 Bleed', '2T 1 HP Shield · +95% <=15% HP', '35% Max HP Bleed Siphon'],
+      'Standard in-game Ward skills/items/pet buffs stay blocked—Bloodward is sustained strictly by bleeding enemies.',
+    statHighlights: ['Standard MP · Universal Bleed', 'Dark-Crimson Bloodward', 'Thin Veil Risk/Reward'],
+  },
+
+  // 10. SKALD
+  {
+    id: 'skald_harmonic',
+    archetype: 'skald',
+    name: 'Harmonic Skald',
+    title: 'Polyphony / Chord Engine',
+    tagline:
+      '4-Slot FIFO Buffer · Dual-Voice 5th Harmony & Echo DMG · Overlapping Chord-Triggering · Twin-Tongue Saga & Endless Chorus · Symphony of Blood & Iron.',
+    accentHex: '#38BDF8',
+    secondaryHex: '#FBBF24',
+    lore: 'Shattering the old monotone law, the Harmonic Skald weaves radiant fifth-interval chords across four echoing voices—firing overlapping melodies back-to-back in a single turn and culminating in the Symphony of Blood & Iron.',
+    bonusesSummary: [
+      '4-Slot Buffer & Dual-Voice Synthesis: Rolling buffer expands from 3 slots to 4, and every note plays a 5th harmony over the Web Audio tone while dealing bonus Harmonic Echo damage',
+      'Chord-Triggering (Overlapping Songs): When two 3-note melodies overlap inside the 4-slot buffer (such as Storm-Refrain + Blood-Oath Chant), both fire back-to-back on the same turn with a layered chord payoff',
+      'Ascension Songs — Twin-Tongue Saga (I→II→III→II: massive sonic DMG + copies last self-buff onto party/companions) & Endless Chorus (IV→III→IV→I: extends all active song buffs/debuffs +2T & refunds 1 Resonance)',
+      'Crescendo Upgrade — Symphony of Blood & Iron: Fires your last 3 unique songs in a rapid harmonic cascade (combined Web Audio melody) for a massive finale',
+    ],
+    sacrificeSummary:
+      'Trades Iron-Horn’s out-of-turn Enemy Echo interrupts and War-Banner taunt for polyphonic multi-song chains.',
+    statHighlights: ['4-Slot Chord Buffer', 'Dual-Voice 5th Harmony', 'Symphony Cascade Finale'],
+  },
+  {
+    id: 'skald_iron_horn',
+    archetype: 'skald',
+    name: 'Iron-Horn Skald',
+    title: 'Dissonance & War-Banner Engine',
+    tagline:
+      '3-Slot Buffer + 2-Slot Enemy Echo Bar · Out-of-Turn Counter-Chants · Horn of Shattering & Dirge of the Fallen · Sub-Bass Death-Horn Crescendo.',
+    accentHex: '#D97706',
+    secondaryHex: '#94A3B8',
+    lore: 'Sounding a dread iron-bound war-horn across the shield-wall, the Iron-Horn Skald forces enemy blows and buffs into a 2-slot Reverse Tempo bar—answering aggression with out-of-turn Counter-Chants and the field-shattering Death-Horn.',
+    bonusesSummary: [
+      'Reverse Tempo & Counter-Songs: Keeps the 3-slot friendly buffer plus a 2-slot Enemy Echo bar. Every enemy attack or buff forces a distorted brass note in; at 2/2, you automatically blow an out-of-turn Counter-Chant (0 AP/turn spent)',
+      'Ascension Song — Horn of Shattering (III→II→II): Converts all accumulated Enemy Echoes into a massive armor-shredding shockwave that shatters enemy Ward (0) and delays their next turn',
+      'Ascension Song — Dirge of the Fallen (III→I→III): Forces enemies to target you for 2 turns; every hit they land amplifies your party’s next War-Hymn damage multiplier',
+      'Crescendo Upgrade — Death-Horn: Deep sustained sub-bass horn drone that wipes all enemy buffs/Ward, Staggers the entire field, and resets their initiative/turn bar',
+    ],
+    sacrificeSummary:
+      'Keeps the compact 3-slot friendly buffer and invites focused frontline enemy pressure while taunting.',
+    statHighlights: ['2-Slot Enemy Echo', 'Free Counter-Chant', 'Sub-Bass Death-Horn'],
   },
 ];
 
-export const ASCENSIONS_BY_ID: Record<ClassAscensionId, ClassAscensionDef> = CLASS_ASCENSIONS.reduce(
+export function normalizeBloodMageAscensionId(
+  id?: ClassAscensionId | string | null
+): ClassAscensionId | null {
+  if (!id) return null;
+  if (id === 'blood_mage_crimson_lord') return 'blood_mage_elder';
+  if (id === 'blood_mage_reaver') return 'blood_mage_ward_mage';
+  return id as ClassAscensionId;
+}
+
+const RAW_ASCENSIONS_BY_ID = CLASS_ASCENSIONS.reduce(
   (acc, item) => {
     acc[item.id] = item;
     return acc;
   },
   {} as Record<ClassAscensionId, ClassAscensionDef>
 );
+
+export const ASCENSIONS_BY_ID: Record<ClassAscensionId, ClassAscensionDef> = {
+  ...RAW_ASCENSIONS_BY_ID,
+  blood_mage_crimson_lord: RAW_ASCENSIONS_BY_ID.blood_mage_elder,
+  blood_mage_reaver: RAW_ASCENSIONS_BY_ID.blood_mage_ward_mage,
+};
 
 export const ASCENSIONS_BY_ARCHETYPE: Record<ArchetypeId, [ClassAscensionDef, ClassAscensionDef]> = {
   exorcist: [ASCENSIONS_BY_ID.exorcist_grace, ASCENSIONS_BY_ID.exorcist_damnation],
@@ -444,12 +501,14 @@ export const ASCENSIONS_BY_ARCHETYPE: Record<ArchetypeId, [ClassAscensionDef, Cl
   ],
   monk: [ASCENSIONS_BY_ID.monk_eight_limb, ASCENSIONS_BY_ID.monk_astral],
   sword_dancer: [ASCENSIONS_BY_ID.sword_dancer_master_ansei, ASCENSIONS_BY_ID.sword_dancer_astral],
-  blood_mage: [ASCENSIONS_BY_ID.blood_mage_crimson_lord, ASCENSIONS_BY_ID.blood_mage_reaver],
+  blood_mage: [ASCENSIONS_BY_ID.blood_mage_elder, ASCENSIONS_BY_ID.blood_mage_ward_mage],
+  skald: [ASCENSIONS_BY_ID.skald_harmonic, ASCENSIONS_BY_ID.skald_iron_horn],
 };
 
 export function getAscensionDef(id?: ClassAscensionId | null): ClassAscensionDef | null {
-  if (!id) return null;
-  return ASCENSIONS_BY_ID[id] ?? null;
+  const norm = normalizeBloodMageAscensionId(id);
+  if (!norm) return null;
+  return ASCENSIONS_BY_ID[norm] ?? null;
 }
 
 export function getAscensionsForArchetype(archetype: ArchetypeId): [ClassAscensionDef, ClassAscensionDef] {
@@ -469,7 +528,7 @@ export function getEffectiveAscensionId(
     return null;
   }
   const fromMap = hero.classAscensions?.[hero.archetype];
-  const candidate = fromMap ?? hero.ascensionId ?? null;
+  const candidate = normalizeBloodMageAscensionId(fromMap ?? hero.ascensionId ?? null);
   if (!candidate) return null;
   const def = ASCENSIONS_BY_ID[candidate];
   return def && def.archetype === hero.archetype ? candidate : null;
@@ -506,9 +565,39 @@ export function isAscensionSacrificingSummons(ascId?: ClassAscensionId | null): 
   return (
     ascId === 'warden_spirit' ||
     ascId === 'warden_druid' ||
-    ascId === 'shadowmancer_void_channeler' ||
-    ascId === 'blood_mage_reaver'
+    ascId === 'shadowmancer_void_channeler'
   );
+}
+
+const BLOOD_MAGE_NATIVE_SKILL_IDS = new Set([
+  'bm_bloodletting',
+  'bm_sanguine_bolt',
+  'bm_scarlet_mist',
+  'bm_siphon_pulse',
+  'bm_mist_form',
+  'bm_exsanguinate',
+]);
+
+export function isSkillBlockedBySanguineBastion(
+  skill: Pick<
+    SkillDefinition,
+    'id' | 'name' | 'powerMultiplier' | 'selfBuff' | 'wardDamageAbsorbPct' | 'wardGainPct' | 'wardOnIntScale'
+  >,
+  archetype?: ArchetypeId | null
+): { blocked: boolean; reason?: string } {
+  if (archetype !== 'blood_mage') return { blocked: false };
+  if (BLOOD_MAGE_NATIVE_SKILL_IDS.has(skill.id)) return { blocked: false };
+  if (
+    Boolean(skill.wardDamageAbsorbPct) ||
+    skill.selfBuff === 'eclipse_ward' ||
+    skill.selfBuff === 'ironwall' ||
+    (skill.wardGainPct ?? 0) > 0 ||
+    Boolean(skill.wardOnIntScale) ||
+    /ward|aegis|bastion|bulwark|carapace|barrier/i.test(`${skill.id} ${skill.name}`)
+  ) {
+    return { blocked: true, reason: 'Blocked: Ward can only be sustained via Bleed' };
+  }
+  return { blocked: false };
 }
 
 export function isSkillForbiddenByAscension(
@@ -525,16 +614,23 @@ export function isSkillForbiddenByAscension(
     | 'wardOnIntScale'
     | 'triggersMeditateBurst'
   >,
-  ascId?: ClassAscensionId | null
+  ascId?: ClassAscensionId | null,
+  archetype?: ArchetypeId | null
 ): { forbidden: boolean; reason?: string } {
-  if (!ascId) return { forbidden: false };
-  if (ascId === 'warden_spirit' || ascId === 'warden_druid') {
+  const effectiveArchetype = archetype ?? (ascId ? ASCENSIONS_BY_ID[normalizeBloodMageAscensionId(ascId) ?? ascId]?.archetype : undefined);
+  const sanguineCheck = isSkillBlockedBySanguineBastion(skill, effectiveArchetype);
+  if (sanguineCheck.blocked) {
+    return { forbidden: true, reason: sanguineCheck.reason };
+  }
+  const normAsc = normalizeBloodMageAscensionId(ascId);
+  if (!normAsc) return { forbidden: false };
+  if (normAsc === 'warden_spirit' || normAsc === 'warden_druid') {
     return { forbidden: false };
   }
-  if (isAscensionSacrificingSummons(ascId) && (skill.summon || skill.pactSacrifice)) {
+  if (isAscensionSacrificingSummons(normAsc) && (skill.summon || skill.pactSacrifice)) {
     return { forbidden: true, reason: '0 Persistent Summons (Path Pact)' };
   }
-  if (ascId === 'warrior_berserker') {
+  if (normAsc === 'warrior_berserker') {
     if (skill.selfBuff === 'ironwall') {
       return { forbidden: true, reason: 'Berserker forbids Shields & Guard' };
     }
@@ -548,12 +644,12 @@ export function isSkillForbiddenByAscension(
     }
   }
   if (
-    ascId === 'rogue_crimson_duelist' &&
+    normAsc === 'rogue_crimson_duelist' &&
     (skill.selfBuff === 'shadow_evade' || /stealth|trap|smoke/i.test(`${skill.id} ${skill.name}`))
   ) {
     return { forbidden: true, reason: 'Crimson Duelist forbids Stealth & Smoke' };
   }
-  if (ascId === 'monk_astral' && (skill.triggersMeditateBurst || skill.id === 'monk_meditate')) {
+  if (normAsc === 'monk_astral' && (skill.triggersMeditateBurst || skill.id === 'monk_meditate')) {
     return { forbidden: true, reason: 'Astral Monk replaces Meditate with Celestial Aegis' };
   }
   return { forbidden: false };
@@ -577,10 +673,14 @@ export type AscensionSpriteKey =
   | 'asc_monk_astral'
   | 'asc_sword_dancer_master_ansei'
   | 'asc_sword_dancer_astral'
+  | 'asc_blood_mage_elder'
+  | 'asc_blood_mage_ward_mage'
   | 'asc_blood_mage_crimson_lord'
   | 'asc_blood_mage_reaver'
   | 'asc_exorcist_grace'
-  | 'asc_exorcist_damnation';
+  | 'asc_exorcist_damnation'
+  | 'asc_skald_harmonic'
+  | 'asc_skald_iron_horn';
 
 const ASC_KEY_MAP: Record<ClassAscensionId, AscensionSpriteKey> = {
   warden_spirit: 'asc_warden_spirit',
@@ -597,23 +697,28 @@ const ASC_KEY_MAP: Record<ClassAscensionId, AscensionSpriteKey> = {
   monk_astral: 'asc_monk_astral',
   sword_dancer_master_ansei: 'asc_sword_dancer_master_ansei',
   sword_dancer_astral: 'asc_sword_dancer_astral',
-  blood_mage_crimson_lord: 'asc_blood_mage_crimson_lord',
-  blood_mage_reaver: 'asc_blood_mage_reaver',
+  blood_mage_elder: 'asc_blood_mage_elder',
+  blood_mage_ward_mage: 'asc_blood_mage_ward_mage',
+  blood_mage_crimson_lord: 'asc_blood_mage_elder',
+  blood_mage_reaver: 'asc_blood_mage_ward_mage',
   exorcist_grace: 'asc_exorcist_grace',
   exorcist_damnation: 'asc_exorcist_damnation',
+  skald_harmonic: 'asc_skald_harmonic',
+  skald_iron_horn: 'asc_skald_iron_horn',
 };
 
 export function getAscensionSpriteKey(
   ascensionId: ClassAscensionId,
   druidForm?: DruidFormId | null
 ): AscensionSpriteKey {
-  if (ascensionId === 'warden_druid') {
+  const norm = normalizeBloodMageAscensionId(ascensionId) ?? ascensionId;
+  if (norm === 'warden_druid') {
     if (druidForm === 'bear') return 'asc_warden_druid_bear';
     if (druidForm === 'dire_wolf') return 'asc_warden_druid_dire_wolf';
     if (druidForm === 'storm_eagle') return 'asc_warden_druid_storm_eagle';
     return 'asc_warden_druid';
   }
-  return ASC_KEY_MAP[ascensionId];
+  return ASC_KEY_MAP[norm];
 }
 
 export function parseAscensionFromSpriteKey(

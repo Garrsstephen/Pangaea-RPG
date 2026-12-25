@@ -84,9 +84,11 @@ const ALL_CLASSES: ArchetypeId[] = [
   'monk',
   'sword_dancer',
   'blood_mage',
+  'exorcist',
+  'skald',
 ];
 
-const MELEE_CLASSES: ArchetypeId[] = ['warrior', 'warden', 'monk', 'sword_dancer'];
+const MELEE_CLASSES: ArchetypeId[] = ['warrior', 'warden', 'monk', 'sword_dancer', 'skald'];
 const CASTER_CLASSES: ArchetypeId[] = ['mage', 'blood_mage', 'shadowmancer', 'warden'];
 const AGILE_CLASSES: ArchetypeId[] = ['rogue', 'sword_dancer', 'shadowmancer', 'monk'];
 const BLOOD_CLASSES: ArchetypeId[] = ['blood_mage', 'shadowmancer', 'warrior', 'sword_dancer'];

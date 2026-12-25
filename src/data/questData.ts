@@ -3,6 +3,8 @@ import { SpriteKey } from '../utils/pixelSprites';
 import {
   BIOMES,
   BiomeId,
+  GREECE_NODES,
+  TownNpcRole,
   WORLD_NODES,
   applyXpGain,
   getTierForLevel,
@@ -548,6 +550,11 @@ export interface HorsemanTrackingInfo {
   completed: boolean;
 }
 
+export function isHorsemanQuestId(questId: string | null | undefined): boolean {
+  if (!questId) return false;
+  return CAMPAIGN_QUESTS.some((q) => q.id === questId && q.questGiver === 'horseman');
+}
+
 export function getHorsemanTrackingInfo(hero: HeroBuildState): HorsemanTrackingInfo {
   const activeQuest = getActiveHorsemanQuest(hero);
   const mappedTownId = HORSEMAN_TOWN_BY_QUEST_ID[activeQuest.id] ?? 'town_londinium';
@@ -963,7 +970,7 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
     greeting: 'From the stones of Carnac to the Elbe marshes and Holstein woods, wild beasts trample our highways.',
     completionText: 'The northern forges burn bright and the alpine passes south to Italy lie open!',
     bossId: 'hercynian_boar_boss',
-    bossLabel: 'Erymanthian Boar',
+    bossLabel: 'Hercynian Boar',
     shrineNodeId: 'sh-europe',
     chestNodeId: 'chest-europe-road',
     stageTitles: ['Sweep the Forest Road', 'Bless the Healing Well', 'Crush the Forest Stalkers', 'Open the Quartermaster Chest', 'Slay the Hercynian Boar'],
@@ -978,24 +985,24 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
   {
     id: 'zq_europe_hildegard',
     npcName: 'Magistra Sabina',
-    npcTitle: 'Alpine Road Archivist · Central Europe',
+    npcTitle: 'Bohemian Road Archivist · Central Europe',
     biome: 'europe',
     sprite: 'duelist_legion_tactician',
     tierBias: 4,
-    greeting: 'Travelers crossing from Central Europe toward the Italian peninsula report strange chimeric shadows.',
+    greeting: 'Travelers crossing from Bohemia toward the southern passes report an awakened clay titan shaking Vltava stone.',
     completionText: 'Our charts are intact—follow the mountain passes south into Italy!',
-    bossId: 'chimera_boss',
-    bossLabel: 'Chimera',
+    bossId: 'prague_golem_boss',
+    bossLabel: 'Golem of Prague',
     obeliskNodeId: 'ob-europe',
     duelistId: 'duelist-europe',
     duelistLabel: 'Aurelius of Lugdunum',
-    stageTitles: ['Guard the Survey Team', 'Raise the Carnac Beacon', 'Clear the Alpine Ridge', 'Outsmart Aurelius', 'Banish the Chimera'],
+    stageTitles: ['Guard the Survey Team', 'Raise the Carnac Beacon', 'Clear the Bohemian Ridge', 'Outsmart Aurelius', 'Still the Golem of Prague'],
     stageStories: [
       'Protect our road surveyors from hostile patrols.',
       'Activate the Carnac Obelisk to reveal the passes.',
       'Cull packs roaming near the southern alpine border.',
       'Defeat Aurelius of Lugdunum in Soulbound Chronicles.',
-      'Slay the three-headed Chimera nesting on the eastern crag.',
+      'Quiet the runaway Golem of Prague haunting the Bohemian crags.',
     ],
   },
   {
@@ -1188,17 +1195,17 @@ const ZONE_QUEST_SPECS: ZoneQuestConfigSpec[] = [
     tierBias: 6,
     greeting: 'Primordial clay tablets warn of rising floodwaters around the Delta and ancient harbors.',
     completionText: 'The stars of Alexandria shine gently over your journey.',
-    bossId: 'tiamat_abzu_boss',
-    bossLabel: 'Tiamat of the Abzu',
+    bossId: 'giza_pyramid_boss',
+    bossLabel: 'Pharaoh Khufu',
     obeliskNodeId: 'ob-med',
     chestNodeId: 'chest-med-harbor',
-    stageTitles: ['Silence the Temple Guards', 'Awaken Lighthouse Stele', 'Sweep the Delta Coast', 'Claim the Amphora Coffer', 'Calm Tiamat of the Abzu'],
+    stageTitles: ['Silence the Temple Guards', 'Awaken Lighthouse Stele', 'Sweep the Delta Coast', 'Claim the Amphora Coffer', 'Still Pharaoh Khufu'],
     stageStories: [
-      'Fend off clay golems and siege immortals.',
-      'Awaken the Knossos Lighthouse Stele Obelisk.',
-      'Clear hostile sea-kin along the ancient coast.',
-      'Recover the Phoenician Amphora Coffer along the harbor.',
-      'Defeat Tiamat of the Abzu in battle.',
+      'Fend off limestone wardens and desert stalkers.',
+      'Awaken the Alexandria Lighthouse Stele Obelisk.',
+      'Clear restless shades along the ancient Delta coast.',
+      'Recover the sunken Amphora Coffer along the harbor.',
+      'Defeat the awakened shade of Pharaoh Khufu in battle.',
     ],
   },
   {
@@ -1849,5 +1856,196 @@ export function resolveTrackedQuestHudSnapshot(
 
   return null;
 }
+
+export interface TrackedQuestCompassTarget {
+  questId: string;
+  kind: 'horseman' | 'campaign' | 'van_helsing' | 'zone';
+  mapKind: 'world' | 'ancient_greece';
+  giverName: string;
+  townId?: string;
+  townName?: string;
+  worldX: number;
+  worldY: number;
+  overworldPortalX?: number;
+  overworldPortalY?: number;
+  title: string;
+  subtitle: string;
+  overworldLabel: string;
+  zoneExitLabel: string;
+  inTownLabel: string;
+  nodeId?: string;
+  zoneQuestId?: string;
+  townNpcRoles?: TownNpcRole[];
+  fillRgba: string;
+  borderHex: string;
+  arrowHex: string;
+  textHex: string;
+  atlasBadgeText: string;
+}
+
+export function resolveTrackedQuestCompassTarget(
+  hero: HeroBuildState
+): TrackedQuestCompassTarget | null {
+  const id = hero.trackedQuestId ?? null;
+  if (!id) return null;
+
+  // 1. 4th Horseman Campaign Quest (only when explicitly pinned)
+  if (isHorsemanQuestId(id)) {
+    const cQuest = CAMPAIGN_QUESTS.find((q) => q.id === id);
+    const mappedTownId = HORSEMAN_TOWN_BY_QUEST_ID[id] ?? 'town_londinium';
+    const town = SAFE_TOWNS.find((t) => t.id === mappedTownId) ?? SAFE_TOWNS[0];
+    const regionName = BIOMES[town.biomeId]?.countryLabel ?? town.subtitle;
+    return {
+      questId: id,
+      kind: 'horseman',
+      mapKind: 'world',
+      giverName: '4th Horseman',
+      townId: town.id,
+      townName: town.name,
+      worldX: town.centerX,
+      worldY: town.centerY,
+      title: `Death · 4th Horseman (${town.name})`,
+      subtitle: `${cQuest?.title ?? 'Horseman Charge'} — ${cQuest?.objective ?? ''} (${regionName})`,
+      overworldLabel: `4th Horseman · ${town.name}`,
+      zoneExitLabel: `Death → ${town.name}`,
+      inTownLabel: 'Death · 4th Horseman',
+      townNpcRoles: ['horseman_envoy', 'bastion_death_throne'],
+      fillRgba: 'rgba(20, 14, 7, 0.92)',
+      borderHex: 'rgba(251, 191, 36, 0.92)',
+      arrowHex: '#FBBF24',
+      textHex: '#FDE68A',
+      atlasBadgeText: 'IV',
+    };
+  }
+
+  // 2. Forge Master of Londinium
+  if (id === STARTING_FORGE_MASTER_QUEST_ID) {
+    const town = SAFE_TOWNS.find((t) => t.id === 'town_londinium') ?? SAFE_TOWNS[0];
+    return {
+      questId: id,
+      kind: 'campaign',
+      mapKind: 'world',
+      giverName: 'Forge Master',
+      townId: town.id,
+      townName: town.name,
+      worldX: town.centerX,
+      worldY: town.centerY,
+      title: `Forge Master · ${town.name}`,
+      subtitle: 'Enter Londinium and speak with the Forge Master at the Anvil.',
+      overworldLabel: `Forge Master · ${town.name}`,
+      zoneExitLabel: `Forge Master → ${town.name}`,
+      inTownLabel: 'Forge Master',
+      townNpcRoles: ['rune_forge'],
+      fillRgba: 'rgba(22, 16, 10, 0.92)',
+      borderHex: 'rgba(212, 162, 76, 0.92)',
+      arrowHex: '#F59E0B',
+      textHex: '#F6E2B3',
+      atlasBadgeText: '★',
+    };
+  }
+
+  // 3. Taweret Onboarding
+  if (id === 'quest_t0_onboarding') {
+    const town = SAFE_TOWNS.find((t) => t.id === 'town_londinium') ?? SAFE_TOWNS[0];
+    return {
+      questId: id,
+      kind: 'campaign',
+      mapKind: 'world',
+      giverName: 'Taweret',
+      townId: town.id,
+      townName: town.name,
+      worldX: town.centerX,
+      worldY: town.centerY,
+      title: `Taweret · ${town.name}`,
+      subtitle: 'Speak with Taweret in Londinium Safe Town to complete onboarding.',
+      overworldLabel: `Taweret · ${town.name}`,
+      zoneExitLabel: `Taweret → ${town.name}`,
+      inTownLabel: 'Taweret',
+      nodeId: 'taweret-onboarding',
+      townNpcRoles: ['guide_taweret'],
+      fillRgba: 'rgba(9, 22, 24, 0.92)',
+      borderHex: 'rgba(45, 212, 191, 0.92)',
+      arrowHex: '#2DD4BF',
+      textHex: '#99F6E4',
+      atlasBadgeText: '★',
+    };
+  }
+
+  // 4. Van Helsing Crimson Covenant
+  if (id === VAN_HELSING_BLOOD_MAGE_QUEST.id || id === 'van_helsing') {
+    const town = SAFE_TOWNS.find((t) => t.id === 'town_vladivostok');
+    const worldX = VAN_HELSING_NODE?.x ?? town?.centerX ?? scaleWorldCoord(128);
+    const worldY = VAN_HELSING_NODE?.y ?? town?.centerY ?? scaleWorldCoord(26);
+    return {
+      questId: VAN_HELSING_BLOOD_MAGE_QUEST.id,
+      kind: 'van_helsing',
+      mapKind: 'world',
+      giverName: 'Van Helsing',
+      townId: town?.id ?? 'town_vladivostok',
+      townName: town?.name ?? 'Vladivostok',
+      worldX,
+      worldY,
+      title: `Van Helsing · ${VAN_HELSING_POS_LABEL}`,
+      subtitle: VAN_HELSING_BLOOD_MAGE_QUEST.objective,
+      overworldLabel: `Van Helsing · ${town?.name ?? 'Vladivostok'}`,
+      zoneExitLabel: `Van Helsing → ${town?.name ?? 'Vladivostok'}`,
+      inTownLabel: 'Van Helsing',
+      nodeId: 'van-helsing-quest',
+      fillRgba: 'rgba(28, 10, 14, 0.92)',
+      borderHex: 'rgba(248, 113, 113, 0.92)',
+      arrowHex: '#F87171',
+      textHex: '#FECACA',
+      atlasBadgeText: '★',
+    };
+  }
+
+  // 5. Regional 5-Stage Zone Quest
+  const zDef = ZONE_QUEST_NPCS_BY_ID[id];
+  if (zDef) {
+    const worldNode = WORLD_NODES.find((n) => n.zoneQuestId === id);
+    const greeceNode = GREECE_NODES.find((n) => n.zoneQuestId === id);
+    const hostingTown = SAFE_TOWNS.find((t) => t.questNpcId === id);
+    const greecePortal = WORLD_NODES.find(
+      (n) => n.kind === 'portal' && n.portalTargetMap === 'ancient_greece'
+    );
+    const mapKind: 'world' | 'ancient_greece' = greeceNode ? 'ancient_greece' : 'world';
+    const targetNode = greeceNode ?? worldNode;
+    const worldX = targetNode?.x ?? hostingTown?.centerX ?? scaleWorldCoord(90);
+    const worldY = targetNode?.y ?? hostingTown?.centerY ?? scaleWorldCoord(24);
+    const st = getZoneQuestState(hero, id);
+    const stageDef = zDef.stages[Math.min(4, Math.max(0, st.stage - 1))];
+    const biome = BIOMES[zDef.biome];
+    const accent = biome?.accentHex ?? '#F59E0B';
+    const regionLabel = biome?.countryLabel ?? zDef.npcTitle;
+
+    return {
+      questId: id,
+      kind: 'zone',
+      mapKind,
+      giverName: zDef.npcName,
+      townId: hostingTown?.id,
+      townName: hostingTown?.name ?? regionLabel,
+      worldX,
+      worldY,
+      overworldPortalX: mapKind === 'ancient_greece' ? greecePortal?.x : undefined,
+      overworldPortalY: mapKind === 'ancient_greece' ? greecePortal?.y : undefined,
+      title: `${zDef.npcName} (${regionLabel})`,
+      subtitle: `Stage ${st.stage}/5: ${stageDef.objectiveText}`,
+      overworldLabel: `${zDef.npcName} · ${regionLabel}`,
+      zoneExitLabel: `${zDef.npcName} → ${hostingTown?.name ?? 'World'}`,
+      inTownLabel: zDef.npcName,
+      nodeId: targetNode?.id,
+      zoneQuestId: id,
+      fillRgba: 'rgba(13, 18, 28, 0.92)',
+      borderHex: accent,
+      arrowHex: accent,
+      textHex: '#F8FAFC',
+      atlasBadgeText: '★',
+    };
+  }
+
+  return null;
+}
+
 
 

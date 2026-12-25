@@ -183,6 +183,11 @@ const CLASS_STAT_PRIORITY: Record<ArchetypeId, { early: string; mid: string; end
     mid: 'ATK · SPD · Crit · Multi-Slash Scaling',
     end: 'ATK · Crit Damage · Blade Resonance · SPD',
   },
+  skald: {
+    early: 'ATK · DEF · Max HP · MAG (scales Notes & Songs)',
+    mid: 'ATK · DEF · MAG · SPD (faster Note chains & Ward)',
+    end: 'ATK · Crit · DEF · MAG (Song Payoffs & Crescendo)',
+  },
 };
 
 const CLASS_WEAPON_PAIRINGS: Record<ArchetypeId, string> = {
@@ -195,6 +200,7 @@ const CLASS_WEAPON_PAIRINGS: Record<ArchetypeId, string> = {
   shadowmancer: 'Umbral Staff or Ritual Blade + Grimoire/Censer Off-Hand to empower Shadow Summons.',
   monk: 'Quarterstaff (+115% Monk Staff bonus) for wide stance strikes, or empty-hand Unarmed (+260% / 3.6× Strike) without weapons.',
   sword_dancer: 'Twin Katanas/Sabres (+25% Sword-Dancer blade bonus), 1H Katana + Wakizashi, or 1H Wands/Orbs/Staves when ascended as Astral Sword-Dancer.',
+  skald: 'Bearded Axe / War-Axe / Seax + Wooden Shield or War-Horn Off-Hand (or 2H Rune-Halberd / Battle-Axe at high tiers).',
 };
 
 const TIER_REGIONS: Array<{ tier: number; title: string; biome: string; setRegion: string }> = [
@@ -536,6 +542,20 @@ const CLASS_CURRICULUM_THEMES: Record<ArchetypeId, ClassCurriculumTheme> = {
     mythicPinnacle:
       'Pantheon Raids & endgame encounters guard 20 Sword-Dancer Mythics and 2 Pinnacle Ultra-Mythics for Master Ansei Sword-Dancer & Astral Sword-Dancer.',
   },
+  skald: {
+    resourceMechanic:
+      'Skaldic Cadence fuels your 4 Monotone Notes (I: Iron Strike, II: Horn Call, III: Steel Ring, IV: Battle Cry) into a Rolling Note Buffer that auto-triggers free end-of-turn Songs and builds 3/3 Resonance for Crescendo.',
+    weaponRule:
+      'Pair a 1H Bearded Axe or Seax with a War-Horn or Shield Off-Hand for steady frontline durability, or wield a 2H Nordic Battle-Axe/Halberd for heavier War-Hymn bursts.',
+    elementFocus:
+      'Weave Physical melee Notes into Storm-Refrain (III→IV→II) sonic AoE + Dissonance, Sunder Dirge (II→II→I) Stagger breaks, and Blood-Oath Chant sustain.',
+    setGoal:
+      'Inspect Scandinavian/Fjord armor cards in Equipment for 2pc DEF + ATK and 4pc War-Chorus scaling.',
+    echoCombo:
+      'Link a Warrior Fortitude Echo or Omnimancer Storm Echo to deepen Stagger breaks and sonic Song damage.',
+    mythicPinnacle:
+      'Hunt Tier 7–10 encounters for 20 Skald Mythics and 2 Pinnacle Ultra-Mythics crafted for Harmonic Skald & Iron-Horn Skald.',
+  },
 };
 
 function buildClassCurriculum(archetype: ArchetypeId): GuildMasterBuildStep[] {
@@ -682,4 +702,5 @@ export const GUILD_MASTER_CLASS_CURRICULA: Record<ArchetypeId, GuildMasterBuildS
   shadowmancer: buildClassCurriculum('shadowmancer'),
   monk: buildClassCurriculum('monk'),
   sword_dancer: buildClassCurriculum('sword_dancer'),
+  skald: buildClassCurriculum('skald'),
 };

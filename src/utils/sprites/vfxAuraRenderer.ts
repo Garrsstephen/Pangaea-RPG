@@ -422,10 +422,14 @@ const ASCENSION_AURA_THEMES: Record<ClassAscensionId, VfxAuraTheme> = {
   monk_astral: { style: 'astral_mandala', primary: '#22D3EE', secondary: '#F59E0B', core: '#155E75', spark: '#ECFEFF' },
   sword_dancer_master_ansei: { style: 'sovereign_halo', primary: '#38BDF8', secondary: '#C084FC', core: '#075985', spark: '#E0F2FE' },
   sword_dancer_astral: { style: 'world_orbit', primary: '#818CF8', secondary: '#67E8F9', core: '#312E81', spark: '#E0F2FE' },
-  blood_mage_crimson_lord: { style: 'sovereign_halo', primary: '#DC2626', secondary: '#FBBF24', core: '#7F1D1D', spark: '#FEE2E2' },
+  blood_mage_elder: { style: 'sovereign_halo', primary: '#DC2626', secondary: '#F87171', core: '#450A0A', spark: '#FECACA' },
+  blood_mage_ward_mage: { style: 'world_orbit', primary: '#E11D48', secondary: '#64748B', core: '#7F1D1D', spark: '#FFE4E6' },
+  blood_mage_crimson_lord: { style: 'sovereign_halo', primary: '#DC2626', secondary: '#F87171', core: '#450A0A', spark: '#FECACA' },
   exorcist_grace: { style: 'sovereign_halo', primary: '#FDE68A', secondary: '#FFFBEB', core: '#B45309', spark: '#FEF3C7' },
   exorcist_damnation: { style: 'flame_wings', primary: '#F97316', secondary: '#DC2626', core: '#450A0A', spark: '#FED7AA' },
-  blood_mage_reaver: { style: 'flame_wings', primary: '#EF4444', secondary: '#FB7185', core: '#7F1D1D', spark: '#FFE4E6' },
+  blood_mage_reaver: { style: 'world_orbit', primary: '#E11D48', secondary: '#64748B', core: '#7F1D1D', spark: '#FFE4E6' },
+  skald_harmonic: { style: 'astral_mandala', primary: '#FACC15', secondary: '#38BDF8', core: '#1E3A8A', spark: '#FEF08A' },
+  skald_iron_horn: { style: 'flame_wings', primary: '#EF4444', secondary: '#94A3B8', core: '#450A0A', spark: '#FECACA' },
 };
 
 const DRUID_UNMORPHED_AURA_THEME: VfxAuraTheme = {
@@ -527,30 +531,34 @@ export function drawAscensionBackVfxAura(
       ctx.fill();
       ctx.restore();
     }
-  } else if (ascensionId === 'blood_mage_reaver' || ascensionId === 'blood_mage_crimson_lord') {
-    // Levitating crimson blood-rune daggers & sanguine ring
+  } else if (
+    ascensionId === 'blood_mage_elder' ||
+    ascensionId === 'blood_mage_crimson_lord'
+  ) {
+    // Orbiting crimson blood sigils around the Elder Blood Mage
     for (let i = 0; i < 4; i++) {
       const a = -t * 0.85 + (i * Math.PI) / 2;
-      const sx = cx + Math.cos(a) * maxR * 0.82;
+      const sx = cx + Math.cos(a) * maxR * 0.84;
       const sy = cy + Math.sin(a) * maxR * 0.74;
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(a + Math.PI * 0.5);
-      ctx.fillStyle = '#FB7185';
-      ctx.strokeStyle = '#090C14';
-      ctx.lineWidth = Math.max(1.4, bSize * 0.02);
-      const bl = Math.max(4.5, bSize * 0.1);
-      const bw = Math.max(1.6, bSize * 0.024);
-      ctx.beginPath();
-      ctx.moveTo(0, -bl * 0.6);
-      ctx.lineTo(bw, 0);
-      ctx.lineTo(0, bl * 0.45);
-      ctx.lineTo(-bw, 0);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.fill();
-      ctx.restore();
+      drawEngravedRuneGlyph(ctx, sx, sy, Math.max(4, bSize * 0.065), i, '#F87171', 0.92);
     }
+  } else if (
+    ascensionId === 'blood_mage_ward_mage' ||
+    ascensionId === 'blood_mage_reaver'
+  ) {
+    // Pulsing scarlet Bloodward halo ring around the Blood Ward Mage
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.8);
+    ctx.strokeStyle = rgba('#DC2626', 0.48 + pulse * 0.3);
+    ctx.lineWidth = Math.max(1.8, bSize * 0.032);
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * (0.76 + pulse * 0.08), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgba('#FCA5A5', 0.35 + pulse * 0.25);
+    ctx.lineWidth = Math.max(1, bSize * 0.015);
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * (0.64 + pulse * 0.06), 0, Math.PI * 2);
+    ctx.stroke();
   } else if (ascensionId === 'warden_spirit' || (ascensionId === 'warden_druid' && opts?.druidForm === 'bear')) {
     // Swirling emerald runes & spirit mist tendrils
     for (let i = 0; i < 4; i++) {
@@ -562,11 +570,38 @@ export function drawAscensionBackVfxAura(
   } else if (ascensionId === 'monk_eight_limb' || ascensionId === 'monk_astral') {
     // Swirling chi-wind arcs
     const phase = (t * 0.58) % 1;
+    ctx.strokeStyle = rgba(theme.primary, 0.5);
+    ctx.lineWidth = Math.max(1.5, bSize * 0.024);
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * (0.68 + phase * 0.2), phase * Math.PI * 2, phase * Math.PI * 2 + Math.PI * 1.1);
+    ctx.stroke();
     const kr = maxR * (0.55 + phase * 0.42);
     ctx.strokeStyle = rgba('#FDE047', (1 - phase) * 0.58);
     ctx.lineWidth = Math.max(1.2, bSize * 0.024);
     ctx.beginPath();
     ctx.arc(cx, cy, kr, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (ascensionId === 'skald_harmonic') {
+    // Polyphonic twin-voice golden chord runes & harmonic wave ring
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
+    ctx.strokeStyle = rgba('#FACC15', 0.45 + pulse * 0.25);
+    ctx.lineWidth = Math.max(1.6, bSize * 0.025);
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * (0.76 + pulse * 0.06), 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.9 + (i * Math.PI) / 2;
+      const rx = cx + Math.cos(a) * maxR * 0.85;
+      const ry = cy + Math.sin(a) * maxR * 0.72;
+      drawEngravedRuneGlyph(ctx, rx, ry, Math.max(3.6, bSize * 0.06), i, '#38BDF8', 0.9);
+    }
+  } else if (ascensionId === 'skald_iron_horn') {
+    // Heavy crimson dissonance shockwave pulse behind Iron-Horn Skald
+    const wave = (t * 0.7) % 1;
+    ctx.strokeStyle = rgba('#EF4444', (1 - wave) * 0.65);
+    ctx.lineWidth = Math.max(2, bSize * 0.03);
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * (0.55 + wave * 0.38), 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();

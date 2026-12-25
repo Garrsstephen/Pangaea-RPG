@@ -8,7 +8,6 @@ import {
   getSafeCooldownRemainingMs,
 } from '../../data/seasonalEventsData';
 import { BiomeDefinition } from '../../data/worldData';
-import { getHorsemanTrackingInfo } from '../../data/questData';
 import { computeHeroViewDistanceBreakdown } from '../../data/lootData';
 import { HeroBuildState } from '../../types/game';
 import { useResolvedUiLayout } from '../../utils/uiLayoutSettings';
@@ -32,7 +31,6 @@ interface TopVitalsPanelProps {
   exploredPct?: number;
   hero?: HeroBuildState;
   onOpenSoulReliquary?: () => void;
-  onOpenHorsemanTracker?: () => void;
 }
 
 export function formatBuffCountdown(totalSec: number): string {
@@ -48,7 +46,6 @@ export function TopVitalsPanel({
   dayNightRemainingSec,
   hero,
   onOpenSoulReliquary,
-  onOpenHorsemanTracker,
 }: TopVitalsPanelProps) {
   const uiLayout = useResolvedUiLayout();
   const compact = uiLayout.compactHud || uiLayout.isMobile;
@@ -57,7 +54,6 @@ export function TopVitalsPanel({
   const beelzebubReaped = Boolean(
     hero?.soulReliquary?.beelzebubSoulReaped || hero?.paleRidersHarvestQuest?.beelzebubSlain
   );
-  const horsemanTrack = hero ? getHorsemanTrackingInfo(hero) : null;
 
   return (
     <section
@@ -134,23 +130,6 @@ export function TopVitalsPanel({
           </span>
           <span className="text-[9px] font-mono tabular-nums text-amber-200">
             {soulsHarvested}/15
-          </span>
-        </button>
-      )}
-
-      {horsemanTrack && onOpenHorsemanTracker && (
-        <button
-          type="button"
-          onClick={onOpenHorsemanTracker}
-          title={`4th Horseman (Death): ${horsemanTrack.questTitle} — Locate inside ${horsemanTrack.townName} (${horsemanTrack.regionName})`}
-          aria-label={`Locate 4th Horseman in ${horsemanTrack.townName}`}
-          className="mt-0.5 pt-1 border-t border-white/10 flex items-center justify-between gap-2 text-left hover:brightness-125 cursor-pointer"
-        >
-          <span className="text-[9px] font-mono uppercase tracking-wider text-amber-300 font-semibold truncate">
-            4th Horseman
-          </span>
-          <span className="text-[9px] font-mono text-[#FDE68A] truncate max-w-[120px]">
-            {horsemanTrack.townName}
           </span>
         </button>
       )}

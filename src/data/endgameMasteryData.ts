@@ -654,45 +654,87 @@ export const STYGIAN_MASTERY_NODES_BY_ASCENSION: Record<ClassAscensionId, [
       { bossDmgBonusPct: 20, magPct: 10 }
     ),
   ],
-  blood_mage_crimson_lord: [
+  blood_mage_elder: [
     node(
-      'blood_mage_crimson_lord',
+      'blood_mage_elder',
       1,
-      'cl_ichor_overflow',
-      'Ichor Overflow',
-      '+6% Max HP and +3% Lifesteal across all Crimson rites per rank.',
-      'Crimson Lifesteal',
-      3,
-      { hpPct: 6, lifestealPct: 3 }
+      'ebm_sanguine_overflow',
+      'Sanguine Overflow',
+      '+12% Bleed-to-Ward & Crimson Charge overflow burst potency and +6% Max HP per rank.',
+      'Crimson Overflow',
+      12,
+      { hpPct: 6, wardPct: 8 }
     ),
     node(
-      'blood_mage_crimson_lord',
+      'blood_mage_elder',
       2,
-      'cl_sanguine_dome',
-      'Sanguine Dome',
-      '+15% Blood-Ward Bleed Charge rate, +12% MAG, and +8% Ward per rank.',
-      'Blood-Ward Charge',
-      15,
-      { magPct: 12, wardPct: 8 }
+      'ebm_deep_mist',
+      'Deep Mist Resonance',
+      '+6% Mist Form incoming DMG mitigation cap & +12% MAG per rank.',
+      'Deep Mist Cap',
+      6,
+      { magPct: 12, incomingDmgReducePct: 4 }
     ),
     node(
-      'blood_mage_crimson_lord',
+      'blood_mage_elder',
       3,
-      'cl_crimson_frenzy',
-      'Crimson Frenzy',
-      '+18% Low-HP Spell Power & Crit Damage scaling per rank.',
+      'ebm_blood_bound_grace',
+      'Blood-Bound Grace',
+      '+15% Thin Veil low-HP Spell Power / Crit scaling & Turn-1 Mist drain reduction per rank.',
       'Low-HP Amplification',
-      18,
+      15,
       { critBonus: 6, wardPiercePct: 10 }
     ),
     node(
-      'blood_mage_crimson_lord',
+      'blood_mage_elder',
       4,
-      'cl_immortal_sovereign',
-      'Immortal Sovereign',
-      '+20% Boss Damage and +5% Bleed-to-Blood-Ward Over-Extension potency per rank.',
-      'Over-Extension Potency',
-      5,
+      'ebm_crimson_rupture',
+      'Crimson Rupture Mastery',
+      '+20% Boss Damage and +12% Exsanguinate / Siphon Pulse burst scaling per rank.',
+      'Rupture Scaling',
+      12,
+      { bossDmgBonusPct: 20 }
+    ),
+  ],
+  blood_mage_crimson_lord: [
+    node(
+      'blood_mage_elder',
+      1,
+      'ebm_sanguine_overflow',
+      'Sanguine Overflow',
+      '+12% Bleed-to-Ward & Crimson Charge overflow burst potency and +6% Max HP per rank.',
+      'Crimson Overflow',
+      12,
+      { hpPct: 6, wardPct: 8 }
+    ),
+    node(
+      'blood_mage_elder',
+      2,
+      'ebm_deep_mist',
+      'Deep Mist Resonance',
+      '+6% Mist Form incoming DMG mitigation cap & +12% MAG per rank.',
+      'Deep Mist Cap',
+      6,
+      { magPct: 12, incomingDmgReducePct: 4 }
+    ),
+    node(
+      'blood_mage_elder',
+      3,
+      'ebm_blood_bound_grace',
+      'Blood-Bound Grace',
+      '+15% Thin Veil low-HP Spell Power / Crit scaling & Turn-1 Mist drain reduction per rank.',
+      'Low-HP Amplification',
+      15,
+      { critBonus: 6, wardPiercePct: 10 }
+    ),
+    node(
+      'blood_mage_elder',
+      4,
+      'ebm_crimson_rupture',
+      'Crimson Rupture Mastery',
+      '+20% Boss Damage and +12% Exsanguinate / Siphon Pulse burst scaling per rank.',
+      'Rupture Scaling',
+      12,
       { bossDmgBonusPct: 20 }
     ),
   ],
@@ -780,46 +822,172 @@ export const STYGIAN_MASTERY_NODES_BY_ASCENSION: Record<ClassAscensionId, [
       { bossDmgBonusPct: 20 }
     ),
   ],
+  blood_mage_ward_mage: [
+    node(
+      'blood_mage_ward_mage',
+      1,
+      'bwm_universal_hemorrhage',
+      'Universal Hemorrhage',
+      '+18% Hemorrhage Bleed potency and +10% MAG per rank.',
+      'Bleed Potency',
+      18,
+      { magPct: 10, manaPct: 8 }
+    ),
+    node(
+      'blood_mage_ward_mage',
+      2,
+      'bwm_crimson_bloodward',
+      'Crimson Bloodward Absorb',
+      '+15% Bloodward Bleed absorption rate, +10% Ward cap, and +2% Incoming Damage Reduction per rank.',
+      'Bloodward Absorb',
+      15,
+      { wardPct: 10, incomingDmgReducePct: 2 }
+    ),
+    node(
+      'blood_mage_ward_mage',
+      3,
+      'bwm_thin_veil_poise',
+      'Thin Veil Poise',
+      '+15% Low-HP Thin Veil Crit & Spell Power and +8% Max MP per rank.',
+      'Thin Veil Bonus',
+      15,
+      { critBonus: 6, manaPct: 8, spdPct: 6 }
+    ),
+    node(
+      'blood_mage_ward_mage',
+      4,
+      'bwm_exsanguinate_harvest',
+      'Attritional Harvest',
+      '+18% Boss Damage and +15% Siphon Pulse & Exsanguinate Bleed-stack scaling per rank.',
+      'Stack Cashout Scale',
+      15,
+      { bossDmgBonusPct: 18, wardPiercePct: 12 }
+    ),
+  ],
   blood_mage_reaver: [
     node(
-      'blood_mage_reaver',
+      'blood_mage_ward_mage',
       1,
-      'rm_hemorrhage_harvest',
-      'Hemorrhage Harvester',
-      '+22% Reave Charge Efficiency per Bleed tick & consumption per rank.',
-      'Reave Charge Gain',
-      22,
-      { magPct: 10, atkPct: 10 }
-    ),
-    node(
-      'blood_mage_reaver',
-      2,
-      'rm_one_hp_exec',
-      'One-HP Executioner',
-      '+35% Blood & Reave Damage while fighting at 1 HP per rank.',
-      '1-HP Blood Damage',
-      35,
-      { critBonus: 6, lifestealPct: 5 }
-    ),
-    node(
-      'blood_mage_reaver',
-      3,
-      'rm_sanguine_scythe',
-      'Sanguine Scythe Edge',
-      '+15% Bleed Potency, +6% Max HP, and +10% SPD per rank.',
+      'bwm_universal_hemorrhage',
+      'Universal Hemorrhage',
+      '+18% Hemorrhage Bleed potency and +10% MAG per rank.',
       'Bleed Potency',
-      15,
-      { hpPct: 6, spdPct: 10 }
+      18,
+      { magPct: 10, manaPct: 8 }
     ),
     node(
-      'blood_mage_reaver',
+      'blood_mage_ward_mage',
+      2,
+      'bwm_crimson_bloodward',
+      'Crimson Bloodward Absorb',
+      '+15% Bloodward Bleed absorption rate & +10% Ward cap per rank.',
+      'Bloodward Absorb',
+      15,
+      { wardPct: 10 }
+    ),
+    node(
+      'blood_mage_ward_mage',
+      3,
+      'bwm_thin_veil_poise',
+      'Thin Veil Poise',
+      '+15% Low-HP Thin Veil Crit & Spell Power and +8% Max MP per rank.',
+      'Thin Veil Bonus',
+      15,
+      { critBonus: 6, manaPct: 8, spdPct: 6 }
+    ),
+    node(
+      'blood_mage_ward_mage',
       4,
-      'rm_harbinger_severance',
-      'Harbinger Severance',
-      '+160% Reave Execution base multiplier and +18% Boss Damage per rank.',
-      'Reave Execution Scale',
-      160,
-      { bossDmgBonusPct: 18, wardPiercePct: 15 }
+      'bwm_exsanguinate_harvest',
+      'Attritional Harvest',
+      '+18% Boss Damage and +15% Siphon Pulse & Exsanguinate Bleed-stack scaling per rank.',
+      'Stack Cashout Scale',
+      15,
+      { bossDmgBonusPct: 18, wardPiercePct: 12 }
+    ),
+  ],
+  skald_harmonic: [
+    node(
+      'skald_harmonic',
+      1,
+      'hs_dual_voice_resonance',
+      'Dual-Voice Harmony',
+      '+16% Harmonic Echo 5th-interval bonus damage and +10% ATK per rank.',
+      'Harmonic Echo',
+      16,
+      { atkPct: 10, magPct: 8 }
+    ),
+    node(
+      'skald_harmonic',
+      2,
+      'hs_polyphony_chords',
+      'Polyphony Chord-Trigger',
+      '+18% Overlapping Song payoff damage and +10% Max Ward per rank.',
+      'Chord Overlap',
+      18,
+      { wardPct: 10, manaPct: 8 }
+    ),
+    node(
+      'skald_harmonic',
+      3,
+      'hs_endless_chorus',
+      'Endless Resonance',
+      '+14% Twin-Tongue Saga & Endless Chorus potency and +6% Crit Chance per rank.',
+      'Chorus Potency',
+      14,
+      { critBonus: 6, spdPct: 6 }
+    ),
+    node(
+      'skald_harmonic',
+      4,
+      'hs_symphony_blood_iron',
+      'Symphony of Blood & Iron',
+      '+20% Boss Damage and +15% Symphony cascade Crescendo multiplier per rank.',
+      'Symphony Finale',
+      15,
+      { bossDmgBonusPct: 20, wardPiercePct: 10 }
+    ),
+  ],
+  skald_iron_horn: [
+    node(
+      'skald_iron_horn',
+      1,
+      'ih_reverse_tempo',
+      'Reverse Tempo Brass',
+      '+18% Counter-Chant brass retaliation damage and +12% DEF per rank.',
+      'Counter-Chant DMG',
+      18,
+      { defPct: 12, hpPct: 8 }
+    ),
+    node(
+      'skald_iron_horn',
+      2,
+      'ih_war_banner_bulwark',
+      'War-Banner Bastion',
+      '+16% War-Hymn damage multiplier per Dirge hit absorbed and +3% Incoming DR per rank.',
+      'Banner Multiplier',
+      16,
+      { wardPct: 10, incomingDmgReducePct: 3 }
+    ),
+    node(
+      'skald_iron_horn',
+      3,
+      'ih_horn_shattering',
+      'Horn of Shattering Force',
+      '+15% Enemy Echo shockwave potency and +12% Ward/Armor Pierce per rank.',
+      'Shatter Shockwave',
+      15,
+      { atkPct: 10, wardPiercePct: 12 }
+    ),
+    node(
+      'skald_iron_horn',
+      4,
+      'ih_death_horn_dominion',
+      'Death-Horn Sub-Bass',
+      '+20% Boss Damage and +15% Death-Horn Crescendo devastation per rank.',
+      'Death-Horn Impact',
+      15,
+      { bossDmgBonusPct: 20, critBonus: 5 }
     ),
   ],
 };
@@ -855,7 +1023,15 @@ export function getHeroMasteryRanksForAscension(
   const ascId = targetAscensionId ?? getEffectiveAscensionId(hero);
   if (!ascId) return {};
   const archMap = hero.classMasteryNodes?.[hero.archetype];
-  return archMap?.[ascId] ?? {};
+  if (!archMap) return {};
+  if (archMap[ascId]) return archMap[ascId]!;
+  if (ascId === 'blood_mage_elder' && archMap.blood_mage_crimson_lord) {
+    return archMap.blood_mage_crimson_lord;
+  }
+  if (ascId === 'blood_mage_ward_mage' && archMap.blood_mage_reaver) {
+    return archMap.blood_mage_reaver;
+  }
+  return {};
 }
 
 export function isMasteryNodeUnlockedForInvest(

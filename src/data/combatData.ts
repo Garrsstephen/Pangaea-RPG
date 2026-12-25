@@ -458,7 +458,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Thorn Hex',
-      element: 'earth',
+      element: 'curse',
       multiplier: 1.36,
       appliesStatus: 'cursed',
     },
@@ -560,7 +560,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Frost Quake',
       element: 'earth',
       multiplier: 1.4,
-      appliesStatus: 'drenched',
+      appliesStatus: 'slowed',
     },
   },
   varangian_silver_guard: {
@@ -629,7 +629,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Venom Snare',
-      element: 'curse',
+      element: 'earth',
       multiplier: 1.44,
       appliesStatus: 'venom',
     },
@@ -777,7 +777,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Earth Snare',
       element: 'earth',
       multiplier: 1.46,
-      appliesStatus: 'cursed',
+      appliesStatus: 'slowed',
     },
   },
 
@@ -849,7 +849,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Shadow Strike',
-      element: 'storm',
+      element: 'curse',
       multiplier: 1.38,
       appliesStatus: 'cursed',
     },
@@ -1044,7 +1044,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Solar Slash',
       element: 'fire',
       multiplier: 1.44,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'burning',
     },
   },
   wendigo_frost_hunger: {
@@ -1190,7 +1190,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Frost Beam',
       element: 'astral',
       multiplier: 1.46,
-      appliesStatus: 'oiled',
+      appliesStatus: 'slowed',
     },
   },
   amaru_cloud_serpent: {
@@ -1357,7 +1357,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'storm',
     signatureSkill: {
       name: 'Venom Beam',
-      element: 'curse',
+      element: 'earth',
       multiplier: 1.53,
       appliesStatus: 'venom',
     },
@@ -1603,7 +1603,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Iron Cleave',
       element: 'physical',
       multiplier: 1.52,
-      appliesStatus: 'cursed',
+      appliesStatus: 'armor_break',
     },
   },
   vedic_yaksha_monk: {
@@ -1677,7 +1677,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Astral Beam',
       element: 'astral',
       multiplier: 1.5,
-      appliesStatus: 'cursed',
+      appliesStatus: 'suspended',
     },
   },
   emishi_warabite_rider: {
@@ -1725,7 +1725,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Storm Slash',
       element: 'storm',
       multiplier: 1.54,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'stunned',
     },
   },
   sohei_naginata_monk: {
@@ -1871,7 +1871,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Star Thrust',
       element: 'astral',
       multiplier: 1.56,
-      appliesStatus: 'cursed',
+      appliesStatus: 'suspended',
     },
   },
   billabong_bunyip: {
@@ -1953,7 +1953,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     name: 'Talos',
     category: 'Myth',
     lore: 'Hephaestus’ towering bronze sentinel patrolling Crete’s shores with a single vein of molten ichor sealed at its ankle.',
-    biome: 'mediterranean',
+    biome: 'ancient_greece',
     tier: 8,
     level: 200,
     isBoss: true,
@@ -2103,8 +2103,8 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     id: 'chimera_boss',
     name: 'Chimera',
     category: 'Myth',
-    lore: 'Immortal bronze-aged tri-beast forged in Etruscan myth—lion foreparts, alpine goat crest, and venomous serpent tail.',
-    biome: 'europe',
+    lore: 'Immortal fire-breathing tri-beast of ancient Greek myth—lion foreparts, alpine goat crest, and venomous serpent tail.',
+    biome: 'ancient_greece',
     tier: 5,
     level: 118,
     isBoss: true,
@@ -2170,7 +2170,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Earth Strike',
       element: 'earth',
       multiplier: 1.46,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'armor_break',
     },
     bossPhases: [
       { phase: 1, hpThresholdPct: 100, title: 'Phase I — Warden of the Oak Ring', mechanic: 'Tests early guard stances with earth-rooted spear thrusts.', atkBoostPct: 0, spdBoost: 0 },
@@ -2284,7 +2284,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'storm',
     signatureSkill: {
       name: 'Venom Wave',
-      element: 'water',
+      element: 'earth',
       multiplier: 1.55,
       appliesStatus: 'venom',
     },
@@ -2296,9 +2296,9 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
   },
   hercynian_boar_boss: {
     id: 'hercynian_boar_boss',
-    name: 'Erymanthian Boar',
+    name: 'Hercynian Boar',
     category: 'Myth',
-    lore: 'Colossal bronze-bristled beast trampling Alpine timber roads and Hercynian clearings with ivory tusks harder than spear-iron.',
+    lore: 'Colossal bronze-bristled beast trampling Germanic timber roads and Hercynian forest clearings with ivory tusks harder than spear-iron.',
     biome: 'europe',
     tier: 4,
     level: 88,
@@ -2636,7 +2636,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Storm Strike',
       element: 'storm',
       multiplier: 1.63,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'stunned',
     },
     bossPhases: [
       { phase: 1, hpThresholdPct: 100, title: 'Phase I — Eight-Valley Coils', mechanic: 'Multi-headed slashes inflict heavy Bleeding.', atkBoostPct: 0, spdBoost: 0 },
@@ -2678,7 +2678,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     name: 'Hades',
     category: 'Myth',
     lore: 'Sovereign of Tartarus and wielder of the Helm of Darkness, presiding over the Elysian Fields and the River Styx where mortal and mythic destinies converge in eternal raid trial.',
-    biome: 'mediterranean',
+    biome: 'ancient_greece',
     tier: 10,
     level: 230,
     isBoss: true,
@@ -2737,7 +2737,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     category: 'Myth',
     faction: 'Poseidonic Reef Pantheon',
     lore: 'A legendary Greek sea-steed surging from coastal reefs—clad in a heavy dark-kelp dorsal carapace with tall vertical finned head crests, a piercing sapphire gaze, and a curling cobalt-blue serpentine tail.',
-    biome: 'mediterranean',
+    biome: 'ancient_greece',
     habitat: 'coastal',
     tier: 6,
     level: 145,
@@ -2804,7 +2804,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Blood Thrust',
-      element: 'curse',
+      element: 'blood',
       multiplier: 1.62,
       appliesStatus: 'bleeding',
     },
@@ -2912,9 +2912,9 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Frost Strike',
-      element: 'curse',
+      element: 'water',
       multiplier: 1.62,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'slowed',
     },
     bossPhases: [
       {
@@ -2965,9 +2965,9 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Flame Bite',
-      element: 'curse',
+      element: 'fire',
       multiplier: 1.52,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'burning',
     },
     bossPhases: [
       { phase: 1, hpThresholdPct: 100, title: 'Phase I — Silent Moorland Stalk', mechanic: 'Swift nocturnal bites inflict Bleeding.', atkBoostPct: 0, spdBoost: 0 },
@@ -3040,9 +3040,9 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     id: 'leshy_nightmare_boss',
     name: 'Leshy Sovereign',
     category: 'Myth',
-    faction: 'Schwarzwald Night-Grove',
-    lore: 'Ancient horn-antlered guardian swelling to pine-top height in dead darkness to punish midnight trespassers.',
-    biome: 'europe',
+    faction: 'Slavic Taiga Night-Grove',
+    lore: 'Ancient horn-antlered Slavic woodland sovereign swelling to pine-top height in dead darkness to punish midnight trespassers.',
+    biome: 'eastern_europe',
     habitat: 'woodland',
     spawnTime: 'night',
     tier: 5,
@@ -3100,15 +3100,15 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
   },
   soucouyant_boss: {
     id: 'soucouyant_boss',
-    name: 'Cinder Hag',
+    name: 'Soucouyant Cinder-Hag',
     category: 'Myth',
-    faction: 'Tropical Nocturne Spirits',
-    lore: 'Meteor-bright fire-hag shedding mortal form at nightfall to streak over rainforest palms like a ball of crimson flame.',
-    biome: 'south_america',
+    faction: 'Caribbean Nocturne Spirits',
+    lore: 'Meteor-bright fire-hag of Lesser Antilles folklore shedding mortal form at nightfall to streak over volcanic island palms like a ball of crimson flame.',
+    biome: 'north_america',
     habitat: 'woodland',
     spawnTime: 'night',
-    tier: 6,
-    level: 146,
+    tier: 9,
+    level: 226,
     isBoss: true,
     hp: 430,
     atk: 42,
@@ -3284,6 +3284,158 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       { phase: 2, hpThresholdPct: 55, title: 'Phase II — Abyssal Cretan Eclipse', mechanic: 'Unleashes pure darkness blasts (+28% ATK, +8 SPD).', atkBoostPct: 28, spdBoost: 8 },
     ],
   },
+  erlking_boss: {
+    id: 'erlking_boss',
+    name: 'The Erlkönig',
+    category: 'Myth',
+    faction: 'Schwarzwald Midnight Riders',
+    lore: 'Crowned Alder-King of Germanic Black Forest folklore who stalks moonlit fir trails on cold wind to claim stray travelers after dusk.',
+    biome: 'europe',
+    habitat: 'woodland',
+    spawnTime: 'night',
+    tier: 4,
+    level: 98,
+    isBoss: true,
+    hp: 390,
+    atk: 40,
+    mag: 38,
+    def: 25,
+    spd: 24,
+    xpReward: 400,
+    goldReward: 355,
+    weakness: 'fire',
+    signatureSkill: {
+      name: 'Frost Wind',
+      element: 'wind',
+      multiplier: 1.56,
+      appliesStatus: 'slowed',
+    },
+    bossPhases: [
+      { phase: 1, hpThresholdPct: 100, title: 'Phase I — Whispering Alder Boughs', mechanic: 'Cold gale strikes slow challengers beneath Black Forest pines.', atkBoostPct: 0, spdBoost: 0 },
+      { phase: 2, hpThresholdPct: 55, title: 'Phase II — Crown of the Mist-Rider', mechanic: 'Phantom hooves and frost winds accelerate (+24% ATK, +6 SPD).', atkBoostPct: 24, spdBoost: 6 },
+    ],
+  },
+  prague_golem_boss: {
+    id: 'prague_golem_boss',
+    name: 'Golem of Prague',
+    category: 'Myth',
+    faction: 'Vltava Clay Wardens',
+    lore: 'Ancient clay sentinel animated by Bohemian kabbalists with the sacred Emeth tablet beneath Prague’s Old New Synagogue.',
+    biome: 'europe',
+    habitat: 'ruin',
+    tier: 5,
+    level: 118,
+    isBoss: true,
+    hp: 410,
+    atk: 42,
+    mag: 28,
+    def: 31,
+    spd: 19,
+    xpReward: 450,
+    goldReward: 400,
+    weakness: 'water',
+    signatureSkill: {
+      name: 'Stone Slam',
+      element: 'earth',
+      multiplier: 1.58,
+      appliesStatus: 'slowed',
+    },
+    bossPhases: [
+      { phase: 1, hpThresholdPct: 100, title: 'Phase I — River-Clay Bulwark', mechanic: 'Baked river-clay armor resists physical shocks and inflicts Slowed.', atkBoostPct: 0, spdBoost: 0 },
+      { phase: 2, hpThresholdPct: 55, title: 'Phase II — Inscribed Emeth Seal', mechanic: 'Sacred rune flares boost kinetic power (+26% ATK, +4 SPD).', atkBoostPct: 26, spdBoost: 4 },
+    ],
+  },
+  lusca_caribbean_boss: {
+    id: 'lusca_caribbean_boss',
+    name: 'Abyssal Lusca',
+    category: 'Myth',
+    faction: 'Caribbean Blue Hole Terrors',
+    lore: 'Colossal half-shark, half-octopus horror of Bahamian and Caribbean blue holes that drags ships beneath limestone reef sinkholes.',
+    biome: 'north_america',
+    habitat: 'coastal',
+    tier: 9,
+    level: 224,
+    isBoss: true,
+    hp: 580,
+    atk: 54,
+    mag: 48,
+    def: 33,
+    spd: 27,
+    xpReward: 740,
+    goldReward: 650,
+    weakness: 'storm',
+    signatureSkill: {
+      name: 'Tidal Slam',
+      element: 'water',
+      multiplier: 1.66,
+      appliesStatus: 'drenched',
+    },
+    bossPhases: [
+      { phase: 1, hpThresholdPct: 100, title: 'Phase I — Blue Hole Undertow', mechanic: 'Crushing whirlpools apply Drenched across the reef.', atkBoostPct: 0, spdBoost: 0 },
+      { phase: 2, hpThresholdPct: 55, title: 'Phase II — Kraken-Jaw Maelstrom', mechanic: 'Tentacle thrashing surges (+28% ATK, +7 SPD).', atkBoostPct: 28, spdBoost: 7 },
+    ],
+  },
+  guabancex_boss: {
+    id: 'guabancex_boss',
+    name: 'Guabancex',
+    category: 'Myth',
+    faction: 'Taíno Hurricane Sovereigns',
+    lore: 'Taíno goddess of raging storms and earth-shaking hurricanes who sweeps across Hispaniola flanked by Coatrisquie’s floodwaters.',
+    biome: 'north_america',
+    habitat: 'coastal',
+    tier: 9,
+    level: 230,
+    isBoss: true,
+    hp: 595,
+    atk: 50,
+    mag: 58,
+    def: 31,
+    spd: 30,
+    xpReward: 770,
+    goldReward: 680,
+    weakness: 'earth',
+    signatureSkill: {
+      name: 'Storm Strike',
+      element: 'storm',
+      multiplier: 1.68,
+      appliesStatus: 'stunned',
+    },
+    bossPhases: [
+      { phase: 1, hpThresholdPct: 100, title: 'Phase I — Swell of the Eye', mechanic: 'Hurricane lightning bolts risk Stunned turns.', atkBoostPct: 0, spdBoost: 0 },
+      { phase: 2, hpThresholdPct: 55, title: 'Phase II — Fury of the Antillean Squall', mechanic: 'Unbroken tempest gale surges (+30% ATK, +8 SPD).', atkBoostPct: 30, spdBoost: 8 },
+    ],
+  },
+  supay_andean_boss: {
+    id: 'supay_andean_boss',
+    name: 'Lord Supay',
+    category: 'Myth',
+    faction: 'Andean Ukhu Pacha Court',
+    lore: 'Horned Quechua lord of the Andean underworld and silver-veined Potosí caverns who emerges only in pitch highland darkness.',
+    biome: 'south_america',
+    habitat: 'general',
+    spawnTime: 'night',
+    tier: 9,
+    level: 232,
+    isBoss: true,
+    hp: 605,
+    atk: 54,
+    mag: 56,
+    def: 32,
+    spd: 29,
+    xpReward: 790,
+    goldReward: 695,
+    weakness: 'astral',
+    signatureSkill: {
+      name: 'Shadow Strike',
+      element: 'curse',
+      multiplier: 1.68,
+      appliesStatus: 'cursed',
+    },
+    bossPhases: [
+      { phase: 1, hpThresholdPct: 100, title: 'Phase I — Silver-Vein Shadow', mechanic: 'Sovereign of Ukhu Pacha inflicts Cursed dread.', atkBoostPct: 0, spdBoost: 0 },
+      { phase: 2, hpThresholdPct: 55, title: 'Phase II — Wrath of Cerro Rico', mechanic: 'Brimstone and cursed shadow flare (+30% ATK, +8 SPD).', atkBoostPct: 30, spdBoost: 8 },
+    ],
+  },
   stonehenge_trilithon_boss: {
     id: 'stonehenge_trilithon_boss',
     name: 'Gogmagog',
@@ -3359,7 +3511,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Frost Storm',
       element: 'wind',
       multiplier: 1.56,
-      appliesStatus: 'cursed',
+      appliesStatus: 'slowed',
     },
     bossPhases: [
       {
@@ -3617,9 +3769,9 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'fire',
     signatureSkill: {
       name: 'Oil Cleave',
-      element: 'curse',
+      element: 'earth',
       multiplier: 1.59,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'oiled',
     },
     bossPhases: [
       {
@@ -3809,8 +3961,8 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     name: 'Pontifex Mars',
     category: 'Myth',
     faction: 'Imperial Pantheon Labyrinth',
-    lore: 'Bronze-crowned Alpine war-archon enthroned within Continental Europe’s subterranean marble labyrinth, flanked by chimeric flame.',
-    biome: 'europe',
+    lore: 'Bronze-crowned Roman war-archon enthroned within Italy’s subterranean marble labyrinth, flanked by sacred Vestal brazier flame.',
+    biome: 'southern_europe',
     habitat: 'ruin',
     tier: 5,
     level: 118,
@@ -3827,7 +3979,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Flame Strike',
       element: 'fire',
       multiplier: 1.6,
-      appliesStatus: 'stunned',
+      appliesStatus: 'burning',
     },
     bossPhases: [
       {
@@ -3841,8 +3993,8 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       {
         phase: 2,
         hpThresholdPct: 60,
-        title: 'Phase II — Alpine Chimera Surge',
-        mechanic: 'Unleashes tri-beast flames across the forum floor (+24% ATK, +5 SPD).',
+        title: 'Phase II — Vestal Brazier Surge',
+        mechanic: 'Unleashes consecrated Mars-temple flames across the forum floor (+24% ATK, +5 SPD).',
         atkBoostPct: 24,
         spdBoost: 5,
       },
@@ -3931,7 +4083,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Tidal Wave',
       element: 'water',
       multiplier: 1.64,
-      appliesStatus: 'venom',
+      appliesStatus: 'drenched',
     },
     bossPhases: [
       {
@@ -4035,7 +4187,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Gale Cleave',
       element: 'wind',
       multiplier: 1.66,
-      appliesStatus: 'cursed',
+      appliesStatus: 'stunned',
     },
     bossPhases: [
       {
@@ -4252,10 +4404,10 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
   },
   event_sun_serpent_yurlung: {
     id: 'event_sun_serpent_yurlung',
-    name: 'Solar Ammit',
+    name: 'Yurlung Sun-Serpent',
     category: 'Myth',
-    faction: 'Apex Solar Remnant',
-    lore: 'A scorching apex titan forged of sun-vitrified sandstone that awakens beneath Uluru’s Solar Zenith.',
+    faction: 'Dreamtime Solar Songline',
+    lore: 'A scorching Dreamtime creator-serpent of vitrified red sandstone that awakens beneath Uluru’s Solar Zenith.',
     biome: 'australia',
     habitat: 'general',
     tier: 10,
@@ -4271,7 +4423,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
     weakness: 'wind',
     signatureSkill: {
       name: 'Solar Strike',
-      element: 'earth',
+      element: 'fire',
       multiplier: 1.6,
       appliesStatus: 'burning',
     },
@@ -4545,7 +4697,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Earth Slam',
       element: 'earth',
       multiplier: 1.66,
-      appliesStatus: 'bleeding',
+      appliesStatus: 'stunned',
     },
     bossPhases: [
       { phase: 2, hpThresholdPct: 50, title: 'Roar of the Reef', mechanic: 'Bloodied fangs surge with primal fury (+26% ATK, +7 SPD).', atkBoostPct: 26, spdBoost: 7 },
@@ -4804,7 +4956,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Frost Slam',
       element: 'water',
       multiplier: 1.54,
-      appliesStatus: 'armor_break',
+      appliesStatus: 'slowed',
     },
   },
   rime_bruiser: {
@@ -4860,7 +5012,7 @@ export const ENEMY_BESTIARY: Record<string, EnemyTemplate> = {
       name: 'Ice Slam',
       element: 'water',
       multiplier: 1.78,
-      appliesStatus: 'stunned',
+      appliesStatus: 'slowed',
     },
     bossPhases: [
       {
@@ -4946,11 +5098,11 @@ export const YULE_GOLIATH_ROTATION_SKILLS: BossRotationSkillSpec[] = [
   {
     id: 'permafrost_slam',
     name: 'Permafrost Slam',
-    element: 'water',
+    element: 'earth',
     multiplier: 1.84,
     appliesStatus: 'stunned',
     summary:
-      'Overhead two-arm slam sending jagged permafrost spikes outward, stunning targets and leaving a slowing frost patch.',
+      'Overhead two-arm boulder slam sending jagged stone & permafrost spikes outward, stunning targets.',
   },
   {
     id: 'rime_plate_bastion',
@@ -4983,8 +5135,8 @@ export const HIPPOCAMPUS_ROTATION_SKILLS: BossRotationSkillSpec[] = [
     name: 'Riptide Stampede (Tidal Pull & Trample)',
     element: 'water',
     multiplier: 1.58,
-    appliesStatus: 'stunned',
-    summary: 'Triggers a crashing wave Tidal Pull that disrupts positioning, deals heavy physical-water impact, and inflicts Stun.',
+    appliesStatus: 'slowed',
+    summary: 'Triggers a crashing wave Tidal Pull that disrupts positioning, deals heavy tidal impact, and inflicts Slowed.',
   },
 ];
 
@@ -5564,6 +5716,8 @@ export interface ActiveStatusEffect {
   potencyLevel: number;
   /** Stack counter when the same status is refreshed/re-applied (1..maxStacks). */
   stacks?: number;
+  /** Marks Blood Mage Hemorrhage/Self-Bleed stacks for stat-scaled DoT calculation. */
+  isBloodMageBleed?: boolean;
 }
 
 export interface StatusEffectMeta {
@@ -5761,7 +5915,14 @@ export function computeStatusDotDamage(
   targetMaxHp: number,
   activeStatusCount: number,
   isTargetHero = false,
-  casterStats?: { atk?: number; mag?: number; spd?: number; physicalScalesWithMag?: boolean }
+  casterStats?: {
+    atk?: number;
+    mag?: number;
+    spd?: number;
+    physicalScalesWithMag?: boolean;
+    stacks?: number;
+    isBloodMageBleed?: boolean;
+  }
 ): number {
   const lvl = Math.max(1, casterLevel);
   const tierFactor = 1 + Math.floor(lvl / 30) * 0.1;
@@ -5769,12 +5930,25 @@ export function computeStatusDotDamage(
   const casterAtk = Math.max(0, casterStats?.atk ?? 0);
   const casterMag = Math.max(0, casterStats?.mag ?? 0);
   const casterSpd = Math.max(0, casterStats?.spd ?? 0);
+  const stacks = Math.max(1, casterStats?.stacks ?? 1);
   const physDotStat = casterStats?.physicalScalesWithMag
     ? casterMag + Math.round(casterSpd * 0.65)
     : casterAtk;
 
   let raw = 0;
   if (statusId === 'bleeding') {
+    if (casterStats?.isBloodMageBleed) {
+      if (isTargetHero) {
+        // Controlled Self-Bleed (~4.5% Max HP base, scaling cleanly per stack up to 3 stacks)
+        const selfStackMult = 1 + Math.min(2, stacks - 1) * 0.45;
+        raw = Math.max(8, targetMaxHp * 0.045 * selfStackMult);
+        return Math.max(6, Math.round(raw));
+      }
+      // Enemy Hemorrhage strictly scales off caster MAG/Level (never raw % boss Max HP)
+      const enemyStackMult = 1 + (stacks - 1) * 0.52;
+      raw = ((14 + lvl * 2.4) * tierFactor + casterMag * 0.24) * enemyStackMult;
+      return Math.max(6, Math.round(raw));
+    }
     // Bleed (Stab) scales with Physical Damage (ATK, or MAG for Shadow-Weaver)
     raw = (12 + lvl * 2.15) * tierFactor + physDotStat * 0.16 + Math.min(targetMaxHp * 0.025, hpShareCap);
   } else if (statusId === 'maimed') {

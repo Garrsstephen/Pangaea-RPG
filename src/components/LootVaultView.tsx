@@ -995,6 +995,7 @@ export function LootVaultView({
                 <option value="sword_dancer">Sword-Dancer</option>
                 <option value="exorcist">Exorcist</option>
                 {CRIMSON_MOON_DLC_ENABLED && <option value="blood_mage">Blood Mage</option>}
+                <option value="skald">Skald</option>
               </select>
             </div>
 

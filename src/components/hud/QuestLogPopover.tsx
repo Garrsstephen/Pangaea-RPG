@@ -129,7 +129,7 @@ export function QuestLogPopover({
               Quest Log &amp; Hunts
             </h3>
             <p className="text-[10px] font-mono text-teal-300/90 leading-snug break-words tabular-nums mt-0.5">
-              {completedCount}/{orderedQuests.length} Story · {completedZoneCount}/{ZONE_QUEST_NPCS.length} Regional · 4th Horseman: {horsemanTrack.townName}
+              {completedCount}/{orderedQuests.length} Story · {completedZoneCount}/{ZONE_QUEST_NPCS.length} Regional
             </p>
           </div>
         </div>
@@ -259,7 +259,9 @@ export function QuestLogPopover({
                 ? 'Taweret · Londinium Safe Town'
                 : isVanHelsing
                   ? `Van Helsing · ${VAN_HELSING_POS_LABEL}`
-                  : `4th Horseman · Town Envoys (${horsemanTrack.townName})`;
+                  : isPinned
+                    ? `4th Horseman · Town Envoys (${horsemanTrack.townName})`
+                    : '4th Horseman · Town Envoys';
 
             return (
               <div

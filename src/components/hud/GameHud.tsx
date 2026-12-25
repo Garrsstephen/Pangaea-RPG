@@ -20,6 +20,7 @@ import { MovementPad } from './MovementPad';
 import { PlayerDock } from './PlayerDock';
 import { TopActionsBar } from './TopActionsBar';
 import { TopVitalsPanel } from './TopVitalsPanel';
+import { TrackedQuestHudWidget } from './TrackedQuestHudWidget';
 import type { TrackedQuestHudSnapshot } from '../../data/questData';
 import type { ResolvedSeasonalEvent } from '../../data/seasonalEventsData';
 import type { PlayerMenuTab } from '../PlayerScreenModal';
@@ -88,7 +89,6 @@ interface GameHudProps {
   onOpenLeaderboards?: () => void;
   onOpenRealmShrines?: () => void;
   onOpenSoulReliquary?: () => void;
-  onOpenHorsemanTracker?: () => void;
   onOpenEncyclopaedia?: () => void;
   multiplayerHudSlot?: React.ReactNode;
   gauntletFloorHud?: {
@@ -145,6 +145,8 @@ export function GameHud({
   onOpenHorsemanConversation,
   onOpenVanHelsingConversation,
   onToggleTrackQuest,
+  onOpenTrackedQuest,
+  onClaimTrackedQuest,
   onStep,
   onHoldDirection,
   onOpenPlayerTab,
@@ -154,7 +156,6 @@ export function GameHud({
   activeTownName,
   themedZoneHud,
   onOpenSoulReliquary,
-  onOpenHorsemanTracker,
   isMovementDisabled = false,
 }: GameHudProps) {
   const uiLayout = useResolvedUiLayout();
@@ -192,15 +193,27 @@ export function GameHud({
     >
       {/* TOP BAR: Minimalist HUD — Day/Night (Top-Left) & Weather (Top-Right) */}
       <header className="relative flex items-start justify-between gap-2 w-full min-w-0">
-        <div className="flex items-start min-w-0">
+        <div className="flex flex-col items-start gap-2 min-w-0">
           <TopVitalsPanel
             locationLabel={locationLabel}
             timeOfDay={timeOfDay}
             dayNightRemainingSec={dayNightRemainingSec}
             hero={hero}
             onOpenSoulReliquary={onOpenSoulReliquary}
-            onOpenHorsemanTracker={onOpenHorsemanTracker}
           />
+          {onOpenTrackedQuest && (
+            <TrackedQuestHudWidget
+              hero={hero}
+              compact={useCompactChrome}
+              onOpenTrackedQuest={onOpenTrackedQuest}
+              onClaimTrackedQuest={onClaimTrackedQuest}
+              onUnpinQuest={() => {
+                if (hero.trackedQuestId) {
+                  onToggleTrackQuest?.(hero.trackedQuestId);
+                }
+              }}
+            />
+          )}
         </div>
 
         <TopActionsBar

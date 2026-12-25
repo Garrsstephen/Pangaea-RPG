@@ -84,10 +84,16 @@ for (const locale of ['cs', 'de', 'es', 'fr', 'it', 'ja', 'ko', 'pl', 'pt-br', '
 // 5. Remove unused optional peer tsx (server.ts runs natively via Node 22)
 safeRm(path.join(nodeModulesDir, 'tsx'));
 
-// 6. Remove transient Vite/tooling caches inside node_modules
-safeRm(path.join(nodeModulesDir, '.vite'));
-safeRm(path.join(nodeModulesDir, '.vite-temp'));
-safeRm(path.join(nodeModulesDir, '.cache'));
+// 6. Remove transient Vite/tooling caches only during postinstall (not during build,
+// so an active Vite dev server serving /node_modules/.vite/deps/* is not broken).
+const shouldPruneViteCache =
+  process.argv.includes('--prune-vite') ||
+  process.env.npm_lifecycle_event === 'postinstall';
+if (shouldPruneViteCache) {
+  safeRm(path.join(nodeModulesDir, '.vite'));
+  safeRm(path.join(nodeModulesDir, '.vite-temp'));
+  safeRm(path.join(nodeModulesDir, '.cache'));
+}
 
 // 5. Recursively strip .map source maps, .flow types, and markdown docs from node_modules
 function walkAndClean(dir) {
@@ -101,7 +107,12 @@ function walkAndClean(dir) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isSymbolicLink()) continue;
     if (entry.isDirectory()) {
-      if (entry.name === '.bin') continue;
+      if (
+        entry.name === '.bin' ||
+        (!shouldPruneViteCache && (entry.name === '.vite' || entry.name === '.vite-temp'))
+      ) {
+        continue;
+      }
       walkAndClean(fullPath);
     } else if (entry.isFile()) {
       const lower = entry.name.toLowerCase();

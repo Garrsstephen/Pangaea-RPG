@@ -13,8 +13,9 @@ import {
   WorldNode,
   getTierLevelBounds,
 } from '../data/worldData';
+import { reconcileZoneSummoningPad } from '../data/summoningPadData';
 import type { RoadStyle } from './overworldRoadNetwork';
-import type { RoamingEntity } from '../types/game';
+import type { PersistentRaidState, RoamingEntity, SummonedPadOccupant } from '../types/game';
 import type { SpriteKey } from './pixelSprites';
 
 export const THEMED_ZONE_WIDTH = 72;
@@ -32,6 +33,7 @@ export interface GeneratedThemedZone {
   waypointPos: { x: number; y: number };
   bossSanctumPos: { x: number; y: number };
   championPos: { x: number; y: number };
+  summoningPadPos?: { x: number; y: number };
   /** Lookup from WorldNode.id ('zone-exit-...') to ZoneExitLink */
   exitByNodeId: Record<string, ZoneExitLink>;
   /** Lookup from compass slot ('S'|'N'|'E'|'W') to tile coordinates */
@@ -46,6 +48,8 @@ export interface GenerateThemedZoneOptions {
   /** Town ID or Zone ID we traveled from, used to place the hero beside the matching gate */
   entryFromId?: string | null;
   seedOverride?: number;
+  summoningPads?: Record<string, SummonedPadOccupant>;
+  activeRaids?: Record<string, PersistentRaidState>;
 }
 
 /**
@@ -1185,6 +1189,31 @@ export function generateThemedZone(
     }
   }
 
+  // 2b) Act Summoning Pad (placed cleanly near the zone Waypoint/entrance clearing for Boss & Raid Tome summoning)
+  let summoningPadPos: { x: number; y: number } | undefined;
+  if (!def.isPeaceful) {
+    const padCandidate =
+      findFreeTile(waypointPos.x, waypointPos.y, occupiedNodeTiles, 5, 2) ??
+      findFreeTile(championPos.x, championPos.y, occupiedNodeTiles, 5, 3) ??
+      findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 5, 3);
+    if (padCandidate) {
+      summoningPadPos = padCandidate;
+      occupiedNodeTiles.add(`${padCandidate.x},${padCandidate.y}`);
+      mapGrid[padCandidate.y][padCandidate.x].tile = 'summoning_pad';
+      mapGrid[padCandidate.y][padCandidate.x].walkable = true;
+      mapGrid[padCandidate.y][padCandidate.x].obstacle = undefined;
+      ensureZonePathConnected(mapGrid, spawnPos, padCandidate, roadStyle);
+      nodes.push({
+        id: `zone-pad-${def.id}`,
+        kind: 'summoning_pad',
+        biome: def.biomeId,
+        x: padCandidate.x,
+        y: padCandidate.y,
+        label: `${def.name} Summoning Pad`,
+      });
+    }
+  }
+
   // Special Milestone Iceland Sanctuary Tectonic Rift Node
   if (def.id === 'zone_iceland_thingvellir') {
     const rPos = findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 3, 3);
@@ -1647,7 +1676,7 @@ export function generateThemedZone(
   // Reveal initial fog pocket around spawnPos
   const fogGrid = revealThemedZoneFog(rawFog, spawnPos.x, spawnPos.y, 7);
 
-  return {
+  const generatedZone: GeneratedThemedZone = {
     zoneId: def.id,
     seed,
     def,
@@ -1659,8 +1688,11 @@ export function generateThemedZone(
     waypointPos,
     bossSanctumPos,
     championPos,
+    summoningPadPos,
     exitByNodeId,
     slotPos,
     totalInitialFoes: entities.length,
   };
+
+  return reconcileZoneSummoningPad(generatedZone, opts.summoningPads, opts.activeRaids);
 }

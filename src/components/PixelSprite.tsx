@@ -29,6 +29,7 @@ const BASE_ARCHETYPE_KEYS = new Set<string>([
   'monk',
   'sword_dancer',
   'exorcist',
+  'skald',
 ]);
 
 interface PixelSpriteProps {

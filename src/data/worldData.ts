@@ -61,7 +61,8 @@ export type TileType =
   | 'astral_spire'
   | 'pale_bastion'
   | 'gates_tartarus'
-  | 'colosseum';
+  | 'colosseum'
+  | 'summoning_pad';
 
 export interface BiomeDefinition {
   id: BiomeId;
@@ -122,7 +123,7 @@ export interface WorldNode {
   id: string;
   x: number;
   y: number;
-  kind: 'obelisk' | 'shrine' | 'boss' | 'spell_shop' | 'npc' | 'chest' | 'portal';
+  kind: 'obelisk' | 'shrine' | 'boss' | 'spell_shop' | 'npc' | 'chest' | 'portal' | 'summoning_pad';
   biome: BiomeId;
   label: string;
   enemyId?: string;
@@ -818,8 +819,8 @@ export const WORLD_NODES: WorldNode[] = [
   { id: 'ob-europe', x: sc(106), y: sc(26), kind: 'obelisk', biome: 'europe', label: 'Carnac & Delphi Astral Pillar' },
   { id: 'sh-europe', x: sc(114), y: sc(28), kind: 'shrine', biome: 'europe', label: 'Roman Aqueduct Spring' },
   { id: 'shop-europe', x: sc(110), y: sc(30), kind: 'spell_shop', biome: 'europe', label: 'Lugdunum Collegium & Librarium' },
-  { id: 'boss-boar', x: sc(112), y: sc(25), kind: 'boss', biome: 'europe', label: 'Erymanthian Boar', enemyId: 'hercynian_boar_boss' },
-  { id: 'boss-chimera', x: sc(122), y: sc(28), kind: 'boss', biome: 'europe', label: 'Chimera', enemyId: 'chimera_boss' },
+  { id: 'boss-boar', x: sc(112), y: sc(25), kind: 'boss', biome: 'europe', label: 'Hercynian Boar', enemyId: 'hercynian_boar_boss' },
+  { id: 'boss-chimera', x: sc(122), y: sc(28), kind: 'boss', biome: 'europe', label: 'Golem of Prague', enemyId: 'prague_golem_boss' },
   // Eastern Europe & Russia (Van Helsing NPC + 2 bosses)
   { id: 'ob-eastern-europe', x: sc(146), y: sc(12), kind: 'obelisk', biome: 'eastern_europe', label: 'Novgorod Birch-Taiga Obelisk' },
   { id: 'sh-eastern-europe', x: sc(138), y: sc(20), kind: 'shrine', biome: 'eastern_europe', label: 'Kievan Dnieper Shrine' },
@@ -843,10 +844,9 @@ export const WORLD_NODES: WorldNode[] = [
   { id: 'ob-med', x: sc(122), y: sc(41), kind: 'obelisk', biome: 'mediterranean', label: 'Knossos Lighthouse Stele' },
   { id: 'sh-med', x: sc(126), y: sc(44), kind: 'shrine', biome: 'mediterranean', label: 'Shrine of Enki & the Nile' },
   { id: 'shop-med', x: sc(122), y: sc(42), kind: 'spell_shop', biome: 'mediterranean', label: 'Alexandrian Serapeum Scriptorium' },
-  { id: 'boss-tiamat', x: sc(121), y: sc(45), kind: 'boss', biome: 'mediterranean', label: 'Tiamat', enemyId: 'tiamat_abzu_boss' },
-  { id: 'boss-talos', x: sc(124), y: sc(40), kind: 'boss', biome: 'mediterranean', label: 'Talos', enemyId: 'talos_boss' },
+  { id: 'boss-tiamat', x: sc(121), y: sc(45), kind: 'boss', biome: 'mediterranean', label: 'Pharaoh Khufu', enemyId: 'giza_pyramid_boss' },
+  { id: 'boss-talos', x: sc(124), y: sc(40), kind: 'boss', biome: 'ancient_greece', label: 'Talos', enemyId: 'talos_boss' },
   { id: 'boss-apep', x: sc(116), y: sc(52), kind: 'boss', biome: 'mediterranean', label: 'Apep', enemyId: 'apep_boss' },
-  { id: 'boss-juggler', x: 263, y: 92, kind: 'boss', biome: 'mediterranean', label: 'The Unsinkable Juggler', enemyId: 'unsinkable_juggler_boss' },
   // Sub-Saharan Africa (2 bosses)
   { id: 'sh-africa', x: sc(104), y: sc(60), kind: 'shrine', biome: 'africa', label: 'Timbuktu Manuscript Well' },
   { id: 'ob-africa', x: sc(114), y: sc(80), kind: 'obelisk', biome: 'africa', label: 'Great Zimbabwe Monolith' },
@@ -960,9 +960,9 @@ export const WORLD_NODES: WorldNode[] = [
   { id: 'boss-black-shuck', x: 195, y: 62, kind: 'boss', biome: 'uk', label: 'Black Shuck (Night)', enemyId: 'black_shuck_boss' },
   { id: 'boss-qivittoq-wraith', x: 176, y: 17, kind: 'boss', biome: 'greenland', label: 'Qivittoq Aurora-Wraith (Night)', enemyId: 'qivittoq_wraith_boss' },
   { id: 'boss-nattmara', x: 251, y: 29, kind: 'boss', biome: 'scandinavia', label: 'Nattmara (Night)', enemyId: 'nattmara_boss' },
-  { id: 'boss-leshy-nightmare', x: 266, y: 65, kind: 'boss', biome: 'europe', label: 'Nocturnal Leshy Sovereign (Night)', enemyId: 'leshy_nightmare_boss' },
+  { id: 'boss-leshy-nightmare', x: 356, y: 46, kind: 'boss', biome: 'eastern_europe', label: 'Nocturnal Leshy Sovereign (Night)', enemyId: 'leshy_nightmare_boss' },
   { id: 'boss-striga-noctis', x: 268, y: 79, kind: 'boss', biome: 'southern_europe', label: 'Striga Noctis (Night)', enemyId: 'striga_noctis_boss' },
-  { id: 'boss-soucouyant', x: 150, y: 186, kind: 'boss', biome: 'south_america', label: 'Soucouyant Cinder-Hag (Night)', enemyId: 'soucouyant_boss' },
+  { id: 'boss-soucouyant', x: 104, y: 118, kind: 'boss', biome: 'north_america', label: 'Soucouyant Cinder-Hag (Night)', enemyId: 'soucouyant_boss' },
   { id: 'boss-popobawa', x: 226, y: 134, kind: 'boss', biome: 'africa', label: 'Popobawa Night-Terror (Night)', enemyId: 'popobawa_boss' },
   { id: 'boss-vetala', x: 353, y: 61, kind: 'boss', biome: 'asia', label: 'Vetala Charnel-Lord (Night)', enemyId: 'vetala_boss' },
   { id: 'boss-nurarihyon', x: 406, y: 87, kind: 'boss', biome: 'japan', label: 'Nurarihyon (Night)', enemyId: 'nurarihyon_boss' },
