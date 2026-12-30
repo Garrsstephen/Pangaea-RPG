@@ -177,11 +177,11 @@ export function buildConsumableCardData(params: {
           items: [
             {
               title: 'Compatible Lineages',
-              detail: 'Mage, Rogue, Warden, Shadowmancer, Monk & Sword-Dancer',
+              detail: 'Omnimancer, Rogue, Warden, Shadowmancer, Monk, Sword-Dancer, Exorcist & Skald',
             },
             {
               title: 'Incompatible Lineages',
-              detail: 'Warrior (Rage builds on strikes) & Blood Mage (Blood Reservoir)',
+              detail: 'Warrior (Stance Poise & Bruiser Grit) & Blood Mage (Blood Reservoir)',
             },
           ],
         },
@@ -614,7 +614,7 @@ export function buildSkinCardData(params: {
       kind: 'sprite',
       sprite: spriteKey,
       undiscovered: !unlocked,
-      aura: unlocked,
+      aura: false,
     },
     frontStatCells: [
       { label: 'Tier', value: `T${tier}`, tone: 'amber' },
@@ -873,7 +873,7 @@ export function buildWorldEventCardData(
         heading: 'Hunting Guide',
         items: [
           { title: 'Biome', detail: biome?.name ?? ev.biome },
-          { title: 'Aether Marks', detail: `Spend earned Marks inside Event Shop for Ornate & Raid gear` },
+          { title: 'Aether Marks', detail: 'Spend earned Marks in the Event Shop for Ornate & Raid gear.' },
         ],
       },
     ],
@@ -952,7 +952,7 @@ export function buildEventOfferCardData(params: {
         items: [
           {
             title: 'Earn Marks',
-            detail: 'Defeat Weather World Events and high-intensity Pantheon Raids.',
+            detail: 'Defeat Seasonal Event foes (such as Midwinter), Weather World Event bosses, and Pantheon Raids.',
           },
           {
             title: 'Delivery',
@@ -1038,7 +1038,7 @@ export function buildLineageProficiencyCardData(params: {
     visual: {
       kind: 'sprite',
       sprite: resolveSpriteOrFallback(archetype, 'warrior'),
-      aura: isCurrent,
+      aura: false,
     },
     frontStatCells: [
       { label: 'Resource', value: tree.resourceName, tone: 'sky' },

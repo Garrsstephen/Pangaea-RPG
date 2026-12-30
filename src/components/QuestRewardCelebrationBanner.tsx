@@ -55,7 +55,7 @@ export function QuestRewardCelebrationBanner({
       aria-live="polite"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="fixed top-4 left-1/2 -translate-x-1/2 z-[65] w-[min(540px,calc(100vw-20px))] pointer-events-auto animate-fadeIn"
+      className="fixed top-[max(5.75rem,calc(env(safe-area-inset-top)+5.1rem))] sm:top-24 left-1/2 -translate-x-1/2 z-[65] w-[min(540px,calc(100vw-20px))] pointer-events-auto animate-fadeIn"
     >
       <div
         className={`rpg-frame-bronze rounded-2xl overflow-hidden border-2 shadow-[0_14px_50px_rgba(0,0,0,0.75)] ${

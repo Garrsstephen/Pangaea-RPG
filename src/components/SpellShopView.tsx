@@ -16,7 +16,7 @@ import {
 } from '../data/classData';
 import { CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import { BIOME_SPELL_SHOPS, SHOP_SKILLS } from '../data/shopSkillsData';
-import { RARITY_CONFIG, computeHeroTotalStats } from '../data/lootData';
+import { RARITY_CONFIG, computeHeroTotalStats, computeWeaponRuleBonuses } from '../data/lootData';
 import { LINEAGE_PROFICIENCIES } from '../data/lineageData';
 import { getEffectiveAscensionId, isSkillForbiddenByAscension } from '../data/ascensionData';
 import {
@@ -34,9 +34,16 @@ import { ClassAscensionId, HeroBuildState, PetDefinition } from '../types/game';
 import {
   ELEMENT_VISUALS,
   ElementIcon,
+  SkillAttackTypeBadge,
   SkillTypeGlyph,
   getSkillClassification,
 } from '../utils/elementVisuals';
+import { getSkillAttackTypeDisplay } from '../utils/skillTargeting';
+import {
+  ARCANE_VELLUM_NAME,
+  CRAFTABLE_SPELLS,
+  getCraftableSpellRecipe,
+} from '../data/spellCraftingData';
 import {
   PixelEncyclopaediaIcon,
   PixelGoldCoinIcon,
@@ -51,6 +58,10 @@ import {
 import { PixelSprite } from './PixelSprite';
 import { SpriteKey } from '../utils/pixelSprites';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
+import {
+  CustomSpellForgeWorkbench,
+  type CustomSpellForgeInput,
+} from './CustomSpellForgeWorkbench';
 
 export type VendorProvisionId =
   | 'cleansing_potion'
@@ -64,6 +75,8 @@ interface SpellShopViewProps {
   hero: HeroBuildState;
   currentBiomeId: BiomeId;
   onPurchaseSkill: (skillId: string) => void;
+  onCraftSpell?: (skillId: string) => void;
+  onForgeCustomSpell?: (input: CustomSpellForgeInput) => void;
   onToggleActiveSkill: (skillId: string) => void;
   onInspectSkill?: (skillId: string) => void;
   onOpenEncyclopaedia?: (focus: Omit<EncyclopaediaFocusTarget, 'requestKey'>) => void;
@@ -76,7 +89,9 @@ function getPreviewResourceCost(
   skill: SkillDefinition,
   archetype: HeroBuildState['archetype'],
   costReductionFraction: number,
-  ascId?: ClassAscensionId | null
+  ascId?: ClassAscensionId | null,
+  weaponSpellCostPct = 0,
+  heroTier = 1
 ): string {
   const isWardMage =
     archetype === 'blood_mage' &&
@@ -85,7 +100,9 @@ function getPreviewResourceCost(
     const pct = costReductionFraction > 0 ? skill.hpCostPct * (1 - costReductionFraction) : skill.hpCostPct;
     return `${Math.round(pct * 100)}% Max HP`;
   }
-  const cost = getAdaptedSkillCost(skill, archetype, costReductionFraction, ascId);
+  const cost = getAdaptedSkillCost(skill, archetype, costReductionFraction, ascId, weaponSpellCostPct, {
+    heroTier,
+  });
   const unit = getActiveResourceUnitLabel(archetype, ascId);
   return `${cost} ${unit === 'Charges' && cost === 1 ? 'Chg' : unit}`;
 }
@@ -108,6 +125,8 @@ export function SpellShopView({
   hero,
   currentBiomeId,
   onPurchaseSkill,
+  onCraftSpell,
+  onForgeCustomSpell,
   onToggleActiveSkill,
   onInspectSkill,
   onOpenEncyclopaedia,
@@ -115,7 +134,7 @@ export function SpellShopView({
   onPurchasePet,
   onEquipPet,
 }: SpellShopViewProps) {
-  const [kindFilter, setKindFilter] = useState<'all' | 'spell' | 'skill' | 'summon' | 'pets'>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | 'spell' | 'skill' | 'summon' | 'craft' | 'pets'>('all');
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
   const [classFilter, setClassFilter] = useState<'all' | 'universal' | ArchetypeId>('all');
   const [elementFilter, setElementFilter] = useState<'all' | ElementType>('all');
@@ -125,10 +144,16 @@ export function SpellShopView({
   const biomeDef = BIOMES[currentBiomeId] ?? BIOMES.uk;
   const shopTheme = BIOME_SPELL_SHOPS[currentBiomeId] ?? BIOME_SPELL_SHOPS.uk;
   const ownedSet = useMemo(() => new Set(hero.purchasedSkillIds ?? []), [hero.purchasedSkillIds]);
+  const craftedSet = useMemo(() => new Set(hero.craftedSpellIds ?? []), [hero.craftedSpellIds]);
   const ownedPetsSet = useMemo(() => new Set(hero.ownedPetIds ?? []), [hero.ownedPetIds]);
   const equippedSet = useMemo(() => new Set(hero.equippedActiveSkillIds ?? []), [hero.equippedActiveSkillIds]);
+  const vellumBalance = hero.arcaneVellum ?? 0;
 
   const heroStats = useMemo(() => computeHeroTotalStats(hero), [hero]);
+  const weaponSpellCostPct = useMemo(
+    () => computeWeaponRuleBonuses(hero).spellCostModifierPct,
+    [hero]
+  );
   const lineageProf = LINEAGE_PROFICIENCIES[hero.archetype];
   const maxHeroWard = Math.max(
     25,
@@ -241,6 +266,39 @@ export function SpellShopView({
     });
   }, [zoneSkills, kindFilter, classFilter, elementFilter, searchQuery, sortBy, ownedSet]);
 
+  const filteredCraftSpells = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return CRAFTABLE_SPELLS.filter((s) => {
+      if (tierFilter !== 'all' && s.tierUnlock !== tierFilter) return false;
+      if (classFilter !== 'all' && classFilter !== 'universal') {
+        if (!isSkillAllowedForClass(s, classFilter)) return false;
+      }
+      if (
+        elementFilter !== 'all' &&
+        s.element !== elementFilter &&
+        s.secondaryElement !== elementFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const attackType = getSkillAttackTypeDisplay(s);
+        const hay = [
+          s.name,
+          s.description,
+          s.element,
+          s.secondaryElement ?? '',
+          attackType.label,
+          'craft',
+          'vellum',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [tierFilter, classFilter, elementFilter, searchQuery]);
+
   const hasActiveShopFilters =
     kindFilter !== 'all' ||
     tierFilter !== 'all' ||
@@ -275,6 +333,7 @@ export function SpellShopView({
         'monk_1',
         'sword_dancer_1',
         'exorcist_1',
+        'blood_mage_1',
         'skald_1',
       ]
     )
@@ -315,9 +374,7 @@ export function SpellShopView({
 
     const quickTags: string[] = [];
     if (requiredArchLabel) {
-      quickTags.push(
-        item.archetype !== 'universal' ? `${requiredArchLabel} Only` : `Affinity: ${requiredArchLabel}`
-      );
+      quickTags.push(`${requiredArchLabel} Affinity`);
     }
     if (lineageBadges.length > 0) quickTags.push(`★ ${lineageBadges[0]}`);
     if (item.summon) {
@@ -376,8 +433,16 @@ export function SpellShopView({
                 <SkillTypeGlyph skill={item} size="lg" ascensionId={effectiveAscId} />
               )}
               <div className="min-w-0">
-                <h4 className="text-sm font-bold text-[#F3F4F6] leading-snug break-words">{item.name}</h4>
-                <p className="text-[11px] font-mono text-[#9AA4B2] tabular-nums leading-snug break-words">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h4 className="text-sm font-bold text-[#F3F4F6] leading-snug break-words">{item.name}</h4>
+                  <SkillAttackTypeBadge
+                    skill={item}
+                    displayMode="label"
+                    className="px-1.5 py-0.5 text-[9.5px] font-mono font-semibold leading-none"
+                    symbolClassName="w-3.5 h-2.5"
+                  />
+                </div>
+                <p className="text-[11px] font-mono text-[#9AA4B2] tabular-nums leading-snug break-words mt-0.5">
                   <span className={classification.roleTextClass}>{classification.kindLabel}</span>
                   {' · '}T{item.tierUnlock}{' · '}
                   <span className={elVis.textClass}>
@@ -403,7 +468,7 @@ export function SpellShopView({
                   : ''
               }`}
             >
-              {getPreviewResourceCost(item, hero.archetype, costReductionFraction, effectiveAscId)}
+              {getPreviewResourceCost(item, hero.archetype, costReductionFraction, effectiveAscId, weaponSpellCostPct, hero.tier)}
             </span>
           </div>
 
@@ -544,6 +609,13 @@ export function SpellShopView({
                 className="text-sm sm:text-base font-bold font-mono tabular-nums"
               >
                 {`Tier ${hero.tier}`}
+              </p>
+            </div>
+
+            <div className="bg-[#0B0E14]/90 border border-sky-400/40 rounded-xl px-3 py-2 text-center">
+              <p className="text-[10px] font-mono uppercase text-[#9AA4B2]">Vellum</p>
+              <p className="text-sm sm:text-base font-bold text-[#7DD3FC] font-mono tabular-nums">
+                {vellumBalance.toLocaleString()}
               </p>
             </div>
 
@@ -830,6 +902,7 @@ export function SpellShopView({
                 { id: 'spell', label: 'Spells', icon: <PixelWandStaffIcon className="w-3.5 h-3.5 shrink-0" /> },
                 { id: 'skill', label: 'Skills', icon: <PixelSwordSlashIcon className="w-3.5 h-3.5 shrink-0" /> },
                 { id: 'summon', label: 'Summons', icon: <PixelShieldGuardIcon className="w-3.5 h-3.5 shrink-0" /> },
+                { id: 'craft', label: `Spell Crafting (${CRAFTABLE_SPELLS.length})`, icon: <BookOpen className="w-3.5 h-3.5 shrink-0" /> },
                 { id: 'pets', label: `Pets (${shopPets.length})`, icon: <PixelPetIcon className="w-3.5 h-3.5" /> },
               ] as const
             ).map((f) => {
@@ -844,7 +917,7 @@ export function SpellShopView({
                       ? { backgroundColor: shopTheme.accentHex, color: '#091017' }
                       : undefined
                   }
-                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? ''
                       : 'bg-[#0D1017] border border-white/10 text-[#9AA4B2] hover:text-[#F3F4F6]'
@@ -858,6 +931,202 @@ export function SpellShopView({
           </div>
         </div>
       </div>
+
+      {/* 5-Part Modular Spell & Skill Forge */}
+      {kindFilter === 'craft' && (
+        <CustomSpellForgeWorkbench hero={hero} onForgeCustomSpell={onForgeCustomSpell} />
+      )}
+
+      {/* Arcane Spell Crafting Grimoire (Dedicated Currency: Arcane Vellum) */}
+      {(kindFilter === 'craft' || kindFilter === 'all') && (
+        <section className="bg-[#141822] border border-sky-400/35 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-[#7DD3FC]">
+                Arcane Spell Crafting · {ARCANE_VELLUM_NAME} Workbench
+              </h3>
+              <p className="text-xs text-[#9AA4B2]">
+                Inscribe unique Chain, Blood, Wind, Multi-Hit &amp; Cleansing spells using{' '}
+                <span className="text-[#7DD3FC] font-semibold">{ARCANE_VELLUM_NAME}</span> earned from combat victories and gear salvage.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {kindFilter === 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setKindFilter('craft')}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-amber-400/45 text-xs font-semibold text-[#FDE68A] whitespace-nowrap cursor-pointer"
+                >
+                  Open 5-Part Forge
+                </button>
+              )}
+              <span className="text-xs font-mono font-bold text-[#7DD3FC] bg-[#0B0E14] border border-sky-400/35 rounded-lg px-2.5 py-1 tabular-nums whitespace-nowrap">
+                {vellumBalance.toLocaleString()} {ARCANE_VELLUM_NAME}
+              </span>
+            </div>
+          </div>
+
+          {filteredCraftSpells.length === 0 ? (
+            <p className="text-xs text-[#9AA4B2] py-2">
+              No crafted spell recipes match your current filters.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {filteredCraftSpells.map((spell) => {
+                const recipe = getCraftableSpellRecipe(spell.id);
+                if (!recipe) return null;
+                const isCrafted = craftedSet.has(spell.id);
+                const isEquipped = equippedSet.has(spell.id);
+                const isTierLocked = hero.tier < recipe.minTier;
+                const canAffordVellum = vellumBalance >= recipe.vellumCost;
+                const canAffordGold = hero.gold >= recipe.goldCost;
+                const canCraft = !isCrafted && !isTierLocked && canAffordVellum && canAffordGold && Boolean(onCraftSpell);
+                const atSlotCap = !isEquipped && equippedCount >= activeSlotCap;
+                const effectiveAscId = getEffectiveAscensionId(hero);
+                const ascBlock = isSkillForbiddenByAscension(spell, effectiveAscId, hero.archetype);
+                const elVis = ELEMENT_VISUALS[spell.element];
+                const classification = getSkillClassification(spell, effectiveAscId);
+                const costReductionFraction = getSpecCostReductionFraction(hero);
+
+                return (
+                  <div
+                    key={spell.id}
+                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 transition-colors ${
+                      isCrafted
+                        ? 'bg-[#12202E]/90 border-sky-400/55'
+                        : isTierLocked
+                          ? 'bg-[#171314]/75 border-white/10 opacity-75'
+                          : 'bg-[#181D29]/95 border-white/15'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <SkillTypeGlyph skill={spell} size="lg" ascensionId={effectiveAscId} />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-sm font-bold text-[#F3F4F6] leading-snug break-words">
+                                {spell.name}
+                              </h4>
+                              <SkillAttackTypeBadge
+                                skill={spell}
+                                displayMode="label"
+                                className="px-1.5 py-0.5 text-[9.5px] font-mono font-semibold leading-none"
+                                symbolClassName="w-3.5 h-2.5"
+                              />
+                            </div>
+                            <p className="text-[11px] font-mono text-[#9AA4B2] tabular-nums leading-snug mt-0.5">
+                              <span className="text-sky-300">{recipe.categoryLabel}</span>
+                              {' · '}T{spell.tierUnlock}{' · '}
+                              <span className={elVis.textClass}>
+                                {elVis.shortLabel}
+                                {spell.secondaryElement ? `+${ELEMENT_VISUALS[spell.secondaryElement].shortLabel}` : ''}
+                              </span>{' '}
+                              ({classification.basis})
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono tabular-nums text-[#7DD3FC] shrink-0">
+                          {getPreviewResourceCost(spell, hero.archetype, costReductionFraction, effectiveAscId, weaponSpellCostPct, hero.tier)}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] text-[#CBD5E1] leading-snug">{spell.description}</p>
+                      <p className="text-[10.5px] font-mono text-[#8892A0] leading-snug">{recipe.craftNote}</p>
+                      {ascBlock.forbidden && ascBlock.reason && (
+                        <p className="text-[11px] font-mono text-rose-300 leading-snug">{ascBlock.reason}</p>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                      {isCrafted ? (
+                        <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-xs font-mono font-semibold text-sky-300 flex items-center gap-1 shrink-0">
+                            <Check className="w-3.5 h-3.5" /> Crafted
+                          </span>
+                          <button
+                            type="button"
+                            disabled={atSlotCap || ascBlock.forbidden}
+                            title={ascBlock.forbidden ? ascBlock.reason : undefined}
+                            onClick={() => onToggleActiveSkill(spell.id)}
+                            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                              ascBlock.forbidden
+                                ? 'bg-rose-950/35 text-rose-300/75 border border-rose-500/25 cursor-not-allowed'
+                                : isEquipped
+                                  ? 'bg-[#38BDF8]/20 border border-[#38BDF8]/60 text-[#E0F2FE] hover:bg-[#38BDF8]/30 cursor-pointer'
+                                  : atSlotCap
+                                    ? 'bg-[#181E2B] text-[#6B7280] border border-white/10 cursor-not-allowed'
+                                    : 'bg-[#1E2636] hover:bg-[#2A354B] text-[#F3F4F6] border border-white/15 cursor-pointer'
+                            }`}
+                          >
+                            {ascBlock.forbidden
+                              ? 'Blocked'
+                              : isEquipped
+                                ? 'Equipped'
+                                : atSlotCap
+                                  ? `Full (${equippedCount}/${activeSlotCap})`
+                                  : 'Equip'}
+                          </button>
+                        </div>
+                      ) : isTierLocked ? (
+                        <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-[11px] font-mono text-[#F87171] flex items-center gap-1">
+                            <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0" />
+                            Tier {recipe.minTier} Req
+                          </span>
+                          <span className="text-[11px] font-mono text-[#6B7280] tabular-nums">
+                            {recipe.vellumCost} Vellum · {recipe.goldCost.toLocaleString()}g
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-[11px] font-mono tabular-nums flex items-center gap-1.5 flex-wrap">
+                            <span className={canAffordVellum ? 'text-[#7DD3FC] font-semibold' : 'text-rose-300'}>
+                              {recipe.vellumCost} Vellum
+                            </span>
+                            <span className="text-[#64748B]">+</span>
+                            <span className={canAffordGold ? 'text-[#D4A24C]' : 'text-rose-300'}>
+                              {recipe.goldCost.toLocaleString()}g
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canCraft}
+                            onClick={() => onCraftSpell?.(spell.id)}
+                            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                              canCraft
+                                ? 'bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#091017] cursor-pointer shadow-md'
+                                : 'bg-[#181E2B] border border-white/10 text-[#6B7280] cursor-not-allowed'
+                            }`}
+                          >
+                            {!canAffordVellum
+                              ? 'Low Vellum'
+                              : !canAffordGold
+                                ? 'Low Gold'
+                                : 'Craft Spell'}
+                          </button>
+                        </div>
+                      )}
+
+                      {onInspectSkill && (
+                        <button
+                          type="button"
+                          onClick={() => onInspectSkill(spell.id)}
+                          aria-label={`View ${spell.name} details in Encyclopaedia`}
+                          title="View full spell details in Encyclopaedia"
+                          className="min-w-[36px] min-h-[36px] px-2 rounded-lg bg-[#141A26] hover:bg-[#1E2738] border border-white/10 text-[#9AA4B2] hover:text-[#38BDF8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                        >
+                          <PixelEncyclopaediaIcon className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Companion Pets Stock (Shown under Pets tab or when browsing regional pets in All) */}
       {(kindFilter === 'pets' || kindFilter === 'all') && shopPets.length > 0 && (
@@ -1042,8 +1311,8 @@ export function SpellShopView({
         </section>
       )}
 
-      {/* Tier Sections (Hidden when browsing Pets-only tab) */}
-      {kindFilter !== 'pets' && (
+      {/* Tier Sections (Hidden when browsing Pets-only or Craft-only tab) */}
+      {kindFilter !== 'pets' && kindFilter !== 'craft' && (
       <div className="space-y-4 sm:space-y-5">
         {tiersToDisplay.every(
           (tierNum) => filteredZoneSkills.filter((s) => s.tierUnlock === tierNum).length === 0

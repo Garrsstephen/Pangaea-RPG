@@ -218,7 +218,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     weaponHandedness: 'one_handed',
     iconsBySlot: {
       Weapon: 'item_orn_brahmanda_scepter',
-      'Off-Hand': 'item_orn_oracle_pythia_censer',
+      'Off-Hand': 'item_leg_feathered_encyclopaedia',
       Helmet: 'item_crown_duelist_astral_tiara',
       Armor: 'item_orn_demiurge_raiment',
       Legs: 'item_orn_legs',
@@ -263,7 +263,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     slotsCycle: ['Weapon', 'Off-Hand', 'Armor', 'Helmet', 'Amulet'],
     weaponHandedness: 'two_handed',
     iconsBySlot: {
-      Weapon: 'item_raid_royal_oak_club',
+      Weapon: 'item_greece_keraunos_staff',
       'Off-Hand': 'item_leg_veda_yantra_wheel',
       Armor: 'item_orn_demiurge_raiment',
       Helmet: 'item_crown_t9_chancton_antlers',
@@ -288,7 +288,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     weaponHandedness: 'one_handed',
     iconsBySlot: {
       Weapon: 'item_orn_scorpion_stiletto',
-      'Off-Hand': 'item_adv_astrologer_orb',
+      'Off-Hand': 'item_orn_oracle_pythia_censer',
       Armor: 'item_leg_duat_star_mantle',
       Helmet: 'item_apep_crown_horizon_eater',
       Legs: 'item_orn_legs',
@@ -310,8 +310,8 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     weaponType: 'quarterstaff',
     weaponHandedness: 'two_handed',
     iconsBySlot: {
-      Weapon: 'item_greece_keraunos_staff',
-      'Off-Hand': 'item_std_carnelian_beads',
+      Weapon: 'item_orn_brahmanda_scepter',
+      'Off-Hand': 'item_leg_smoke_gauntlet',
       Armor: 'item_adv_astral_silk_robe',
       Helmet: 'item_crown_t7_wyrmcrest_horns',
       Legs: 'item_orn_legs',
@@ -320,7 +320,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     },
     ultraName: 'Vajra Nirvana Quarterstaff',
     ultraSlot: 'Weapon',
-    ultraIcon: 'item_greece_keraunos_staff',
+    ultraIcon: 'item_leg_babylon_grimoire_staff',
     ultraTwist: 'Grants Double Flow on top-bar Stance shifts and unleashes a 145% Storm Hurricane Strike.',
   },
   sword_dancer: {
@@ -334,7 +334,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     weaponHandedness: 'one_handed',
     iconsBySlot: {
       Weapon: 'item_orn_tezcat_mirror_blade',
-      'Off-Hand': 'item_orn_scorpion_stiletto',
+      'Off-Hand': 'item_greece_kopis',
       Armor: 'item_orn_demiurge_raiment',
       Helmet: 'item_crown_duelist_astral_tiara',
       Legs: 'item_orn_legs',
@@ -403,7 +403,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     weaponHandedness: 'one_handed',
     iconsBySlot: {
       Weapon: 'item_orn_crimson_labrys',
-      'Off-Hand': 'item_adv_bullhorn_shield',
+      'Off-Hand': 'item_skald_warhorn',
       Armor: 'item_orn_warlord_mantle',
       Helmet: 'item_crown_t7_wyrmcrest_horns',
       Legs: 'item_orn_legs',
@@ -412,7 +412,7 @@ const CLASS_MYTHIC_BLUEPRINTS: Record<ArchetypeId, ClassMythicBlueprint> = {
     },
     ultraName: 'Gjallarhorn of Endless Polyphony',
     ultraSlot: 'Off-Hand',
-    ultraIcon: 'item_adv_bullhorn_shield',
+    ultraIcon: 'item_skald_warhorn',
     ultraTwist: 'Notes & Songs surge by +130% harmonic power with echoing sonic strikes.',
   },
 };
@@ -1021,7 +1021,7 @@ const ULTRA_MYTHIC_ASCENSION_SPECS: UltraMythicAscensionSpec[] = [
     archetype: 'monk',
     ascensionId: 'monk_eight_limb',
     ascensionName: 'Eight-Limb Grandmaster Monk',
-    icon: 'item_std_carnelian_beads',
+    icon: 'item_leg_smoke_gauntlet',
     elementBonus: 'storm',
     lore: 'Tier 10+ Ultra-Mythic sacred golden war-tapes spun for a top-bar stance grandmaster holding 3 stances at 100% potency.',
     synergyTitle: 'Asura Unbroken Triad',
@@ -1141,7 +1141,7 @@ const ULTRA_MYTHIC_ASCENSION_SPECS: UltraMythicAscensionSpec[] = [
     archetype: 'skald',
     ascensionId: 'skald_harmonic',
     ascensionName: 'Harmonic Skald',
-    icon: 'item_adv_bullhorn_shield',
+    icon: 'item_skald_warhorn',
     elementBonus: 'storm',
     lore: 'Tier 10+ Ultra-Mythic runic horn sounding dual fifth-interval harmonies across four echoing voices.',
     synergyTitle: 'Endless Chord Polyphony',

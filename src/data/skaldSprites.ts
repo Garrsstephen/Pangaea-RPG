@@ -1,0 +1,15 @@
+export const SKALD_SPRITE_MAP: Record<string, string> = {
+  skald: '/assets/aistudio/Tier_1_-_Rhymer_9032240f.jpg',
+  skald_t1_rhymer: '/assets/aistudio/Tier_1_-_Rhymer_9032240f.jpg',
+  skald_t2_chanter: '/assets/aistudio/Tier_2_-_Chanter_49e1b722.jpg',
+  skald_t3_skald: '/assets/aistudio/Tier_3_-_Skald_de5ab3ff.jpg',
+  skald_t4_drum_bearer: '/assets/aistudio/Tier_4_-_Drum-Bearer_1d974bfe.jpg',
+  skald_t5_runesinger: '/assets/aistudio/Tier_5_-_Runesinger_a32a8135.jpg',
+  skald_t6_battle_skald: '/assets/aistudio/Tier_6_-_Battle-Skald_8edfc091.jpg',
+  skald_t7_saga_weaver: '/assets/aistudio/Tier_7_-_Saga-Weaver_c206cc9c.jpg',
+  skald_t8_storm_chanter: '/assets/aistudio/Tier_8_-_Storm-Chanter_3eea6bf3.jpg',
+  skald_t9_high_skald: '/assets/aistudio/Tier_9_-_High_Skald_b5d41e99.jpg',
+  skald_t10_master_skald: '/assets/aistudio/Tier_10_-_Master_Skald_568592a2.jpg',
+  asc_skald_harmonic: '/assets/aistudio/Ascension_1_-_Harmonic_Skald_bfce6c32.jpg',
+  asc_skald_iron_horn: '/assets/aistudio/Ascension_2_-_Iron-Horn_Skald_ff3d77f4.jpg',
+};

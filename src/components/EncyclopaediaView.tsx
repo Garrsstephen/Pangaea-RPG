@@ -31,7 +31,15 @@ import {
   SkillDefinition,
   StatusEffectId,
   getWardenStartSummonRoll,
+  isSkillAllowedForClass,
 } from '../data/classData';
+import {
+  SPELL_CRAFT_PART_BY_ID,
+  getCraftableSpellRecipe,
+  getHeroCustomCraftedSkills,
+} from '../data/spellCraftingData';
+import { ZONE_SETS, type ZoneSetFocusId, computeEquippedZoneSets } from '../data/zoneSetsData';
+import { getSkillAttackTypeDisplay, resolveSkillTargetingProfile } from '../utils/skillTargeting';
 import { CRIMSON_MOON_DLC_ENABLED, isBloodMageAccountUnlocked } from '../data/classCodexData';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import {
@@ -62,7 +70,10 @@ import {
   RARITY_ORDER,
   computeHeroTotalStats,
   formatClassRestriction,
+  getEquipmentTooltipText,
   getLootRarityDisplay,
+  getWeaponPassiveSummary,
+  getWeaponSubtypeLabel,
   isItemUsableByClass,
   isUltraMythicItem,
   resolveLootInstanceTemplate,
@@ -78,6 +89,7 @@ import {
 import { ZodiacAstralLoomTab } from './encyclopedia/ZodiacAstralLoomTab';
 import { LiveEventsEncyclopediaTab } from './encyclopedia/LiveEventsEncyclopediaTab';
 import { DamageTypesEncyclopediaTab } from './encyclopedia/DamageTypesEncyclopediaTab';
+import { SkillIconographyKeyPanel } from './encyclopedia/SkillIconographyKeyPanel';
 import { DAMAGE_TYPES_CODEX, type DamageTypeCodexId } from '../data/damageTypesCodexData';
 import { useSeasonalEventsState } from '../utils/seasonalRemoteConfig';
 import {
@@ -105,6 +117,7 @@ import { UnifiedModifierSymbol, UnifiedStatusSymbol } from './EffectSymbolIcon';
 import {
   ELEMENT_VISUALS,
   ElementIcon,
+  SkillAttackTypeBadge,
   SkillTypeGlyph,
   getSkillClassification,
 } from '../utils/elementVisuals';
@@ -206,6 +219,7 @@ export type EncyclopaediaTab =
   | 'skills'
   | 'damage_types'
   | 'weapons'
+  | 'zone_sets'
   | 'constellation'
   | 'live_events'
   | 'bestiary'
@@ -246,6 +260,7 @@ export interface EncyclopaediaFocusTarget {
   specId?: string;
   effectId?: string;
   damageTypeId?: DamageTypeCodexId;
+  zoneSetId?: string;
   chapterId?: EncyclopediaChapterId;
   articleId?: string;
   initialSearch?: string;
@@ -266,7 +281,7 @@ interface EncyclopaediaViewProps {
   onOpenTaweretGuide?: () => void;
 }
 
-type SkillSourceFilter = 'all' | 'class' | 'specialisation' | 'shop' | 'echo';
+type SkillSourceFilter = 'all' | 'class' | 'specialisation' | 'shop' | 'crafted' | 'echo';
 type SlainFilter = 'all' | 'slain' | 'unslain';
 type CategoryFilter = 'all' | 'Myth' | 'Legend' | 'Historical Warrior' | 'World Boss';
 type BossFilter = 'all' | 'bosses' | 'regulars';
@@ -435,7 +450,7 @@ const TIER_FOCUS_GUIDE: TierFocusGuideEntry[] = [
     ],
     nextTierPrep: [
       'Continue pushing toward Level 50 and unlock higher-tier gear across all 7 equipment slots.',
-      'Experiment with Universal Specialisations in the Lineages tab for extra passive synergies.',
+      'Prepare healing potions and sustain skills before Tier 3: after Tier 2, stats no longer auto-regenerate after fights or gauntlet/dungeon waves.',
     ],
   },
   {
@@ -444,10 +459,10 @@ const TIER_FOCUS_GUIDE: TierFocusGuideEntry[] = [
     soulCost: 0,
     skillSlots: 9,
     phaseTitle: 'Cross-Class Synergies & Sub-Class Perks',
-    headline: 'Pair your 9-skill Lineage bar with Universal Specialisations and weapon archetypes.',
+    headline: 'Pair your 9-skill Lineage bar with Universal Specialisations—auto-recovery ends after Tier 2.',
     importantNow: [
+      'No Post-Fight Auto-Regen (Tier 3+): Starting at Tier 3, HP, Resources, and Ward persist between fights and Gauntlet/Dungeon waves without auto-regenerating—stock potions, heals, and Ward skills.',
       'Combine builders, primers, sustain, and payoffs across all 9 active slots—mix direct damage, status application (Bleed, Venom, Maimed, Slowed), and Ward or healing.',
-      'Unlock a Universal Sub-Class Specialisation in the Lineages tab for an extra passive perk and auxiliary skills.',
       'Match Weapons & Off-Hands carefully: Shields fuel Dreadnought Ward, Dual 2H unleashes Berserker crits, and Staves/Orbs amplify Astral Sword-Dancer & Omnimancer casts.',
     ],
     nextTierPrep: [
@@ -596,8 +611,12 @@ export function EncyclopaediaView({
   const [searchQuery, setSearchQuery] = useState('');
   const [skillSourceFilter, setSkillSourceFilter] = useState<SkillSourceFilter>('all');
   const [skillClassFilter, setSkillClassFilter] = useState<'all' | ArchetypeId>('all');
+  const [skillAttackFilter, setSkillAttackFilter] = useState<
+    'all' | 'single' | 'cleave' | 'aoe' | 'multi_hit' | 'chain' | 'support'
+  >('all');
   const [skillSortBy, setSkillSortBy] = useState<'default' | 'tier_asc' | 'tier_desc' | 'name_asc'>('default');
   const [showSupportReference, setShowSupportReference] = useState(false);
+  const [showIconKey, setShowIconKey] = useState(false);
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(
     focusTarget?.skillId ?? null
   );
@@ -629,6 +648,11 @@ export function EncyclopaediaView({
   const [selectedDamageTypeId, setSelectedDamageTypeId] = useState<DamageTypeCodexId | null>(
     focusTarget?.damageTypeId ?? null
   );
+  const [zoneSetBiomeFilter, setZoneSetBiomeFilter] = useState<'all' | BiomeId>('all');
+  const [zoneSetFocusFilter, setZoneSetFocusFilter] = useState<'all' | ZoneSetFocusId>('all');
+  const [selectedZoneSetId, setSelectedZoneSetId] = useState<string | null>(
+    focusTarget?.zoneSetId ?? null
+  );
   const [universalQuery, setUniversalQuery] = useState<string>(
     () => focusTarget?.initialSearch ?? ''
   );
@@ -650,6 +674,7 @@ export function EncyclopaediaView({
     setSelectedClassId(null);
     setSelectedSpecId(null);
     setSelectedCardRuleId(null);
+    setSelectedZoneSetId(null);
   };
 
   const handleSelectTab = (tab: EncyclopaediaTab) => {
@@ -712,6 +737,7 @@ export function EncyclopaediaView({
     }
     setSkillSourceFilter('all');
     setSkillClassFilter('all');
+    setSkillAttackFilter('all');
     setGearSlotFilter('All');
     setWeaponClassFilter('all');
     setSlainFilter('all');
@@ -722,6 +748,9 @@ export function EncyclopaediaView({
     setPetTypeFilter('all');
     setPetRarityFilter('all');
     setEffectFilter('all');
+    setZoneSetBiomeFilter('all');
+    setZoneSetFocusFilter('all');
+    setSelectedZoneSetId(focusTarget.zoneSetId ?? null);
     setSelectedEnemy(
       focusTarget.enemyId ? ENEMY_BESTIARY[focusTarget.enemyId] ?? null : null
     );
@@ -803,6 +832,7 @@ export function EncyclopaediaView({
           'monk_1',
           'sword_dancer_1',
           'exorcist_1',
+          'blood_mage_1',
           'skald_1',
         ]
       ),
@@ -825,9 +855,21 @@ export function EncyclopaediaView({
     [hero.unlockedSpecialisationIds]
   );
 
+  const customCraftedSkills = useMemo(
+    () => getHeroCustomCraftedSkills(hero),
+    [hero]
+  );
+  const allEncyclopaediaSkills = useMemo(
+    () => [...ALL_SKILLS, ...customCraftedSkills],
+    [customCraftedSkills]
+  );
+
   const selectedSkillEntry: SkillDefinition | null = useMemo(
-    () => (selectedSkillId ? ALL_SKILLS.find((s) => s.id === selectedSkillId) ?? null : null),
-    [selectedSkillId]
+    () =>
+      selectedSkillId
+        ? allEncyclopaediaSkills.find((s) => s.id === selectedSkillId) ?? null
+        : null,
+    [selectedSkillId, allEncyclopaediaSkills]
   );
   const selectedEchoEntry: AncestralEchoDefinition | null = useMemo(
     () =>
@@ -839,28 +881,47 @@ export function EncyclopaediaView({
 
   const filteredCatalogSkills = useMemo(() => {
     if (skillSourceFilter === 'echo') return [];
-    const list = ALL_SKILLS.filter((s) => {
+    const list = allEncyclopaediaSkills.filter((s) => {
       const isShop = s.source === 'shop';
+      const isCrafted = s.source === 'crafted';
       const isSpec = s.source === 'specialisation';
-      if (skillSourceFilter === 'class' && (isShop || isSpec)) return false;
+      if (skillSourceFilter === 'class' && (isShop || isSpec || isCrafted)) return false;
       if (skillSourceFilter === 'specialisation' && !isSpec) return false;
       if (skillSourceFilter === 'shop' && !isShop) return false;
+      if (skillSourceFilter === 'crafted' && !isCrafted) return false;
       if (skillClassFilter !== 'all') {
         if (isSpec) {
           const parentSpec = SPECIALISATION_BY_ID[s.milestoneId];
           if (!parentSpec || !parentSpec.playstyleTags.includes(skillClassFilter)) return false;
+        } else if (s.archetype === 'universal') {
+          if (!isSkillAllowedForClass(s, skillClassFilter)) return false;
         } else if (s.archetype !== skillClassFilter) {
           return false;
+        }
+      }
+      if (skillAttackFilter !== 'all') {
+        const isSupportOrSummon = Boolean(s.summon) || s.powerMultiplier <= 0;
+        if (skillAttackFilter === 'support') {
+          if (!isSupportOrSummon) return false;
+        } else {
+          if (isSupportOrSummon) return false;
+          const targetingMode = resolveSkillTargetingProfile(s).mode;
+          if (targetingMode !== skillAttackFilter) return false;
         }
       }
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       const parentSpecName = isSpec ? (SPECIALISATION_BY_ID[s.milestoneId]?.name.toLowerCase() ?? '') : '';
+      const attackLabel = getSkillAttackTypeDisplay(s).label.toLowerCase();
+      const skInfo = getSkillClassification(s, effectiveAscId);
       return (
         s.name.toLowerCase().includes(q) ||
         s.description.toLowerCase().includes(q) ||
         s.element.toLowerCase().includes(q) ||
         s.archetype.toLowerCase().includes(q) ||
+        attackLabel.includes(q) ||
+        skInfo.subtype.toLowerCase().includes(q) ||
+        (isCrafted && 'crafted vellum spell crafting 5-part'.includes(q)) ||
         parentSpecName.includes(q)
       );
     });
@@ -870,13 +931,14 @@ export function EncyclopaediaView({
       if (skillSortBy === 'tier_desc') return b.tierUnlock - a.tierUnlock || a.name.localeCompare(b.name);
       return a.name.localeCompare(b.name);
     });
-  }, [skillSourceFilter, skillClassFilter, skillSortBy, searchQuery]);
+  }, [allEncyclopaediaSkills, skillSourceFilter, skillClassFilter, skillAttackFilter, skillSortBy, searchQuery, effectiveAscId]);
 
   const filteredCatalogEchoes = useMemo(() => {
     if (
       skillSourceFilter === 'class' ||
       skillSourceFilter === 'specialisation' ||
-      skillSourceFilter === 'shop'
+      skillSourceFilter === 'shop' ||
+      skillSourceFilter === 'crafted'
     ) {
       return [];
     }
@@ -973,7 +1035,7 @@ export function EncyclopaediaView({
         ? 'ultra-mythic ultra mythic pinnacle'
         : w.rarity === 'Mythic'
         ? 'mythic'
-        : 'base basic';
+        : 'base basic standard advanced legendary ornate';
       const matchRarity = displayRaritySearch.includes(q);
       const matchSlot = w.slot.toLowerCase().includes(q);
       return matchName || matchLore || matchRarity || matchSlot;
@@ -1000,6 +1062,35 @@ export function EncyclopaediaView({
     () => filteredWeapons.slice(0, weaponVisibleCount),
     [filteredWeapons, weaponVisibleCount]
   );
+
+  const zoneSetBiomes = useMemo(
+    () => Array.from(new Set(ZONE_SETS.map((z) => z.biome))),
+    []
+  );
+
+  const equippedZoneSetSummary = useMemo(
+    () => computeEquippedZoneSets(hero, resolveLootInstanceTemplate),
+    [hero]
+  );
+
+  const filteredZoneSets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return ZONE_SETS.filter((zs) => {
+      if (zoneSetBiomeFilter !== 'all' && zs.biome !== zoneSetBiomeFilter) return false;
+      if (zoneSetFocusFilter !== 'all' && zs.focus !== zoneSetFocusFilter) return false;
+      if (!q) return true;
+      const biomeLabel = (BIOMES[zs.biome]?.countryLabel ?? zs.biome).toLowerCase();
+      return (
+        zs.setName.toLowerCase().includes(q) ||
+        zs.zoneName.toLowerCase().includes(q) ||
+        biomeLabel.includes(q) ||
+        zs.focus.toLowerCase().includes(q) ||
+        zs.bonus2pcLabel.toLowerCase().includes(q) ||
+        zs.bonus3pcLabel.toLowerCase().includes(q) ||
+        `act ${zs.actNumber}`.includes(q)
+      );
+    });
+  }, [zoneSetBiomeFilter, zoneSetFocusFilter, searchQuery]);
 
   const filteredClasses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1592,14 +1683,14 @@ export function EncyclopaediaView({
         {
           id: 'classes',
           label: 'Classes & Progression',
-          countLabel: '8',
+          countLabel: `${LINEAGE_ORDER.length}`,
           accentHex: '#C084FC',
           icon: <PixelShieldGuardIcon className="w-4 h-4" />,
         },
         {
           id: 'skills',
           label: 'Skills & Runes',
-          countLabel: `${ALL_SKILLS.length + ANCESTRAL_ECHO_CATALOG.length}`,
+          countLabel: `${allEncyclopaediaSkills.length + ANCESTRAL_ECHO_CATALOG.length}`,
           accentHex: '#38BDF8',
           icon: <PixelWandStaffIcon className="w-4 h-4" />,
         },
@@ -1628,6 +1719,13 @@ export function EncyclopaediaView({
           countLabel: allWeapons.length.toLocaleString(),
           accentHex: '#A855F7',
           icon: <PixelSwordSlashIcon className="w-4 h-4" />,
+        },
+        {
+          id: 'zone_sets',
+          label: 'Zone Sets',
+          countLabel: `${ZONE_SETS.length}`,
+          accentHex: '#34D399',
+          icon: <PixelLayersDeckIcon className="w-4 h-4" />,
         },
         {
           id: 'constellation',
@@ -1689,6 +1787,7 @@ export function EncyclopaediaView({
   const hasSearchFilterBar =
     activeTab === 'skills' ||
     activeTab === 'weapons' ||
+    activeTab === 'zone_sets' ||
     activeTab === 'bestiary' ||
     activeTab === 'pets' ||
     activeTab === 'effects' ||
@@ -1752,9 +1851,11 @@ export function EncyclopaediaView({
             setActiveTab(target.tab);
             clearCardSelection();
             if (target.classArchetype) setClassViewFilter(target.classArchetype);
+            if (target.specId) setSelectedSpecId(target.specId);
             if (target.skillId) setSelectedSkillId(target.skillId);
             if (target.effectId) setSelectedEffectId(target.effectId);
             if (target.damageTypeId) setSelectedDamageTypeId(target.damageTypeId);
+            if (target.zoneSetId) setSelectedZoneSetId(target.zoneSetId);
             if (target.enemyId && ENEMY_BESTIARY[target.enemyId]) {
               setSelectedEnemy(ENEMY_BESTIARY[target.enemyId]);
             }
@@ -1771,9 +1872,32 @@ export function EncyclopaediaView({
         />
       </div>
 
+      {/* Compact Mobile / Tablet Chapter Quick-Jump Navigation */}
+      <div className="lg:hidden flex items-center gap-2 bg-[#11151E] border border-white/10 rounded-xl p-2 min-w-0">
+        <label htmlFor="encyclopaedia-mobile-chapter" className="text-[10px] font-mono uppercase tracking-wider text-[#8892A0] shrink-0">
+          Chapter
+        </label>
+        <select
+          id="encyclopaedia-mobile-chapter"
+          value={activeTab}
+          onChange={(e) => handleSelectTab(e.target.value as EncyclopaediaTab)}
+          className="flex-1 min-w-0 min-h-[34px] bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs font-medium text-[#F6E2B3]"
+        >
+          {chapterGroups.map((group) => (
+            <optgroup key={group.groupLabel} label={group.groupLabel}>
+              {group.items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label} ({item.countLabel})
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
       {/* Unified Split Workspace: Clean Chapter Sidebar + Content Pane */}
       <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-4 items-start min-w-0">
-        <aside className="bg-[#11151E] border border-white/10 rounded-xl p-2.5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3 lg:sticky lg:top-2 min-w-0">
+        <aside className="hidden lg:grid bg-[#11151E] border border-white/10 rounded-xl p-2.5 grid-cols-1 gap-3 lg:sticky lg:top-2 min-w-0">
           {chapterGroups.map((group) => (
             <div key={group.groupLabel} className="space-y-1 min-w-0">
               <p className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
@@ -1820,7 +1944,9 @@ export function EncyclopaediaView({
                   type="text"
                   placeholder={
                     activeTab === 'skills'
-                      ? 'Filter skills, spells, echoes, or elements...'
+                      ? 'Filter skills, spells, crafted spells, echoes, or attack types...'
+                      : activeTab === 'zone_sets'
+                      ? 'Filter zone sets by name, zone, act, biome, or 2pc/3pc bonus...'
                       : activeTab === 'bestiary'
                       ? 'Filter bestiary by name, biome, or faction...'
                       : activeTab === 'pets'
@@ -1859,6 +1985,7 @@ export function EncyclopaediaView({
                     <option value="class">Class Skills</option>
                     <option value="specialisation">Sub-Class Skills</option>
                     <option value="shop">Arcanum Shop</option>
+                    <option value="crafted">Crafted Spells</option>
                     <option value="echo">Ancestral Echoes</option>
                   </select>
 
@@ -1874,6 +2001,25 @@ export function EncyclopaediaView({
                         {LINEAGE_META[id].short}
                       </option>
                     ))}
+                  </select>
+
+                  <select
+                    value={skillAttackFilter}
+                    onChange={(e) =>
+                      setSkillAttackFilter(
+                        e.target.value as 'all' | 'single' | 'cleave' | 'aoe' | 'multi_hit' | 'chain' | 'support'
+                      )
+                    }
+                    aria-label="Filter Skills by Attack Type"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#7DD3FC]"
+                  >
+                    <option value="all">Attack: All</option>
+                    <option value="single">Single-Target</option>
+                    <option value="cleave">Cleave (Slash)</option>
+                    <option value="aoe">AoE (Crush / Wave)</option>
+                    <option value="multi_hit">2×/3×/4× Multi-Hit</option>
+                    <option value="chain">Chain (Ricochet)</option>
+                    <option value="support">Support / Summon</option>
                   </select>
 
                   <select
@@ -2017,6 +2163,38 @@ export function EncyclopaediaView({
                     <option value="rarity_asc">Sort: Rarity ↑</option>
                     <option value="tier_desc">Sort: Tier ↓</option>
                     <option value="name_asc">Sort: Name A–Z</option>
+                  </select>
+                </div>
+              )}
+
+              {activeTab === 'zone_sets' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={zoneSetBiomeFilter}
+                    onChange={(e) => setZoneSetBiomeFilter(e.target.value as 'all' | BiomeId)}
+                    aria-label="Filter Zone Sets by Biome"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#CBD5E1]"
+                  >
+                    <option value="all">All Biomes ({zoneSetBiomes.length})</option>
+                    {zoneSetBiomes.map((bId) => (
+                      <option key={bId} value={bId}>
+                        {BIOMES[bId]?.countryLabel ?? bId}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={zoneSetFocusFilter}
+                    onChange={(e) => setZoneSetFocusFilter(e.target.value as 'all' | ZoneSetFocusId)}
+                    aria-label="Filter Zone Sets by Build Focus"
+                    className="min-h-[36px] max-w-full min-w-0 bg-[#0B0F17] border border-white/12 rounded-lg px-2.5 py-1 text-xs text-[#F6E2B3]"
+                  >
+                    <option value="all">All Archetype Focuses</option>
+                    <option value="vanguard">Vanguard (ATK/DEF/Single)</option>
+                    <option value="conduit">Conduit (MAG/Ward/AoE)</option>
+                    <option value="tempo">Tempo (SPD/Crit/Multi-Hit)</option>
+                    <option value="bulwark">Bulwark (HP/DR/Retention)</option>
+                    <option value="affliction">Affliction (Hybrid/Status/Boss)</option>
                   </select>
                 </div>
               )}
@@ -2380,7 +2558,7 @@ export function EncyclopaediaView({
           {/* CHAPTER 3: SKILLS, SPELLS, ANCESTRAL ECHOES & SUPPORT RUNES */}
           {activeTab === 'skills' && (
             <div className="space-y-4">
-              {/* Compact Support Runes Toggle Strip */}
+              {/* Compact Iconography Key & Support Runes Toggle Strip */}
               <div className="bg-[#121622] border border-white/10 rounded-xl px-3.5 py-2.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
@@ -2392,14 +2570,25 @@ export function EncyclopaediaView({
                       1 Base Socket · +2 via {getSupportSocketUnlockCost(1)?.stygianShards}/{getSupportSocketUnlockCost(2)?.stygianShards} Shards
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowSupportReference((v) => !v)}
-                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-medium text-fuchsia-200 hover:text-white cursor-pointer"
-                  >
-                    {showSupportReference ? 'Hide Runes' : 'Inspect Runes'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowIconKey((v) => !v)}
+                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-medium text-[#7DD3FC] hover:text-white cursor-pointer"
+                    >
+                      {showIconKey ? 'Hide Icon & Attack Key' : 'Icon & Attack Type Key'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSupportReference((v) => !v)}
+                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-medium text-fuchsia-200 hover:text-white cursor-pointer"
+                    >
+                      {showSupportReference ? 'Hide Runes' : 'Inspect Runes'}
+                    </button>
+                  </div>
                 </div>
+
+                {showIconKey && <SkillIconographyKeyPanel />}
 
                 {showSupportReference && (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/10">
@@ -2433,10 +2622,15 @@ export function EncyclopaediaView({
                         const sk = soulRank > 1 ? getRankedSkillDefinition(rawSk, soulRank) : rawSk;
                         const elVis = ELEMENT_VISUALS[sk.element];
                         const skInfo = getSkillClassification(sk, effectiveAscId);
+                        const craftedRecipe = sk.source === 'crafted' ? getCraftableSpellRecipe(sk.id) : undefined;
                         const isSelected = selectedSkillId === sk.id;
                         const originTag =
                           sk.source === 'shop'
                             ? `Shop T${sk.tierUnlock}`
+                            : sk.source === 'crafted'
+                            ? sk.craftedComponents
+                              ? `5-Part Forge (${SPELL_CRAFT_PART_BY_ID[sk.craftedComponents.inscriptionId]?.name ?? 'Custom'})`
+                              : `Crafted (${craftedRecipe?.vellumCost ?? 0} Vellum)`
                             : sk.source === 'specialisation'
                             ? `${SPECIALISATION_BY_ID[sk.milestoneId]?.name ?? 'Sub-Class'} · T${sk.tierUnlock}`
                             : `${sk.archetype === 'blood_mage' ? 'BLOOD MAGE' : sk.archetype === 'sword_dancer' ? 'SWORD-DANCER' : sk.archetype === 'mage' ? 'OMNIMANCER' : sk.archetype.toUpperCase()} · R${soulRank}/${MAX_SKILL_SOUL_RANK}`;
@@ -2455,13 +2649,21 @@ export function EncyclopaediaView({
                           >
                             <SkillTypeGlyph skill={sk} size="lg" ascensionId={effectiveAscId} />
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold text-[#F3F4F6] leading-snug break-words">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-sm font-semibold text-[#F3F4F6] leading-snug break-words min-w-0">
                                   {sk.name}
                                 </span>
-                                {equippedSkillSet.has(sk.id) && (
-                                  <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-                                )}
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <SkillAttackTypeBadge
+                                    skill={sk}
+                                    displayMode="tag"
+                                    className="px-1.5 py-0.5 text-[9px] font-bold leading-none"
+                                    symbolClassName="w-3.5 h-2.5"
+                                  />
+                                  {equippedSkillSet.has(sk.id) && (
+                                    <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                                  )}
+                                </div>
                               </div>
                               <p className="text-[11px] font-mono text-[#9AA4B2] leading-snug break-words">
                                 {originTag} · <span className={skInfo.roleTextClass}>{skInfo.supportGroupLabel}</span> ·{' '}
@@ -2617,6 +2819,11 @@ export function EncyclopaediaView({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {visibleWeapons.map((weapon) => {
                   const rStyle = getLootRarityDisplay(weapon);
+                  const passiveSummary = getWeaponPassiveSummary(weapon);
+                  const subtypeTag =
+                    weapon.slot === 'Weapon' || weapon.slot === 'Off-Hand'
+                      ? getWeaponSubtypeLabel(weapon)
+                      : weapon.slot;
                   const rarityTag = rStyle.isUltraMythic
                     ? 'Ultra-Mythic'
                     : weapon.rarity === 'Mythic'
@@ -2625,6 +2832,7 @@ export function EncyclopaediaView({
                   return (
                     <div
                       key={weapon.templateId}
+                      title={getEquipmentTooltipText(weapon)}
                       onClick={() => setSelectedWeapon(weapon)}
                       onMouseMove={handleEncyclopaediaTiltMove}
                       onMouseLeave={handleEncyclopaediaTiltLeave}
@@ -2644,7 +2852,7 @@ export function EncyclopaediaView({
                         </div>
                         <div className="min-w-0 space-y-0.5">
                           <span className={`text-[10px] font-mono uppercase tracking-wider block ${rStyle.textClass}`}>
-                            {rarityTag} · {weapon.slot} · {formatClassRestriction(weapon)}
+                            {rarityTag} · {subtypeTag} · {formatClassRestriction(weapon)}
                           </span>
                           <h3
                             className={`text-sm sm:text-base font-bold leading-snug break-words ${
@@ -2657,6 +2865,19 @@ export function EncyclopaediaView({
                       </div>
 
                       <p className="text-xs text-[#9AA4B2] leading-relaxed line-clamp-2">{weapon.lore}</p>
+                      {passiveSummary && (passiveSummary.mainRule || passiveSummary.offRule) && (
+                        <div className="pt-2 border-t border-white/[0.07] space-y-0.5 text-[10.5px] font-mono leading-snug">
+                          {passiveSummary.mainRule && (
+                            <p className="text-emerald-300/95 line-clamp-2">{passiveSummary.mainRule}</p>
+                          )}
+                          {!passiveSummary.mainRule && passiveSummary.offRule && (
+                            <p className="text-sky-300/95 line-clamp-2">{passiveSummary.offRule}</p>
+                          )}
+                          {passiveSummary.synergyRule && (
+                            <p className="text-amber-300/90 line-clamp-1">{passiveSummary.synergyRule}</p>
+                          )}
+                        </div>
+                      )}
                       {weapon.mythicAbility && (
                         <p
                           className={`text-[11px] font-mono leading-snug line-clamp-2 pt-2 border-t border-white/[0.07] ${
@@ -2679,6 +2900,111 @@ export function EncyclopaediaView({
                   >
                     Show More ({(filteredWeapons.length - visibleWeapons.length).toLocaleString()} remaining)
                   </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* CHAPTER 4A: ZONE SETS (83 CAMPAIGN ZONE SET BONUSES) */}
+          {activeTab === 'zone_sets' && (
+            <div className="space-y-4">
+              <div className="bg-[#121622] border border-white/12 rounded-xl p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10.5px] font-mono uppercase tracking-wider text-emerald-300">
+                      Regional Zone Progression Sets
+                    </p>
+                    <h3 className="text-base sm:text-lg font-display font-bold text-[#F6E2B3]">
+                      Zone Set Bonuses ({ZONE_SETS.length} Zones)
+                    </h3>
+                  </div>
+                  <span className="text-xs font-mono text-[#9AA4B2] tabular-nums">
+                    Showing {filteredZoneSets.length} of {ZONE_SETS.length} sets
+                  </span>
+                </div>
+                <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                  Equipment dropped inside each campaign zone carries that zone&apos;s Set origin. Equip{' '}
+                  <strong className="text-emerald-300">2 pieces</strong> or{' '}
+                  <strong className="text-amber-300">3 pieces</strong> from the same zone to activate stacking combat bonuses alongside Regional Sets.
+                </p>
+
+                {equippedZoneSetSummary.sets.length > 0 && (
+                  <div className="pt-2.5 border-t border-white/10 space-y-1.5">
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#D4A24C]">
+                      Currently Equipped Zone Sets ({equippedZoneSetSummary.sets.length})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {equippedZoneSetSummary.sets.map((entry) => (
+                        <button
+                          key={entry.set.id}
+                          type="button"
+                          onClick={() => setSelectedZoneSetId(entry.set.id)}
+                          className="rounded-lg bg-[#0B0F17] border border-emerald-400/35 px-2.5 py-1 text-left cursor-pointer hover:border-emerald-300"
+                        >
+                          <span className="text-xs font-semibold text-[#F6E2B3]">{entry.set.setName}</span>{' '}
+                          <span className="text-[10.5px] font-mono text-emerald-300">
+                            ({entry.equippedCount}/3 pc{entry.has3pc ? ' · 3pc Active' : entry.has2pc ? ' · 2pc Active' : ''})
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {filteredZoneSets.length === 0 ? (
+                <div className="bg-[#141822] border border-white/10 rounded-xl p-6 text-center text-xs text-[#9AA4B2]">
+                  No zone sets matched your current search or filters.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {filteredZoneSets.map((zs) => {
+                    const activeEntry = equippedZoneSetSummary.sets.find((s) => s.set.id === zs.id);
+                    const isFocused = selectedZoneSetId === zs.id;
+                    const biomeLabel = BIOMES[zs.biome]?.countryLabel ?? zs.biome;
+                    return (
+                      <div
+                        key={zs.id}
+                        onClick={() => setSelectedZoneSetId(isFocused ? null : zs.id)}
+                        className={`rounded-xl border p-3.5 space-y-2 transition-colors cursor-pointer ${
+                          isFocused
+                            ? 'bg-[#172133] border-[#38BDF8] ring-1 ring-[#38BDF8]/50'
+                            : activeEntry?.has2pc
+                            ? 'bg-[#111D1B] border-emerald-400/40 hover:border-emerald-300'
+                            : 'bg-[#131823] border-white/12 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-mono uppercase tracking-wider text-[#9AA4B2] truncate">
+                              Act {zs.actNumber} · {biomeLabel} · {zs.focus}
+                            </p>
+                            <h4
+                              className="text-sm font-bold leading-snug break-words"
+                              style={{ color: zs.accentHex }}
+                            >
+                              {zs.setName}
+                            </h4>
+                            <p className="text-[11px] font-mono text-[#CBD5E1] truncate">{zs.zoneName}</p>
+                          </div>
+                          {activeEntry && (
+                            <span className="shrink-0 rounded border border-emerald-400/50 bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-200 tabular-nums">
+                              {activeEntry.equippedCount}/3 pc
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="pt-2 border-t border-white/[0.08] space-y-1 text-xs font-mono">
+                          <p className={activeEntry?.has2pc ? 'text-emerald-300 font-semibold' : 'text-emerald-200/85'}>
+                            2pc: {zs.bonus2pcLabel}
+                          </p>
+                          <p className={activeEntry?.has3pc ? 'text-amber-300 font-semibold' : 'text-amber-200/85'}>
+                            3pc: {zs.bonus3pcLabel}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

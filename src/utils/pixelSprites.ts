@@ -22,9 +22,10 @@ import {
   Tier6To10SpriteKey,
 } from './sprites/tier6To10Sprites';
 import {
-  drawAscensionBackVfxAura,
   drawCharacterBackVfxAura,
+  drawCharacterFrontVfxAura,
 } from './sprites/vfxAuraRenderer';
+import type { VfxQuality } from './performanceSettings';
 import {
   type AscensionSpriteKey,
   getAscensionSpriteKey,
@@ -430,6 +431,8 @@ export type BaseSpriteKey =
   | 'item_leg_amethyst_wand'
   | 'item_orn_solar_wand'
   | 'item_mythic_omnimancer_wand'
+  | 'item_skald_warhorn'
+  | 'item_gjallars_broken_reed'
   // British/Sussex Raid Bosses & Minions (24x24)
   | 'raid_knucker_lyminster'
   | 'raid_wilmington_longman'
@@ -3343,6 +3346,48 @@ const BASE_PIXEL_SPRITES_RAW: Record<BaseSpriteKey, SpriteDef> = {
       '................',
     ],
   },
+  item_skald_warhorn: {
+    palette: { O: '#120D0A', D: '#4A3323', M: '#9B754B', H: '#E7D1A8', G: '#D4A24C', Y: '#FEF08A', C: '#38BDF8' },
+    rows: [
+      '................',
+      '.........OOOO...',
+      '........OMHHMO..',
+      '.......OMMGGMHO.',
+      '......OMMGYGMHO.',
+      '.....OMMMGGMMO..',
+      '....OMMMDDDMO...',
+      '...OMMMDDDOO....',
+      '..OGGDDDDO......',
+      '.OYCGDDDO.......',
+      '.OGGDDDO........',
+      '..OOOOO.........',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  item_gjallars_broken_reed: {
+    palette: { O: '#14090B', D: '#2B2029', M: '#6E5A64', H: '#D4B9B2', G: '#F59E0B', Y: '#FDE68A', R: '#FB7185' },
+    rows: [
+      '................',
+      '.........OOOO...',
+      '........OMHHMO..',
+      '.......OMRGGMHO.',
+      '......OMGGYGMHO.',
+      '.....OMMMRMMMO..',
+      '....OMMRDDDMO...',
+      '...OMMMDDDOO....',
+      '..OGGRDDDO......',
+      '.OYRGDDDO.......',
+      '.OGGDDDO........',
+      '..OOOOO.........',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
   item_orn_crimson_labrys: {
     palette: { O: '#160D0D', R: '#DC2626', H: '#FCA5A5', G: '#D4A24C', K: '#3F1D1D' },
     rows: [
@@ -5525,6 +5570,8 @@ export interface DrawPixelSpriteOptions {
   hpRatio?: number;
   spiritBladesCount?: number;
   reaveChargePct?: number;
+  vfxQuality?: VfxQuality;
+  vfxTimeMs?: number;
 }
 
 const BASE_ARCHETYPE_PIXEL_KEYS = new Set<string>([
@@ -5599,23 +5646,47 @@ export function drawPixelSpriteBackAuras(
     drawPixelAura(ctx, bx, by, bSize, meta.primary);
   }
 
-  if (resolvedAscId && !isItemKey) {
-    drawAscensionBackVfxAura(ctx, resolvedAscId, bx, by, bSize, {
-      druidForm: resolvedDruidForm,
-      hpRatio: options?.hpRatio,
-      spiritBladesCount: options?.spiritBladesCount,
-      reaveChargePct: options?.reaveChargePct,
-    });
-  }
-
   const hasBackVfxAura =
     Boolean(crownAccessory) &&
     crownAccessory !== 'none' &&
     !isItemKey;
 
   if (hasBackVfxAura) {
-    drawCharacterBackVfxAura(ctx, crownAccessory, bx, by, bSize);
+    drawCharacterBackVfxAura(
+      ctx,
+      crownAccessory,
+      bx,
+      by,
+      bSize,
+      options?.vfxTimeMs,
+      options?.vfxQuality ?? 'high'
+    );
   }
+}
+
+export function drawPixelSpriteFrontAuras(
+  ctx: CanvasRenderingContext2D,
+  key: SpriteKey | AscensionSpriteKey,
+  x: number,
+  y: number,
+  size: number,
+  crownAccessory?: CrownAccessoryId,
+  options?: DrawPixelSpriteOptions
+) {
+  const isItemKey = key.startsWith('item_') || isHdItemSpriteKey(key);
+  if (isItemKey || !crownAccessory || crownAccessory === 'none') return;
+  const bx = Math.round(x);
+  const by = Math.round(y);
+  const bSize = Math.round(size);
+  drawCharacterFrontVfxAura(
+    ctx,
+    crownAccessory,
+    bx,
+    by,
+    bSize,
+    options?.vfxTimeMs,
+    options?.vfxQuality ?? 'high'
+  );
 }
 
 export function drawPixelSpriteSparkles(
@@ -5687,6 +5758,7 @@ export function drawPixelSprite(
     ctx.drawImage(hdCanvas, bx, by, bSize, bSize);
     ctx.imageSmoothingEnabled = prevSmoothing;
     drawPixelSpriteSparkles(ctx, key, bx, by, bSize, options);
+    drawPixelSpriteFrontAuras(ctx, key, bx, by, bSize, crownAccessory, options);
     return;
   }
 
@@ -5708,5 +5780,6 @@ export function drawPixelSprite(
     ctx.beginPath();
     ctx.arc(cx, cy, bSize * 0.42, 0, Math.PI * 2);
     ctx.fill();
+    drawPixelSpriteFrontAuras(ctx, key, bx, by, bSize, crownAccessory, options);
   }
 }

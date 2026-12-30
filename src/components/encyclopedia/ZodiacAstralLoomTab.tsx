@@ -3,6 +3,12 @@ import { Compass, Search, Star, X } from '@/src/components/LucideIcons';
 import { ASTRAL_CONSTELLATION_NODES } from '../../data/astralConstellationData';
 import { ZODIAC_BRANCHES } from '../../data/zodiacConstellationData';
 import {
+  ALL_LOOM_NODES,
+  LOOM_CONSTELLATION_BY_SIGN,
+  TOTAL_LOOM_MAJOR_STARS,
+  TOTAL_LOOM_MINOR_STARS,
+} from '../../data/zodiacAstralLoomData';
+import {
   ASTRAL_LOOM_MAX_HOROSCOPE_SLOTS,
   ASTRAL_LOOM_SKY_DOMAINS,
   ASTRAL_LOOM_STARTING_POINTS,
@@ -79,12 +85,12 @@ export function ZodiacAstralLoomTab() {
             The Zodiac Astral Loom
           </h3>
           <span className="text-[11px] font-mono text-sky-300 shrink-0">
-            3 Sky Domains · 12 Signs · {ASTRAL_LOOM_MAX_HOROSCOPE_SLOTS} Horoscope Slots · Free Respec
+            3 Sky Domains · {ALL_LOOM_NODES.length} Nodes ({TOTAL_LOOM_MINOR_STARS} Minor / {TOTAL_LOOM_MAJOR_STARS} Major) · {ASTRAL_LOOM_MAX_HOROSCOPE_SLOTS} Horoscopes
           </span>
         </div>
 
         <p className="text-xs text-[#CBD5E1] leading-relaxed break-words">
-          Start with <strong className="text-[#FDE68A]">{ASTRAL_LOOM_STARTING_POINTS} Astral Point</strong> at your class Origin Anchor (+1 per Tier T1–T10, then +1 every 2 levels from T10 to Lv. 250). Bridge between <strong className="text-orange-300">Physical</strong>, <strong className="text-sky-300">Magic</strong>, and <strong className="text-emerald-300">Summon</strong> domains, awaken Keystones, and unlock a Horoscope Socket each time a constellation completes.
+          Start with <strong className="text-[#FDE68A]">{ASTRAL_LOOM_STARTING_POINTS} Astral Point</strong> at your class Origin Anchor and earn <strong className="text-[#FDE68A]">+1 Astral Point</strong> each time you reach a new Tier (10 points total at Tier 10). Bridge between <strong className="text-orange-300">Physical</strong>, <strong className="text-sky-300">Magic</strong>, and <strong className="text-emerald-300">Summon</strong> domains through Cross-Arch Nexus stars, awaken Keystones, and unlock a Horoscope Socket each time a 14-star constellation completes.
         </p>
       </div>
 
@@ -134,6 +140,8 @@ export function ZodiacAstralLoomTab() {
                 {domain.constellationIds.map((signId) => {
                   const branch = branchById[signId];
                   if (!branch) return null;
+                  const loomSign = LOOM_CONSTELLATION_BY_SIGN[signId];
+                  const starCount = loomSign ? loomSign.starNodeIds.length : branch.stars.length;
                   const capstone = branch.stars.find((s) => s.isCapstone);
                   return (
                     <div key={branch.id} className="py-1.5 first:pt-0 last:pb-0 space-y-0.5 min-w-0">
@@ -146,7 +154,7 @@ export function ZodiacAstralLoomTab() {
                         </span>
                       </div>
                       <p className="text-[10.5px] text-[#9AA4B2] truncate">
-                        {branch.stars.length} Stars{capstone ? ` · ${capstone.name}` : ''}
+                        {starCount} Stars{capstone ? ` · ${capstone.name}` : ''}
                       </p>
                     </div>
                   );

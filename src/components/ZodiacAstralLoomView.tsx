@@ -72,6 +72,9 @@ interface BgStar {
   twinkleClass: string;
 }
 
+const scaleX = (x: number) => Math.round((x * LOOM_VIEWBOX_WIDTH) / 1800);
+const scaleY = (y: number) => Math.round((y * LOOM_VIEWBOX_HEIGHT) / 900);
+
 const BACKGROUND_STARS: BgStar[] = (() => {
   const stars: BgStar[] = [];
   let seed = 42197;
@@ -79,10 +82,10 @@ const BACKGROUND_STARS: BgStar[] = (() => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 150; i++) {
-    const x = Math.round(rand() * (LOOM_VIEWBOX_WIDTH + 160) - 80);
+  for (let i = 0; i < 210; i++) {
+    const x = Math.round(rand() * (LOOM_VIEWBOX_WIDTH + 200) - 100);
     const y = Math.round(rand() * (LOOM_HORIZON_Y - 24) + 12);
-    const r = rand() > 0.86 ? 2.1 : rand() > 0.55 ? 1.4 : 0.9;
+    const r = rand() > 0.86 ? 2.2 : rand() > 0.55 ? 1.45 : 0.95;
     const opacity = 0.22 + rand() * 0.62;
     const twinkleClass =
       i % 5 === 0
@@ -132,7 +135,12 @@ const HORIZON_PINES: PixelPine[] = [
   { x: 1682, baseY: 788, h: 36, fill: '#0b1024' },
   { x: 1732, baseY: 792, h: 42, fill: '#080c1c' },
   { x: 1764, baseY: 796, h: 34, fill: '#060916' },
-];
+].map((p) => ({
+  x: scaleX(p.x),
+  baseY: scaleY(p.baseY),
+  h: scaleY(p.h),
+  fill: p.fill,
+}));
 
 // Stepped pixel-art hill polygons for the Pangaea skyline (crisp pixel edges)
 function buildSteppedRidgePath(
@@ -151,77 +159,83 @@ function buildSteppedRidgePath(
 }
 
 const BACK_RIDGE_PATH = buildSteppedRidgePath(
-  [
-    [-120, 792],
-    [0, 780],
-    [90, 768],
-    [180, 756],
-    [260, 744],
-    [340, 748],
-    [440, 764],
-    [540, 778],
-    [660, 770],
-    [760, 754],
-    [850, 742],
-    [950, 742],
-    [1040, 756],
-    [1140, 774],
-    [1260, 778],
-    [1360, 760],
-    [1460, 744],
-    [1550, 746],
-    [1640, 762],
-    [1740, 776],
-    [1920, 786],
-  ],
-  LOOM_VIEWBOX_HEIGHT + 40
+  (
+    [
+      [-120, 792],
+      [0, 780],
+      [90, 768],
+      [180, 756],
+      [260, 744],
+      [340, 748],
+      [440, 764],
+      [540, 778],
+      [660, 770],
+      [760, 754],
+      [850, 742],
+      [950, 742],
+      [1040, 756],
+      [1140, 774],
+      [1260, 778],
+      [1360, 760],
+      [1460, 744],
+      [1550, 746],
+      [1640, 762],
+      [1740, 776],
+      [1920, 786],
+    ] as Array<[number, number]>
+  ).map(([x, y]) => [scaleX(x), scaleY(y)]),
+  LOOM_VIEWBOX_HEIGHT + 60
 );
 
 const MID_RIDGE_PATH = buildSteppedRidgePath(
-  [
-    [-120, 816],
-    [20, 804],
-    [120, 792],
-    [220, 776],
-    [290, 768],
-    [350, 772],
-    [430, 788],
-    [550, 804],
-    [680, 796],
-    [790, 776],
-    [870, 764],
-    [940, 766],
-    [1020, 780],
-    [1130, 798],
-    [1250, 804],
-    [1370, 784],
-    [1470, 768],
-    [1540, 770],
-    [1630, 786],
-    [1740, 802],
-    [1920, 814],
-  ],
-  LOOM_VIEWBOX_HEIGHT + 40
+  (
+    [
+      [-120, 816],
+      [20, 804],
+      [120, 792],
+      [220, 776],
+      [290, 768],
+      [350, 772],
+      [430, 788],
+      [550, 804],
+      [680, 796],
+      [790, 776],
+      [870, 764],
+      [940, 766],
+      [1020, 780],
+      [1130, 798],
+      [1250, 804],
+      [1370, 784],
+      [1470, 768],
+      [1540, 770],
+      [1630, 786],
+      [1740, 802],
+      [1920, 814],
+    ] as Array<[number, number]>
+  ).map(([x, y]) => [scaleX(x), scaleY(y)]),
+  LOOM_VIEWBOX_HEIGHT + 60
 );
 
 const FOREGROUND_EARTH_PATH = buildSteppedRidgePath(
-  [
-    [-120, 842],
-    [60, 830],
-    [200, 818],
-    [320, 812],
-    [460, 824],
-    [640, 832],
-    [820, 816],
-    [960, 814],
-    [1120, 826],
-    [1320, 830],
-    [1480, 814],
-    [1620, 822],
-    [1780, 834],
-    [1920, 842],
-  ],
-  LOOM_VIEWBOX_HEIGHT + 40
+  (
+    [
+      [-120, 842],
+      [60, 830],
+      [200, 818],
+      [320, 812],
+      [460, 824],
+      [640, 832],
+      [820, 816],
+      [960, 814],
+      [1120, 826],
+      [1320, 830],
+      [1480, 814],
+      [1620, 822],
+      [1780, 834],
+      [1920, 842],
+    ] as Array<[number, number]>
+  ).map(([x, y]) => [scaleX(x), scaleY(y)]),
+  LOOM_VIEWBOX_HEIGHT + 60
 );
 
 function buildOctagonPoints(cx: number, cy: number, r: number): string {
@@ -308,7 +322,7 @@ export function ZodiacAstralLoomView({
   // zoom = 1 shows full panorama height (900 units); higher zoom zooms in smoothly.
   const [camera, setCamera] = useState<{ cx: number; cy: number; zoom: number }>(() => ({
     cx: homeDomain.centerX,
-    cy: 470,
+    cy: scaleY(470),
     zoom: 1.28,
   }));
 
@@ -344,14 +358,14 @@ export function ZodiacAstralLoomView({
   const maxZoom = 2.65;
   const effectiveZoom = clamp(camera.zoom, minZoom, maxZoom);
 
-  // Base vertical span at zoom = 1 is LOOM_VIEWBOX_HEIGHT (900), scaled cleanly by aspect on portrait
+  // Base vertical span at zoom = 1 is LOOM_VIEWBOX_HEIGHT (1200), scaled cleanly by aspect on portrait
   const baseSpanH = aspect < 1 ? LOOM_VIEWBOX_HEIGHT * 0.92 : LOOM_VIEWBOX_HEIGHT;
   const vbH = baseSpanH / effectiveZoom;
   const vbW = vbH * aspect;
 
-  // Clamp camera center so the player can always reach every edge of the 1800x900 sky
-  const clampedCx = clamp(camera.cx, 120, LOOM_VIEWBOX_WIDTH - 120);
-  const clampedCy = clamp(camera.cy, 120, LOOM_VIEWBOX_HEIGHT - 95);
+  // Clamp camera center so the player can always reach every edge of the 2400x1200 sky
+  const clampedCx = clamp(camera.cx, 160, LOOM_VIEWBOX_WIDTH - 160);
+  const clampedCy = clamp(camera.cy, 150, LOOM_VIEWBOX_HEIGHT - 120);
   const vbX = clampedCx - vbW / 2;
   const vbY = clampedCy - vbH / 2;
 
@@ -470,13 +484,13 @@ export function ZodiacAstralLoomView({
         const unitsPerPxY = vbH / Math.max(1, stageSize.h);
         const nextCx = clamp(
           dragStartRef.current.cx - dxPx * unitsPerPxX,
-          120,
-          LOOM_VIEWBOX_WIDTH - 120
+          160,
+          LOOM_VIEWBOX_WIDTH - 160
         );
         const nextCy = clamp(
           dragStartRef.current.cy - dyPx * unitsPerPxY,
-          120,
-          LOOM_VIEWBOX_HEIGHT - 95
+          150,
+          LOOM_VIEWBOX_HEIGHT - 120
         );
         setCamera((prev) => ({ ...prev, cx: nextCx, cy: nextCy }));
       }
@@ -524,7 +538,7 @@ export function ZodiacAstralLoomView({
       const dom = LOOM_DOMAIN_BY_ID[domainId];
       setCamera({
         cx: dom.centerX,
-        cy: 455,
+        cy: scaleY(455),
         zoom: aspect < 1 ? 1.15 : 1.25,
       });
     },
@@ -535,8 +549,8 @@ export function ZodiacAstralLoomView({
     setSelectedNodeId(node.id);
     setDockTab('inspector');
     setCamera((prev) => ({
-      cx: clamp(node.x, 120, LOOM_VIEWBOX_WIDTH - 120),
-      cy: clamp(node.y, 120, LOOM_VIEWBOX_HEIGHT - 95),
+      cx: clamp(node.x, 160, LOOM_VIEWBOX_WIDTH - 160),
+      cy: clamp(node.y, 150, LOOM_VIEWBOX_HEIGHT - 120),
       zoom: Math.max(prev.zoom, 1.32),
     }));
   }, []);
@@ -794,7 +808,7 @@ export function ZodiacAstralLoomView({
                   ? 'text-emerald-300 font-extrabold'
                   : 'text-amber-300 font-bold'
               }
-              title="Earn 1 Astral Point every Tier (T1–T10), then at Tier 10 earn +1 Point every 2 levels up to Lv. 250."
+              title="Earn 1 Astral Point each time you reach a new Tier (Tier 1–10, 10 points total)."
             >
               {bonuses.availablePoints} Astral {bonuses.availablePoints === 1 ? 'Pt' : 'Pts'}
               <span className="hidden xl:inline font-normal text-slate-400">
@@ -1010,82 +1024,82 @@ export function ZodiacAstralLoomView({
             />
 
             {/* Faint Milky Way Band */}
-            <g transform="rotate(-14 900 360)">
+            <g transform={`rotate(-14 ${scaleX(900)} ${scaleY(360)})`}>
               <rect
-                x={-160}
-                y={220}
-                width={2120}
-                height={190}
-                rx={95}
+                x={scaleX(-160)}
+                y={scaleY(220)}
+                width={scaleX(2120)}
+                height={scaleY(190)}
+                rx={scaleY(95)}
                 fill="url(#loomMilkyWay)"
               />
             </g>
 
             {/* Three Subtly Tinted Sky Sectors */}
-            <ellipse cx={308} cy={430} rx={300} ry={285} fill="url(#nebulaPhysical)" />
-            <ellipse cx={900} cy={430} rx={310} ry={285} fill="url(#nebulaMagic)" />
-            <ellipse cx={1492} cy={430} rx={300} ry={285} fill="url(#nebulaSummon)" />
+            <ellipse cx={scaleX(308)} cy={scaleY(430)} rx={scaleX(300)} ry={scaleY(285)} fill="url(#nebulaPhysical)" />
+            <ellipse cx={scaleX(900)} cy={scaleY(430)} rx={scaleX(310)} ry={scaleY(285)} fill="url(#nebulaMagic)" />
+            <ellipse cx={scaleX(1492)} cy={scaleY(430)} rx={scaleX(300)} ry={scaleY(285)} fill="url(#nebulaSummon)" />
 
             {/* Concentric Polar Astrolabe Rings & Equatorial Chart Lines */}
             <g pointerEvents="none" stroke="#c8b07b" fill="none">
-              {[120, 235, 355, 480, 615].map((r) => (
-                <circle key={r} cx={900} cy={445} r={r} strokeOpacity={0.13} strokeWidth={1.1} />
+              {[160, 315, 475, 640, 820].map((r) => (
+                <circle key={r} cx={scaleX(900)} cy={scaleY(445)} r={r} strokeOpacity={0.13} strokeWidth={1.2} />
               ))}
               {Array.from({ length: 12 }).map((_, idx) => {
                 const rad = (idx * Math.PI) / 6;
                 return (
                   <line
                     key={idx}
-                    x1={900}
-                    y1={445}
-                    x2={900 + Math.cos(rad) * 635}
-                    y2={445 + Math.sin(rad) * 635}
+                    x1={scaleX(900)}
+                    y1={scaleY(445)}
+                    x2={scaleX(900) + Math.cos(rad) * 845}
+                    y2={scaleY(445) + Math.sin(rad) * 845}
                     strokeOpacity={0.1}
-                    strokeWidth={1}
+                    strokeWidth={1.1}
                   />
                 );
               })}
-              <line x1={34} y1={445} x2={1766} y2={445} strokeOpacity={0.16} strokeWidth={1.1} />
+              <line x1={scaleX(34)} y1={scaleY(445)} x2={scaleX(1766)} y2={scaleY(445)} strokeOpacity={0.16} strokeWidth={1.2} />
             </g>
 
             {/* Outer Gilded Chart Border & Top Pangaea Celestial Star Map Plaque */}
             <g pointerEvents="none">
               <path
-                d="M 22 44 L 44 22 L 516 22 L 538 44 M 1262 44 L 1284 22 L 1756 22 L 1778 44 L 1778 866 L 1756 882 L 44 882 L 22 866 Z"
+                d={`M ${scaleX(22)} ${scaleY(44)} L ${scaleX(44)} ${scaleY(22)} L ${scaleX(516)} ${scaleY(22)} L ${scaleX(538)} ${scaleY(44)} M ${scaleX(1262)} ${scaleY(44)} L ${scaleX(1284)} ${scaleY(22)} L ${scaleX(1756)} ${scaleY(22)} L ${scaleX(1778)} ${scaleY(44)} L ${scaleX(1778)} ${scaleY(866)} L ${scaleX(1756)} ${scaleY(882)} L ${scaleX(44)} ${scaleY(882)} L ${scaleX(22)} ${scaleY(866)} Z`}
                 fill="none"
                 stroke="#d6bd84"
                 strokeOpacity={0.34}
-                strokeWidth={1.6}
+                strokeWidth={1.8}
               />
               <path
-                d="M 548 16 L 1252 16 L 1278 52 L 1252 88 L 548 88 L 522 52 Z"
+                d={`M ${scaleX(548)} ${scaleY(16)} L ${scaleX(1252)} ${scaleY(16)} L ${scaleX(1278)} ${scaleY(52)} L ${scaleX(1252)} ${scaleY(88)} L ${scaleX(548)} ${scaleY(88)} L ${scaleX(522)} ${scaleY(52)} Z`}
                 fill="#071022"
                 fillOpacity={0.84}
                 stroke="#d6bd84"
                 strokeOpacity={0.62}
-                strokeWidth={1.6}
+                strokeWidth={1.8}
               />
               <text
-                x={900}
-                y={48}
+                x={scaleX(900)}
+                y={scaleY(48)}
                 textAnchor="middle"
                 fill="#f6e6be"
                 fillOpacity={0.94}
-                fontSize={22}
+                fontSize={28}
                 fontWeight={700}
-                letterSpacing={3.4}
+                letterSpacing={4}
               >
                 PANGAEA CELESTIAL STAR MAP
               </text>
               <text
-                x={900}
-                y={71}
+                x={scaleX(900)}
+                y={scaleY(71)}
                 textAnchor="middle"
                 fill="#c8b07b"
                 fillOpacity={0.78}
-                fontSize={11}
+                fontSize={14}
                 fontWeight={600}
-                letterSpacing={2.8}
+                letterSpacing={3.2}
               >
                 ASTRAL LOOM REFERENCE CHART
               </text>
@@ -1094,12 +1108,15 @@ export function ZodiacAstralLoomView({
             {/* Three Tall Gilded Arched Domain Frames */}
             {LOOM_SKY_DOMAINS.map((dom) => {
               const isHome = dom.id === homeDomainId;
-              const leftX = dom.id === 'physical' ? 34 : dom.id === 'magic' ? 612 : 1218;
-              const rightX = dom.id === 'physical' ? 582 : dom.id === 'magic' ? 1188 : 1766;
+              const leftX = scaleX(dom.id === 'physical' ? 34 : dom.id === 'magic' ? 612 : 1218);
+              const rightX = scaleX(dom.id === 'physical' ? 582 : dom.id === 'magic' ? 1188 : 1766);
               const midX = (leftX + rightX) / 2;
-              const outerArch = `M ${leftX} 768 L ${leftX} 222 Q ${midX} 92 ${rightX} 222 L ${rightX} 768`;
-              const innerArch = `M ${leftX + 10} 768 L ${leftX + 10} 230 Q ${midX} 106 ${rightX - 10} 230 L ${rightX - 10} 768`;
-              const bannerOuter = `M ${midX - 158} 170 Q ${midX} 126 ${midX + 158} 170 L ${midX + 138} 206 Q ${midX} 168 ${midX - 138} 206 Z`;
+              const archBaseY = scaleY(768);
+              const archShoulderY = scaleY(222);
+              const archPeakY = scaleY(92);
+              const outerArch = `M ${leftX} ${archBaseY} L ${leftX} ${archShoulderY} Q ${midX} ${archPeakY} ${rightX} ${archShoulderY} L ${rightX} ${archBaseY}`;
+              const innerArch = `M ${leftX + 12} ${archBaseY} L ${leftX + 12} ${scaleY(230)} Q ${midX} ${scaleY(106)} ${rightX - 12} ${scaleY(230)} L ${rightX - 12} ${archBaseY}`;
+              const bannerOuter = `M ${midX - 208} ${scaleY(170)} Q ${midX} ${scaleY(126)} ${midX + 208} ${scaleY(170)} L ${midX + 182} ${scaleY(206)} Q ${midX} ${scaleY(168)} ${midX - 182} ${scaleY(206)} Z`;
 
               return (
                 <g key={dom.id} pointerEvents="none">
@@ -1108,14 +1125,14 @@ export function ZodiacAstralLoomView({
                     fill="none"
                     stroke={isHome ? '#f4d998' : '#c8b07b'}
                     strokeOpacity={isHome ? 0.62 : 0.36}
-                    strokeWidth={isHome ? 2.2 : 1.6}
+                    strokeWidth={isHome ? 2.4 : 1.8}
                   />
                   <path
                     d={innerArch}
                     fill="none"
                     stroke={isHome ? dom.accentHex : '#c8b07b'}
                     strokeOpacity={isHome ? 0.32 : 0.2}
-                    strokeWidth={1.1}
+                    strokeWidth={1.3}
                   />
                   <path
                     d={bannerOuter}
@@ -1123,30 +1140,30 @@ export function ZodiacAstralLoomView({
                     fillOpacity={0.86}
                     stroke={isHome ? '#f4d998' : '#c8b07b'}
                     strokeOpacity={isHome ? 0.72 : 0.44}
-                    strokeWidth={1.4}
+                    strokeWidth={1.6}
                   />
                   <text
                     x={midX}
-                    y={176}
+                    y={scaleY(176)}
                     textAnchor="middle"
                     fill={isHome ? '#fef0c7' : '#e6d6b3'}
                     fillOpacity={isHome ? 0.96 : 0.84}
-                    fontSize={16}
+                    fontSize={20}
                     fontWeight={700}
-                    letterSpacing={2.4}
+                    letterSpacing={2.8}
                   >
                     {dom.name.toUpperCase()}
                     {isHome ? ' · ORIGIN' : ''}
                   </text>
                   <text
                     x={midX}
-                    y={202}
+                    y={scaleY(202)}
                     textAnchor="middle"
                     fill={dom.accentHex}
                     fillOpacity={0.74}
-                    fontSize={10.5}
+                    fontSize={13}
                     fontWeight={600}
-                    letterSpacing={1.4}
+                    letterSpacing={1.6}
                   >
                     {dom.subtitle}
                   </text>
@@ -1177,33 +1194,33 @@ export function ZodiacAstralLoomView({
               {/* Ancient Standing-Stone Observatory Ruins (3 Hilltops, crisp pixel geometry) */}
               {/* West Physical Standing Stones (Trilithon Arch) */}
               <g fill="#192347" shapeRendering="crispEdges">
-                <rect x={256} y={728} width={10} height={36} />
-                <rect x={282} y={724} width={10} height={40} />
-                <rect x={252} y={718} width={44} height={9} />
-                <rect x={312} y={732} width={8} height={32} />
-                <rect x={332} y={738} width={9} height={26} />
+                <rect x={scaleX(256)} y={scaleY(728)} width={13} height={48} />
+                <rect x={scaleX(282)} y={scaleY(724)} width={13} height={54} />
+                <rect x={scaleX(252)} y={scaleY(718)} width={58} height={12} />
+                <rect x={scaleX(312)} y={scaleY(732)} width={11} height={42} />
+                <rect x={scaleX(332)} y={scaleY(738)} width={12} height={34} />
               </g>
 
               {/* Central Magic Observatory Ruins (Astrolabe Pillar & Twin Arches) */}
               <g fill="#1b264e" shapeRendering="crispEdges">
-                <rect x={844} y={726} width={10} height={36} />
-                <rect x={866} y={722} width={10} height={40} />
-                <rect x={840} y={716} width={40} height={8} />
-                <rect x={924} y={722} width={10} height={40} />
-                <rect x={946} y={726} width={10} height={36} />
-                <rect x={920} y={716} width={40} height={8} />
+                <rect x={scaleX(844)} y={scaleY(726)} width={13} height={48} />
+                <rect x={scaleX(866)} y={scaleY(722)} width={13} height={54} />
+                <rect x={scaleX(840)} y={scaleY(716)} width={52} height={11} />
+                <rect x={scaleX(924)} y={scaleY(722)} width={13} height={54} />
+                <rect x={scaleX(946)} y={scaleY(726)} width={13} height={48} />
+                <rect x={scaleX(920)} y={scaleY(716)} width={52} height={11} />
                 {/* Ruined Astrolabe Pedestal */}
-                <rect x={894} y={734} width={12} height={28} />
-                <rect x={888} y={744} width={24} height={6} />
+                <rect x={scaleX(894)} y={scaleY(734)} width={16} height={38} />
+                <rect x={scaleX(888)} y={scaleY(744)} width={32} height={8} />
               </g>
 
               {/* East Summon Stone Circle Monoliths */}
               <g fill="#172442" shapeRendering="crispEdges">
-                <rect x={1456} y={726} width={9} height={38} />
-                <rect x={1476} y={734} width={8} height={30} />
-                <rect x={1518} y={724} width={10} height={40} />
-                <rect x={1540} y={730} width={9} height={34} />
-                <rect x={1514} y={718} width={38} height={8} />
+                <rect x={scaleX(1456)} y={scaleY(726)} width={12} height={50} />
+                <rect x={scaleX(1476)} y={scaleY(734)} width={11} height={40} />
+                <rect x={scaleX(1518)} y={scaleY(724)} width={13} height={54} />
+                <rect x={scaleX(1540)} y={scaleY(730)} width={12} height={46} />
+                <rect x={scaleX(1514)} y={scaleY(718)} width={50} height={11} />
               </g>
 
               {/* Mid stepped ridge */}
@@ -1899,7 +1916,7 @@ export function ZodiacAstralLoomView({
               onClick={() =>
                 setCamera({
                   cx: homeDomain.centerX,
-                  cy: 470,
+                  cy: scaleY(470),
                   zoom: 1.22,
                 })
               }
@@ -2543,7 +2560,7 @@ export function ZodiacAstralLoomView({
                   </div>
                 ) : unlockedSlotCount === 0 ? (
                   <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3 text-xs text-slate-400 leading-relaxed">
-                    Complete all 10 stars of any constellation on the sky panorama to illuminate it in gold and unlock your first Horoscope Socket.
+                    Complete all 14 stars of any constellation on the sky panorama to illuminate it in gold and unlock your first Horoscope Socket.
                   </div>
                 ) : (
                   <div className="text-[11px] text-slate-400">

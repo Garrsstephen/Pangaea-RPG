@@ -996,68 +996,68 @@ export function PixelElementIcon({
     case 'fire':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M12.2 2.2c2.5 3.4 6.2 5.8 6.4 10.2.2 4.4-2.8 8.2-6.6 8.8-4.2-.6-6.8-4.2-6.6-8.4.2-3.4 2.2-5.4 3.8-7.4.3 1.7 1 3 2.2 3.4-.4-2.2-.1-4.5.8-6.6z" fill="#EA580C" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M12 10.5c1.5 1.8 3.2 3.2 3.2 5.4 0 2-1.4 3.4-3.2 3.8-1.8-.4-3.2-1.8-3.2-3.8 0-2.2 1.7-3.6 3.2-5.4z" fill="#FDE047" />
+          <path d="M12.2 2.2c2.5 3.4 6.2 5.8 6.4 10.2.2 4.4-2.8 8.2-6.6 8.8-4.2-.6-6.8-4.2-6.6-8.4.2-3.4 2.2-5.4 3.8-7.4.3 1.7 1 3 2.2 3.4-.4-2.2-.1-4.5.8-6.6z" fill="#F97316" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M12 10.5c1.5 1.8 3.2 3.2 3.2 5.4 0 2-1.4 3.4-3.2 3.8-1.8-.4-3.2-1.8-3.2-3.8 0-2.2 1.7-3.6 3.2-5.4z" fill="#FDBA74" />
         </svg>
       );
     case 'water':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M12 2.5C15.5 7.5 18.5 11.2 18.5 14.8a6.5 6.5 0 0 1-13 0C5.5 11.2 8.5 7.5 12 2.5z" fill="#0EA5E9" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M9 14.2a3.2 3.2 0 0 0 2.6 3.2" fill="none" stroke="#BAE6FD" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M12 2.5C15.5 7.5 18.5 11.2 18.5 14.8a6.5 6.5 0 0 1-13 0C5.5 11.2 8.5 7.5 12 2.5z" fill="#1D4ED8" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M9 14.2a3.2 3.2 0 0 0 2.6 3.2" fill="none" stroke="#60A5FA" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
     case 'storm':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <polygon points="13.8,2.2 5.8,13.5 11.4,13.5 9.6,21.8 18.2,10.2 12.6,10.2" fill="#3B82F6" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="13.8,2.2 5.8,13.5 11.4,13.5 9.6,21.8 18.2,10.2 12.6,10.2" fill="#EAB308" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
           <polygon points="13,5.2 8.4,12 12.4,12 11.2,17.8 15.6,11.6 12,11.6" fill="#FEF08A" />
         </svg>
       );
     case 'earth':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <polygon points="12,3 19.5,9.5 17.5,19.5 6.5,19.5 4.5,9.5" fill="#059669" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-          <polygon points="12,6 16.5,10.5 15,17 9,17 7.5,10.5" fill="#34D399" />
+          <polygon points="12,3 19.5,9.5 17.5,19.5 6.5,19.5 4.5,9.5" fill="#92400E" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <polygon points="12,6 16.5,10.5 15,17 9,17 7.5,10.5" fill="#D97706" />
           <rect x="6.5" y="17.5" width="11" height="2.4" rx="0.6" fill="#78350F" />
         </svg>
       );
     case 'wind':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M3 8.5h12.2a2.4 2.4 0 1 0-2.2-3.3M2.5 12.5h17.2a2.2 2.2 0 1 1-1.8 3.5M5 16.8h9.5a2 2 0 1 1-1.7 3" fill="none" stroke="#2DD4BF" strokeWidth="2.3" strokeLinecap="round" />
+          <path d="M3 8.5h12.2a2.4 2.4 0 1 0-2.2-3.3M2.5 12.5h17.2a2.2 2.2 0 1 1-1.8 3.5M5 16.8h9.5a2 2 0 1 1-1.7 3" fill="none" stroke="#7DD3FC" strokeWidth="2.3" strokeLinecap="round" />
         </svg>
       );
     case 'blood':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M12 2.5C15.5 7.5 18.5 11.2 18.5 14.8a6.5 6.5 0 0 1-13 0C5.5 11.2 8.5 7.5 12 2.5z" fill="#E11D48" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M8.8 14a3.2 3.2 0 0 0 2.5 3.1" fill="none" stroke="#FDA4AF" strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M12 2.5C15.5 7.5 18.5 11.2 18.5 14.8a6.5 6.5 0 0 1-13 0C5.5 11.2 8.5 7.5 12 2.5z" fill="#DC2626" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M8.8 14a3.2 3.2 0 0 0 2.5 3.1" fill="none" stroke="#FCA5A5" strokeWidth="1.7" strokeLinecap="round" />
         </svg>
       );
     case 'curse':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path d="M5.5 11.5C5.5 7 8.4 4 12 4s6.5 3 6.5 7.5c0 2.4-1 4.2-2.2 5.2V19a1 1 0 0 1-1 1H8.7a1 1 0 0 1-1-1v-2.3C6.5 15.7 5.5 13.9 5.5 11.5z" fill="#9333EA" stroke={INK} strokeWidth="1.5" />
-          <circle cx="9.6" cy="11.5" r="1.6" fill="#FDE047" />
-          <circle cx="14.4" cy="11.5" r="1.6" fill="#FDE047" />
+          <circle cx="9.6" cy="11.5" r="1.6" fill="#D8B4FE" />
+          <circle cx="14.4" cy="11.5" r="1.6" fill="#D8B4FE" />
         </svg>
       );
     case 'astral':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <polygon points="12,2 14.4,9.6 22,12 14.4,14.4 12,22 9.6,14.4 2,12 9.6,9.6" fill="#E879F9" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
-          <circle cx="12" cy="12" r="2.6" fill="#FEF08A" />
-          <circle cx="5" cy="5" r="1.2" fill="#38BDF8" />
-          <circle cx="19" cy="19" r="1.2" fill="#38BDF8" />
+          <polygon points="12,2 14.4,9.6 22,12 14.4,14.4 12,22 9.6,14.4 2,12 9.6,9.6" fill="#EC4899" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="2.6" fill="#FBCFE8" />
+          <circle cx="5" cy="5" r="1.2" fill="#F472B6" />
+          <circle cx="19" cy="19" r="1.2" fill="#F472B6" />
         </svg>
       );
     case 'physical':
     default:
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M4.5 19.5L18.5 5.5M19.5 19.5L5.5 5.5" stroke="#E2E8F0" strokeWidth="2.8" strokeLinecap="round" />
-          <circle cx="12" cy="12" r="2.2" fill="#D4A24C" stroke={INK} strokeWidth="1" />
+          <path d="M5 17.5C7.5 9.2 13.5 4.8 20.2 4.8C17.4 10 12.6 14.2 7.8 19.2Z" fill="#FEF08A" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <line x1="4" y1="20" x2="8.2" y2="15.8" stroke="#D4A24C" strokeWidth="2.4" strokeLinecap="round" />
         </svg>
       );
   }
@@ -1071,9 +1071,9 @@ export function PixelSkillRoleIcon({
     case 'summon':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <circle cx="8" cy="9" r="3" fill="#2DD4BF" stroke={INK} strokeWidth="1.2" />
-          <circle cx="16" cy="9" r="3" fill="#5EEAD4" stroke={INK} strokeWidth="1.2" />
-          <path d="M3.5 19c0-3 2-5 4.5-5s4.5 2 4.5 5M11.5 19c0-3 2-5 4.5-5s4.5 2 4.5 5" fill="#14B8A6" stroke={INK} strokeWidth="1.2" />
+          <circle cx="8" cy="9" r="3" fill="#F472B6" stroke={INK} strokeWidth="1.2" />
+          <circle cx="16" cy="9" r="3" fill="#FDE68A" stroke={INK} strokeWidth="1.2" />
+          <path d="M3.5 19c0-3 2-5 4.5-5s4.5 2 4.5 5M11.5 19c0-3 2-5 4.5-5s4.5 2 4.5 5" fill="#EC4899" stroke={INK} strokeWidth="1.2" />
         </svg>
       );
     case 'heal':
@@ -1081,14 +1081,14 @@ export function PixelSkillRoleIcon({
     case 'guard':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M5 4h14v7c0 4.5-3 7.8-7 9.5C8 18.8 5 15.5 5 11V4z" fill="#38BDF8" stroke={INK} strokeWidth="1.5" />
-          <path d="M12 7v9M8 11.5h8" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M5 4h14v7c0 4.5-3 7.8-7 9.5C8 18.8 5 15.5 5 11V4z" fill="#7DD3FC" stroke={INK} strokeWidth="1.5" />
+          <path d="M12 7v9M8 11.5h8" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
     case 'debuff':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <polygon points="12,21 4.5,12 9,12 9,3.5 15,3.5 15,12 19.5,12" fill="#C084FC" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="12,21 4.5,12 9,12 9,3.5 15,3.5 15,12 19.5,12" fill="#A855F7" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
         </svg>
       );
     case 'buff':
@@ -1097,16 +1097,15 @@ export function PixelSkillRoleIcon({
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
           <line x1="4.5" y1="19.5" x2="16" y2="8" stroke="#D4A24C" strokeWidth="2.8" strokeLinecap="round" />
-          <polygon points="17.5,2.5 19,6.2 22.5,7.5 19,8.8 17.5,12.5 16,8.8 12.5,7.5 16,6.2" fill="#7DD3FC" stroke={INK} strokeWidth="1.1" />
+          <polygon points="17.5,2.5 19,6.2 22.5,7.5 19,8.8 17.5,12.5 16,8.8 12.5,7.5 16,6.2" fill="#F472B6" stroke={INK} strokeWidth="1.1" />
         </svg>
       );
     case 'skill':
     default:
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M18.5 3.5L6.5 15.5M5 13.5l5.5 5.5M4.5 19.5L7 17" stroke={INK} strokeWidth="4.2" strokeLinecap="round" />
-          <path d="M18.5 3.5L6.5 15.5M4.5 19.5L7 17" stroke="#F8FAFC" strokeWidth="2.1" strokeLinecap="round" />
-          <line x1="5" y1="13.5" x2="10.5" y2="19" stroke="#D4A24C" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M4.5 17.5C7 9.2 13.5 4.8 20 4.8C17.2 10 12.4 14.2 7.5 19.2Z" fill="#FEF08A" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <line x1="4" y1="20" x2="8.2" y2="15.8" stroke="#D4A24C" strokeWidth="2.2" strokeLinecap="round" />
         </svg>
       );
   }
@@ -1158,63 +1157,35 @@ export function PixelCanonicalSubtypeIcon({
     case 'Ward':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <polygon points="12,2.2 20,6.5 19,15 12,21.8 5,15 4,6.5" fill="#0EA5E9" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <polygon points="12,2.2 20,6.5 19,15 12,21.8 5,15 4,6.5" fill="#1D4ED8" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
           <polygon points="12,5.6 16.6,8.4 16,14 12,18.2 8,14 7.4,8.4" fill="#7DD3FC" stroke={INK} strokeWidth="1.1" />
-          <rect x="10.8" y="9.2" width="2.4" height="5.6" fill="#F0F9FF" />
+          <rect x="10.8" y="9.2" width="2.4" height="5.6" fill="#FFFFFF" />
         </svg>
       );
     case 'Evade':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path d="M3 8.5H15A2.5 2.5 0 1 0 12.5 6" fill="none" stroke={INK} strokeWidth="3.8" strokeLinecap="round" />
-          <path d="M3 8.5H15A2.5 2.5 0 1 0 12.5 6" fill="none" stroke="#6EE7B7" strokeWidth="2" strokeLinecap="round" />
+          <path d="M3 8.5H15A2.5 2.5 0 1 0 12.5 6" fill="none" stroke="#7DD3FC" strokeWidth="2" strokeLinecap="round" />
           <path d="M2 13H19A2.4 2.4 0 1 1 16.5 15.5" fill="none" stroke={INK} strokeWidth="3.8" strokeLinecap="round" />
-          <path d="M2 13H19A2.4 2.4 0 1 1 16.5 15.5" fill="none" stroke="#34D399" strokeWidth="2" strokeLinecap="round" />
+          <path d="M2 13H19A2.4 2.4 0 1 1 16.5 15.5" fill="none" stroke="#BAE6FD" strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
     case 'Cleanse':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <polygon points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5" fill="#67E8F9" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-          <circle cx="12" cy="12" r="2.6" fill="#ECFEFF" stroke={INK} strokeWidth="1" />
+          <polygon points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5" fill="#FDE047" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="2.8" fill="#FFFFFF" stroke={INK} strokeWidth="1" />
         </svg>
       );
     case 'Stab':
-      return (
-        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <line x1="4" y1="20" x2="15" y2="9" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
-          <line x1="4" y1="20" x2="15" y2="9" stroke="#B45309" strokeWidth="2.2" strokeLinecap="round" />
-          <polygon points="21,3 12,8 16,12" fill="#F87171" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
-          <polygon points="19,5 13.8,8.5 15.5,10.2" fill="#FEE2E2" />
-        </svg>
-      );
+      return <PixelPhysicalSubtypeIcon subtype="stab" className={className} />;
     case 'Crush':
-      return (
-        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <line x1="5" y1="19" x2="15" y2="9" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
-          <line x1="5" y1="19" x2="15" y2="9" stroke="#92400E" strokeWidth="2.2" strokeLinecap="round" />
-          <polygon points="10.5,5.5 16.5,2.8 21.2,7.5 18.5,13.5 13.2,11.2 12.8,10.8" fill="#F59E0B" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-          <polygon points="12.6,6.4 16.2,4.8 18.8,7.4 16.8,10.8" fill="#FEF08A" />
-        </svg>
-      );
+      return <PixelPhysicalSubtypeIcon subtype="crush" className={className} />;
     case 'Slash':
-      return (
-        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M5 17C8 8.5 15.5 4 21 4.5C18 8.8 12.5 13.5 8 19Z" fill="#E2E8F0" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-          <path d="M4 20.5L8.2 16.2" stroke="#D4A24C" strokeWidth="2.6" strokeLinecap="round" />
-          <path d="M6.2 14.5L9.8 18.1" stroke={INK} strokeWidth="3.2" strokeLinecap="round" />
-          <path d="M6.2 14.5L9.8 18.1" stroke="#F59E0B" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      );
+      return <PixelPhysicalSubtypeIcon subtype="slash" className={className} />;
     case 'Poison':
-      return (
-        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M9 3H15V6.5L18.6 13.5C19.6 15.4 19 20.5 15.8 20.5H8.2C5 20.5 4.4 15.4 5.4 13.5L9 6.5V3Z" fill="#065F46" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-          <path d="M6.6 14.2H17.4C17.8 16.6 17.1 19 15.2 19H8.8C6.9 19 6.2 16.6 6.6 14.2Z" fill="#22C55E" />
-          <circle cx="10.2" cy="16.8" r="1.1" fill="#BBF7D0" />
-          <circle cx="14" cy="15.8" r="1.2" fill="#BBF7D0" />
-        </svg>
-      );
+      return <PixelPhysicalSubtypeIcon subtype="poison" className={className} />;
     case 'Guard':
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
@@ -1227,8 +1198,8 @@ export function PixelCanonicalSubtypeIcon({
     default:
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={{ imageRendering: 'pixelated' }} className={`${className} pixelated shrink-0`} aria-hidden="true">
-          <path d="M5 4H19V11.5C19 16.2 12 20.5 12 20.5C12 20.5 5 16.2 5 11.5V4Z" fill="#0284C7" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
-          <path d="M12 7V16M8.5 11.5H15.5" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M5 4H19V11.5C19 16.2 12 20.5 12 20.5C12 20.5 5 16.2 5 11.5V4Z" fill="#FDE68A" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M12 7V16M8.5 11.5H15.5" stroke="#78350F" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
   }
@@ -2126,4 +2097,68 @@ export function PixelShowcaseCategoryIcon({
       );
   }
 }
+
+export type PhysicalSubtypeIconId = 'stab' | 'crush' | 'slash' | 'poison' | 'guard';
+
+export function PixelPhysicalSubtypeIcon({
+  subtype,
+  className = 'w-4 h-4',
+}: PixelIconProps & { subtype: PhysicalSubtypeIconId }) {
+  switch (subtype) {
+    case 'stab':
+      // Piercing Spear in yellow sorbet + warm bronze shaft
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="3.5" y1="20.5" x2="15.5" y2="8.5" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
+          <line x1="3.5" y1="20.5" x2="15.5" y2="8.5" stroke="#A16207" strokeWidth="2.2" strokeLinecap="round" />
+          <polygon points="21.5,2.5 11.5,7.2 14.2,9.8 16.8,12.5" fill="#FDE68A" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <line x1="14.2" y1="9.8" x2="20" y2="4" stroke="#FFFBEB" strokeWidth="1.4" strokeLinecap="round" />
+          <circle cx="13.5" cy="10.5" r="1.7" fill="#D4A24C" stroke={INK} strokeWidth="0.9" />
+        </svg>
+      );
+    case 'crush':
+      // Heavy Warhammer in yellow sorbet smashing downward
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <line x1="5" y1="20" x2="14.5" y2="10.5" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
+          <line x1="5" y1="20" x2="14.5" y2="10.5" stroke="#8C5A2B" strokeWidth="2.2" strokeLinecap="round" />
+          <polygon points="10.5,4 19,12.5 15.8,15.8 7.2,7.2" fill="#FACC15" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="11.5,5.5 17.5,11.5 16,13 10,7" fill="#FEF08A" />
+          <polyline points="12,19 15.5,16.5 18.5,19.5 21.5,17" fill="none" stroke="#FDE68A" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'slash':
+      // Curved Scimitar blade in yellow sorbet
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M5.5 17C7.5 8.5 14 3.5 21.2 4C19 9.5 14.2 14.8 8.5 19Z" fill="#FEF08A" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M8.5 15.5C11.2 10 15.2 6.8 19.8 5.6" fill="none" stroke="#FFFBEB" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M6.2 14.2L10.2 18.2" stroke={INK} strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M6.2 14.2L10.2 18.2" stroke="#D4A24C" strokeWidth="1.7" strokeLinecap="round" />
+          <line x1="3.5" y1="20.8" x2="7.5" y2="16.8" stroke="#92400E" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      );
+    case 'poison':
+      // Venomous Lime-Green serpent fang + toxic droplet
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M7.5 3.5L10.8 13.2L8.4 16L5.5 9.2Z" fill="#ECFCCB" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M16.5 3.5L13.2 13.2L15.6 16L18.5 9.2Z" fill="#ECFCCB" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M12 12.2C12 12.2 15.6 16 15.6 18.4C15.6 20.4 14 21.8 12 21.8C10 21.8 8.4 20.4 8.4 18.4C8.4 16 12 12.2 12 12.2Z" fill="#84CC16" stroke={INK} strokeWidth="1.4" />
+          <circle cx="11.2" cy="18.2" r="1" fill="#BEF264" />
+        </svg>
+      );
+    case 'guard':
+    default:
+      // Bastion tower shield in yellow sorbet & bronze
+      return (
+        <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className={`${className} pixelated shrink-0`} aria-hidden="true">
+          <path d="M5 3.5H19V11.2C19 16 12 20.5 12 20.5C12 20.5 5 16 5 11.2V3.5Z" fill="#1D4ED8" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M6.8 5.2H17.2V11C17.2 14.5 12 18.2 12 18.2C12 18.2 6.8 14.5 6.8 11V5.2Z" fill="none" stroke="#FDE68A" strokeWidth="1.3" />
+          <path d="M12 6.8V15.6M8.5 10.6H15.5" stroke="#FEF08A" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
+
 

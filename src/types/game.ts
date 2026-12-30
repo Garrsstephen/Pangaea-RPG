@@ -5,7 +5,7 @@ import { FactionId } from '../data/factionData';
 import type { ConsumableDrops } from '../data/lootData';
 import type { ImmortalId } from '../data/realmImmortalData';
 
-export type { ConsumableDrops };
+export type { ArchetypeId, ConsumableDrops };
 
 export const FOUNTAIN_COOLDOWN_MS = 45_000;
 
@@ -152,6 +152,12 @@ export type HeroSpriteSkinId =
 
 export type CrownAccessoryId =
   | 'none'
+  | 'vfx_cape_crimson'
+  | 'vfx_cape_shadow'
+  | 'vfx_cape_sovereign'
+  | 'vfx_particles_stardust'
+  | 'vfx_particles_ember'
+  | 'vfx_particles_awakening'
   | 't6_starforged_circlet'
   | 't7_wyrmcrest_horns'
   | 't8_forge_laurel'
@@ -233,6 +239,13 @@ export interface LootStatTemplate {
   viewDistanceBonusPct?: number;
 }
 
+export type MythicUniqueId =
+  | 'the_phlebotomists_ledger'
+  | 'heart_of_the_weeping_martyr'
+  | 'gjallars_broken_reed'
+  | 'banner_of_the_mute_jarl'
+  | 'skofnungs_tuning_peg';
+
 export interface MythicCombatMod {
   realmAffinity?: RealmAffinity;
   realmBonusMultPct?: number;
@@ -287,6 +300,7 @@ export interface MythicCombatMod {
   omnimancerTriStatStrikePct?: number;
   skaldSongPowerPct?: number;
   ultraAscensionEffectId?: ClassAscensionId;
+  mythicUniqueId?: MythicUniqueId;
 }
 
 export interface LootItemTemplate {
@@ -307,6 +321,8 @@ export interface LootItemTemplate {
   isRaidGear?: boolean;
   isRaidMythic?: boolean;
   isUltraMythic?: boolean;
+  isMythicUnique?: boolean;
+  mythicUniqueId?: MythicUniqueId;
   raidBossId?: string;
   isDungeonGear?: boolean;
   dungeonTheme?: string;
@@ -441,6 +457,7 @@ export interface LootItemInstance {
   rarity?: LootRarity;
   rarityRollPct?: number;
   dropBiome?: BiomeId;
+  dropZoneId?: string;
   affixes?: ItemAffixRoll[];
   acquiredAtTurnOrTime: number;
 }
@@ -617,6 +634,7 @@ export interface HeroBuildState {
   name: string;
   archetype: ArchetypeId;
   equippedSpriteSkin: HeroSpriteSkinId;
+  classSpriteSkins?: Partial<Record<ArchetypeId, HeroSpriteSkinId>>;
   equippedCrownAccessory?: CrownAccessoryId;
   tier: number;
   level: number;
@@ -696,7 +714,16 @@ export interface HeroBuildState {
   /** Soul Skill & Spell Leveling ranks (Rank 1–10) keyed by canonical skill ID (including Warden Beast Morph skills). */
   skillRanks?: Record<string, number>;
   recentCastSkillIds?: string[];
+  lastUsedBattleConsumable?: 'health' | 'mana' | 'cleansing' | null;
   purchasedSkillIds?: string[];
+  /** Dedicated Spell Crafting currency earned from victories, dungeons, and salvaging */
+  arcaneVellum?: number;
+  /** Crafted spells unlocked via Arcane Vellum */
+  craftedSpellIds?: string[];
+  /** Rare world-drop forging components for the 5-part Spell & Skill Forge */
+  spellCraftParts?: Partial<Record<SpellCraftPartId, number>>;
+  /** Custom 5-part forged Spells & Skills created by the player */
+  customCraftedSpells?: CustomCraftedSpellRecipe[];
   classSkillLoadouts?: Record<ArchetypeId, string[]>;
   classEquipmentLoadouts?: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>>;
   defeatedBossIds: string[];
@@ -733,6 +760,7 @@ export interface HeroBuildState {
   selectedStygianMutators?: RiftMutatorId[];
   deepestStygianRiftFloor?: number;
   dungeonCarryover?: CombatCarryoverSnapshot | null;
+  bloodMageSelfBleed?: PersistedBloodMageSelfBleed | null;
   bestBeelzebubDamage?: number;
   defeatedStandardRealms?: string[];
   claimedRealmBlessings?: string[];
@@ -903,10 +931,23 @@ export type ShrineBuffId = 'wayfarer' | 'ancients' | 'astral_aegis';
 
 export type ActiveShrineBuffs = Partial<Record<ShrineBuffId, number>>;
 
+export interface PersistedBloodMageSelfBleed {
+  turnsLeft: number;
+  potencyLevel: number;
+  stacks: number;
+  isBloodMageBleed?: boolean;
+  bloodlettingStacks?: number;
+  ledgerConvertedTicks?: number[];
+}
+
 export interface CarriedStatusEffect {
   id: StatusEffectId;
   turnsLeft: number;
   potencyLevel: number;
+  stacks?: number;
+  isBloodMageBleed?: boolean;
+  bloodlettingStacks?: number;
+  ledgerConvertedTicks?: number[];
 }
 
 export interface CarriedStatModifier {
@@ -931,8 +972,11 @@ export interface CombatCarryoverSnapshot {
   temperedEdge?: number;
   packHarmony?: number;
   shadowComboStacks?: number;
+  bindingSigils?: number;
   bloodTitheStacks?: number;
+  bloodMageSelfBleed?: PersistedBloodMageSelfBleed | null;
   skaldState?: import('../utils/skaldCombat').SkaldCombatState;
+  soulResonance?: number;
 }
 
 export interface GauntletBlessingStacks {
@@ -1128,4 +1172,55 @@ export interface PetDefinition {
   statusOnHit?: { id: StatusEffectId; chance: number };
   lore: string;
 }
+
+export type SpellCorePartId =
+  | 'core_physical'
+  | 'core_fire'
+  | 'core_water'
+  | 'core_storm'
+  | 'core_wind'
+  | 'core_earth'
+  | 'core_blood'
+  | 'core_curse'
+  | 'core_astral';
+
+export type SpellStonePartId =
+  | 'stone_single'
+  | 'stone_cleave'
+  | 'stone_twin'
+  | 'stone_tri'
+  | 'stone_aoe'
+  | 'stone_chain';
+
+export type SpellInscriptionPartId =
+  | 'inscr_offensive'
+  | 'inscr_defensive'
+  | 'inscr_support'
+  | 'inscr_summon';
+
+export type SpellCatalystPartId =
+  | 'cat_quicksilver'
+  | 'cat_prism'
+  | 'cat_aether_thread'
+  | 'cat_titan_filigree'
+  | 'cat_elder_vellum';
+
+export type SpellCraftPartId =
+  | SpellCorePartId
+  | SpellStonePartId
+  | SpellInscriptionPartId
+  | SpellCatalystPartId;
+
+export interface CustomCraftedSpellRecipe {
+  id: string;
+  name: string;
+  core1Id: SpellCorePartId;
+  core2Id: SpellCorePartId;
+  stoneId: SpellStonePartId;
+  inscriptionId: SpellInscriptionPartId;
+  catalystId: SpellCatalystPartId;
+  forgedAtTier: number;
+  createdAt: number;
+}
+
 

@@ -159,6 +159,7 @@ export const ClassLineageView = memo(function ClassLineageView({
           'monk_1',
           'sword_dancer_1',
           'exorcist_1',
+          'blood_mage_1',
           'skald_1',
         ]
       ),
@@ -220,7 +221,7 @@ export const ClassLineageView = memo(function ClassLineageView({
     return out;
   }, [unlockedSet]);
 
-  const isBloodMageUnlocked = false;
+  const isBloodMageUnlocked = true;
   const isSelectedLineageUnlocked = true;
   const selectedCodex = CLASS_CODEX_LORE[selectedLineage];
   const isSelectedCardLocked = false;
@@ -433,7 +434,7 @@ export const ClassLineageView = memo(function ClassLineageView({
                     sprite={headerSpriteKey}
                     size={48}
                     crownAccessory={isSelectedActive ? hero.equippedCrownAccessory : undefined}
-                    showAura={!isSelectedCardLocked && activeLineageProgress.maxTier >= 4}
+                    showAura={false}
                     className={isSelectedCardLocked ? 'grayscale opacity-65' : ''}
                   />
                   {isSelectedCardLocked && (
@@ -669,8 +670,8 @@ export const ClassLineageView = memo(function ClassLineageView({
                       <PixelSprite
                         sprite={subSpriteKey}
                         size={66}
-                        showAura={isUnlocked && m.tier >= 5}
-                        showSparkles={isUnlocked && m.tier >= 7}
+                        showAura={false}
+                        showSparkles={false}
                         className="group-hover:scale-105 transition-transform"
                       />
                     </div>
@@ -701,7 +702,7 @@ export const ClassLineageView = memo(function ClassLineageView({
             <div className="flex items-center gap-3 min-w-0">
               {equippedSpec ? (
                 <div className="w-12 h-12 rounded-xl bg-[#0B0E14] border border-[#C084FC]/60 flex items-center justify-center shrink-0">
-                  <PixelSprite sprite={equippedSpec.sprite} size={42} showAura={equippedSpec.minTier >= 5} />
+                  <PixelSprite sprite={equippedSpec.sprite} size={42} showAura={false} />
                 </div>
               ) : (
                 <div className="w-12 h-12 rounded-xl bg-[#0B0E14] border border-white/15 flex items-center justify-center shrink-0">
@@ -874,8 +875,8 @@ export const ClassLineageView = memo(function ClassLineageView({
                       <PixelSprite
                         sprite={spec.sprite}
                         size={54}
-                        showAura={isUnlocked && spec.minTier >= 5}
-                        showSparkles={isUnlocked && spec.minTier >= 8}
+                        showAura={false}
+                        showSparkles={false}
                         className={isUnlocked ? '' : 'grayscale opacity-50'}
                       />
                       {!isUnlocked && (

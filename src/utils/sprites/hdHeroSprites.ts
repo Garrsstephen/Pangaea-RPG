@@ -34,10 +34,15 @@ import {
 } from './skaldCanvasSprites';
 import { preloadMidwinterSnowmanAssets } from './midwinterSnowmanSprites';
 import { preloadElementalVfxAtlas } from './elementalVfxAtlas';
+import { getHdEnvCanvas } from './hdEnvironmentSprites';
 import { EXORCIST_SPRITE_MAP } from '../../data/exorcistSprites';
+import { BLOOD_MAGE_SPRITE_MAP } from '../../data/bloodMageSprites';
+import { SKALD_SPRITE_MAP } from '../../data/skaldSprites';
 
 export const HD_HERO_SPRITE_URLS: Record<string, string> = {
   ...EXORCIST_SPRITE_MAP,
+  ...BLOOD_MAGE_SPRITE_MAP,
+  ...SKALD_SPRITE_MAP,
   exorcist: EXORCIST_SPRITE_MAP.exorcist_t1_hedge_initiate,
   asc_sword_dancer_master_ansei: '/src/assets/images/asc_sword_dancer_master_ansei_1796408576213.webp',
   asc_sword_dancer_astral: '/src/assets/images/asc_sword_dancer_astral_1796408575965.webp',
@@ -352,25 +357,24 @@ export function getHdHeroSpriteCanvas(key: string): HTMLCanvasElement | null {
     processedCache.set('__procedural_spirit_bear__', bearCanvas);
     return bearCanvas;
   }
-  if (isBloodMageProceduralSpriteKey(key)) {
-    const cacheId = `__procedural_bm_${key}__`;
-    const cachedBm = processedCache.get(cacheId);
-    if (cachedBm) return cachedBm;
-    const bmCanvas = renderBloodMageSpriteCanvas(key as BloodMageProceduralSpriteKey, 320);
-    processedCache.set(cacheId, bmCanvas);
-    return bmCanvas;
-  }
-  if (isSkaldProceduralSpriteKey(key)) {
-    const cacheId = `__procedural_skald_${key}__`;
-    const cachedSkald = processedCache.get(cacheId);
-    if (cachedSkald) return cachedSkald;
-    const skaldCanvas = renderSkaldSpriteCanvas(key as SkaldProceduralSpriteKey, 320);
-    processedCache.set(cacheId, skaldCanvas);
-    return skaldCanvas;
-  }
-
   const url = HD_HERO_SPRITE_URLS[key] ?? HD_PRIMARY_BOSS_URLS[key];
   if (!url) {
+    if (isBloodMageProceduralSpriteKey(key)) {
+      const cacheId = `__procedural_bm_${key}__`;
+      const cachedBm = processedCache.get(cacheId);
+      if (cachedBm) return cachedBm;
+      const bmCanvas = renderBloodMageSpriteCanvas(key as BloodMageProceduralSpriteKey, 320);
+      processedCache.set(cacheId, bmCanvas);
+      return bmCanvas;
+    }
+    if (isSkaldProceduralSpriteKey(key)) {
+      const cacheId = `__procedural_skald_${key}__`;
+      const cachedSkald = processedCache.get(cacheId);
+      if (cachedSkald) return cachedSkald;
+      const skaldCanvas = renderSkaldSpriteCanvas(key as SkaldProceduralSpriteKey, 320);
+      processedCache.set(cacheId, skaldCanvas);
+      return skaldCanvas;
+    }
     return getHdMobOrBossCanvas(key);
   }
 
@@ -428,4 +432,13 @@ export function preloadCoreHdSpriteSheets(): void {
   preloadCoreMobAndClassSheets();
   preloadMidwinterSnowmanAssets();
   preloadElementalVfxAtlas();
+  for (const envKey of [
+    'prop_chest_closed',
+    'prop_chest_open',
+    'struct_obelisk',
+    'struct_shrine_fountain',
+    'struct_spell_shop',
+  ] as const) {
+    getHdEnvCanvas(envKey);
+  }
 }

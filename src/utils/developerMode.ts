@@ -45,6 +45,7 @@ import {
   resolveLootInstanceTemplate,
 } from '../data/lootData';
 import { COMPLETE_MYTHIC_ROSTER_176, ULTRA_MYTHIC_ROSTER_16 } from '../data/mythicRosterData';
+import { MYTHIC_UNIQUE_LOOT_TEMPLATES } from '../data/mythicUniquesData';
 import { PET_CATALOG } from '../data/petData';
 import { VAN_HELSING_QUEST_REQUIREMENT, ZONE_QUEST_NPCS } from '../data/questData';
 import { RAID_BOSS_LIST, createInitialRaidState } from '../data/raidData';
@@ -63,6 +64,7 @@ import {
 } from '../data/worldData';
 import { ALL_SUPPORT_RUNE_IDS } from '../data/supportRuneData';
 import { ALL_ASTRAL_GLYPH_IDS, sanitizeAstralConstellationState } from '../data/astralConstellationData';
+import { ALL_SPELL_CRAFT_PARTS } from '../data/spellCraftingData';
 import type {
   ClassAscensionId,
   EquipmentSlot,
@@ -528,7 +530,10 @@ export function applyDeveloperFullUnlock(
     });
   };
 
-  // Priority 1: All 16 Ascension-Reactive Ultra-Mythics first, then all 160 Tier 7-10 Mythics
+  // Priority 1: All 5 Mythic Uniques, all 16 Ascension-Reactive Ultra-Mythics, then all 160 Tier 7-10 Mythics
+  for (const tpl of MYTHIC_UNIQUE_LOOT_TEMPLATES) {
+    pushTemplate(tpl);
+  }
   for (const tpl of ULTRA_MYTHIC_ROSTER_16) {
     pushTemplate(tpl);
   }
@@ -648,6 +653,16 @@ export function applyDeveloperFullUnlock(
     },
     gauntletHighestFloor: Math.max(prevHero.gauntletHighestFloor ?? 0, 100),
     ownedSupportRunes: [...ALL_SUPPORT_RUNE_IDS],
+    spellCraftParts: (() => {
+      const nextParts: Partial<Record<typeof ALL_SPELL_CRAFT_PARTS[number]['id'], number>> = {
+        ...(prevHero.spellCraftParts ?? {}),
+      };
+      for (const p of ALL_SPELL_CRAFT_PARTS) {
+        nextParts[p.id] = Math.max(nextParts[p.id] ?? 0, 5);
+      }
+      return nextParts;
+    })(),
+    customCraftedSpells: prevHero.customCraftedSpells ?? [],
     astralConstellation: (() => {
       const cur = sanitizeAstralConstellationState(prevHero.astralConstellation);
       const nextLv: Partial<Record<typeof ALL_ASTRAL_GLYPH_IDS[number], number>> = { ...cur.glyphLevels };

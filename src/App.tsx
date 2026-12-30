@@ -30,6 +30,7 @@ import {
   checkTierTravelGate,
   getPrimaryZoneForBiome,
   getPrimaryZoneForTown,
+  isCampaignCompleted,
   resolveCampaignZone,
 } from './data/campaignZonesData';
 import {
@@ -48,11 +49,13 @@ import {
   isTierClassSkinPurchased,
   isTransformationSkinUnlocked,
   SpriteManager,
+  syncUnlockedMilestonesForLevel,
 } from './utils/SpriteManager';
 import type {
   CombatInviteInfo,
   CoopCombatPlayerAction,
   CoopCombatStateSyncPayload,
+  CoopPlayerRole,
   CoopSummonSyncPayload,
   PeerWireMessage,
   PlayerDeathAggroResetPayload,
@@ -112,6 +115,7 @@ import {
 } from './data/premiumStoreData';
 import type { PurchaseProductResult } from './billing/playBilling';
 import { SpellShopView, VendorProvisionId } from './components/SpellShopView';
+import type { CustomSpellForgeInput } from './components/CustomSpellForgeWorkbench';
 import { GameHud } from './components/hud/GameHud';
 import { ActiveBattleSnapshot, LogArchiveOverlay } from './components/LogArchiveOverlay';
 import { ScreenEdgeWeatherVfx } from './components/hud/ScreenEdgeWeatherVfx';
@@ -156,6 +160,18 @@ import {
   sanitizeInheritedEchoIds,
 } from './data/lineageData';
 import { BIOME_SPELL_SHOPS, SHOP_SKILLS } from './data/shopSkillsData';
+import {
+  ARCANE_VELLUM_NAME,
+  CRAFTABLE_SPELLS,
+  SPELL_CRAFT_PART_BY_ID,
+  compileCustomCraftedSpell,
+  computeSalvageVellumBonus,
+  computeVictoryVellumReward,
+  generateDefaultCraftedSpellName,
+  getCraftableSpellById,
+  getCraftableSpellRecipe,
+  getHeroCraftedSkills,
+} from './data/spellCraftingData';
 import {
   SPECIALISATION_BY_ID,
   getActiveSpecialisationSkills,
@@ -204,6 +220,7 @@ import {
   resolveLootInstanceTemplate,
   rollTreasureChestLoot,
 } from './data/lootData';
+import { getDefaultZoneIdForBiome } from './data/zoneSetsData';
 import {
   ASCENSION_RESPEC_COST,
   ASCENSION_UNLOCK_LEVEL,
@@ -215,6 +232,7 @@ import {
 } from './data/ascensionData';
 import { preloadCoreHdSpriteSheets } from './utils/sprites/hdHeroSprites';
 import { LEGACY_MYTHIC_TEMPLATE_ALIASES } from './data/mythicRosterData';
+import { hasMythicUniqueEquipped } from './data/mythicUniquesData';
 import {
   WORLD_EVENT_CURRENCY_NAME,
   WORLD_EVENT_EXCHANGE_OFFERS,
@@ -251,9 +269,12 @@ import {
 import {
   RAID_BOSSES,
   RAID_INTENSITY_CONFIG,
-  computeRaidWorldEventMarks,
   createInitialRaidState,
 } from './data/raidData';
+import {
+  computeEncounterAetherMarks,
+  isDynamicOverworldEventEntity,
+} from './data/unifiedLootSystem';
 import {
   IMMORTAL_ENCOUNTERS,
   ImmortalId,
@@ -381,6 +402,7 @@ import {
   CombatCarryoverSnapshot,
   CombatLogEntry,
   CrownAccessoryId,
+  CustomCraftedSpellRecipe,
   DruidFormId,
   DuelistDeckPreset,
   DuelistTempBuff,
@@ -404,6 +426,7 @@ import {
   RoamingEntity,
   ShrineBuffId,
   SkillSupportSocketState,
+  SpellCraftPartId,
   SummonedPadOccupant,
   SupportRuneId,
   SwordDancerMasteryBranchId,
@@ -561,7 +584,6 @@ import {
   CharacterNamePromptModal,
   LeaderboardsModal,
 } from './components/LeaderboardsModal';
-import { RealmShrinesTrackerModal } from './components/RealmShrinesTrackerModal';
 import { getRealmTheme, type ThroneRealmId } from './data/realmThemes';
 import {
   getRealmShrineByRealmId,
@@ -933,7 +955,8 @@ function createNocturnalPacksForWorld(
   heroTier = 1,
   heroLevel?: number,
   heroPos: { x: number; y: number } | null = null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  campaignComplete = false
 ): RoamingEntity[] {
   const extra: RoamingEntity[] = [];
   const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
@@ -978,7 +1001,8 @@ function createNocturnalPacksForWorld(
         heroPos,
         rng,
         effectiveHeroLevel,
-        'night'
+        'night',
+        { campaignComplete }
       );
       const forcedNightTpl =
         ENEMY_BESTIARY[rolled.enemyId]?.spawnTime === 'night'
@@ -995,7 +1019,9 @@ function createNocturnalPacksForWorld(
         y: pos.y,
         biome: biomeId,
         terrainTile: rolled.terrainTile,
-        tier: Math.max(zoneDef.minTier, Math.min(zoneDef.maxTier, forcedNightTpl.tier)),
+        tier: campaignComplete
+          ? rolled.tier
+          : Math.max(zoneDef.minTier, Math.min(zoneDef.maxTier, forcedNightTpl.tier)),
         level: rolled.level,
         isBoss: false,
         defeated: false,
@@ -1013,7 +1039,8 @@ function createNocturnalPacksForGreece(
   heroTier = 1,
   heroLevel?: number,
   heroPos: { x: number; y: number } | null = null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  campaignComplete = false
 ): RoamingEntity[] {
   const extra: RoamingEntity[] = [];
   const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
@@ -1052,7 +1079,8 @@ function createNocturnalPacksForGreece(
         heroPos,
         rng,
         effectiveHeroLevel,
-        'night'
+        'night',
+        { campaignComplete }
       );
       occupied.add(`${pos.x},${pos.y}`);
       spawned++;
@@ -1065,7 +1093,7 @@ function createNocturnalPacksForGreece(
         y: pos.y,
         biome: 'ancient_greece',
         terrainTile: rolled.terrainTile,
-        tier: Math.max(1, Math.min(10, island.tier)),
+        tier: campaignComplete ? rolled.tier : Math.max(1, Math.min(10, island.tier)),
         level: rolled.level,
         isBoss: false,
         defeated: false,
@@ -1087,7 +1115,8 @@ export function syncEntitiesForTimeOfDay(
   heroPos: { x: number; y: number },
   timeOfDay: 'day' | 'night',
   defeatedBossIds: string[],
-  isAscended = false
+  isAscended = false,
+  campaignComplete = false
 ): RoamingEntity[] {
   if (timeOfDay === 'day') {
     const dayFiltered: RoamingEntity[] = [];
@@ -1123,7 +1152,8 @@ export function syncEntitiesForTimeOfDay(
           heroPos,
           Math.random,
           heroLevel,
-          'day'
+          'day',
+          { campaignComplete }
         );
         dayFiltered.push({
           ...e,
@@ -1183,7 +1213,7 @@ export function syncEntitiesForTimeOfDay(
             heroPos,
             heroLevel,
             'night',
-            { isAscended }
+            { isAscended, campaignComplete }
           )
         );
         existingIds.add(node.id);
@@ -1196,8 +1226,8 @@ export function syncEntitiesForTimeOfDay(
   if (!hasNightPacks) {
     const packs =
       mapId === 'ancient_greece'
-        ? createNocturnalPacksForGreece(greeceMapGridRefCache ?? mapGrid, occupied, heroTier, heroLevel, heroPos)
-        : createNocturnalPacksForWorld(mapGrid, walkablePools, occupied, heroTier, heroLevel, heroPos);
+        ? createNocturnalPacksForGreece(greeceMapGridRefCache ?? mapGrid, occupied, heroTier, heroLevel, heroPos, Math.random, campaignComplete)
+        : createNocturnalPacksForWorld(mapGrid, walkablePools, occupied, heroTier, heroLevel, heroPos, Math.random, campaignComplete);
     nextEntities.push(...packs);
   }
 
@@ -1212,7 +1242,8 @@ export function createInitialEntities(
   rng: () => number = Math.random,
   heroLevel?: number,
   timeOfDay: 'day' | 'night' = getTimeOfDay(),
-  isAscended = false
+  isAscended = false,
+  campaignComplete = false
 ): RoamingEntity[] {
   const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
   const entities: RoamingEntity[] = [];
@@ -1279,24 +1310,34 @@ export function createInitialEntities(
   const walkablePools = collectWalkableBiomeTiles(mapGrid);
 
   const getZonePackDensityProfile = (zoneMinTier: number, zoneMaxTier: number) => {
-    // Starter / low-level zones (Tier 1–2): noticeably fewer monster groups, smaller duos, and wider spacing
-    if (zoneMinTier <= 1 || zoneMaxTier <= 2) {
+    // Act 1 / Tier 1 zones: sparse solo & duo encounters with breathing room for new characters
+    if (zoneMaxTier <= 1) {
       return {
-        countScale: 0.62,
-        packQuotaRatio: 0.42,
+        countScale: 0.24,
+        packQuotaRatio: 0.15,
         minExtraMates: 1,
         maxExtraMates: 1,
-        packSpacingSq: 20,
+        packSpacingSq: 32,
+      };
+    }
+    // Early Act 2 / Tier 2 zones: light roaming patrols with wider spacing
+    if (zoneMinTier <= 1 || zoneMaxTier <= 2) {
+      return {
+        countScale: 0.34,
+        packQuotaRatio: 0.24,
+        minExtraMates: 1,
+        maxExtraMates: 1,
+        packSpacingSq: 26,
       };
     }
     // Early-mid zones (Tier 3–4): moderate group count and 2–3 mob skirmish packs
     if (zoneMinTier <= 3 && zoneMaxTier <= 5) {
       return {
-        countScale: 0.82,
-        packQuotaRatio: 0.65,
+        countScale: 0.54,
+        packQuotaRatio: 0.42,
         minExtraMates: 1,
         maxExtraMates: 2,
-        packSpacingSq: 13,
+        packSpacingSq: 16,
       };
     }
     // High-tier zones (Tier 5+): full tactical 3–4 mob warbands
@@ -1325,7 +1366,8 @@ export function createInitialEntities(
 
     const zoneDef = BIOMES[biomeId];
     const packDensity = getZonePackDensityProfile(zoneDef.minTier, zoneDef.maxTier);
-    const targetCount = Math.min(Math.max(12, Math.round(cfg.count * packDensity.countScale)), candidates.length);
+    const minZoneCap = zoneDef.maxTier <= 1 ? 6 : zoneDef.maxTier <= 2 ? 8 : 10;
+    const targetCount = Math.min(Math.max(minZoneCap, Math.round(cfg.count * packDensity.countScale)), candidates.length);
     const picked: Array<{ x: number; y: number; packId?: string }> = [];
 
     // Score clearing / chokepoint / off-road pocket seeds higher so packs guard tactical terrain
@@ -1409,7 +1451,8 @@ export function createInitialEntities(
         null,
         rng,
         effectiveHeroLevel,
-        timeOfDay
+        timeOfDay,
+        { campaignComplete }
       );
       const organicMeta = createOrganicMobMeta(mapGrid, pos.x, pos.y, rng);
       entities.push({
@@ -1441,7 +1484,8 @@ export function createInitialEntities(
         heroTier,
         effectiveHeroLevel,
         null,
-        rng
+        rng,
+        campaignComplete
       )
     );
   }
@@ -1455,7 +1499,8 @@ export function createInitialGreeceEntities(
   rng: () => number = Math.random,
   heroLevel?: number,
   timeOfDay: 'day' | 'night' = getTimeOfDay(),
-  isAscended = false
+  isAscended = false,
+  campaignComplete = false
 ): RoamingEntity[] {
   greeceMapGridRefCache = greeceGrid;
   const effectiveHeroLevel = heroLevel ?? Math.max(1, (heroTier - 1) * 25 + 1);
@@ -1502,7 +1547,7 @@ export function createInitialGreeceEntities(
             null,
             effectiveHeroLevel,
             timeOfDay,
-            { isAscended }
+            { isAscended, campaignComplete }
           )
         );
       }
@@ -1535,10 +1580,10 @@ export function createInitialGreeceEntities(
     // Low-tier Greek islands have fewer monster groups & smaller pack sizes than high-tier islands
     const gIsLowTier = island.tier <= 2;
     const gIsMidTier = island.tier >= 3 && island.tier <= 4;
-    const baseQuota = gIsLowTier ? 14 : gIsMidTier ? 19 : 24;
+    const baseQuota = island.tier <= 1 ? 5 : gIsLowTier ? 7 : gIsMidTier ? 12 : 24;
     const quota = Math.min(baseQuota, pool.length);
-    const packQuota = Math.floor(quota * (gIsLowTier ? 0.4 : gIsMidTier ? 0.64 : 0.8));
-    const gSpacingSq = gIsLowTier ? 18 : gIsMidTier ? 12 : 8;
+    const packQuota = Math.floor(quota * (gIsLowTier ? 0.2 : gIsMidTier ? 0.42 : 0.8));
+    const gSpacingSq = gIsLowTier ? 28 : gIsMidTier ? 16 : 8;
     let gPackSerial = 0;
     let gCursor = 0;
     while (picked.length < packQuota && gCursor < pool.length) {
@@ -1582,7 +1627,8 @@ export function createInitialGreeceEntities(
         null,
         rng,
         effectiveHeroLevel,
-        timeOfDay
+        timeOfDay,
+        { campaignComplete }
       );
       const organicMeta = createOrganicMobMeta(greeceGrid, pos.x, pos.y, rng);
       entities.push({
@@ -1699,7 +1745,7 @@ const BASE_UNLOCKED_SUBCLASSES = [
   'monk_1',
   'sword_dancer_1',
   'exorcist_1',
-  ...(CRIMSON_MOON_DLC_ENABLED ? ['blood_mage_1'] : []),
+  'blood_mage_1',
   'skald_1',
 ];
 
@@ -1888,6 +1934,7 @@ function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: stri
     viewDistanceBuffRemainingSec: 0,
     openedChestIds: [],
     overworldAfflictions: [],
+    bloodMageSelfBleed: null,
     raidConsumables: {},
     raidIntensity: 'standard',
     activeRaids: {},
@@ -1903,6 +1950,10 @@ function createInitialHero(archetype: ArchetypeId = 'warrior', customName?: stri
     equippedActiveSkillIds: initialActiveSkills,
     skillRanks: {},
     purchasedSkillIds: [],
+    arcaneVellum: 2,
+    craftedSpellIds: [],
+    spellCraftParts: {},
+    customCraftedSpells: [],
     classSkillLoadouts: {
       warrior: getLineageDefaultSkillKit('warrior'),
       mage: getLineageDefaultSkillKit('mage'),
@@ -2159,14 +2210,19 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     const rawMergedSubClasses = Array.from(
       new Set([...BASE_UNLOCKED_SUBCLASSES, ...normalizedParsedSubClasses])
     );
+    const saveHeroLevel = typeof parsed.level === 'number' ? parsed.level : 1;
     const hasLegacyBloodMageUnlock =
       CRIMSON_MOON_DLC_ENABLED &&
       (Boolean(parsed.vanHelsingQuest?.completed) ||
         rawMergedSubClasses.includes('blood_mage_7') ||
         parsedArch === 'blood_mage');
-    const mergedUnlockedSubClasses = hasLegacyBloodMageUnlock && !rawMergedSubClasses.includes('blood_mage_7')
+    const preSyncUnlockedSubClasses = hasLegacyBloodMageUnlock && !rawMergedSubClasses.includes('blood_mage_7')
       ? [...rawMergedSubClasses, 'blood_mage_7']
       : rawMergedSubClasses;
+    const mergedUnlockedSubClasses = syncUnlockedMilestonesForLevel(
+      preSyncUnlockedSubClasses,
+      saveHeroLevel
+    );
 
     const validUnlockedSpecs = normalizeUnlockedSpecialisationIds(
       parsed.unlockedSpecialisationIds
@@ -2233,14 +2289,94 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     const validPurchased = Array.isArray(parsed.purchasedSkillIds)
       ? parsed.purchasedSkillIds.filter((id) => SHOP_SKILLS.some((s) => s.id === id))
       : [];
+    const validSpellCraftParts: Partial<Record<SpellCraftPartId, number>> = {};
+    if (
+      parsed.spellCraftParts &&
+      typeof parsed.spellCraftParts === 'object' &&
+      !Array.isArray(parsed.spellCraftParts)
+    ) {
+      for (const [partKey, rawQty] of Object.entries(parsed.spellCraftParts)) {
+        if (
+          Object.prototype.hasOwnProperty.call(SPELL_CRAFT_PART_BY_ID, partKey) &&
+          typeof rawQty === 'number' &&
+          Number.isFinite(rawQty) &&
+          rawQty > 0
+        ) {
+          validSpellCraftParts[partKey as SpellCraftPartId] = Math.floor(rawQty);
+        }
+      }
+    }
+    const validCustomCraftedSpells: CustomCraftedSpellRecipe[] = [];
+    if (Array.isArray(parsed.customCraftedSpells)) {
+      const seenCustomIds = new Set<string>();
+      for (const entry of parsed.customCraftedSpells) {
+        if (!entry || typeof entry !== 'object') continue;
+        if (typeof entry.id !== 'string' || !entry.id.trim() || seenCustomIds.has(entry.id)) continue;
+        const core1 = SPELL_CRAFT_PART_BY_ID[entry.core1Id];
+        const core2 = SPELL_CRAFT_PART_BY_ID[entry.core2Id];
+        const stone = SPELL_CRAFT_PART_BY_ID[entry.stoneId];
+        const inscr = SPELL_CRAFT_PART_BY_ID[entry.inscriptionId];
+        const cat = SPELL_CRAFT_PART_BY_ID[entry.catalystId];
+        if (
+          core1?.kind === 'core' &&
+          core2?.kind === 'core' &&
+          stone?.kind === 'stone' &&
+          inscr?.kind === 'inscription' &&
+          cat?.kind === 'catalyst'
+        ) {
+          seenCustomIds.add(entry.id);
+          validCustomCraftedSpells.push({
+            id: entry.id,
+            name:
+              typeof entry.name === 'string' && entry.name.trim().length > 0
+                ? entry.name.trim().slice(0, 42)
+                : generateDefaultCraftedSpellName({
+                    core1Id: entry.core1Id,
+                    core2Id: entry.core2Id,
+                    stoneId: entry.stoneId,
+                    inscriptionId: entry.inscriptionId,
+                    catalystId: entry.catalystId,
+                  }),
+            core1Id: entry.core1Id,
+            core2Id: entry.core2Id,
+            stoneId: entry.stoneId,
+            inscriptionId: entry.inscriptionId,
+            catalystId: entry.catalystId,
+            forgedAtTier:
+              typeof entry.forgedAtTier === 'number' && Number.isFinite(entry.forgedAtTier)
+                ? Math.max(1, Math.min(10, Math.floor(entry.forgedAtTier)))
+                : 1,
+            createdAt:
+              typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
+                ? entry.createdAt
+                : Date.now(),
+          });
+        }
+      }
+    }
+    const compiledHeroCraftedSkills = getHeroCraftedSkills({
+      craftedSpellIds: Array.isArray(parsed.craftedSpellIds) ? parsed.craftedSpellIds : [],
+      customCraftedSpells: validCustomCraftedSpells,
+    });
+    const compiledCraftedIdSet = new Set(compiledHeroCraftedSkills.map((s) => s.id));
+    const validCrafted = Array.from(
+      new Set([
+        ...(Array.isArray(parsed.craftedSpellIds)
+          ? parsed.craftedSpellIds.filter((id) => compiledCraftedIdSet.has(id))
+          : []),
+        ...validCustomCraftedSpells.map((c) => c.id),
+      ])
+    );
     const validAllIds = new Set([
       ...SKILL_CATALOG.map((s) => s.id),
       ...validPurchased,
+      ...validCrafted,
       ...activeSpecSkillIds,
     ]);
     const activeSpecSkillLookup = new Map<string, typeof SKILL_CATALOG[number]>();
     for (const s of SKILL_CATALOG) activeSpecSkillLookup.set(s.id, s);
     for (const s of SHOP_SKILLS) activeSpecSkillLookup.set(s.id, s);
+    for (const s of compiledHeroCraftedSkills) activeSpecSkillLookup.set(s.id, s);
     for (const s of getActiveSpecialisationSkills({
       tier: parsed.tier ?? 1,
       equippedSpecialisationId: parsed.equippedSpecialisationId,
@@ -2248,7 +2384,6 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     })) {
       activeSpecSkillLookup.set(s.id, s);
     }
-    const saveHeroLevel = typeof parsed.level === 'number' ? parsed.level : 1;
     const saveSlotCap = getActiveSkillSlotCap(
       Math.max(mergedTierForSpec, getMaxUnlockedTier(mergedUnlockedSubClasses))
     );
@@ -2267,6 +2402,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
         ascensionId: targetAscId,
         skillLookup: activeSpecSkillLookup,
         purchasedSkillIds: validPurchased,
+        craftedSpellIds: validCrafted,
         equippedSpecialisationId: validEquippedSpecId,
         normalizeId: normalizeLegacySkillId,
       });
@@ -2296,6 +2432,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
           ascensionId: activeAscForSave,
           skillLookup: activeSpecSkillLookup,
           purchasedSkillIds: validPurchased,
+          craftedSpellIds: validCrafted,
           equippedSpecialisationId: validEquippedSpecId,
           normalizeId: normalizeLegacySkillId,
         })
@@ -2371,28 +2508,51 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     savedEquipLoadouts[arch] = sanitizedSlots;
 
     const migratedEchoIds = sanitizeInheritedEchoIds(parsed.inheritedSkillIds, mergedUnlockedSubClasses);
-    const rawSkinStr = String(parsed.equippedSpriteSkin ?? 'class_default');
-    const normalizedSkinAlias =
-      rawSkinStr === 'blood_mage_t10_count'
-        ? 'blood_mage_t10_nosferatu_archon'
-        : rawSkinStr === 'mage_t10_prime_omnimancer'
-          ? 'mage_t10_pangaean'
-          : rawSkinStr === 'monk_t9_boghisattav'
-            ? 'monk_t9_astral_bodhisattva'
-            : rawSkinStr === 'warden_t9_chrimeria_binder'
-              ? 'warden_t9_primordial_druid'
-              : rawSkinStr;
-    const sanitizedSpriteSkin: HeroSpriteSkinId =
-      normalizedSkinAlias === 'owner_crowned' || normalizedSkinAlias.startsWith('omnimancer_')
-        ? 'class_default'
-        : normalizedSkinAlias.startsWith('revenant_t7') ||
-            normalizedSkinAlias.startsWith('revenant_t8') ||
-            normalizedSkinAlias.startsWith('revenant_t9') ||
-            normalizedSkinAlias.startsWith('revenant_t10')
-          ? (`blood_mage_${normalizedSkinAlias.slice('revenant_'.length)}` as HeroSpriteSkinId)
-          : normalizedSkinAlias.startsWith('revenant_')
-            ? 'class_default'
-            : ((normalizedSkinAlias as HeroSpriteSkinId) ?? 'class_default');
+    const normalizeSavedSkinId = (rawVal: unknown): HeroSpriteSkinId => {
+      const rawStr = String(rawVal ?? 'class_default');
+      const alias =
+        rawStr === 'blood_mage_t10_count'
+          ? 'blood_mage_t10_nosferatu_archon'
+          : rawStr === 'mage_t10_prime_omnimancer'
+            ? 'mage_t10_pangaean'
+            : rawStr === 'monk_t9_boghisattav'
+              ? 'monk_t9_astral_bodhisattva'
+              : rawStr === 'warden_t9_chrimeria_binder'
+                ? 'warden_t9_primordial_druid'
+                : rawStr;
+      if (alias === 'owner_crowned' || alias.startsWith('omnimancer_')) {
+        return 'class_default';
+      }
+      if (
+        alias.startsWith('revenant_t7') ||
+        alias.startsWith('revenant_t8') ||
+        alias.startsWith('revenant_t9') ||
+        alias.startsWith('revenant_t10')
+      ) {
+        return `blood_mage_${alias.slice('revenant_'.length)}` as HeroSpriteSkinId;
+      }
+      if (alias.startsWith('revenant_')) {
+        return 'class_default';
+      }
+      return (alias as HeroSpriteSkinId) ?? 'class_default';
+    };
+    const sanitizedSpriteSkin: HeroSpriteSkinId = normalizeSavedSkinId(parsed.equippedSpriteSkin);
+    const sanitizedClassSpriteSkins: Partial<Record<ArchetypeId, HeroSpriteSkinId>> = {};
+    if (parsed.classSpriteSkins && typeof parsed.classSpriteSkins === 'object') {
+      for (const [kArch, vSkin] of Object.entries(parsed.classSpriteSkins)) {
+        if (typeof vSkin !== 'string') continue;
+        const cleanSkin = normalizeSavedSkinId(vSkin);
+        if (
+          cleanSkin === 'class_default' ||
+          isTransformationSkinUnlocked(cleanSkin, saveHeroLevel, mergedUnlockedSubClasses)
+        ) {
+          sanitizedClassSpriteSkins[kArch as ArchetypeId] = cleanSkin;
+        }
+      }
+    }
+    if (sanitizedSpriteSkin !== 'class_default' && !sanitizedClassSpriteSkins[arch]) {
+      sanitizedClassSpriteSkins[arch] = sanitizedSpriteSkin;
+    }
     const sanitizedCrownAccessory: CrownAccessoryId =
       parsed.equippedCrownAccessory ?? 'none';
 
@@ -2496,6 +2656,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       petCustomNames: sanitizedPetCustomNames,
       petTameLogs: sanitizedPetTameLogs,
       equippedSpriteSkin: sanitizedSpriteSkin,
+      classSpriteSkins: sanitizedClassSpriteSkins,
       equippedCrownAccessory: sanitizedCrownAccessory,
       monkMasteryBranch:
         parsed.monkMasteryBranch === 'iron_lotus' || parsed.monkMasteryBranch === 'astral_ascetic'
@@ -2606,6 +2767,13 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
       unlockedSpecialisationIds: validUnlockedSpecs,
       equippedSpecialisationId: validEquippedSpecId,
       purchasedSkillIds: validPurchased,
+      arcaneVellum:
+        typeof parsed.arcaneVellum === 'number' && Number.isFinite(parsed.arcaneVellum)
+          ? Math.max(0, Math.floor(parsed.arcaneVellum))
+          : 2,
+      craftedSpellIds: validCrafted,
+      spellCraftParts: validSpellCraftParts,
+      customCraftedSpells: validCustomCraftedSpells,
       classSkillLoadouts: syncedLoadouts,
       classEquipmentLoadouts: savedEquipLoadouts,
       equippedActiveSkillIds: finalActiveSkills,
@@ -2672,6 +2840,12 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
             )
           ).slice(0, 3)
         : [],
+      lastUsedBattleConsumable:
+        parsed.lastUsedBattleConsumable === 'health' ||
+        parsed.lastUsedBattleConsumable === 'mana' ||
+        parsed.lastUsedBattleConsumable === 'cleansing'
+          ? parsed.lastUsedBattleConsumable
+          : null,
       inheritedSkillIds: migratedEchoIds,
       unlockedShrineIds: Array.isArray(parsed.unlockedShrineIds) ? parsed.unlockedShrineIds : [],
       lastUnlockedShrineId:
@@ -2932,7 +3106,7 @@ function sanitizeLoadedHero(parsed: Partial<HeroBuildState> | null): HeroBuildSt
     if (
       merged.equippedSpriteSkin &&
       merged.equippedSpriteSkin !== 'class_default' &&
-      !isTransformationSkinUnlocked(merged.equippedSpriteSkin, merged.level)
+      !isTransformationSkinUnlocked(merged.equippedSpriteSkin, merged.level, merged.unlockedSubClasses)
     ) {
       merged.equippedSpriteSkin = 'class_default';
     }
@@ -3039,12 +3213,12 @@ export default function App() {
   });
 
   const [hero, setHero] = useState<HeroBuildState>(() => createInitialHero());
-  const [bloodMageUnlocked, setBloodMageUnlocked] = useState<boolean>(false); // Held for DLC
+  const [bloodMageUnlocked, setBloodMageUnlocked] = useState<boolean>(CRIMSON_MOON_DLC_ENABLED);
 
   useEffect(() => {
     preloadCoreHdSpriteSheets();
-    setBloodMageAccountUnlocked(false);
-    setBloodMageUnlocked(false);
+    setBloodMageAccountUnlocked(CRIMSON_MOON_DLC_ENABLED);
+    setBloodMageUnlocked(CRIMSON_MOON_DLC_ENABLED);
   }, []);
   const [dayNightNowMs, setDayNightNowMs] = useState<number>(() => Date.now());
   const dayNightInfo = useMemo(() => getDayNightCycleInfo(dayNightNowMs), [dayNightNowMs]);
@@ -3383,7 +3557,6 @@ export default function App() {
     null
   );
   const [showLeaderboardsModal, setShowLeaderboardsModal] = useState(false);
-  const [showRealmShrinesModal, setShowRealmShrinesModal] = useState(false);
   const [showIcelandUnlockBanner, setShowIcelandUnlockBanner] = useState(false);
   const [leaderboardsInitialRealmId, setLeaderboardsInitialRealmId] =
     useState<ThroneRealmId>('atlantis');
@@ -3457,7 +3630,6 @@ export default function App() {
     readStoredAudioBoolean('collision', false)
   );
   const [optionsPlaytimeSnapshot, setOptionsPlaytimeSnapshot] = useState(0);
-  const [showPortsDirectory, setShowPortsDirectory] = useState(false);
   const [cloudUser, setCloudUser] = useState<AuthUser | null>(null);
   const cloudUserRef = useRef<AuthUser | null>(null);
   cloudUserRef.current = cloudUser;
@@ -3905,7 +4077,9 @@ export default function App() {
         heroRef.current.level,
         heroPosRef.current,
         timeOfDay,
-        heroRef.current.defeatedBossIds
+        heroRef.current.defeatedBossIds,
+        Boolean(getEffectiveAscensionId(heroRef.current)),
+        isCampaignCompleted(heroRef.current)
       )
     );
 
@@ -4070,13 +4244,34 @@ export default function App() {
   }, [isMidwinterActive, screenState, activeMapId, currentBiome.id, activeTownArea, activeMapGrid]);
 
   // ============================================================
-  // 2-PLAYER PEERJS P2P MULTIPLAYER STATE & WORLD/COMBAT SYNC
+  // 3-PLAYER PEERJS / RELAY P2P MULTIPLAYER STATE & WORLD/COMBAT SYNC
   // ============================================================
+  type RemotePeerEntry = {
+    presence: RemotePlayerPresence;
+    heroSnapshot?: HeroBuildState | null;
+    inGame: boolean;
+    lastPosSeq: number;
+  };
   const [showHudMpPanel, setShowHudMpPanel] = useState(false);
-  const [remotePresence, setRemotePresence] = useState<RemotePlayerPresence | null>(null);
+  const [remotePeers, setRemotePeers] = useState<Record<string, RemotePeerEntry>>({});
+  const remotePeersRef = useRef<Record<string, RemotePeerEntry>>({});
+  remotePeersRef.current = remotePeers;
+  const remotePresenceList = useMemo(
+    () =>
+      Object.values(remotePeers)
+        .map((entry) => entry.presence)
+        .sort((a, b) => a.role.localeCompare(b.role)),
+    [remotePeers]
+  );
+  const remotePresence = remotePresenceList[0] ?? null;
   const remotePresenceRef = useRef<RemotePlayerPresence | null>(null);
   remotePresenceRef.current = remotePresence;
-  const [remoteHeroSnapshot, setRemoteHeroSnapshot] = useState<HeroBuildState | null>(null);
+  const remoteHeroSnapshot = useMemo(() => {
+    const ordered = Object.values(remotePeers).sort((a, b) =>
+      a.presence.role.localeCompare(b.presence.role)
+    );
+    return ordered[0]?.heroSnapshot ?? null;
+  }, [remotePeers]);
   const [inBattleEntityIds, setInBattleEntityIds] = useState<string[]>([]);
   const inBattleEntityIdsRef = useRef<string[]>([]);
   inBattleEntityIdsRef.current = inBattleEntityIds;
@@ -4099,11 +4294,15 @@ export default function App() {
   const [coopSession, setCoopSession] = useState<{
     battleId: string;
     mode: 'solo' | 'host' | 'guest';
-    localRole: 'p1' | 'p2';
+    localRole: CoopPlayerRole;
+    partnerPeerId?: string | null;
     partnerHero: HeroBuildState | null;
+    partner2PeerId?: string | null;
+    partner2Hero?: HeroBuildState | null;
     enemyMaxHpOverride?: number;
     initialEnemyHp?: number;
     partnerDisconnected?: boolean;
+    partner2Disconnected?: boolean;
     incomingSync?: CoopCombatStateSyncPayload | null;
     incomingGuestAction?: CoopCombatPlayerAction | null;
     incomingSummonSync?: CoopSummonSyncPayload | null;
@@ -4121,16 +4320,15 @@ export default function App() {
   const lastLocalFloatRef = useRef<{ fx: number; fy: number; dir: Direction4 } | null>(null);
   const worldSnapSeqRef = useRef(0);
   const localPosSeqRef = useRef(0);
-  const lastRemotePosSeqRef = useRef(0);
   const lastPosSentAtRef = useRef(0);
   const lastGuestAppliedSeqRef = useRef(0);
-  const remoteInGameRef = useRef(false);
   const guestAutoSyncedHostRef = useRef(false);
   const coopClaimedBattleIdsRef = useRef<Set<string>>(new Set());
   const mpModeRef = useRef<'solo' | 'host' | 'guest'>('solo');
+  const mpLocalRoleRef = useRef<CoopPlayerRole>('p1');
   const mpIsConnectedRef = useRef(false);
   const mpLocalPeerIdRef = useRef<string>('local-p1');
-  const mpSendRef = useRef<(msg: PeerWireMessage) => boolean>(() => false);
+  const mpSendRef = useRef<(msg: PeerWireMessage, targetPeerId?: string) => boolean>(() => false);
   const mpResumeWaitingRef = useRef<() => void>(() => {});
 
   // Strict minimal whitelist (~1.2–2.2 KB) so hello / combat_invite / combat_coop_start NEVER bloat WebRTC
@@ -4266,7 +4464,7 @@ export default function App() {
         : centeredY;
     return {
       peerId: mpLocalPeerIdRef.current,
-      role: mpModeRef.current === 'guest' ? 'p2' : 'p1',
+      role: mpModeRef.current === 'host' ? 'p1' : mpLocalRoleRef.current === 'p3' ? 'p3' : 'p2',
       name: curHero.name,
       archetype: curHero.archetype,
       ascensionId: getEffectiveAscensionId(curHero) ?? null,
@@ -4405,18 +4603,18 @@ export default function App() {
 
   const buildHostWorldSnapMessage = useCallback((): PeerWireMessage => {
     const hostPresence = buildLocalPresence();
-    const guestPres = remotePresenceRef.current;
+    const peerPresences = Object.values(remotePeersRef.current).map((e) => e.presence);
     const inBattleSet = new Set(inBattleEntityIdsRef.current);
     const allEntities = entitiesRef.current;
     // Cap to 28 nearest / active-battle entities (~4 KB) so snapshots stay instant and ultra-light
     const scored: Array<{ ent: RoamingEntity; score: number }> = [];
     for (const ent of allEntities) {
-      const distHost = Math.hypot(ent.x - hostPresence.x, ent.y - hostPresence.y);
-      const distGuest =
-        guestPres && guestPres.mapId === hostPresence.mapId
-          ? Math.hypot(ent.x - guestPres.x, ent.y - guestPres.y)
-          : Infinity;
-      const minDist = Math.min(distHost, distGuest);
+      let minDist = Math.hypot(ent.x - hostPresence.x, ent.y - hostPresence.y);
+      for (const gp of peerPresences) {
+        if (gp.mapId === hostPresence.mapId) {
+          minDist = Math.min(minDist, Math.hypot(ent.x - gp.x, ent.y - gp.y));
+        }
+      }
       const isInBattle = inBattleSet.has(ent.id);
       if (minDist <= 28 || isInBattle) {
         scored.push({ ent, score: isInBattle ? -1000 : minDist });
@@ -4477,6 +4675,7 @@ export default function App() {
 
         const nowPhase = getTimeOfDay();
         const isAsc = Boolean(getEffectiveAscensionId(heroRef.current));
+        const campDone = isCampaignCompleted(heroRef.current);
         const rawTargetEntities =
           targetMapId === 'ancient_greece'
             ? inactiveGreeceEntitiesRef.current ??
@@ -4486,7 +4685,8 @@ export default function App() {
                 Math.random,
                 heroRef.current.level,
                 nowPhase,
-                isAsc
+                isAsc,
+                campDone
               )
             : inactiveWorldEntitiesRef.current ??
               createInitialEntities(
@@ -4495,7 +4695,8 @@ export default function App() {
                 Math.random,
                 heroRef.current.level,
                 nowPhase,
-                isAsc
+                isAsc,
+                campDone
               );
         activeMapIdRef.current = targetMapId;
         setActiveMapId(targetMapId);
@@ -4552,42 +4753,70 @@ export default function App() {
     [findAdjacentWalkableTile, greeceMapGrid, mapGrid, sendLocalPosNow, setWorldMessage]
   );
 
-  const handleWarpToPartner = useCallback(() => {
-    const partner = remotePresenceRef.current;
-    if (!partner || !mpIsConnectedRef.current) return;
-    soundFx.playObelisk();
-    warpLocalPlayerToPresence(partner, 'Warped to partner');
-    setShowHudMpPanel(false);
-  }, [warpLocalPlayerToPresence]);
+  const handleWarpToPartner = useCallback(
+    (targetPeerId?: string) => {
+      const entries = Object.values(remotePeersRef.current).sort((a, b) =>
+        a.presence.role.localeCompare(b.presence.role)
+      );
+      const partner = targetPeerId
+        ? entries.find((e) => e.presence.peerId === targetPeerId)?.presence ?? entries[0]?.presence
+        : entries[0]?.presence;
+      if (!partner || !mpIsConnectedRef.current) return;
+      soundFx.playObelisk();
+      warpLocalPlayerToPresence(partner, 'Warped to partner');
+      setShowHudMpPanel(false);
+    },
+    [warpLocalPlayerToPresence]
+  );
 
   const handlePeerMessage = useCallback(
-    (msg: PeerWireMessage) => {
+    (msg: PeerWireMessage, fromPeerId?: string) => {
+      const upsertRemoteEntry = (
+        key: string,
+        build: (prev?: RemotePeerEntry) => RemotePeerEntry
+      ) => {
+        const nextEntry = build(remotePeersRef.current[key]);
+        const nextMap = { ...remotePeersRef.current, [key]: nextEntry };
+        remotePeersRef.current = nextMap;
+        setRemotePeers(nextMap);
+      };
+
       switch (msg.type) {
         case 'hello': {
-          remoteInGameRef.current = msg.inGame !== false;
-          setRemotePresence(msg.presence);
-          setRemoteHeroSnapshot(msg.heroSnapshot);
-          setWorldMessage(
-            `${msg.presence.name} (${msg.role === 'p1' ? 'Host P1' : 'Player 2'}) connected to your session!`
-          );
+          const peerKey = msg.presence.peerId || fromPeerId || msg.role;
+          const normalizedPresence: RemotePlayerPresence = {
+            ...msg.presence,
+            peerId: peerKey,
+            role: msg.role,
+          };
+          upsertRemoteEntry(peerKey, (prev) => ({
+            presence: normalizedPresence,
+            heroSnapshot: msg.heroSnapshot ?? prev?.heroSnapshot ?? null,
+            inGame: msg.inGame !== false,
+            lastPosSeq: prev?.lastPosSeq ?? 0,
+          }));
+          const roleTag = msg.role === 'p1' ? 'Host P1' : msg.role.toUpperCase();
+          setWorldMessage(`${msg.presence.name} (${roleTag}) connected to your session!`);
           if (mpModeRef.current === 'host' && screenStateRef.current === 'playing') {
             sendLocalPosNow();
-            mpSendRef.current(buildHostWorldSnapMessage());
+            mpSendRef.current(buildHostWorldSnapMessage(), peerKey);
           } else if (mpModeRef.current === 'guest' && screenStateRef.current === 'playing') {
             sendLocalPosNow();
           }
           break;
         }
         case 'player_pos': {
-          if (
-            msg.seq <= lastRemotePosSeqRef.current &&
-            Math.abs(lastRemotePosSeqRef.current - msg.seq) < 500
-          ) {
+          const peerKey = msg.presence.peerId || fromPeerId || msg.presence.role;
+          const prevSeq = remotePeersRef.current[peerKey]?.lastPosSeq ?? 0;
+          if (msg.seq <= prevSeq && Math.abs(prevSeq - msg.seq) < 500) {
             return;
           }
-          lastRemotePosSeqRef.current = msg.seq;
-          remoteInGameRef.current = true;
-          setRemotePresence(msg.presence);
+          upsertRemoteEntry(peerKey, (prev) => ({
+            presence: { ...msg.presence, peerId: peerKey },
+            heroSnapshot: prev?.heroSnapshot ?? null,
+            inGame: true,
+            lastPosSeq: msg.seq,
+          }));
           break;
         }
         case 'world_snap': {
@@ -4598,8 +4827,13 @@ export default function App() {
             return;
           }
           lastGuestAppliedSeqRef.current = msg.seq;
-          remoteInGameRef.current = true;
-          setRemotePresence(msg.hostPresence);
+          const hostKey = msg.hostPresence.peerId || fromPeerId || 'p1';
+          upsertRemoteEntry(hostKey, (prev) => ({
+            presence: { ...msg.hostPresence, peerId: hostKey, role: 'p1' },
+            heroSnapshot: prev?.heroSnapshot ?? null,
+            inGame: true,
+            lastPosSeq: prev?.lastPosSeq ?? 0,
+          }));
           setInBattleEntityIds(msg.inBattleEntityIds);
           if (
             Array.isArray(msg.entities) &&
@@ -4648,11 +4882,13 @@ export default function App() {
           break;
         }
         case 'guest_pos': {
-          remoteInGameRef.current = true;
-          setRemotePresence(msg.presence);
-          if (msg.heroSnapshot) {
-            setRemoteHeroSnapshot(msg.heroSnapshot);
-          }
+          const peerKey = msg.presence.peerId || fromPeerId || msg.presence.role;
+          upsertRemoteEntry(peerKey, (prev) => ({
+            presence: { ...msg.presence, peerId: peerKey },
+            heroSnapshot: msg.heroSnapshot ?? prev?.heroSnapshot ?? null,
+            inGame: true,
+            lastPosSeq: prev?.lastPosSeq ?? 0,
+          }));
           break;
         }
         case 'chest_open': {
@@ -4663,9 +4899,11 @@ export default function App() {
               openedChestIds: [...(prev.openedChestIds ?? []), msg.chestId],
             };
           });
-          setWorldMessage(
-            `${remotePresenceRef.current?.name ?? 'Partner'} discovered & opened ${msg.label}!`
-          );
+          const openerName =
+            (fromPeerId && remotePeersRef.current[fromPeerId]?.presence.name) ||
+            remotePresenceRef.current?.name ||
+            'Teammate';
+          setWorldMessage(`${openerName} discovered & opened ${msg.label}!`);
           break;
         }
         case 'chest_claimed': {
@@ -4711,10 +4949,16 @@ export default function App() {
           break;
         }
         case 'combat_invite_reply': {
+          const responderPeerKey =
+            msg.responderPeerId ||
+            fromPeerId ||
+            Object.values(remotePeersRef.current).find((e) => e.presence.role === msg.responderRole)
+              ?.presence.peerId;
+          const responderName =
+            (responderPeerKey && remotePeersRef.current[responderPeerKey]?.presence.name) ||
+            (msg.responderRole === 'p3' ? 'Player 3' : 'Teammate');
           if (!msg.accepted) {
-            setWorldMessage(
-              `${remotePresenceRef.current?.name ?? 'Partner'} declined the co-op battle invite.`
-            );
+            setWorldMessage(`${responderName} declined the co-op battle invite.`);
             return;
           }
           if (
@@ -4724,17 +4968,57 @@ export default function App() {
             msg.responderHero
           ) {
             const partner = msg.responderHero;
+            const inferredRole =
+              msg.responderRole === 'p3' ||
+              (responderPeerKey && remotePeersRef.current[responderPeerKey]?.presence.role === 'p3')
+                ? 'p3'
+                : 'p2';
+            const resolvedPeerId = responderPeerKey || `peer-${inferredRole}`;
+            const curSession = coopSessionRef.current;
+            const nextPartnerPeerId =
+              inferredRole === 'p2' ? resolvedPeerId : curSession.partnerPeerId;
+            const nextPartnerHero = inferredRole === 'p2' ? partner : curSession.partnerHero;
+            const nextPartner2PeerId =
+              inferredRole === 'p3' ? resolvedPeerId : curSession.partner2PeerId;
+            const nextPartner2Hero = inferredRole === 'p3' ? partner : curSession.partner2Hero;
+
             setCoopSession((prev) =>
               prev && prev.battleId === msg.battleId
                 ? {
                     ...prev,
                     mode: 'host',
                     localRole: 'p1',
-                    partnerHero: partner,
-                    partnerDisconnected: false,
+                    partnerPeerId: nextPartnerPeerId,
+                    partnerHero: nextPartnerHero,
+                    partner2PeerId: nextPartner2PeerId,
+                    partner2Hero: nextPartner2Hero,
+                    ...(inferredRole === 'p3'
+                      ? { partner2Disconnected: false }
+                      : { partnerDisconnected: false }),
                   }
                 : prev
             );
+
+            const guestsPayload: Array<{
+              role: 'p2' | 'p3';
+              peerId: string;
+              hero: HeroBuildState;
+            }> = [];
+            if (nextPartnerHero) {
+              guestsPayload.push({
+                role: 'p2',
+                peerId: nextPartnerPeerId || 'peer-p2',
+                hero: buildCompactHeroSnapshot(nextPartnerHero),
+              });
+            }
+            if (nextPartner2Hero) {
+              guestsPayload.push({
+                role: 'p3',
+                peerId: nextPartner2PeerId || 'peer-p3',
+                hero: buildCompactHeroSnapshot(nextPartner2Hero),
+              });
+            }
+
             mpSendRef.current({
               type: 'combat_coop_start',
               battleId: msg.battleId,
@@ -4742,7 +5026,10 @@ export default function App() {
               scaledEnemyMaxHp: 0,
               initialEnemyHp: 0,
               hostHero: buildCompactHeroSnapshot(heroRef.current),
+              hostPeerId: mpLocalPeerIdRef.current,
               guestHero: buildCompactHeroSnapshot(partner),
+              guestPeerId: resolvedPeerId,
+              guests: guestsPayload,
             });
           }
           break;
@@ -4751,21 +5038,46 @@ export default function App() {
           setPendingCombatInvite(null);
           pendingInviteStarterHeroRef.current = null;
           setPlayerScreenOpen(false);
-          setShowPortsDirectory(false);
           setActivePortModal(null);
           setActiveShopBiome(null);
           setCustomCombatTemplate(undefined);
           setActiveCombatEntity(msg.entity);
-          setCoopSession({
-            battleId: msg.battleId,
-            mode: 'guest',
-            localRole: 'p2',
-            partnerHero: msg.hostHero,
-            enemyMaxHpOverride: msg.scaledEnemyMaxHp > 0 ? msg.scaledEnemyMaxHp : undefined,
-            initialEnemyHp: msg.initialEnemyHp > 0 ? msg.initialEnemyHp : undefined,
-            partnerDisconnected: false,
-            incomingSync: null,
-            incomingGuestAction: null,
+          const myRole: CoopPlayerRole = mpLocalRoleRef.current === 'p3' ? 'p3' : 'p2';
+          const siblingRole: 'p2' | 'p3' = myRole === 'p3' ? 'p2' : 'p3';
+          const siblingGuest = msg.guests?.find((g) => g.role === siblingRole);
+          const hostEntry = Object.values(remotePeersRef.current).find(
+            (e) => e.presence.role === 'p1'
+          );
+          const siblingEntry = Object.values(remotePeersRef.current).find(
+            (e) => e.presence.role === siblingRole
+          );
+          setCoopSession((prev) => {
+            if (prev && prev.battleId === msg.battleId && prev.mode === 'guest') {
+              return {
+                ...prev,
+                localRole: myRole,
+                partnerPeerId: msg.hostPeerId ?? prev.partnerPeerId ?? hostEntry?.presence.peerId ?? null,
+                partnerHero: msg.hostHero,
+                partner2PeerId: siblingGuest?.peerId ?? prev.partner2PeerId ?? siblingEntry?.presence.peerId ?? null,
+                partner2Hero: siblingGuest?.hero ?? prev.partner2Hero ?? null,
+                partner2Disconnected: siblingGuest ? false : prev.partner2Disconnected,
+              };
+            }
+            return {
+              battleId: msg.battleId,
+              mode: 'guest',
+              localRole: myRole,
+              partnerPeerId: msg.hostPeerId ?? hostEntry?.presence.peerId ?? null,
+              partnerHero: msg.hostHero,
+              partner2PeerId: siblingGuest?.peerId ?? siblingEntry?.presence.peerId ?? null,
+              partner2Hero: siblingGuest?.hero ?? null,
+              enemyMaxHpOverride: msg.scaledEnemyMaxHp > 0 ? msg.scaledEnemyMaxHp : undefined,
+              initialEnemyHp: msg.initialEnemyHp > 0 ? msg.initialEnemyHp : undefined,
+              partnerDisconnected: false,
+              partner2Disconnected: false,
+              incomingSync: null,
+              incomingGuestAction: null,
+            };
           });
           break;
         }
@@ -4780,11 +5092,21 @@ export default function App() {
           break;
         }
         case 'combat_guest_action': {
+          const senderPeerId = msg.action.senderPeerId ?? fromPeerId;
+          const inferredSenderRole =
+            msg.action.senderRole ??
+            (senderPeerId && remotePeersRef.current[senderPeerId]?.presence.role === 'p3'
+              ? 'p3'
+              : 'p2');
           setCoopSession((prev) => {
             if (!prev || prev.battleId !== msg.battleId) return prev;
             return {
               ...prev,
-              incomingGuestAction: msg.action,
+              incomingGuestAction: {
+                ...msg.action,
+                senderRole: inferredSenderRole,
+                senderPeerId,
+              },
             };
           });
           break;
@@ -4796,7 +5118,6 @@ export default function App() {
             prev?.battleId === end.battleId ? null : prev
           );
           if (end.outcome === 'victory') {
-            // Event mobs (World Events & Seasonal/Midwinter roamers) stay active in the event pool instead of despawning
             setEntities((prev) =>
               prev.map((e) =>
                 e.id === end.entityId &&
@@ -4825,15 +5146,28 @@ export default function App() {
           break;
         }
         case 'combat_player_left': {
+          const leaverRole =
+            msg.leaverRole ??
+            (msg.leaverPeerId && remotePeersRef.current[msg.leaverPeerId]?.presence.role) ??
+            'p2';
           setPendingCombatInvite((prev) =>
             prev?.battleId === msg.battleId ? null : prev
           );
-          setCoopSession((prev) =>
-            prev && prev.battleId === msg.battleId
-              ? { ...prev, partnerDisconnected: true }
-              : prev
-          );
-          setWorldMessage('Co-op partner withdrew from combat — continuing solo.');
+          setCoopSession((prev) => {
+            if (!prev || prev.battleId !== msg.battleId) return prev;
+            if (prev.mode === 'host') {
+              if (leaverRole === 'p3') {
+                return { ...prev, partner2Disconnected: true, partner2Hero: null };
+              }
+              return { ...prev, partnerDisconnected: true, partnerHero: null };
+            }
+            // Guest: Host leaving forces solo fallback; sibling leaving only drops ally #2
+            if (leaverRole === 'p1') {
+              return { ...prev, partnerDisconnected: true };
+            }
+            return { ...prev, partner2Disconnected: true, partner2Hero: null };
+          });
+          setWorldMessage(`${leaverRole.toUpperCase()} withdrew from combat.`);
           break;
         }
         case 'summon_sync': {
@@ -4899,51 +5233,91 @@ export default function App() {
 
   const mp = useMultiplayerPeer({
     onMessage: handlePeerMessage,
-    onConnected: (role) => {
+    onConnected: (role, peerId, assignedRole) => {
       setDisconnectNotice(null);
       mpModeRef.current = role;
+      const effectiveRole: CoopPlayerRole =
+        role === 'host' ? 'p1' : assignedRole === 'p3' ? 'p3' : 'p2';
+      mpLocalRoleRef.current = effectiveRole;
       mpIsConnectedRef.current = true;
-      lastRemotePosSeqRef.current = 0;
       lastGuestAppliedSeqRef.current = 0;
       const sendHandshake = () => {
         const localPresence = buildLocalPresence();
-        const roleTag = role === 'host' ? 'p1' : 'p2';
-        mpSendRef.current({
-          type: 'hello',
-          role: roleTag,
-          presence: { ...localPresence, role: roleTag },
-          heroSnapshot: buildCompactHeroSnapshot(heroRef.current),
-          inGame: screenStateRef.current === 'playing',
-        });
+        mpSendRef.current(
+          {
+            type: 'hello',
+            role: effectiveRole,
+            presence: { ...localPresence, role: effectiveRole },
+            heroSnapshot: buildCompactHeroSnapshot(heroRef.current),
+            inGame: screenStateRef.current === 'playing',
+          },
+          peerId
+        );
         if (screenStateRef.current === 'playing') {
           sendLocalPosNow();
           if (role === 'host') {
-            mpSendRef.current(buildHostWorldSnapMessage());
+            mpSendRef.current(buildHostWorldSnapMessage(), peerId);
           }
         }
       };
       sendHandshake();
-      // Follow-up sync 450ms later guarantees both clients receive presence even during fast state transitions
       window.setTimeout(sendHandshake, 450);
     },
-    onPeerDisconnected: (_reason, prevMode) => {
+    onPeerDisconnected: (_reason, prevMode, info) => {
+      const remaining = info?.remainingCount ?? 0;
+      const droppedPeerId = info?.peerId;
+      const droppedRole =
+        info?.role ??
+        (droppedPeerId && remotePeersRef.current[droppedPeerId]?.presence.role) ??
+        (prevMode === 'host' ? 'p2' : 'p1');
+
+      if (prevMode === 'host' && droppedPeerId && remaining > 0) {
+        const leaverName =
+          remotePeersRef.current[droppedPeerId]?.presence.name ??
+          droppedRole.toUpperCase();
+        const nextPeers = { ...remotePeersRef.current };
+        delete nextPeers[droppedPeerId];
+        remotePeersRef.current = nextPeers;
+        setRemotePeers(nextPeers);
+
+        const sumMap = remoteOverworldSummonsMapRef.current;
+        for (const [k, s] of sumMap.entries()) {
+          if (s.ownerPeerId === droppedPeerId) sumMap.delete(k);
+        }
+        setRemoteOverworldSummons(Array.from(sumMap.values()));
+
+        if (coopSessionRef.current) {
+          setCoopSession((prev) => {
+            if (!prev) return null;
+            if (droppedRole === 'p3') {
+              return { ...prev, partner2Disconnected: true, partner2Hero: null };
+            }
+            return { ...prev, partnerDisconnected: true, partnerHero: null };
+          });
+        }
+        showTemporaryDisconnectNotice(
+          `${leaverName} (${droppedRole.toUpperCase()}) left — continuing with remaining party!`
+        );
+        return;
+      }
+
       setPendingCombatInvite(null);
       setInBattleEntityIds([]);
-      setRemotePresence(null);
-      setRemoteHeroSnapshot(null);
+      remotePeersRef.current = {};
+      setRemotePeers({});
       remoteOverworldSummonsMapRef.current.clear();
       setRemoteOverworldSummons([]);
       lastOverworldSummonIdRef.current = null;
-      remoteInGameRef.current = false;
       guestAutoSyncedHostRef.current = false;
-      lastRemotePosSeqRef.current = 0;
       lastGuestAppliedSeqRef.current = 0;
       if (coopSessionRef.current) {
-        setCoopSession((prev) => (prev ? { ...prev, partnerDisconnected: true } : null));
+        setCoopSession((prev) =>
+          prev ? { ...prev, partnerDisconnected: true, partner2Disconnected: true } : null
+        );
       }
       showTemporaryDisconnectNotice(
         prevMode === 'host'
-          ? 'Player 2 disconnected — continuing solo cleanly.'
+          ? 'All teammates disconnected — continuing solo cleanly.'
           : 'Host disconnected — switched safely to Solo Play.'
       );
       if (prevMode === 'host') {
@@ -4955,6 +5329,7 @@ export default function App() {
   });
 
   mpModeRef.current = mp.mode;
+  mpLocalRoleRef.current = mp.localRole;
   mpIsConnectedRef.current = mp.isConnected;
   mpLocalPeerIdRef.current = mp.localPeerId;
   mpSendRef.current = mp.send;
@@ -4963,7 +5338,8 @@ export default function App() {
   // Re-broadcast compact hello & presence when entering world or changing map/town while connected
   useEffect(() => {
     if (!mp.isConnected || screenState !== 'playing') return;
-    const role = mp.mode === 'guest' ? 'p2' : 'p1';
+    const role: CoopPlayerRole =
+      mp.mode === 'host' ? 'p1' : mp.localRole === 'p3' ? 'p3' : 'p2';
     const localPresence = buildLocalPresence();
     mpSendRef.current({
       type: 'hello',
@@ -4983,6 +5359,7 @@ export default function App() {
     buildHostWorldSnapMessage,
     buildLocalPresence,
     mp.isConnected,
+    mp.localRole,
     mp.mode,
     screenState,
     sendLocalPosNow,
@@ -4990,19 +5367,16 @@ export default function App() {
 
   // Auto-spawn joining Guest right next to Host as soon as Guest enters the world and Host's live position is known
   useEffect(() => {
-    if (
-      screenState !== 'playing' ||
-      mp.mode !== 'guest' ||
-      !mp.isConnected ||
-      !remotePresence ||
-      !remoteInGameRef.current ||
-      guestAutoSyncedHostRef.current
-    ) {
+    if (screenState !== 'playing' || mp.mode !== 'guest' || !mp.isConnected || guestAutoSyncedHostRef.current) {
       return;
     }
+    const hostEntry =
+      Object.values(remotePeers).find((e) => e.presence.role === 'p1') ??
+      Object.values(remotePeers)[0];
+    if (!hostEntry || !hostEntry.inGame) return;
     guestAutoSyncedHostRef.current = true;
-    warpLocalPlayerToPresence(remotePresence, 'Joined Host');
-  }, [mp.isConnected, mp.mode, remotePresence, screenState, warpLocalPlayerToPresence]);
+    warpLocalPlayerToPresence(hostEntry.presence, 'Joined Host');
+  }, [mp.isConnected, mp.mode, remotePeers, screenState, warpLocalPlayerToPresence]);
 
   // Gentle presence heartbeat (1.5s) & compact Host world reconciliation (2.5s) without flooding WebRTC
   useEffect(() => {
@@ -5026,7 +5400,7 @@ export default function App() {
     };
   }, [buildHostWorldSnapMessage, mp.isConnected, mp.mode, screenState, sendLocalPosNow]);
 
-  // Movement-triggered instant position sync (~18Hz on input, ~220 bytes per packet for BOTH Host and Guest)
+  // Movement-triggered instant position sync (~18Hz on input, ~220 bytes per packet for Host & Guests)
   const handleLocalFloatChange = useCallback(
     (fx: number, fy: number, dir: Direction4) => {
       lastLocalFloatRef.current = { fx, fy, dir };
@@ -5045,7 +5419,15 @@ export default function App() {
 
   const handleGuestSendCombatAction = useCallback(
     (battleId: string, action: CoopCombatPlayerAction) => {
-      mpSendRef.current({ type: 'combat_guest_action', battleId, action });
+      mpSendRef.current({
+        type: 'combat_guest_action',
+        battleId,
+        action: {
+          ...action,
+          senderRole: mpLocalRoleRef.current === 'p3' ? 'p3' : 'p2',
+          senderPeerId: mpLocalPeerIdRef.current,
+        },
+      });
     },
     []
   );
@@ -5072,29 +5454,39 @@ export default function App() {
     setPendingCombatInvite(null);
     pendingInviteStarterHeroRef.current = null;
     setPlayerScreenOpen(false);
-    setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
     setCustomCombatTemplate(undefined);
 
     const isHostAccepting = mpModeRef.current === 'host';
+    const myRole: CoopPlayerRole = isHostAccepting
+      ? 'p1'
+      : mpLocalRoleRef.current === 'p3'
+        ? 'p3'
+        : 'p2';
     mpSendRef.current({
       type: 'combat_invite_reply',
       battleId: invite.battleId,
       accepted: true,
-      responderRole: isHostAccepting ? 'p1' : 'p2',
+      responderRole: myRole,
+      responderPeerId: mpLocalPeerIdRef.current,
       responderHero: buildCompactHeroSnapshot(heroRef.current),
     });
 
     if (isHostAccepting) {
       const partner = starterInfo?.starterHero ?? remoteHeroSnapshot ?? null;
+      const starterRole = invite.fromRole === 'p3' ? 'p3' : 'p2';
       setActiveCombatEntity(invite.entity);
       setCoopSession({
         battleId: invite.battleId,
         mode: 'host',
         localRole: 'p1',
-        partnerHero: partner,
+        partnerPeerId: starterRole === 'p2' ? invite.fromPeerId ?? null : null,
+        partnerHero: starterRole === 'p2' ? partner : null,
+        partner2PeerId: starterRole === 'p3' ? invite.fromPeerId ?? null : null,
+        partner2Hero: starterRole === 'p3' ? partner : null,
         partnerDisconnected: false,
+        partner2Disconnected: false,
         incomingSync: null,
         incomingGuestAction: null,
       });
@@ -5106,19 +5498,31 @@ export default function App() {
           scaledEnemyMaxHp: 0,
           initialEnemyHp: starterInfo?.initialEnemyHp ?? 0,
           hostHero: buildCompactHeroSnapshot(heroRef.current),
+          hostPeerId: mpLocalPeerIdRef.current,
           guestHero: buildCompactHeroSnapshot(partner),
+          guestPeerId: invite.fromPeerId,
+          guests: [
+            {
+              role: starterRole,
+              peerId: invite.fromPeerId || `peer-${starterRole}`,
+              hero: buildCompactHeroSnapshot(partner),
+            },
+          ],
         });
       }
     } else {
-      const partner = starterInfo?.starterHero ?? remoteHeroSnapshot ?? null;
+      const hostEntry = Object.values(remotePeersRef.current).find((e) => e.presence.role === 'p1');
+      const partner = starterInfo?.starterHero ?? hostEntry?.heroSnapshot ?? remoteHeroSnapshot ?? null;
       setActiveCombatEntity(invite.entity);
       setCoopSession({
         battleId: invite.battleId,
         mode: 'guest',
-        localRole: 'p2',
+        localRole: myRole,
+        partnerPeerId: invite.fromPeerId ?? hostEntry?.presence.peerId ?? null,
         partnerHero: partner,
         initialEnemyHp: starterInfo?.initialEnemyHp,
         partnerDisconnected: false,
+        partner2Disconnected: false,
         incomingSync: null,
         incomingGuestAction: null,
       });
@@ -5127,11 +5531,18 @@ export default function App() {
 
   const handleDeclineCombatInvite = useCallback(() => {
     if (!pendingCombatInvite) return;
+    const myRole: CoopPlayerRole =
+      mpModeRef.current === 'host'
+        ? 'p1'
+        : mpLocalRoleRef.current === 'p3'
+          ? 'p3'
+          : 'p2';
     mpSendRef.current({
       type: 'combat_invite_reply',
       battleId: pendingCombatInvite.battleId,
       accepted: false,
-      responderRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+      responderRole: myRole,
+      responderPeerId: mpLocalPeerIdRef.current,
     });
     setPendingCombatInvite(null);
     pendingInviteStarterHeroRef.current = null;
@@ -5890,7 +6301,6 @@ export default function App() {
     () => (activeTownArea ? undefined : getPortAt(heroPos.x, heroPos.y, activePorts)),
     [activePorts, activeTownArea, heroPos]
   );
-  const currentRegionPort = useMemo(() => getBiomePort(currentBiome.id), [currentBiome.id]);
 
   const totalLandCells = useMemo(() => {
     let total = 0;
@@ -6386,7 +6796,7 @@ export default function App() {
               const localZoneMaxTier = greeceLocTier ?? heroBiomeDef?.maxTier ?? 2;
               const isLowLevelZone = localZoneMinTier <= 1 || localZoneMaxTier <= 2;
               const isMidLevelZone = !isLowLevelZone && localZoneMinTier <= 3 && localZoneMaxTier <= 5;
-              const targetLocalActiveCap = isLowLevelZone ? 6 : isMidLevelZone ? 9 : 12;
+              const targetLocalActiveCap = isLowLevelZone ? 4 : isMidLevelZone ? 7 : 12;
               let perimeterReinforceQuota = Math.max(0, targetLocalActiveCap - localActiveCount);
               // Anchor perimeter reinforcements in tier-scaled packs (mostly solos/pairs in low-level zones, larger packs in high-tier zones)
               let activePackAnchor: { x: number; y: number; packId?: string; remaining: number } | null = null;
@@ -6422,9 +6832,9 @@ export default function App() {
                     const anchorTile = perimeterTiles[cellPickIdx];
                     if (anchorTile) {
                       const spawnAsPack = isLowLevelZone
-                        ? Math.random() < 0.42
+                        ? Math.random() < 0.25
                         : isMidLevelZone
-                          ? Math.random() < 0.7
+                          ? Math.random() < 0.5
                           : true;
                       const packExtras = !spawnAsPack
                         ? 0
@@ -6459,7 +6869,8 @@ export default function App() {
                       nextPos,
                       Math.random,
                       heroLevelNow,
-                      timeOfDayRef.current
+                      timeOfDayRef.current,
+                      { campaignComplete: isCampaignCompleted(heroRef.current) }
                     );
                     return {
                       ...e,
@@ -6493,7 +6904,8 @@ export default function App() {
                   nextPos,
                   Math.random,
                   heroLevelNow,
-                  timeOfDayRef.current
+                  timeOfDayRef.current,
+                  { campaignComplete: isCampaignCompleted(heroRef.current) }
                 );
                 return {
                   ...e,
@@ -6690,11 +7102,19 @@ export default function App() {
       setShowAquariusSpireModal(false);
       setActiveShopBiome(null);
       setActivePortModal(null);
-      setShowPortsDirectory(false);
       setPlayerScreenOpen(false);
       setCameraPan({ x: 0, y: 0 });
 
-      const cached = !opts?.forceFresh ? zoneSessionCacheRef.current.get(def.id) : undefined;
+      const campaignCompleteNow = isCampaignCompleted(heroRef.current);
+      const isAscendedZone = Boolean(getEffectiveAscensionId(heroRef.current));
+      const clampedHeroTierNow = Math.max(1, Math.min(10, Math.round(heroRef.current.tier)));
+      const rawCached = !opts?.forceFresh ? zoneSessionCacheRef.current.get(def.id) : undefined;
+      const cached =
+        rawCached &&
+        Boolean(rawCached.scaledCampaignComplete) === campaignCompleteNow &&
+        (!campaignCompleteNow || rawCached.scaledForHeroTier === clampedHeroTierNow)
+          ? rawCached
+          : undefined;
       let nextInst: GeneratedThemedZone;
       let targetPos: { x: number; y: number };
 
@@ -6742,6 +7162,8 @@ export default function App() {
           seedOverride: opts?.forceFresh ? Math.floor(Math.random() * 1_000_000) + 1 : undefined,
           summoningPads: heroRef.current.summoningPads,
           activeRaids: heroRef.current.activeRaids,
+          campaignComplete: campaignCompleteNow,
+          isAscended: isAscendedZone,
         });
         targetPos =
           opts?.customPos && generated.mapGrid[opts.customPos.y]?.[opts.customPos.x]?.walkable
@@ -6771,10 +7193,13 @@ export default function App() {
 
       if (!opts?.silent) {
         soundFx.playObelisk();
+        const postCampaignTier = Math.min(12, Math.max(2, clampedHeroTierNow + 1));
         triggerFocusTransition({
           title: def.name,
-          subtitle: `${def.actTitle} · Tier ${def.minTier}${
-            def.maxTier > def.minTier ? `–${def.maxTier}` : ''
+          subtitle: `${def.actTitle} · ${
+            campaignCompleteNow
+              ? `Scaled Tier ${postCampaignTier}`
+              : `Tier ${def.minTier}${def.maxTier > def.minTier ? `–${def.maxTier}` : ''}`
           }`,
           tone: 'zone',
           accentHex: def.accentHex,
@@ -6963,7 +7388,6 @@ export default function App() {
     setBountiesSubTabFocus(null);
     setPlayerMenuTab(tab);
     setPlayerScreenOpen(true);
-    setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
     if (tab === 'status' && !heroRef.current.taweretTutorial?.openedStatusPage) {
@@ -7004,7 +7428,6 @@ export default function App() {
     setBountiesSubTabFocus({ subTab: 'events', key: Date.now() });
     setPlayerMenuTab('bounties');
     setPlayerScreenOpen(true);
-    setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
   };
@@ -7018,7 +7441,6 @@ export default function App() {
       if (focus.returnTo?.shopBiome) {
         setActiveShopBiome(null);
       }
-      setShowPortsDirectory(false);
       setActivePortModal(null);
       setPlayerMenuTab('encyclopaedia');
       setPlayerScreenOpen(true);
@@ -7275,6 +7697,7 @@ export default function App() {
         hp: nextHp,
         resource: nextRes,
         overworldAfflictions: [],
+        bloodMageSelfBleed: null,
         gauntletActiveRun: nextRun,
         fountainCooldowns: {
           ...(prev.fountainCooldowns ?? {}),
@@ -7310,6 +7733,8 @@ export default function App() {
         }
       }
       const nowTime = timeOfDayRef.current;
+      const isAscendedNow = Boolean(getEffectiveAscensionId(heroRef.current));
+      const campaignCompleteNow = isCampaignCompleted(heroRef.current);
       const cleaned = syncEntitiesForTimeOfDay(
         ents.map((e) => {
           if (e.isBoss) {
@@ -7328,7 +7753,8 @@ export default function App() {
             heroPosRef.current,
             Math.random,
             heroRef.current.level,
-            nowTime
+            nowTime,
+            { campaignComplete: campaignCompleteNow }
           );
           return {
             ...e,
@@ -7495,14 +7921,22 @@ export default function App() {
         const xpRes = xpGain > 0 ? applyXpGain(prev.level, prev.xp, xpGain) : null;
         const nextLevel = xpRes ? xpRes.newLevel : prev.level;
         const nextXp = xpRes ? xpRes.newXp : prev.xp;
+        const nextUnlockedSubs = xpRes
+          ? syncUnlockedMilestonesForLevel(
+              prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+              nextLevel
+            )
+          : prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+        const autoSkin = xpRes
+          ? getAutoTransformationSkinForLevel(prev.archetype, prev.level ?? 1, nextLevel)
+          : null;
+        if (autoSkin) {
+          SpriteManager.invalidateHeroSpriteCache();
+        }
         const nextTier = xpRes
           ? Math.max(
               prev.tier,
-              computeActiveHeroTier(
-                nextLevel,
-                prev.archetype,
-                prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
-              )
+              computeActiveHeroTier(nextLevel, prev.archetype, nextUnlockedSubs)
             )
           : prev.tier;
         const nextHp = outcome.hpRestorePct
@@ -7527,6 +7961,16 @@ export default function App() {
           level: nextLevel,
           tier: nextTier,
           xp: nextXp,
+          unlockedSubClasses: nextUnlockedSubs,
+          ...(autoSkin
+            ? {
+                equippedSpriteSkin: autoSkin,
+                classSpriteSkins: {
+                  ...(prev.classSpriteSkins ?? {}),
+                  [prev.archetype]: autoSkin,
+                },
+              }
+            : {}),
           hp: nextHp,
           resource: nextResource,
           gold: prev.gold + (outcome.goldGain ?? 0),
@@ -7613,6 +8057,7 @@ export default function App() {
         ...prev,
         potions: Math.max(0, prev.potions - 1),
         hp: Math.min(prev.maxHp, prev.hp + Math.round(prev.maxHp * 0.42)),
+        lastUsedBattleConsumable: 'health',
       }));
       setWorldMessage(`Used Health Potion: Restored +${heal} HP.`);
       return;
@@ -7630,6 +8075,7 @@ export default function App() {
         manaPotions: Math.max(0, (prev.manaPotions ?? 2) - 1),
         manaPotionsDrunk: (prev.manaPotionsDrunk ?? 0) + 1,
         resource: getHeroMaxResource(prev, forgeEndgameRef.current),
+        lastUsedBattleConsumable: 'mana',
       }));
       setWorldMessage(`Used ${manaCfg.potionName}: ${resourceName} restored to full.`);
       return;
@@ -7641,6 +8087,8 @@ export default function App() {
         ...prev,
         cleansingPotions: Math.max(0, (prev.cleansingPotions ?? 0) - 1),
         overworldAfflictions: [],
+        bloodMageSelfBleed: null,
+        lastUsedBattleConsumable: 'cleansing',
       }));
       setWorldMessage(
         'Used Cleansing Potion: Purged all negative status debuffs, poisons, and lingering hexes!'
@@ -7917,6 +8365,20 @@ export default function App() {
             (prev.viewDistancePotions ?? 0) + (spoils.consumables.viewDistancePotions ?? 0),
           bossRunes: (prev.bossRunes ?? 0) + (spoils.consumables.bossRunes ?? 0),
           raidRunes: (prev.raidRunes ?? 0) + (spoils.consumables.raidRunes ?? 0),
+          spellCraftParts: (() => {
+            const chestParts = spoils.consumables.spellCraftParts;
+            if (!chestParts) return prev.spellCraftParts;
+            const nextParts: Partial<Record<SpellCraftPartId, number>> = {
+              ...(prev.spellCraftParts ?? {}),
+            };
+            for (const [partId, qty] of Object.entries(chestParts)) {
+              if (typeof qty === 'number' && qty > 0) {
+                nextParts[partId as SpellCraftPartId] =
+                  (nextParts[partId as SpellCraftPartId] ?? 0) + qty;
+              }
+            }
+            return nextParts;
+          })(),
           lootInventory: nextInventory,
           ...(autoRes
             ? {
@@ -8098,6 +8560,8 @@ export default function App() {
         };
         inactiveGreeceEntitiesRef.current = entitiesRef.current;
         const nowPhase = getTimeOfDay();
+        const campDone = isCampaignCompleted(heroRef.current);
+        const isAsc = Boolean(getEffectiveAscensionId(heroRef.current));
         const rawWorldEntitiesNow =
           inactiveWorldEntitiesRef.current ??
           createInitialEntities(
@@ -8105,7 +8569,9 @@ export default function App() {
             heroRef.current.tier,
             Math.random,
             heroRef.current.level,
-            nowPhase
+            nowPhase,
+            isAsc,
+            campDone
           );
         const worldEntitiesNow = syncEntitiesForTimeOfDay(
           rawWorldEntitiesNow,
@@ -8116,7 +8582,9 @@ export default function App() {
           heroRef.current.level,
           gateReturnPos,
           nowPhase,
-          heroRef.current.defeatedBossIds
+          heroRef.current.defeatedBossIds,
+          isAsc,
+          campDone
         );
         setActiveMapId('world');
         setFogGrid(inactiveWorldMapRef.current.fogGrid);
@@ -8130,7 +8598,6 @@ export default function App() {
       setActiveCombatEntity(null);
       setActivePortModal(null);
       setActiveShopBiome(null);
-      setShowPortsDirectory(false);
       setActiveTownInnModal(null);
       setActiveTownProvisionerModal(null);
       setShowTownWaystoneModal(false);
@@ -8176,6 +8643,8 @@ export default function App() {
         };
         inactiveGreeceEntitiesRef.current = entitiesRef.current;
         const nowPhase = getTimeOfDay();
+        const campDone = isCampaignCompleted(heroRef.current);
+        const isAsc = Boolean(getEffectiveAscensionId(heroRef.current));
         const rawWorldEntitiesNow =
           inactiveWorldEntitiesRef.current ??
           createInitialEntities(
@@ -8183,7 +8652,9 @@ export default function App() {
             heroRef.current.tier,
             Math.random,
             heroRef.current.level,
-            nowPhase
+            nowPhase,
+            isAsc,
+            campDone
           );
         const worldEntitiesNow = syncEntitiesForTimeOfDay(
           rawWorldEntitiesNow,
@@ -8194,7 +8665,9 @@ export default function App() {
           heroRef.current.level,
           gateReturnPos,
           nowPhase,
-          heroRef.current.defeatedBossIds
+          heroRef.current.defeatedBossIds,
+          isAsc,
+          campDone
         );
         setActiveMapId('world');
         setFogGrid(inactiveWorldMapRef.current.fogGrid);
@@ -8208,7 +8681,6 @@ export default function App() {
       setActiveCombatEntity(null);
       setActivePortModal(null);
       setActiveShopBiome(null);
-      setShowPortsDirectory(false);
       setActiveTownInnModal(null);
       setActiveTownProvisionerModal(null);
       setShowTownWaystoneModal(false);
@@ -8400,15 +8872,18 @@ export default function App() {
       const devModeActive = Boolean(
         devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
       );
-      const isAttuned =
-        devModeActive ||
-        outerRealmProgressRef.current.attunedRealmIds.includes(realmId) ||
-        (heroRef.current.defeatedStandardRealms ?? []).includes(realmId);
-      if (!isAttuned) {
+      const hasVisitedPortal = outerRealmProgressRef.current.attunedRealmIds.includes(realmId);
+      const hasBestedFirstEncounter =
+        (heroRef.current.defeatedStandardRealms ?? []).includes(realmId) ||
+        (outerRealmProgressRef.current.defeatedStandardRealms ?? []).includes(realmId);
+      const canTeleport = devModeActive || (hasVisitedPortal && hasBestedFirstEncounter);
+      if (!canTeleport) {
         soundFx.playLockedLatch();
         const realmDef = OUTER_REALM_MAP[realmId];
         setWorldMessage(
-          `${realmDef.name} Portal is locked on the Atlas. Visit its portal within the world (${realmDef.anchorLabel}) to attune it.`
+          !hasVisitedPortal
+            ? `${realmDef.name} Portal is locked. Interact with its portal in the open world (${realmDef.anchorLabel}) and best its first encounter to unlock teleportation.`
+            : `${realmDef.name} teleportation is sealed until you best ${IMMORTAL_ENCOUNTERS[realmDef.immortalId].name} in the first encounter at its open-world portal.`
         );
         return;
       }
@@ -8613,6 +9088,7 @@ export default function App() {
 
     const nowPhase = getTimeOfDay();
     const isAscendedPortal = Boolean(getEffectiveAscensionId(heroRef.current));
+    const campDonePortal = isCampaignCompleted(heroRef.current);
     const rawTargetEntities =
       targetMapId === 'ancient_greece'
         ? inactiveGreeceEntitiesRef.current ??
@@ -8622,7 +9098,8 @@ export default function App() {
             Math.random,
             heroRef.current.level,
             nowPhase,
-            isAscendedPortal
+            isAscendedPortal,
+            campDonePortal
           )
         : inactiveWorldEntitiesRef.current ??
           createInitialEntities(
@@ -8631,7 +9108,8 @@ export default function App() {
             Math.random,
             heroRef.current.level,
             nowPhase,
-            isAscendedPortal
+            isAscendedPortal,
+            campDonePortal
           );
     const targetEntities = syncEntitiesForTimeOfDay(
       rawTargetEntities,
@@ -8643,7 +9121,8 @@ export default function App() {
       targetSpawn,
       nowPhase,
       heroRef.current.defeatedBossIds,
-      isAscendedPortal
+      isAscendedPortal,
+      campDonePortal
     );
 
     const zqPortalPreview = advanceZoneQuestsOnEvent(heroRef.current, {
@@ -8678,9 +9157,13 @@ export default function App() {
     setActiveCombatEntity(null);
     setActivePortModal(null);
     setActiveShopBiome(null);
-    setShowPortsDirectory(false);
 
     if (targetMapId === 'ancient_greece') {
+      setOuterRealmProgress((prev) =>
+        prev.attunedRealmIds.includes('atlantis')
+          ? prev
+          : { ...prev, attunedRealmIds: [...prev.attunedRealmIds, 'atlantis'] }
+      );
       const arrivalIsland = getGreeceIslandAt(targetSpawn.x, targetSpawn.y);
       setWorldMessage(
         `Stepped through the Brundisium Aether Portal into Ancient Greece (Atlantis)! Arrived at ${arrivalIsland.name} (Tier ${arrivalIsland.tier}). Island realms scale from Tier 1 Ithaca to Tier 10 Mount Olympus.`
@@ -8706,7 +9189,6 @@ export default function App() {
     if (now < portArrivalCooldownUntilRef.current) {
       return;
     }
-    setShowPortsDirectory(false);
     setActivePortModal(port);
     // Automated Save Trigger #4: Save immediately upon entering a port / safe zone
     persistGameState('port_entry');
@@ -8798,7 +9280,6 @@ export default function App() {
     setActivePortModal(null);
     setActiveShopBiome(null);
     setMaritimeWarning(null);
-    setShowPortsDirectory(false);
     soundFx.playObelisk();
     persistGameState('port_entry', undefined, {
       heroPos: nextPos,
@@ -8853,268 +9334,294 @@ export default function App() {
       return;
     }
     soundFx.playObelisk();
-    let swappedCount = 1;
-    setHero((prev) => {
-      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
-      const maxT = computeActiveHeroTier(prev.level, archetype, unlocked);
-      const maxCapTier = Math.max(maxT, getMaxUnlockedTier(unlocked));
-      const activeSlotCap = getActiveSkillSlotCap(maxCapTier);
+    const prev = heroRef.current;
+    const prevVisualKey = SpriteManager.resolveVisualKey(prev);
+    const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+    const maxT = computeActiveHeroTier(prev.level, archetype, unlocked);
+    const maxCapTier = Math.max(maxT, getMaxUnlockedTier(unlocked));
+    const activeSlotCap = getActiveSkillSlotCap(maxCapTier);
 
-      // Save current archetype's equipment & active skills before switching
-      const currentEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
-        warrior: { ...(prev.classEquipmentLoadouts?.warrior ?? {}) },
-        mage: { ...(prev.classEquipmentLoadouts?.mage ?? {}) },
-        rogue: { ...(prev.classEquipmentLoadouts?.rogue ?? {}) },
-        warden: { ...(prev.classEquipmentLoadouts?.warden ?? {}) },
-        blood_mage: { ...(prev.classEquipmentLoadouts?.blood_mage ?? {}) },
-        exorcist: { ...(prev.classEquipmentLoadouts?.exorcist ?? {}) },
-        shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
-        monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
-        sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
-        skald: { ...(prev.classEquipmentLoadouts?.skald ?? {}) },
-      };
-      currentEquipLoadouts[prev.archetype] = { ...(prev.equippedSlots ?? {}) };
+    // Save current archetype's equipment & active skills before switching
+    const currentEquipLoadouts: Record<ArchetypeId, Partial<Record<EquipmentSlot, string>>> = {
+      warrior: { ...(prev.classEquipmentLoadouts?.warrior ?? {}) },
+      mage: { ...(prev.classEquipmentLoadouts?.mage ?? {}) },
+      rogue: { ...(prev.classEquipmentLoadouts?.rogue ?? {}) },
+      warden: { ...(prev.classEquipmentLoadouts?.warden ?? {}) },
+      blood_mage: { ...(prev.classEquipmentLoadouts?.blood_mage ?? {}) },
+      exorcist: { ...(prev.classEquipmentLoadouts?.exorcist ?? {}) },
+      shadowmancer: { ...(prev.classEquipmentLoadouts?.shadowmancer ?? {}) },
+      monk: { ...(prev.classEquipmentLoadouts?.monk ?? {}) },
+      sword_dancer: { ...(prev.classEquipmentLoadouts?.sword_dancer ?? {}) },
+      skald: { ...(prev.classEquipmentLoadouts?.skald ?? {}) },
+    };
+    currentEquipLoadouts[prev.archetype] = { ...(prev.equippedSlots ?? {}) };
 
-      const nextSlots: Partial<Record<EquipmentSlot, string>> = {};
-      const savedTargetSlots = currentEquipLoadouts[archetype] ?? {};
-      const fallbackSlots = prev.equippedSlots ?? {};
+    const nextSlots: Partial<Record<EquipmentSlot, string>> = {};
+    const savedTargetSlots = currentEquipLoadouts[archetype] ?? {};
+    const fallbackSlots = prev.equippedSlots ?? {};
 
-      const targetAscId = prev.classAscensions?.[archetype] ?? null;
+    const targetAscId = prev.classAscensions?.[archetype] ?? null;
 
-      // Restore saved target-archetype gear first, then inherit class-compatible gear (preferring native class affinity on Weapon/Off-Hand when unconfigured)
-      for (const [isSavedTarget, candidateMap] of [
-        [false, fallbackSlots],
-        [true, savedTargetSlots],
-      ] as const) {
-        for (const [slotKey, instId] of Object.entries(candidateMap) as [
-          EquipmentSlot,
-          string | undefined
-        ][]) {
-          if (!instId) continue;
-          const inst = prev.lootInventory.find((i) => i.instanceId === instId);
-          const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
-          if (
-            tpl &&
-            canEquipTemplateInSlot(tpl, slotKey, targetAscId) &&
-            isItemUsableByClass(tpl, archetype, targetAscId) &&
-            (isSavedTarget ||
-              (slotKey !== 'Weapon' && slotKey !== 'Off-Hand') ||
-              hasNativeClassAffinity(tpl, archetype, targetAscId))
-          ) {
-            nextSlots[slotKey] = instId;
-          }
+    // Restore saved target-archetype gear first, then inherit class-compatible gear (preferring native class affinity on Weapon/Off-Hand when unconfigured)
+    for (const [isSavedTarget, candidateMap] of [
+      [false, fallbackSlots],
+      [true, savedTargetSlots],
+    ] as const) {
+      for (const [slotKey, instId] of Object.entries(candidateMap) as [
+        EquipmentSlot,
+        string | undefined
+      ][]) {
+        if (!instId) continue;
+        const inst = prev.lootInventory.find((i) => i.instanceId === instId);
+        const tpl = inst ? resolveLootInstanceTemplate(inst) : undefined;
+        if (
+          tpl &&
+          canEquipTemplateInSlot(tpl, slotKey, targetAscId) &&
+          isItemUsableByClass(tpl, archetype, targetAscId) &&
+          (isSavedTarget ||
+            (slotKey !== 'Weapon' && slotKey !== 'Off-Hand') ||
+            hasNativeClassAffinity(tpl, archetype, targetAscId))
+        ) {
+          nextSlots[slotKey] = instId;
         }
       }
-      // If switching to an archetype with an empty Weapon slot, equip a usable Weapon from inventory (preferring native class affinity)
-      if (!nextSlots.Weapon) {
-        const preferredRogueBow =
-          archetype === 'rogue'
-            ? prev.lootInventory.find((i) => {
-                const t = resolveLootInstanceTemplate(i);
-                return (
-                  t &&
-                  t.slot === 'Weapon' &&
-                  isBowWeapon(t) &&
-                  i.instanceId !== nextSlots['Off-Hand'] &&
-                  isItemUsableByClass(t, archetype, targetAscId)
-                );
-              })
-            : undefined;
-        const preferredMonkStaff =
-          archetype === 'monk'
-            ? prev.lootInventory.find((i) => {
-                const t = resolveLootInstanceTemplate(i);
-                return (
-                  t &&
-                  t.slot === 'Weapon' &&
-                  isQuarterstaffWeapon(t) &&
-                  i.instanceId !== nextSlots['Off-Hand'] &&
-                  isItemUsableByClass(t, archetype, targetAscId)
-                );
-              })
-            : undefined;
-        const nativeWeapon = prev.lootInventory.find((i) => {
+    }
+    // If switching to an archetype with an empty Weapon slot, equip a usable Weapon from inventory (preferring native class affinity)
+    if (!nextSlots.Weapon) {
+      const preferredRogueBow =
+        archetype === 'rogue'
+          ? prev.lootInventory.find((i) => {
+              const t = resolveLootInstanceTemplate(i);
+              return (
+                t &&
+                t.slot === 'Weapon' &&
+                isBowWeapon(t) &&
+                i.instanceId !== nextSlots['Off-Hand'] &&
+                isItemUsableByClass(t, archetype, targetAscId)
+              );
+            })
+          : undefined;
+      const preferredMonkStaff =
+        archetype === 'monk'
+          ? prev.lootInventory.find((i) => {
+              const t = resolveLootInstanceTemplate(i);
+              return (
+                t &&
+                t.slot === 'Weapon' &&
+                isQuarterstaffWeapon(t) &&
+                i.instanceId !== nextSlots['Off-Hand'] &&
+                isItemUsableByClass(t, archetype, targetAscId)
+              );
+            })
+          : undefined;
+      const nativeWeapon = prev.lootInventory.find((i) => {
+        const t = resolveLootInstanceTemplate(i);
+        return (
+          t &&
+          t.slot === 'Weapon' &&
+          i.instanceId !== nextSlots['Off-Hand'] &&
+          hasNativeClassAffinity(t, archetype, targetAscId) &&
+          isItemUsableByClass(t, archetype, targetAscId)
+        );
+      });
+      const usableWeapon =
+        preferredRogueBow ??
+        preferredMonkStaff ??
+        nativeWeapon ??
+        prev.lootInventory.find((i) => {
           const t = resolveLootInstanceTemplate(i);
           return (
             t &&
             t.slot === 'Weapon' &&
             i.instanceId !== nextSlots['Off-Hand'] &&
-            hasNativeClassAffinity(t, archetype, targetAscId) &&
             isItemUsableByClass(t, archetype, targetAscId)
           );
         });
-        const usableWeapon =
-          preferredRogueBow ??
-          preferredMonkStaff ??
-          nativeWeapon ??
-          prev.lootInventory.find((i) => {
-            const t = resolveLootInstanceTemplate(i);
-            return (
-              t &&
-              t.slot === 'Weapon' &&
-              i.instanceId !== nextSlots['Off-Hand'] &&
-              isItemUsableByClass(t, archetype, targetAscId)
-            );
-          });
-        if (usableWeapon) {
-          nextSlots.Weapon = usableWeapon.instanceId;
-        }
+      if (usableWeapon) {
+        nextSlots.Weapon = usableWeapon.instanceId;
       }
-      if (archetype === 'rogue' && !nextSlots['Off-Hand']) {
-        const usableQuiver = prev.lootInventory.find((i) => {
-          const t = resolveLootInstanceTemplate(i);
-          return (
-            t &&
-            t.slot === 'Off-Hand' &&
-            isQuiverOffHand(t) &&
-            isItemUsableByClass(t, archetype, targetAscId)
-          );
-        });
-        if (usableQuiver) {
-          nextSlots['Off-Hand'] = usableQuiver.instanceId;
-        }
-      }
-      if (nextSlots.Weapon) {
-        const wInst = prev.lootInventory.find((i) => i.instanceId === nextSlots.Weapon);
-        const wTpl = wInst ? resolveLootInstanceTemplate(wInst) : undefined;
-        const offInst = nextSlots['Off-Hand']
-          ? prev.lootInventory.find((i) => i.instanceId === nextSlots['Off-Hand'])
-          : undefined;
-        const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
-        const isBerserkerTarget = targetAscId === 'warrior_berserker';
-        if (
-          (!isBerserkerTarget && isTwoHandedWeapon(wTpl)) ||
-          nextSlots['Off-Hand'] === nextSlots.Weapon ||
-          (offTpl && !canPairOffHandWithWeapon(wTpl, offTpl, targetAscId))
-        ) {
-          delete nextSlots['Off-Hand'];
-        }
-      }
-      currentEquipLoadouts[archetype] = nextSlots;
-
-      const defaultSkillByArch: Record<ArchetypeId, string> = DEFAULT_STARTER_SKILL_BY_ARCHETYPE;
-      const currentLoadouts: Record<ArchetypeId, string[]> = {
-        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
-        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
-        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
-        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
-        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
-
-        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
-        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
-        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
-        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
-        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
-      };
-      currentLoadouts[prev.archetype] = prev.equippedActiveSkillIds ?? [];
-
-      const activeSpecForTarget = getEquippedSpecialisation({
-        tier: maxT,
-        equippedSpecialisationId: prev.equippedSpecialisationId,
-        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+    }
+    if (archetype === 'rogue' && !nextSlots['Off-Hand']) {
+      const usableQuiver = prev.lootInventory.find((i) => {
+        const t = resolveLootInstanceTemplate(i);
+        return (
+          t &&
+          t.slot === 'Off-Hand' &&
+          isQuiverOffHand(t) &&
+          isItemUsableByClass(t, archetype, targetAscId)
+        );
       });
-      const nextEquippedSpecId = activeSpecForTarget ? activeSpecForTarget.id : null;
-
-      const rawTargetSkills = currentLoadouts[archetype];
-      const switchSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
-      for (const s of SKILL_CATALOG) switchSkillLookup.set(s.id, s);
-      for (const s of SHOP_SKILLS) switchSkillLookup.set(s.id, s);
-      for (const s of getActiveSpecialisationSkills({
-        tier: maxT,
-        equippedSpecialisationId: nextEquippedSpecId,
-        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
-      })) {
-        switchSkillLookup.set(s.id, s);
+      if (usableQuiver) {
+        nextSlots['Off-Hand'] = usableQuiver.instanceId;
       }
-      const filteredTargetSkills = sanitizeEquippedActiveSkillIds({
-        skillIds: rawTargetSkills,
-        activeArchetype: archetype,
-        activeSlotCap,
-        unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
-        heroLevel: prev.level,
-        ascensionId: targetAscId,
-        skillLookup: switchSkillLookup,
-        purchasedSkillIds: prev.purchasedSkillIds,
-        equippedSpecialisationId: nextEquippedSpecId,
-        normalizeId: normalizeLegacySkillId,
-      });
-      const restoredForArch =
-        filteredTargetSkills.length > 0
-          ? filteredTargetSkills
-          : archetype === 'monk'
-            ? [...MONK_STARTER_SKILL_KIT]
-            : archetype === 'sword_dancer'
-              ? [...SWORD_DANCER_STARTER_SKILL_KIT]
-              : [defaultSkillByArch[archetype]];
-      currentLoadouts[archetype] = restoredForArch;
-      swappedCount = restoredForArch.length;
+    }
+    if (nextSlots.Weapon) {
+      const wInst = prev.lootInventory.find((i) => i.instanceId === nextSlots.Weapon);
+      const wTpl = wInst ? resolveLootInstanceTemplate(wInst) : undefined;
+      const offInst = nextSlots['Off-Hand']
+        ? prev.lootInventory.find((i) => i.instanceId === nextSlots['Off-Hand'])
+        : undefined;
+      const offTpl = offInst ? resolveLootInstanceTemplate(offInst) : undefined;
+      const isBerserkerTarget = targetAscId === 'warrior_berserker';
+      if (
+        (!isBerserkerTarget && isTwoHandedWeapon(wTpl)) ||
+        nextSlots['Off-Hand'] === nextSlots.Weapon ||
+        (offTpl && !canPairOffHandWithWeapon(wTpl, offTpl, targetAscId))
+      ) {
+        delete nextSlots['Off-Hand'];
+      }
+    }
+    currentEquipLoadouts[archetype] = nextSlots;
 
-      const isClassBoundSkin =
-        prev.equippedSpriteSkin.startsWith('warrior_') ||
-        prev.equippedSpriteSkin.startsWith('mage_') ||
-        prev.equippedSpriteSkin.startsWith('rogue_') ||
-        prev.equippedSpriteSkin.startsWith('warden_') ||
-        prev.equippedSpriteSkin.startsWith('blood_mage_') ||
-        prev.equippedSpriteSkin.startsWith('shadowmancer_') ||
-        prev.equippedSpriteSkin.startsWith('monk_') ||
-        prev.equippedSpriteSkin.startsWith('sword_dancer_') ||
-        prev.equippedSpriteSkin.startsWith('exorcist_') ||
-        prev.equippedSpriteSkin.startsWith('skald_');
+    const defaultSkillByArch: Record<ArchetypeId, string> = DEFAULT_STARTER_SKILL_BY_ARCHETYPE;
+    const currentLoadouts: Record<ArchetypeId, string[]> = {
+      warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+      mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+      rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+      warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+      blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
 
-      const nextSkillSupportLoadouts = saveSupportSocketsForArchetype(
-        prev.classSkillSupportLoadouts,
-        prev.archetype,
-        prev.skillSupportSockets
-      );
-      const nextRestoredSupportSockets = sanitizeSkillSupportSocketMap(
-        nextSkillSupportLoadouts[archetype]
-      );
+      exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+      shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+      monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+      sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
+    };
+    currentLoadouts[prev.archetype] = prev.equippedActiveSkillIds ?? [];
 
-      const curLoom = migrateAndSanitizeAstralLoomState(prev);
-      const nextOriginId = getClassOriginNodeId(archetype);
-      const hasNonOriginLoomNodes = curLoom.unlockedNodeIds.some(
-        (id) => !id.startsWith('origin_')
-      );
-      const nextLoom = sanitizeAstralLoomState(
-        {
-          ...curLoom,
-          unlockedNodeIds: hasNonOriginLoomNodes
-            ? Array.from(new Set([nextOriginId, ...curLoom.unlockedNodeIds]))
-            : [nextOriginId],
-          focusedNodeId: nextOriginId,
-        },
-        archetype
-      );
-
-      const nextHero: HeroBuildState = {
-        ...prev,
-        archetype,
-        tier: maxT,
-        ascensionId: targetAscId,
-        equippedPetId: canHeroUsePets(archetype) ? prev.equippedPetId : null,
-        equippedSpecialisationId: nextEquippedSpecId,
-        equippedSpriteSkin: isClassBoundSkin ? 'class_default' : prev.equippedSpriteSkin,
-        equippedSlots: nextSlots,
-        classEquipmentLoadouts: currentEquipLoadouts,
-        classSkillLoadouts: currentLoadouts,
-        equippedActiveSkillIds: restoredForArch,
-        skillSupportSockets: nextRestoredSupportSockets,
-        classSkillSupportLoadouts: nextSkillSupportLoadouts,
-        zodiacAstralLoom: nextLoom,
-        buildGuide: switchBuildGuideClass(prev.buildGuide, prev.archetype, archetype),
-        inheritedSkillIds: sanitizeInheritedEchoIds(
-          prev.inheritedSkillIds,
-          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
-        ),
-      };
-      const totals = computeHeroTotalStats(nextHero, forgeEndgameRef.current);
-      return {
-        ...nextHero,
-        maxHp: totals.maxHp,
-        hp: totals.maxHp,
-        resource: totals.maxResource,
-      };
+    const activeSpecForTarget = getEquippedSpecialisation({
+      tier: maxT,
+      equippedSpecialisationId: prev.equippedSpecialisationId,
+      unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
     });
+    const nextEquippedSpecId = activeSpecForTarget ? activeSpecForTarget.id : null;
+
+    const rawTargetSkills = currentLoadouts[archetype];
+    const switchSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+    for (const s of SKILL_CATALOG) switchSkillLookup.set(s.id, s);
+    for (const s of SHOP_SKILLS) switchSkillLookup.set(s.id, s);
+    for (const s of getHeroCraftedSkills(prev)) switchSkillLookup.set(s.id, s);
+    for (const s of getActiveSpecialisationSkills({
+      tier: maxT,
+      equippedSpecialisationId: nextEquippedSpecId,
+      unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+    })) {
+      switchSkillLookup.set(s.id, s);
+    }
+    const filteredTargetSkills = sanitizeEquippedActiveSkillIds({
+      skillIds: rawTargetSkills,
+      activeArchetype: archetype,
+      activeSlotCap,
+      unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+      heroLevel: prev.level,
+      ascensionId: targetAscId,
+      skillLookup: switchSkillLookup,
+      purchasedSkillIds: prev.purchasedSkillIds,
+      craftedSpellIds: prev.craftedSpellIds,
+      equippedSpecialisationId: nextEquippedSpecId,
+      normalizeId: normalizeLegacySkillId,
+    });
+    const restoredForArch =
+      filteredTargetSkills.length > 0
+        ? filteredTargetSkills
+        : archetype === 'monk'
+          ? [...MONK_STARTER_SKILL_KIT]
+          : archetype === 'sword_dancer'
+            ? [...SWORD_DANCER_STARTER_SKILL_KIT]
+            : [defaultSkillByArch[archetype]];
+    currentLoadouts[archetype] = restoredForArch;
+    const swappedCount = restoredForArch.length;
+
+    const isClassBoundSkin =
+      prev.equippedSpriteSkin.startsWith('warrior_') ||
+      prev.equippedSpriteSkin.startsWith('mage_') ||
+      prev.equippedSpriteSkin.startsWith('rogue_') ||
+      prev.equippedSpriteSkin.startsWith('warden_') ||
+      prev.equippedSpriteSkin.startsWith('blood_mage_') ||
+      prev.equippedSpriteSkin.startsWith('shadowmancer_') ||
+      prev.equippedSpriteSkin.startsWith('monk_') ||
+      prev.equippedSpriteSkin.startsWith('sword_dancer_') ||
+      prev.equippedSpriteSkin.startsWith('exorcist_') ||
+      prev.equippedSpriteSkin.startsWith('skald_');
+
+    const nextSkillSupportLoadouts = saveSupportSocketsForArchetype(
+      prev.classSkillSupportLoadouts,
+      prev.archetype,
+      prev.skillSupportSockets
+    );
+    const nextRestoredSupportSockets = sanitizeSkillSupportSocketMap(
+      nextSkillSupportLoadouts[archetype]
+    );
+
+    const curLoom = migrateAndSanitizeAstralLoomState(prev);
+    const nextOriginId = getClassOriginNodeId(archetype);
+    const hasNonOriginLoomNodes = curLoom.unlockedNodeIds.some(
+      (id) => !id.startsWith('origin_')
+    );
+    const nextLoom = sanitizeAstralLoomState(
+      {
+        ...curLoom,
+        unlockedNodeIds: hasNonOriginLoomNodes
+          ? Array.from(new Set([nextOriginId, ...curLoom.unlockedNodeIds]))
+          : [nextOriginId],
+        focusedNodeId: nextOriginId,
+      },
+      archetype
+    );
+
+    const syncedSubsForSwap = syncUnlockedMilestonesForLevel(
+      prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+      prev.level
+    );
+    const nextClassSpriteSkins: Partial<Record<ArchetypeId, HeroSpriteSkinId>> = {
+      ...(prev.classSpriteSkins ?? {}),
+      [prev.archetype]: prev.equippedSpriteSkin,
+    };
+    const savedTargetSkin = nextClassSpriteSkins[archetype];
+    const resolvedTargetSkin: HeroSpriteSkinId =
+      savedTargetSkin &&
+      (savedTargetSkin === 'class_default' ||
+        isTransformationSkinUnlocked(savedTargetSkin, prev.level, syncedSubsForSwap))
+        ? savedTargetSkin
+        : isClassBoundSkin
+          ? 'class_default'
+          : prev.equippedSpriteSkin;
+
+    const nextDraft: HeroBuildState = {
+      ...prev,
+      archetype,
+      tier: maxT,
+      ascensionId: targetAscId,
+      unlockedSubClasses: syncedSubsForSwap,
+      equippedPetId: canHeroUsePets(archetype) ? prev.equippedPetId : null,
+      equippedSpecialisationId: nextEquippedSpecId,
+      equippedSpriteSkin: resolvedTargetSkin,
+      classSpriteSkins: nextClassSpriteSkins,
+      equippedSlots: nextSlots,
+      classEquipmentLoadouts: currentEquipLoadouts,
+      classSkillLoadouts: currentLoadouts,
+      equippedActiveSkillIds: restoredForArch,
+      skillSupportSockets: nextRestoredSupportSockets,
+      classSkillSupportLoadouts: nextSkillSupportLoadouts,
+      zodiacAstralLoom: nextLoom,
+      buildGuide: switchBuildGuideClass(prev.buildGuide, prev.archetype, archetype),
+      inheritedSkillIds: sanitizeInheritedEchoIds(
+        prev.inheritedSkillIds,
+        syncedSubsForSwap
+      ),
+    };
+    const totals = computeHeroTotalStats(nextDraft, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...nextDraft,
+      maxHp: totals.maxHp,
+      hp: totals.maxHp,
+      resource: totals.maxResource,
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     setWorldMessage(
       `Switched Loadout to ${ARCHETYPE_TREES[archetype].title} (${swappedCount} active skill${
         swappedCount === 1 ? '' : 's'
@@ -9127,101 +9634,75 @@ export default function App() {
   };
 
   const handleToggleActiveSkill = (skillId: string) => {
-    setHero((prev) => {
-      const currentActive = prev.equippedActiveSkillIds ?? [];
-      const maxTier = Math.max(
-        prev.tier,
-        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
-      );
-      const activeSlotCap = getActiveSkillSlotCap(maxTier);
+    const prev = heroRef.current;
+    const currentActive = prev.equippedActiveSkillIds ?? [];
+    const maxTier = Math.max(
+      prev.tier,
+      getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+    );
+    const activeSlotCap = getActiveSkillSlotCap(maxTier);
 
-      const exists = currentActive.includes(skillId);
-      let nextActive: string[];
-      if (exists) {
-        nextActive = currentActive.filter((id) => id !== skillId);
-      } else {
-        const effAscId = getEffectiveAscensionId(prev);
-        const unlockedSubs = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
-        const toggleSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
-        for (const s of SKILL_CATALOG) toggleSkillLookup.set(s.id, s);
-        for (const s of SHOP_SKILLS) toggleSkillLookup.set(s.id, s);
-        for (const s of getActiveSpecialisationSkills(prev)) toggleSkillLookup.set(s.id, s);
-        const targetSkillObj = toggleSkillLookup.get(skillId);
-        if (!targetSkillObj) return prev;
+    const exists = currentActive.includes(skillId);
+    let nextActive: string[];
+    if (exists) {
+      nextActive = currentActive.filter((id) => id !== skillId);
+    } else {
+      const effAscId = getEffectiveAscensionId(prev);
+      const toggleSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+      for (const s of SKILL_CATALOG) toggleSkillLookup.set(s.id, s);
+      for (const s of SHOP_SKILLS) toggleSkillLookup.set(s.id, s);
+      for (const s of getHeroCraftedSkills(prev)) toggleSkillLookup.set(s.id, s);
+      for (const s of getActiveSpecialisationSkills(prev)) toggleSkillLookup.set(s.id, s);
+      const targetSkillObj = toggleSkillLookup.get(skillId);
+      if (!targetSkillObj) return;
 
-        const ascBlock = isSkillForbiddenByAscension(targetSkillObj, effAscId, prev.archetype);
-        if (ascBlock.forbidden) return prev;
+      const ascBlock = isSkillForbiddenByAscension(targetSkillObj, effAscId, prev.archetype);
+      if (ascBlock.forbidden) return;
 
-        if (isSpecialisationSkillId(skillId)) {
-          const activeSpec = getEquippedSpecialisation(prev);
-          if (!activeSpec || !activeSpec.skillIds.includes(skillId)) return prev;
+      if (isSpecialisationSkillId(skillId)) {
+        const activeSpec = getEquippedSpecialisation(prev);
+        if (!activeSpec || !activeSpec.skillIds.includes(skillId)) return;
+      }
+      const shopSkill = SHOP_SKILLS.find((s) => s.id === skillId);
+      if (shopSkill) {
+        if (!(prev.purchasedSkillIds ?? []).includes(skillId)) {
+          return;
         }
-        const shopSkill = SHOP_SKILLS.find((s) => s.id === skillId);
-        if (shopSkill) {
-          if (
-            !(prev.purchasedSkillIds ?? []).includes(skillId) ||
-            (shopSkill.archetype !== 'universal' && shopSkill.archetype !== prev.archetype)
-          ) {
-            return prev;
-          }
-        } else if (
-          !isSkillNativeToHeroClass(
-            targetSkillObj,
-            prev.archetype,
-            unlockedSubs,
-            prev.level,
-            prev.equippedSpecialisationId
-          )
-        ) {
-          const flexEligible = isSkillEligibleForFlexEchoSlot(
-            targetSkillObj,
-            prev.archetype,
-            unlockedSubs,
-            prev.level,
-            prev.equippedSpecialisationId
-          );
-          if (!flexEligible) return prev;
-          const hasExistingFlexEcho = currentActive.some((eqId) => {
-            const eqSkill = toggleSkillLookup.get(eqId);
-            return (
-              eqSkill &&
-              getSkillEquipPartition(
-                eqSkill,
-                prev.archetype,
-                unlockedSubs,
-                prev.level,
-                prev.equippedSpecialisationId
-              ) === 'flex_echo'
-            );
-          });
-          if (hasExistingFlexEcho) return prev;
+      }
+      if (targetSkillObj.source === 'crafted') {
+        const isOwnedCustom = (prev.customCraftedSpells ?? []).some((c) => c.id === skillId);
+        if (!isOwnedCustom && !(prev.craftedSpellIds ?? []).includes(skillId)) {
+          return;
         }
-
-        if (currentActive.length >= activeSlotCap) return prev;
-        nextActive = [...currentActive, skillId];
       }
 
-      const currentLoadouts: Record<ArchetypeId, string[]> = {
-        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
-        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
-        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
-        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
-        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+      if (currentActive.length >= activeSlotCap) return;
+      nextActive = [...currentActive, skillId];
+    }
 
-        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
-        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
-        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
-        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
-        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
-      };
-      currentLoadouts[prev.archetype] = nextActive;
+    const currentLoadouts: Record<ArchetypeId, string[]> = {
+      warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+      mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+      rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+      warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+      blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
 
-      return {
-        ...prev,
-        equippedActiveSkillIds: nextActive,
-        classSkillLoadouts: currentLoadouts,
-      };
-    });
+      exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+      shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+      monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+      sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+      skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
+    };
+    currentLoadouts[prev.archetype] = nextActive;
+
+    const nextHero: HeroBuildState = {
+      ...prev,
+      equippedActiveSkillIds: nextActive,
+      classSkillLoadouts: currentLoadouts,
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
   };
 
   const handleUpgradeSkillSoulRank = (skillId: string) => {
@@ -9310,6 +9791,7 @@ export default function App() {
       const applySkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
       for (const s of SKILL_CATALOG) applySkillLookup.set(s.id, s);
       for (const s of SHOP_SKILLS) applySkillLookup.set(s.id, s);
+      for (const s of getHeroCraftedSkills(prev)) applySkillLookup.set(s.id, s);
       for (const s of getActiveSpecialisationSkills({
         tier: maxT,
         equippedSpecialisationId: prev.equippedSpecialisationId,
@@ -9327,6 +9809,7 @@ export default function App() {
         ascensionId: targetAscForApply,
         skillLookup: applySkillLookup,
         purchasedSkillIds: prev.purchasedSkillIds,
+        craftedSpellIds: prev.craftedSpellIds,
         equippedSpecialisationId: activeSpec?.id ?? null,
         normalizeId: normalizeLegacySkillId,
       });
@@ -9517,10 +10000,31 @@ export default function App() {
               destArch
             );
 
+      const syncedSubsForApply = syncUnlockedMilestonesForLevel(
+        prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+        prev.level
+      );
+      const nextClassSpriteSkins: Partial<Record<ArchetypeId, HeroSpriteSkinId>> = {
+        ...(prev.classSpriteSkins ?? {}),
+        [prev.archetype]: prev.equippedSpriteSkin,
+      };
+      const savedDestSkin = nextClassSpriteSkins[destArch];
+      const resolvedDestSkin: HeroSpriteSkinId =
+        destArch === prev.archetype
+          ? prev.equippedSpriteSkin
+          : savedDestSkin &&
+              (savedDestSkin === 'class_default' ||
+                isTransformationSkinUnlocked(savedDestSkin, prev.level, syncedSubsForApply))
+            ? savedDestSkin
+            : isClassBoundSkin
+              ? 'class_default'
+              : prev.equippedSpriteSkin;
+
       const nextHero: HeroBuildState = {
         ...prev,
         archetype: destArch,
         tier: maxT,
+        unlockedSubClasses: syncedSubsForApply,
         classAscensions:
           resolvedAscOverride
             ? { ...(prev.classAscensions ?? {}), [destArch]: resolvedAscOverride }
@@ -9528,7 +10032,8 @@ export default function App() {
         ascensionId: targetAscId,
         equippedPetId: canHeroUsePets(destArch) ? prev.equippedPetId : null,
         equippedSpecialisationId: activeSpec ? activeSpec.id : null,
-        equippedSpriteSkin: isClassBoundSkin ? 'class_default' : prev.equippedSpriteSkin,
+        equippedSpriteSkin: resolvedDestSkin,
+        classSpriteSkins: nextClassSpriteSkins,
         equippedSlots: nextSlots,
         classEquipmentLoadouts: currentEquipLoadouts,
         classSkillLoadouts: currentLoadouts,
@@ -9538,7 +10043,7 @@ export default function App() {
         zodiacAstralLoom: nextLoom,
         inheritedSkillIds: sanitizeInheritedEchoIds(
           prev.inheritedSkillIds,
-          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+          syncedSubsForApply
         ),
       };
       const totals = computeHeroTotalStats(nextHero, forgeEndgameRef.current);
@@ -9628,6 +10133,217 @@ export default function App() {
     soundFx.playVictory();
     setWorldMessage(
       `Purchased "${item.name}" at ${shopTheme.shopName}!${
+        autoEquipped ? ' Equipped to combat bar.' : ' Visit Skills tab to equip it.'
+      }`
+    );
+  };
+
+  const handleCraftSpell = (skillId: string) => {
+    const spell = getCraftableSpellById(skillId);
+    const recipe = getCraftableSpellRecipe(skillId);
+    if (!spell || !recipe) return;
+
+    const current = heroRef.current;
+    if ((current.craftedSpellIds ?? []).includes(skillId)) {
+      setWorldMessage(`"${spell.name}" is already scribed in your Grimoire.`);
+      return;
+    }
+    if (!isSkillAllowedForClass(spell, current.archetype)) {
+      soundFx.playLockedLatch();
+      setWorldMessage(`Requires ${formatSkillAllowedClasses(spell)} class affinity.`);
+      return;
+    }
+    const maxTier = Math.max(
+      current.tier,
+      getMaxUnlockedTier(current.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+    );
+    if (maxTier < recipe.minTier) {
+      soundFx.playLockedLatch();
+      setWorldMessage(`Requires Tier ${recipe.minTier} to craft "${spell.name}".`);
+      return;
+    }
+    if ((current.arcaneVellum ?? 0) < recipe.vellumCost) {
+      soundFx.playLockedLatch();
+      setWorldMessage(
+        `Need ${recipe.vellumCost} ${ARCANE_VELLUM_NAME} to craft "${spell.name}" (you have ${current.arcaneVellum ?? 0}).`
+      );
+      return;
+    }
+    if (current.gold < recipe.goldCost) {
+      soundFx.playLockedLatch();
+      setWorldMessage(`Need ${recipe.goldCost.toLocaleString()} Gold to craft "${spell.name}".`);
+      return;
+    }
+
+    let autoEquipped = false;
+    setHero((prev) => {
+      const owned = prev.craftedSpellIds ?? [];
+      if (owned.includes(skillId)) return prev;
+      if ((prev.arcaneVellum ?? 0) < recipe.vellumCost || prev.gold < recipe.goldCost) return prev;
+      const nextCrafted = [...owned, skillId];
+      const tierCap = Math.max(
+        prev.tier,
+        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+      );
+      const activeSlotCap = getActiveSkillSlotCap(tierCap);
+      const currentActive = prev.equippedActiveSkillIds ?? [];
+      const effAscId = getEffectiveAscensionId(prev);
+      const ascBlock = isSkillForbiddenByAscension(spell, effAscId, prev.archetype);
+      let nextActive = currentActive;
+      if (!ascBlock.forbidden && currentActive.length < activeSlotCap && !currentActive.includes(skillId)) {
+        nextActive = [...currentActive, skillId];
+        autoEquipped = true;
+      }
+
+      const currentLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
+      };
+      currentLoadouts[prev.archetype] = nextActive;
+
+      return {
+        ...prev,
+        gold: prev.gold - recipe.goldCost,
+        arcaneVellum: Math.max(0, (prev.arcaneVellum ?? 0) - recipe.vellumCost),
+        craftedSpellIds: nextCrafted,
+        equippedActiveSkillIds: nextActive,
+        classSkillLoadouts: currentLoadouts,
+      };
+    });
+
+    soundFx.playVictory();
+    setWorldMessage(
+      `Scribed "${spell.name}" (-${recipe.vellumCost} ${ARCANE_VELLUM_NAME}, -${recipe.goldCost.toLocaleString()} G)!${
+        autoEquipped ? ' Equipped to combat bar.' : ' Visit Skills tab to equip it.'
+      }`
+    );
+  };
+
+  const handleForgeCustomSpell = (input: CustomSpellForgeInput) => {
+    const current = heroRef.current;
+    const parts = current.spellCraftParts ?? {};
+    const needed: Partial<Record<SpellCraftPartId, number>> = {};
+    needed[input.core1Id] = (needed[input.core1Id] ?? 0) + 1;
+    needed[input.core2Id] = (needed[input.core2Id] ?? 0) + 1;
+    needed[input.stoneId] = (needed[input.stoneId] ?? 0) + 1;
+    needed[input.inscriptionId] = (needed[input.inscriptionId] ?? 0) + 1;
+    needed[input.catalystId] = (needed[input.catalystId] ?? 0) + 1;
+
+    for (const [partId, reqQty] of Object.entries(needed)) {
+      const ownedQty = parts[partId as SpellCraftPartId] ?? 0;
+      if (ownedQty < (reqQty ?? 0)) {
+        const partMeta = SPELL_CRAFT_PART_BY_ID[partId as SpellCraftPartId];
+        soundFx.playLockedLatch();
+        setWorldMessage(
+          `Need ${reqQty}x ${partMeta?.name ?? partId} to forge (you have ${ownedQty}).`
+        );
+        return;
+      }
+    }
+
+    const forgedTier = Math.max(
+      1,
+      Math.min(
+        10,
+        Math.max(
+          current.tier,
+          getMaxUnlockedTier(current.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+        )
+      )
+    );
+    const trimmedName = input.name?.trim().slice(0, 42);
+    const recipe: CustomCraftedSpellRecipe = {
+      id: `custom_forge_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name:
+        trimmedName && trimmedName.length > 0
+          ? trimmedName
+          : generateDefaultCraftedSpellName({
+              core1Id: input.core1Id,
+              core2Id: input.core2Id,
+              stoneId: input.stoneId,
+              inscriptionId: input.inscriptionId,
+              catalystId: input.catalystId,
+            }),
+      core1Id: input.core1Id,
+      core2Id: input.core2Id,
+      stoneId: input.stoneId,
+      inscriptionId: input.inscriptionId,
+      catalystId: input.catalystId,
+      forgedAtTier: forgedTier,
+      createdAt: Date.now(),
+    };
+    const compiledSkill = compileCustomCraftedSpell(recipe);
+
+    let autoEquipped = false;
+    setHero((prev) => {
+      const prevParts = prev.spellCraftParts ?? {};
+      for (const [partId, reqQty] of Object.entries(needed)) {
+        if ((prevParts[partId as SpellCraftPartId] ?? 0) < (reqQty ?? 0)) {
+          return prev;
+        }
+      }
+      const nextParts: Partial<Record<SpellCraftPartId, number>> = { ...prevParts };
+      for (const [partId, reqQty] of Object.entries(needed)) {
+        const remaining = Math.max(
+          0,
+          (nextParts[partId as SpellCraftPartId] ?? 0) - (reqQty ?? 0)
+        );
+        if (remaining > 0) {
+          nextParts[partId as SpellCraftPartId] = remaining;
+        } else {
+          delete nextParts[partId as SpellCraftPartId];
+        }
+      }
+
+      const nextCustomSpells = [...(prev.customCraftedSpells ?? []), recipe];
+      const nextCraftedIds = Array.from(new Set([...(prev.craftedSpellIds ?? []), recipe.id]));
+      const tierCap = Math.max(
+        prev.tier,
+        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+      );
+      const activeSlotCap = getActiveSkillSlotCap(tierCap);
+      const currentActive = prev.equippedActiveSkillIds ?? [];
+      let nextActive = currentActive;
+      if (currentActive.length < activeSlotCap && !currentActive.includes(recipe.id)) {
+        nextActive = [...currentActive, recipe.id];
+        autoEquipped = true;
+      }
+
+      const currentLoadouts: Record<ArchetypeId, string[]> = {
+        warrior: [...(prev.classSkillLoadouts?.warrior ?? getLineageDefaultSkillKit('warrior'))],
+        mage: [...(prev.classSkillLoadouts?.mage ?? getLineageDefaultSkillKit('mage'))],
+        rogue: [...(prev.classSkillLoadouts?.rogue ?? getLineageDefaultSkillKit('rogue'))],
+        warden: [...(prev.classSkillLoadouts?.warden ?? getLineageDefaultSkillKit('warden'))],
+        blood_mage: [...(prev.classSkillLoadouts?.blood_mage ?? getLineageDefaultSkillKit('blood_mage'))],
+        exorcist: [...(prev.classSkillLoadouts?.exorcist ?? getLineageDefaultSkillKit('exorcist'))],
+        shadowmancer: [...(prev.classSkillLoadouts?.shadowmancer ?? getLineageDefaultSkillKit('shadowmancer'))],
+        monk: [...(prev.classSkillLoadouts?.monk ?? MONK_STARTER_SKILL_KIT)],
+        sword_dancer: [...(prev.classSkillLoadouts?.sword_dancer ?? SWORD_DANCER_STARTER_SKILL_KIT)],
+        skald: [...(prev.classSkillLoadouts?.skald ?? getLineageDefaultSkillKit('skald'))],
+      };
+      currentLoadouts[prev.archetype] = nextActive;
+
+      return {
+        ...prev,
+        spellCraftParts: nextParts,
+        customCraftedSpells: nextCustomSpells,
+        craftedSpellIds: nextCraftedIds,
+        equippedActiveSkillIds: nextActive,
+        classSkillLoadouts: currentLoadouts,
+      };
+    });
+
+    soundFx.playVictory();
+    setWorldMessage(
+      `Forged "${compiledSkill.name}" (${compiledSkill.customScalingStat === 'atk' ? 'ATK Skill' : 'MAG Spell'})!${
         autoEquipped ? ' Equipped to combat bar.' : ' Visit Skills tab to equip it.'
       }`
     );
@@ -9878,163 +10594,158 @@ export default function App() {
   const handleUnlockSpecialisation = (specId: string) => {
     const spec = getSpecialisationById(specId);
     if (!spec) return;
-    const snap = heroRef.current;
-    if ((snap.unlockedSpecialisationIds ?? []).includes(spec.id)) return;
+    const prev = heroRef.current;
+    const prevUnlocked = prev.unlockedSpecialisationIds ?? [];
+    if (prevUnlocked.includes(spec.id)) return;
     const effectiveCost = spec.soulCost;
-    if (snap.tier < spec.minTier || (snap.souls ?? 0) < effectiveCost) {
+    if (prev.tier < spec.minTier || (prev.souls ?? 0) < effectiveCost) {
       return;
     }
 
     soundFx.playVictory();
-    setHero((prev) => {
-      const prevUnlocked = prev.unlockedSpecialisationIds ?? [];
-      if (prevUnlocked.includes(spec.id)) return prev;
-      const cost = spec.soulCost;
-      if (prev.tier < spec.minTier || (prev.souls ?? 0) < cost) {
-        return prev;
-      }
-      return {
-        ...prev,
-        souls: (prev.souls ?? 0) - cost,
-        unlockedSpecialisationIds: [...prevUnlocked, spec.id],
-      };
-    });
+    const nextHero: HeroBuildState = {
+      ...prev,
+      souls: (prev.souls ?? 0) - effectiveCost,
+      unlockedSpecialisationIds: [...prevUnlocked, spec.id],
+    };
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     setWorldMessage(
       `Unlocked Sub-Class Specialisation "${spec.name}"! Equip it in the Classes menu to activate its passive stats and 3 dedicated skills.`
     );
   };
 
   const handleEquipSpecialisation = (specId: string | null) => {
-    const snap = heroRef.current;
+    const prev = heroRef.current;
+    let nextSpecId: string | null = null;
     if (specId !== null) {
       const spec = getSpecialisationById(specId);
       if (!spec) return;
-      const unlocked = (snap.unlockedSpecialisationIds ?? []).includes(spec.id);
-      const meetsTier = snap.tier >= spec.minTier;
+      const unlocked = (prev.unlockedSpecialisationIds ?? []).includes(spec.id);
+      const meetsTier = prev.tier >= spec.minTier;
       if (!unlocked || !meetsTier) return;
+      nextSpecId = spec.id;
     }
-    if ((snap.equippedSpecialisationId ?? null) === specId) return;
+    if ((prev.equippedSpecialisationId ?? null) === specId) return;
 
     soundFx.playObelisk();
-    setHero((prev) => {
-      let nextSpecId: string | null = null;
-      if (specId !== null) {
-        const spec = getSpecialisationById(specId);
-        if (!spec) return prev;
-        const unlocked = (prev.unlockedSpecialisationIds ?? []).includes(spec.id);
-        const meetsTier = prev.tier >= spec.minTier;
-        if (!unlocked || !meetsTier) return prev;
-        nextSpecId = spec.id;
+    const prevVisualKey = SpriteManager.resolveVisualKey(prev);
+    const maxTier = Math.max(
+      prev.tier,
+      getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
+    );
+    const activeSlotCap = getActiveSkillSlotCap(maxTier);
+
+    const specSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
+    for (const s of SKILL_CATALOG) specSkillLookup.set(s.id, s);
+    for (const s of SHOP_SKILLS) specSkillLookup.set(s.id, s);
+    for (const s of getHeroCraftedSkills(prev)) specSkillLookup.set(s.id, s);
+    for (const s of getActiveSpecialisationSkills({
+      tier: maxTier,
+      equippedSpecialisationId: nextSpecId,
+      unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
+    })) {
+      specSkillLookup.set(s.id, s);
+    }
+
+    // Purge skills from any previous/inactive Specialisation and re-enforce strict class skill identity
+    let nextActiveSkills = sanitizeEquippedActiveSkillIds({
+      skillIds: stripInactiveSpecialisationSkills(
+        prev.equippedActiveSkillIds ?? [],
+        nextSpecId
+      ),
+      activeArchetype: prev.archetype,
+      activeSlotCap,
+      unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+      heroLevel: prev.level,
+      ascensionId: getEffectiveAscensionId(prev),
+      skillLookup: specSkillLookup,
+      purchasedSkillIds: prev.purchasedSkillIds,
+      craftedSpellIds: prev.craftedSpellIds,
+      equippedSpecialisationId: nextSpecId,
+      normalizeId: normalizeLegacySkillId,
+    });
+
+    // Auto-slot the newly equipped Specialisation's 3 dedicated skills into open Combat Bar slots
+    if (nextSpecId) {
+      const nextSpec = SPECIALISATION_BY_ID[nextSpecId];
+      for (const sId of nextSpec.skillIds) {
+        if (nextActiveSkills.length >= activeSlotCap) break;
+        if (!nextActiveSkills.includes(sId)) {
+          nextActiveSkills = [...nextActiveSkills, sId];
+        }
       }
+    }
 
-      const maxTier = Math.max(
-        prev.tier,
-        getMaxUnlockedTier(prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES)
-      );
-      const activeSlotCap = getActiveSkillSlotCap(maxTier);
+    if (nextActiveSkills.length === 0) {
+      nextActiveSkills = [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[prev.archetype]];
+    }
 
-      const specSkillLookup = new Map<string, (typeof SKILL_CATALOG)[number]>();
-      for (const s of SKILL_CATALOG) specSkillLookup.set(s.id, s);
-      for (const s of SHOP_SKILLS) specSkillLookup.set(s.id, s);
-      for (const s of getActiveSpecialisationSkills({
-        tier: maxTier,
-        equippedSpecialisationId: nextSpecId,
-        unlockedSpecialisationIds: prev.unlockedSpecialisationIds,
-      })) {
-        specSkillLookup.set(s.id, s);
-      }
-
-      // Purge skills from any previous/inactive Specialisation and re-enforce strict class skill identity
-      let nextActiveSkills = sanitizeEquippedActiveSkillIds({
+    const sanitizeArchSkills = (arch: ArchetypeId, rawIds: string[] | undefined): string[] => {
+      const stripped = sanitizeEquippedActiveSkillIds({
         skillIds: stripInactiveSpecialisationSkills(
-          prev.equippedActiveSkillIds ?? [],
+          rawIds ?? [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[arch]],
           nextSpecId
         ),
-        activeArchetype: prev.archetype,
+        activeArchetype: arch,
         activeSlotCap,
         unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
         heroLevel: prev.level,
-        ascensionId: getEffectiveAscensionId(prev),
+        ascensionId: prev.classAscensions?.[arch] ?? null,
         skillLookup: specSkillLookup,
         purchasedSkillIds: prev.purchasedSkillIds,
+        craftedSpellIds: prev.craftedSpellIds,
         equippedSpecialisationId: nextSpecId,
         normalizeId: normalizeLegacySkillId,
       });
+      return stripped.length > 0 ? stripped : [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[arch]];
+    };
 
-      // Auto-slot the newly equipped Specialisation's 3 dedicated skills into open Combat Bar slots
-      if (nextSpecId) {
-        const nextSpec = SPECIALISATION_BY_ID[nextSpecId];
-        for (const sId of nextSpec.skillIds) {
-          if (nextActiveSkills.length >= activeSlotCap) break;
-          if (!nextActiveSkills.includes(sId)) {
-            nextActiveSkills = [...nextActiveSkills, sId];
-          }
-        }
-      }
+    const nextClassLoadouts: Record<ArchetypeId, string[]> = {
+      warrior: sanitizeArchSkills('warrior', prev.classSkillLoadouts?.warrior),
+      mage: sanitizeArchSkills('mage', prev.classSkillLoadouts?.mage),
+      rogue: sanitizeArchSkills('rogue', prev.classSkillLoadouts?.rogue),
+      warden: sanitizeArchSkills('warden', prev.classSkillLoadouts?.warden),
+      blood_mage: sanitizeArchSkills('blood_mage', prev.classSkillLoadouts?.blood_mage),
 
-      if (nextActiveSkills.length === 0) {
-        nextActiveSkills = [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[prev.archetype]];
-      }
+      exorcist: sanitizeArchSkills('exorcist', prev.classSkillLoadouts?.exorcist),
+      shadowmancer: sanitizeArchSkills('shadowmancer', prev.classSkillLoadouts?.shadowmancer),
+      monk: sanitizeArchSkills('monk', prev.classSkillLoadouts?.monk),
+      sword_dancer: sanitizeArchSkills('sword_dancer', prev.classSkillLoadouts?.sword_dancer),
+      skald: sanitizeArchSkills('skald', prev.classSkillLoadouts?.skald),
+    };
+    nextClassLoadouts[prev.archetype] = nextActiveSkills;
 
-      const sanitizeArchSkills = (arch: ArchetypeId, rawIds: string[] | undefined): string[] => {
-        const stripped = sanitizeEquippedActiveSkillIds({
-          skillIds: stripInactiveSpecialisationSkills(
-            rawIds ?? [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[arch]],
-            nextSpecId
-          ),
-          activeArchetype: arch,
-          activeSlotCap,
-          unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
-          heroLevel: prev.level,
-          ascensionId: prev.classAscensions?.[arch] ?? null,
-          skillLookup: specSkillLookup,
-          purchasedSkillIds: prev.purchasedSkillIds,
-          equippedSpecialisationId: nextSpecId,
-          normalizeId: normalizeLegacySkillId,
-        });
-        return stripped.length > 0 ? stripped : [DEFAULT_STARTER_SKILL_BY_ARCHETYPE[arch]];
-      };
+    const nextRecentCasts = stripInactiveSpecialisationSkills(
+      prev.recentCastSkillIds ?? [],
+      nextSpecId
+    ).slice(0, 3);
 
-      const nextClassLoadouts: Record<ArchetypeId, string[]> = {
-        warrior: sanitizeArchSkills('warrior', prev.classSkillLoadouts?.warrior),
-        mage: sanitizeArchSkills('mage', prev.classSkillLoadouts?.mage),
-        rogue: sanitizeArchSkills('rogue', prev.classSkillLoadouts?.rogue),
-        warden: sanitizeArchSkills('warden', prev.classSkillLoadouts?.warden),
-        blood_mage: sanitizeArchSkills('blood_mage', prev.classSkillLoadouts?.blood_mage),
-
-        exorcist: sanitizeArchSkills('exorcist', prev.classSkillLoadouts?.exorcist),
-        shadowmancer: sanitizeArchSkills('shadowmancer', prev.classSkillLoadouts?.shadowmancer),
-        monk: sanitizeArchSkills('monk', prev.classSkillLoadouts?.monk),
-        sword_dancer: sanitizeArchSkills('sword_dancer', prev.classSkillLoadouts?.sword_dancer),
-        skald: sanitizeArchSkills('skald', prev.classSkillLoadouts?.skald),
-      };
-      nextClassLoadouts[prev.archetype] = nextActiveSkills;
-
-      const nextRecentCasts = stripInactiveSpecialisationSkills(
-        prev.recentCastSkillIds ?? [],
-        nextSpecId
-      ).slice(0, 3);
-
-      const draft: HeroBuildState = {
-        ...prev,
-        equippedSpecialisationId: nextSpecId,
-        equippedActiveSkillIds: nextActiveSkills,
-        classSkillLoadouts: nextClassLoadouts,
-        recentCastSkillIds: nextRecentCasts,
-      };
-      const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
-      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
-      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
-      return {
-        ...draft,
-        maxHp: totals.maxHp,
-        hp: Math.min(totals.maxHp, Math.max(1, prev.hp + (totals.maxHp - prev.maxHp))),
-        resource: Math.max(
-          0,
-          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
-        ),
-      };
-    });
+    const draft: HeroBuildState = {
+      ...prev,
+      equippedSpecialisationId: nextSpecId,
+      equippedActiveSkillIds: nextActiveSkills,
+      classSkillLoadouts: nextClassLoadouts,
+      recentCastSkillIds: nextRecentCasts,
+    };
+    const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+    const nextHero: HeroBuildState = {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.min(totals.maxHp, Math.max(1, prev.hp + (totals.maxHp - prev.maxHp))),
+      resource: Math.max(
+        0,
+        Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+      ),
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
 
     if (specId) {
       const spec = getSpecialisationById(specId);
@@ -10128,6 +10839,7 @@ export default function App() {
     const ascSkillMap = new Map<string, typeof SKILL_CATALOG[number]>();
     for (const s of SKILL_CATALOG) ascSkillMap.set(s.id, s);
     for (const s of SHOP_SKILLS) ascSkillMap.set(s.id, s);
+    for (const s of getHeroCraftedSkills(prev)) ascSkillMap.set(s.id, s);
     for (const s of getActiveSpecialisationSkills(prev)) ascSkillMap.set(s.id, s);
 
     const ascCap = getActiveSkillSlotCap(
@@ -10155,6 +10867,7 @@ export default function App() {
       ascensionId: ascId,
       skillLookup: ascSkillMap,
       purchasedSkillIds: prev.purchasedSkillIds,
+      craftedSpellIds: prev.craftedSpellIds,
       equippedSpecialisationId: prev.equippedSpecialisationId,
       normalizeId: normalizeLegacySkillId,
     });
@@ -10173,6 +10886,10 @@ export default function App() {
       },
       druidForm: null,
       equippedSpriteSkin: isActiveArch ? 'class_default' : prev.equippedSpriteSkin,
+      classSpriteSkins: {
+        ...(prev.classSpriteSkins ?? {}),
+        [targetArch]: 'class_default',
+      },
       equippedSlots: isActiveArch ? prevSlotsForTarget : prev.equippedSlots,
       classEquipmentLoadouts: nextClassEquipLoadouts,
       equippedActiveSkillIds: isActiveArch ? filteredTargetLoadout : prev.equippedActiveSkillIds,
@@ -10266,13 +10983,13 @@ export default function App() {
   }, [appendLiveFeed]);
 
   const handleSelectAscension = useCallback((ascId: ClassAscensionId) => {
-    const snap = heroRef.current;
+    const prev = heroRef.current;
     const def = getAscensionDef(ascId);
     if (!def) return;
     if (
-      (snap.tier ?? 1) < 10 ||
-      (snap.level ?? 1) < ASCENSION_UNLOCK_LEVEL ||
-      !isEndgameAscensionUnlocked(snap, forgeEndgameRef.current, def.archetype)
+      (prev.tier ?? 1) < 10 ||
+      (prev.level ?? 1) < ASCENSION_UNLOCK_LEVEL ||
+      !isEndgameAscensionUnlocked(prev, forgeEndgameRef.current, def.archetype)
     ) {
       setWorldMessage(
         `Ascensions unlock at Tier 10 (Level ${ASCENSION_UNLOCK_LEVEL}) inside The Pale Bastion after claiming Death's Pale Seal.`
@@ -10280,32 +10997,36 @@ export default function App() {
       return;
     }
     soundFx.playAscensionChord();
-    setHero((prev) => {
-      const targetHero =
-        prev.archetype === def.archetype
-          ? prev
-          : {
-              ...prev,
-              archetype: def.archetype,
-            };
-      const awakened = applyAscensionToHeroState(targetHero, ascId);
-      return {
-        ...awakened,
-        paleBastionQuest: {
-          accepted: true,
-          spokeToDeath: Boolean(prev.paleBastionQuest?.spokeToDeath ?? true),
-          visitedWings: Boolean(prev.paleBastionQuest?.visitedWings),
-          visitedCrafting: Boolean(prev.paleBastionQuest?.visitedCrafting),
-          ascensionTrialCompleted: true,
-          completed: true,
-        },
-      };
-    });
+    const prevVisualKey = SpriteManager.resolveVisualKey(prev);
+    const targetHero =
+      prev.archetype === def.archetype
+        ? prev
+        : {
+            ...prev,
+            archetype: def.archetype,
+          };
+    const awakened = applyAscensionToHeroState(targetHero, ascId);
+    const nextHero: HeroBuildState = {
+      ...awakened,
+      paleBastionQuest: {
+        accepted: true,
+        spokeToDeath: Boolean(prev.paleBastionQuest?.spokeToDeath ?? true),
+        visitedWings: Boolean(prev.paleBastionQuest?.visitedWings),
+        visitedCrafting: Boolean(prev.paleBastionQuest?.visitedCrafting),
+        ascensionTrialCompleted: true,
+        completed: true,
+      },
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     setWorldMessage(`Ascension Awakened: ${def.name} — ${def.tagline}`);
-  }, []);
+  }, [persistGameState]);
 
   const handleRespecAscension = useCallback((targetAscId: ClassAscensionId) => {
-    const snap = heroRef.current;
+    const prev = heroRef.current;
     const def = getAscensionDef(targetAscId);
     if (!def) return;
     const curForge = forgeEndgameRef.current;
@@ -10330,33 +11051,43 @@ export default function App() {
       updatedAt: Date.now(),
     };
     soundFx.playAscensionChord();
+    const prevVisualKey = SpriteManager.resolveVisualKey(prev);
+    forgeEndgameRef.current = nextForge;
     setForgeEndgame(nextForge);
-    setHero((prev) => {
-      const nextDraft = applyAscensionToHeroState(prev, targetAscId);
-      const totals = computeHeroTotalStats(nextDraft, nextForge);
-      return {
-        ...nextDraft,
-        maxHp: totals.maxHp,
-        hp: Math.min(totals.maxHp, nextDraft.hp),
-        resource: totals.maxResource,
-      };
-    });
+    const nextDraft = applyAscensionToHeroState(prev, targetAscId);
+    const totals = computeHeroTotalStats(nextDraft, nextForge);
+    const nextHero: HeroBuildState = {
+      ...nextDraft,
+      maxHp: totals.maxHp,
+      hp: Math.min(totals.maxHp, nextDraft.hp),
+      resource: totals.maxResource,
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     setWorldMessage(`Ascension Respec complete: Now ${def.name}!`);
-  }, []);
+  }, [persistGameState]);
 
   const handleSetDruidForm = useCallback((formId: DruidFormId) => {
     soundFx.playObelisk();
-    setHero((prev) => {
-      const draft: HeroBuildState = { ...prev, druidForm: formId };
-      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
-      return {
-        ...draft,
-        maxHp: totals.maxHp,
-        hp: Math.min(totals.maxHp, prev.hp),
-      };
-    });
+    const prev = heroRef.current;
+    const prevVisualKey = SpriteManager.resolveVisualKey(prev);
+    const draft: HeroBuildState = { ...prev, druidForm: formId };
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.min(totals.maxHp, prev.hp),
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     setWorldMessage(`Shapeshifted into ${DRUID_FORM_DEFS[formId].name}!`);
-  }, []);
+  }, [persistGameState]);
 
   const handleAssignEquipmentSlot = (slot: EquipmentSlot, instanceId: string | null) => {
     const snap = heroRef.current;
@@ -10570,6 +11301,7 @@ export default function App() {
       forgeEndgameRef.current.itemDropBiomes[instanceId] ??
       inferItemDropBiome(tpl, currentBiome.id);
     const salvageYield = computeSalvageYield(tpl, effRarity, dropBiome);
+    const vellumBonus = computeSalvageVellumBonus(effRarity);
 
     soundFx.playRuneForgeAnvil();
     setHero((prev) => {
@@ -10578,6 +11310,7 @@ export default function App() {
       return {
         ...prev,
         gold: prev.gold + salvageYield.goldValue,
+        arcaneVellum: (prev.arcaneVellum ?? 0) + vellumBonus,
         lootInventory: prev.lootInventory.filter((i) => i.instanceId !== instanceId),
         grind: {
           ...(prev.grind ?? ({} as HeroBuildState['grind'])),
@@ -10610,7 +11343,9 @@ export default function App() {
       .map(([mId, q]) => `+${q} ${SALVAGE_MATERIALS[mId as SalvageMaterialId]?.shortName ?? mId}`)
       .join(', ');
     setWorldMessage(
-      `Salvaged ${tpl.name} (${effRarity}): +${salvageYield.goldValue} G${matSummary ? ` · ${matSummary}` : ''}`
+      `Salvaged ${tpl.name} (${effRarity}): +${salvageYield.goldValue} G${
+        vellumBonus > 0 ? ` · +${vellumBonus} ${ARCANE_VELLUM_NAME}` : ''
+      }${matSummary ? ` · ${matSummary}` : ''}`
     );
   };
 
@@ -11110,7 +11845,6 @@ export default function App() {
     setActiveCombatEntity(null);
     setActivePortModal(null);
     setActiveShopBiome(null);
-    setShowPortsDirectory(false);
     setActiveTownInnModal(null);
     setActiveTownProvisionerModal(null);
     setShowTownWaystoneModal(false);
@@ -11168,6 +11902,8 @@ export default function App() {
       };
       inactiveGreeceEntitiesRef.current = entitiesRef.current;
       const nowPhase = getTimeOfDay();
+      const campDone = isCampaignCompleted(heroRef.current);
+      const isAsc = Boolean(getEffectiveAscensionId(heroRef.current));
       const rawWorldEntitiesNow =
         inactiveWorldEntitiesRef.current ??
         createInitialEntities(
@@ -11175,7 +11911,9 @@ export default function App() {
           heroRef.current.tier,
           Math.random,
           heroRef.current.level,
-          nowPhase
+          nowPhase,
+          isAsc,
+          campDone
         );
       const worldEntitiesNow = syncEntitiesForTimeOfDay(
         rawWorldEntitiesNow,
@@ -11186,7 +11924,9 @@ export default function App() {
         heroRef.current.level,
         gatePos,
         nowPhase,
-        heroRef.current.defeatedBossIds
+        heroRef.current.defeatedBossIds,
+        isAsc,
+        campDone
       );
       setActiveMapId('world');
       setFogGrid(inactiveWorldMapRef.current.fogGrid);
@@ -11206,7 +11946,6 @@ export default function App() {
     setActiveCombatEntity(null);
     setActivePortModal(null);
     setActiveShopBiome(null);
-    setShowPortsDirectory(false);
     setActiveTownInnModal(null);
     setActiveTownProvisionerModal(null);
     setShowTownWaystoneModal(false);
@@ -11685,6 +12424,7 @@ export default function App() {
         hp: prev.maxHp,
         resource: getHeroMaxResource(prev, forgeEndgameRef.current),
         overworldAfflictions: [],
+        bloodMageSelfBleed: null,
       };
       persistGameState('safe_zone', nextHero);
       return nextHero;
@@ -11746,44 +12486,42 @@ export default function App() {
       return;
     }
     soundFx.playVictory();
-    setWanderingMerchant((prev) =>
-      prev ? { ...prev, purchasedIds: [...prev.purchasedIds, offerId] } : null
+    const prev = heroRef.current;
+    if (prev.gold < item.goldCost) return;
+    setWanderingMerchant((m) =>
+      m ? { ...m, purchasedIds: [...m.purchasedIds, offerId] } : null
     );
-    setHero((prev) => {
-      if (prev.gold < item.goldCost) return prev;
-      const g = prev.gold - item.goldCost;
-      if (item.kind === 'view_potion') {
-        return { ...prev, gold: g, viewDistancePotions: (prev.viewDistancePotions ?? 0) + 1 };
-      }
-      if (item.kind === 'cleansing_potion') {
-        return { ...prev, gold: g, cleansingPotions: (prev.cleansingPotions ?? 0) + 1 };
-      }
-      if (item.kind === 'boss_rune') {
-        return { ...prev, gold: g, bossRunes: (prev.bossRunes ?? 0) + 1 };
-      }
-      if (item.kind === 'raid_rune_t5') {
-        return {
-          ...prev,
-          gold: g,
-          raidRunes: (prev.raidRunes ?? 0) + 1,
-          raidConsumables: {
-            ...(prev.raidConsumables ?? {}),
-            5: (prev.raidConsumables?.[5] ?? 0) + 1,
-          },
-        };
-      }
-      if (item.kind === 'skin' && item.skinId) {
-        const curSkins = prev.unlockedMerchantSkins ?? [];
-        return {
-          ...prev,
-          gold: g,
-          unlockedMerchantSkins: curSkins.includes(item.skinId)
-            ? curSkins
-            : [...curSkins, item.skinId],
-        };
-      }
-      return { ...prev, gold: g };
-    });
+    const g = prev.gold - item.goldCost;
+    let nextHero: HeroBuildState = { ...prev, gold: g };
+    if (item.kind === 'view_potion') {
+      nextHero = { ...prev, gold: g, viewDistancePotions: (prev.viewDistancePotions ?? 0) + 1 };
+    } else if (item.kind === 'cleansing_potion') {
+      nextHero = { ...prev, gold: g, cleansingPotions: (prev.cleansingPotions ?? 0) + 1 };
+    } else if (item.kind === 'boss_rune') {
+      nextHero = { ...prev, gold: g, bossRunes: (prev.bossRunes ?? 0) + 1 };
+    } else if (item.kind === 'raid_rune_t5') {
+      nextHero = {
+        ...prev,
+        gold: g,
+        raidRunes: (prev.raidRunes ?? 0) + 1,
+        raidConsumables: {
+          ...(prev.raidConsumables ?? {}),
+          5: (prev.raidConsumables?.[5] ?? 0) + 1,
+        },
+      };
+    } else if (item.kind === 'skin' && item.skinId) {
+      const curSkins = prev.unlockedMerchantSkins ?? [];
+      nextHero = {
+        ...prev,
+        gold: g,
+        unlockedMerchantSkins: curSkins.includes(item.skinId)
+          ? curSkins
+          : [...curSkins, item.skinId],
+      };
+    }
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
     setWorldMessage(`Purchased ${item.name} from ${merchant.name}!`);
   };
 
@@ -12058,6 +12796,7 @@ export default function App() {
         hp: nextHp,
         resource: nextRes,
         overworldAfflictions: [],
+        bloodMageSelfBleed: null,
         gauntletActiveRun: nextRun,
       }));
       setWorldMessage('Restorative Spring: Restored 60% HP, Resource & Ward and cleansed debuffs!');
@@ -12312,7 +13051,7 @@ export default function App() {
     const prevHero = heroRef.current;
     if (
       skinId !== 'class_default' &&
-      !isTransformationSkinUnlocked(skinId, prevHero.level)
+      !isTransformationSkinUnlocked(skinId, prevHero.level, prevHero.unlockedSubClasses)
     ) {
       soundFx.playHit();
       setWorldMessage(
@@ -12325,6 +13064,10 @@ export default function App() {
     const nextHero: HeroBuildState = {
       ...prevHero,
       equippedSpriteSkin: skinId,
+      classSpriteSkins: {
+        ...(prevHero.classSpriteSkins ?? {}),
+        [prevHero.archetype]: skinId,
+      },
     };
     const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
     SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
@@ -12654,18 +13397,32 @@ export default function App() {
       raidState?.raidIntensity ??
       heroRef.current.raidIntensity ??
       'standard';
-    const worldEventMarksGained =
-      wasWorldEvent || isSeasonalEncounter
-        ? currentCombat?.worldEventCurrencyReward ?? 25
-        : currentCombat?.isRaid || isStandardRealmGodVictory || isHadesBoss
-          ? computeRaidWorldEventMarks(
-              Math.max(5, currentCombat?.raidTier ?? currentCombat?.tier ?? 10),
-              raidIntensityForReward
-            )
-          : 0;
-    const isDynamicOverworldEventMob = Boolean(
-      currentCombat?.worldEventId || currentCombat?.packId?.startsWith('live-event-')
-    );
+    const worldEventMarksGained = computeEncounterAetherMarks({
+      enemyId,
+      entityId: currentCombat?.id,
+      packId: currentCombat?.packId,
+      worldEventId: currentCombat?.worldEventId,
+      enemyTier: currentCombat?.raidTier ?? currentCombat?.tier ?? heroRef.current.tier ?? 10,
+      isBoss: wasBoss,
+      isRaid: Boolean(currentCombat?.isRaid),
+      isWorldEvent: wasWorldEvent,
+      isSeasonalEncounter:
+        isSeasonalEncounter ||
+        Boolean(currentCombat?.seasonalEventId) ||
+        Boolean(currentCombat?.id.startsWith('seasonal-')) ||
+        Boolean(currentCombat?.id.startsWith('midwinter-')),
+      seasonalEventId: currentCombat?.seasonalEventId,
+      isRimeTouched: Boolean(currentCombat?.isRimeTouched),
+      worldEventCurrencyReward: currentCombat?.worldEventCurrencyReward,
+      raidIntensity: raidIntensityForReward,
+    });
+    const isDynamicOverworldEventMob = isDynamicOverworldEventEntity({
+      entityId: currentCombat?.id,
+      packId: currentCombat?.packId,
+      worldEventId: currentCombat?.worldEventId,
+      seasonalEventId: currentCombat?.seasonalEventId,
+      isRimeTouched: currentCombat?.isRimeTouched,
+    });
     const isLiveEventMob =
       !isDynamicOverworldEventMob &&
       Boolean(
@@ -12985,7 +13742,7 @@ export default function App() {
         if (pickedTpl) {
           const rareRarities: LootRarity[] = ['Advanced', 'Legendary', 'Ornate'];
           const rolledR =
-            rareRarities[Math.min(2, Math.floor(Math.random() * (heroRef.current.tier >= 5 ? 3 : 2)))];
+            rareRarities[Math.floor(Math.random() * rareRarities.length)];
           extraDroppedItems.push({
             instanceId: `caravan-rare-${pickedTpl.templateId}-${Date.now()}`,
             templateId: pickedTpl.templateId,
@@ -13221,6 +13978,9 @@ export default function App() {
       }
     }
 
+    const activeDropZoneId =
+      activeZoneInstanceRef.current?.zoneId ??
+      getDefaultZoneIdForBiome(combatBiomeId, currentCombat?.tier ?? heroRef.current.tier);
     const combinedRawDrops = [...droppedItems, ...extraDroppedItems].map((it) => {
       const tpl = resolveLootInstanceTemplate(it);
       const effR = it.rarity ?? tpl?.rarity ?? 'Basic';
@@ -13228,6 +13988,7 @@ export default function App() {
         ...it,
         rarityRollPct: it.rarityRollPct ?? rollRarityRollPct(effR),
         dropBiome: it.dropBiome ?? combatBiomeId,
+        dropZoneId: it.dropZoneId ?? activeDropZoneId,
         affixes:
           tpl && !tpl.isUltraMythic && (!Array.isArray(it.affixes) || it.affixes.length === 0)
             ? resolveItemAffixes(it, tpl, heroRef.current.tier)
@@ -13243,6 +14004,7 @@ export default function App() {
     const droppedViewPotions = droppedConsumables.viewDistancePotions ?? 0;
     const droppedBossRunes = (droppedConsumables.bossRunes ?? 0) + extraBossRunes;
     const droppedRaidRunes = droppedConsumables.raidRunes ?? 0;
+    const droppedSpellCraftParts = droppedConsumables.spellCraftParts;
 
     const rawBaseSouls = wasBoss
       ? Math.min(2400, 120 + (currentCombat?.tier ?? heroRef.current.tier) * 180) * 2
@@ -13288,6 +14050,20 @@ export default function App() {
       combinedRawDrops,
       heroRef.current.salvageBelowRarity
     );
+    const vellumFromBattle = computeVictoryVellumReward({
+      enemyTier: currentCombat?.tier ?? heroRef.current.tier,
+      wasBoss,
+      isRaid: Boolean(currentCombat?.isRaid || raidState),
+      isDungeonEncounter,
+      isGauntletEncounter,
+      isStygianRiftEncounter,
+      isBossRuneSpawn: wasBossRuneSpawn,
+    });
+    const vellumFromAutoSalvage = salvagePreviewBeforeSet.salvagedItems.reduce((sum, it) => {
+      const t = resolveLootInstanceTemplate(it);
+      return sum + (t ? computeSalvageVellumBonus(it.rarity ?? t.rarity) : 0);
+    }, 0);
+    const totalVellumGained = vellumFromBattle + vellumFromAutoSalvage;
 
     const updatedForgeSnap: LocalForgeEndgameSave = (() => {
       const prevForge = forgeEndgameRef.current;
@@ -13353,7 +14129,7 @@ export default function App() {
       soundFx.playSoulHarvest();
     }
 
-    // Dungeon carryover persistence between waves (includes Leyline +15% HP / +25% Resource recovery)
+    // Dungeon carryover persistence between waves: auto-recovery applies up to Tier 2; Tier 3+ carries exact remaining stats
     let resolvedDungeonCarryover: CombatCarryoverSnapshot | null | undefined = undefined;
     if (isDungeonEncounter && dungeonRunSnap) {
       if (dungeonWave >= DUNGEON_TOTAL_WAVES || exitAfterVictory) {
@@ -13375,19 +14151,23 @@ export default function App() {
           { ...curH, level: projXp.newLevel, tier: projTier },
           updatedForgeSnap
         );
+        const canAutoRegenDungeon = projTier <= 2;
         const projLeveledUp = projXp.levelsGained > 0;
-        const leylineHp = Math.round(projTotals.maxHp * 0.15);
-        const leylineRes = Math.round(projTotals.maxResource * 0.25);
+        const leylineHp = canAutoRegenDungeon ? Math.round(projTotals.maxHp * 0.15) : 0;
+        const leylineRes = canAutoRegenDungeon ? Math.round(projTotals.maxResource * 0.25) : 0;
         const recoveredHp =
-          projLeveledUp
+          canAutoRegenDungeon && projLeveledUp
             ? projTotals.maxHp
-            : Math.min(
-                projTotals.maxHp,
-                Math.max(carryoverSnapshot.hp, Math.round(projTotals.maxHp * 0.25)) + leylineHp
-              );
-        const recoveredRes = projLeveledUp
-          ? projTotals.maxResource
-          : Math.max(0, Math.min(projTotals.maxResource, carryoverSnapshot.resource + leylineRes));
+            : canAutoRegenDungeon
+              ? Math.min(
+                  projTotals.maxHp,
+                  Math.max(carryoverSnapshot.hp, Math.round(projTotals.maxHp * 0.25)) + leylineHp
+                )
+              : Math.max(1, Math.min(projTotals.maxHp, carryoverSnapshot.hp));
+        const recoveredRes =
+          canAutoRegenDungeon && projLeveledUp
+            ? projTotals.maxResource
+            : Math.max(0, Math.min(projTotals.maxResource, carryoverSnapshot.resource + leylineRes));
         resolvedDungeonCarryover = {
           ...carryoverSnapshot,
           hp: recoveredHp,
@@ -13496,12 +14276,19 @@ export default function App() {
           );
           if (!autoSkin) return {};
           SpriteManager.invalidateHeroSpriteCache();
-          return { equippedSpriteSkin: autoSkin };
+          return {
+            equippedSpriteSkin: autoSkin,
+            classSpriteSkins: {
+              ...(prev.classSpriteSkins ?? {}),
+              [prev.archetype]: autoSkin,
+            },
+          };
         })(),
         tier: nextTier,
         xp: xpResult.newXp,
         gold: prev.gold + totalGoldGain + salvageRes.salvagedGold,
         souls: (prev.souls ?? 150) + soulsGained,
+        arcaneVellum: (prev.arcaneVellum ?? 0) + totalVellumGained,
         activeShrineBuffs: completedLiveEventBuff
           ? {
               ...(prev.activeShrineBuffs ?? {}),
@@ -13539,6 +14326,19 @@ export default function App() {
         viewDistancePotions: (prev.viewDistancePotions ?? 0) + droppedViewPotions,
         bossRunes: (prev.bossRunes ?? 0) + droppedBossRunes,
         raidRunes: (prev.raidRunes ?? 0) + droppedRaidRunes,
+        spellCraftParts: (() => {
+          if (!droppedSpellCraftParts) return prev.spellCraftParts;
+          const nextParts: Partial<Record<SpellCraftPartId, number>> = {
+            ...(prev.spellCraftParts ?? {}),
+          };
+          for (const [partId, qty] of Object.entries(droppedSpellCraftParts)) {
+            if (typeof qty === 'number' && qty > 0) {
+              nextParts[partId as SpellCraftPartId] =
+                (nextParts[partId as SpellCraftPartId] ?? 0) + qty;
+            }
+          }
+          return nextParts;
+        })(),
         raidConsumables: nextRaidConsumables,
         activeRaids: nextActiveRaids,
         summoningPads:
@@ -13550,7 +14350,10 @@ export default function App() {
               })()
             : prev.summoningPads,
         dungeonClears: nextDungeonClears,
-        unlockedSubClasses: prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+        unlockedSubClasses: syncUnlockedMilestonesForLevel(
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+          nextLevel
+        ),
         unlockedMerchantSkins: mergedMerchantSkins,
         ownedSupportRunes:
           droppedSupportRuneId && !(prev.ownedSupportRunes ?? []).includes(droppedSupportRuneId)
@@ -13767,31 +14570,51 @@ export default function App() {
       const totals = computeHeroTotalStats(draft, updatedForgeSnap);
       const maxResource = totals.maxResource;
       const leveledUp = xpResult.levelsGained > 0;
-      const preserveGauntletHp = isGauntletEncounter && !leveledUp;
-      const baseVictoryHp = preserveGauntletHp
-        ? Math.max(1, remainingHp)
-        : Math.max(remainingHp, Math.round(totals.maxHp * 0.25));
+      const canAutoRegenPostCombat = nextTier <= 2;
+      const hasLedgerEquipped =
+        draft.archetype === 'blood_mage' &&
+        hasMythicUniqueEquipped(draft, 'the_phlebotomists_ledger');
+      const preserveGauntletHp = isGauntletEncounter && (!leveledUp || !canAutoRegenPostCombat);
+      const baseVictoryHp = hasLedgerEquipped
+        ? Math.max(1, Math.min(totals.maxHp, remainingHp))
+        : !canAutoRegenPostCombat || preserveGauntletHp
+          ? Math.max(1, Math.min(totals.maxHp, remainingHp))
+          : !isDungeonEncounter && !isGauntletEncounter
+            ? totals.maxHp
+            : Math.max(remainingHp, Math.round(totals.maxHp * 0.25));
       const leylineHpBonus =
-        isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
+        canAutoRegenPostCombat && isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
           ? Math.round(totals.maxHp * 0.15)
           : 0;
       const leylineResBonus =
-        isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
+        canAutoRegenPostCombat && isDungeonEncounter && dungeonWave < DUNGEON_TOTAL_WAVES
           ? Math.round(maxResource * 0.25)
           : 0;
       return {
         ...draft,
         maxHp: totals.maxHp,
-        hp:
-          leveledUp
+        hp: hasLedgerEquipped
+          ? Math.min(totals.maxHp, Math.max(1, baseVictoryHp + leylineHpBonus))
+          : canAutoRegenPostCombat && leveledUp
             ? totals.maxHp
             : Math.min(totals.maxHp, baseVictoryHp + leylineHpBonus),
-        resource: leveledUp
-          ? maxResource
-          : Math.max(0, Math.min(maxResource, remainingResource + leylineResBonus)),
-        overworldAfflictions: leveledUp ? [] : draft.overworldAfflictions,
+        resource:
+          canAutoRegenPostCombat && (leveledUp || (!isDungeonEncounter && !isGauntletEncounter && !hasLedgerEquipped))
+            ? maxResource
+            : Math.max(0, Math.min(maxResource, remainingResource + leylineResBonus)),
+        overworldAfflictions: canAutoRegenPostCombat && leveledUp ? [] : draft.overworldAfflictions,
+        bloodMageSelfBleed: hasLedgerEquipped
+          ? carryoverSnapshot?.bloodMageSelfBleed ?? draft.bloodMageSelfBleed ?? null
+          : null,
       };
     });
+    if (
+      (isUluruSerpentKill || isBeelzebubVictory) &&
+      !wasBeelzebubSlainBefore &&
+      !wasHarvestQuestUnsealed
+    ) {
+      zoneSessionCacheRef.current.clear();
+    }
 
     const dropNames = salvagePreviewBeforeSet.keptItems
       .map((d) => {
@@ -13803,9 +14626,12 @@ export default function App() {
 
     const projectedXpResult = applyXpGain(hero.level, hero.xp, effectiveXpGained);
     const projectedTier = getTierForLevel(projectedXpResult.newLevel);
+    const projectedAutoRegenTier = Math.max(hero.tier, projectedTier) <= 2;
     const levelNote =
       projectedXpResult.levelsGained > 0
-        ? ` · Level ${projectedXpResult.newLevel}! Stats Recovered to Full`
+        ? projectedAutoRegenTier
+          ? ` · Level ${projectedXpResult.newLevel}! Stats Recovered to Full`
+          : ` · Level ${projectedXpResult.newLevel}!`
         : '';
     const tierNote = `${levelNote}${projectedTier > hero.tier ? ` · Reached Tier ${projectedTier}!` : ''}`;
     const autoEquipPreview =
@@ -13840,6 +14666,11 @@ export default function App() {
       droppedViewPotions > 0 ? `+${droppedViewPotions} View Potion` : '',
       droppedBossRunes > 0 ? `+${droppedBossRunes} Boss Rune` : '',
       droppedRaidRunes > 0 ? `+${droppedRaidRunes} Raid Rune` : '',
+      ...(droppedSpellCraftParts
+        ? Object.entries(droppedSpellCraftParts)
+            .filter(([, qty]) => typeof qty === 'number' && qty > 0)
+            .map(([partId, qty]) => `+${qty} ${SPELL_CRAFT_PART_BY_ID[partId as SpellCraftPartId]?.name ?? partId}`)
+        : []),
     ].filter(Boolean).join(', ');
 
     const questBefore = heroRef.current.vanHelsingQuest;
@@ -13945,8 +14776,10 @@ export default function App() {
         setActiveDungeonRun(updatedRun);
         setActiveCombatEntity(null);
         setDungeonIntermissionMode('complete');
+        const dungeonVellumNote =
+          totalVellumGained > 0 ? `, +${totalVellumGained} ${ARCANE_VELLUM_NAME}` : '';
         setWorldMessage(
-          `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${
+          `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${dungeonVellumNote}${
             completedDungeonDef?.progressionKeyName ? ` · Key: ${completedDungeonDef.progressionKeyName}` : ''
           }${tierNote}${tamedPetNote}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
         );
@@ -13968,7 +14801,9 @@ export default function App() {
       setActiveDungeonRun(updatedRun);
       setDungeonIntermissionMode(null);
       setWorldMessage(
-        `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! Leyline Restored +15% HP & +25% Resource · Advancing to Wave ${nextWave}/${DUNGEON_TOTAL_WAVES}.`
+        projectedAutoRegenTier
+          ? `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! Leyline Restored +15% HP & +25% Resource · Advancing to Wave ${nextWave}/${DUNGEON_TOTAL_WAVES}.`
+          : `${dungeonRunSnap.dungeonName} Wave ${dungeonWave}/${DUNGEON_TOTAL_WAVES} Cleared! HP & Resource carried over (No auto-regen after Tier 2) · Advancing to Wave ${nextWave}/${DUNGEON_TOTAL_WAVES}.`
       );
       const dungeonDef = STONEHENGE_DUNGEONS[dungeonRunSnap.dungeonId];
       if (dungeonDef) {
@@ -14043,8 +14878,10 @@ export default function App() {
     }
     const storeBoostNote =
       storeBoostNoteParts.length > 0 ? ` · Boosts: ${storeBoostNoteParts.join(', ')}` : '';
+    const vellumNote =
+      totalVellumGained > 0 ? `, +${totalVellumGained} ${ARCANE_VELLUM_NAME}` : '';
     setWorldMessage(
-      `${customBannerPrefix} +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${reapedNote}${shardNote}${eventMarksNote}${storeBoostNote}${tierNote}${vampireNote}${tamedPetNote}${supportRuneNote}${glyphNote}${consumableDropSummary ? ` · Consumables: ${consumableDropSummary}` : ''}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
+      `${customBannerPrefix} +${effectiveXpGained.toLocaleString()} XP, +${totalGoldGain.toLocaleString()}g${reapedNote}${shardNote}${vellumNote}${eventMarksNote}${storeBoostNote}${tierNote}${vampireNote}${tamedPetNote}${supportRuneNote}${glyphNote}${consumableDropSummary ? ` · Consumables: ${consumableDropSummary}` : ''}${dropNames ? ` · Gear: ${dropNames}` : ''}${salvageNote}${autoEquipNote}`
     );
     const greekSkinUnlockNotes: Record<string, string> = {
       greek_boss_t3_palladium: 'Unlocked Wardrobe Skin: Athenian Strategos (Visit Appearance tab)!',
@@ -14073,14 +14910,24 @@ export default function App() {
     if (currentCombat) {
       setInBattleEntityIds((prev) => prev.filter((id) => id !== currentCombat.id));
       if (mpIsConnectedRef.current) {
+        const myRole: CoopPlayerRole =
+          mpModeRef.current === 'host'
+            ? 'p1'
+            : mpLocalRoleRef.current === 'p3'
+              ? 'p3'
+              : 'p2';
         mpSendRef.current({
           type: 'combat_lock',
           entityId: currentCombat.id,
           locked: false,
-          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+          byRole: myRole,
         });
         const activeCoop = coopSessionRef.current;
         if (activeCoop && mpModeRef.current === 'host') {
+          const activeGuestCount =
+            (activeCoop.partnerHero && !activeCoop.partnerDisconnected ? 1 : 0) +
+            (activeCoop.partner2Hero && !activeCoop.partner2Disconnected ? 1 : 0);
+          const rewardShareFactor = activeGuestCount >= 2 ? 0.4 : 0.5;
           coopClaimedBattleIdsRef.current.add(activeCoop.battleId);
           mpSendRef.current({
             type: 'combat_end',
@@ -14091,9 +14938,9 @@ export default function App() {
               enemyId,
               enemyName: currentCombat.name,
               wasBoss,
-              xpShare: Math.round(xpGained * 0.5),
-              goldShare: Math.round(totalGoldGain * 0.5),
-              soulsShare: Math.round(soulsGained * 0.5),
+              xpShare: Math.round(xpGained * rewardShareFactor),
+              goldShare: Math.round(totalGoldGain * rewardShareFactor),
+              soulsShare: Math.round(soulsGained * rewardShareFactor),
               biomeId: combatBiomeId,
               enemyTier: currentCombat.tier,
             },
@@ -14187,7 +15034,6 @@ export default function App() {
       persistGameState('combat_start');
       if (opts?.closeModals) {
         setPlayerScreenOpen(false);
-        setShowPortsDirectory(false);
         setActivePortModal(null);
         setActiveShopBiome(null);
       }
@@ -14195,6 +15041,7 @@ export default function App() {
       const isThemedZoneCombat = Boolean(
         !isPhysicalGauntletCombat && !activeTownIdRef.current && activeZoneForCombat
       );
+      const campaignCompleteNow = isCampaignCompleted(heroRef.current);
       const verified =
         isPhysicalGauntletCombat || isThemedZoneCombat || ent.isAmbushSpawn || ent.isWorldEvent
           ? ent
@@ -14205,7 +15052,7 @@ export default function App() {
               heroPosRef.current,
               heroRef.current.level,
               timeOfDayRef.current,
-              { isAscended: isAscendedNow }
+              { isAscended: isAscendedNow, campaignComplete: campaignCompleteNow }
             );
       const combatGridForPull =
         isPhysicalGauntletCombat && activeFloorForCombat
@@ -14261,6 +15108,7 @@ export default function App() {
               heroTier: heroRef.current.tier,
               timeOfDay: timeOfDayRef.current,
               isAscended: isAscendedNow,
+              campaignComplete: campaignCompleteNow,
               isThemedZone: isThemedZoneCombat,
               isGauntletFloor: isPhysicalGauntletCombat,
               engagementSource: combatEntityWithTerrain.combatEngagementSource,
@@ -14292,6 +15140,7 @@ export default function App() {
               timeOfDay: timeOfDayRef.current,
               inBattleEntityIds: inBattleEntityIdsRef.current,
               isAscended: isAscendedNow,
+              campaignComplete: campaignCompleteNow,
               isTownMap:
                 isPhysicalGauntletCombat || isThemedZoneCombat
                   ? false
@@ -14359,12 +15208,19 @@ export default function App() {
       setInBattleEntityIds((prev) => Array.from(new Set([...prev, ...pulledLockIds])));
       if (mpIsConnectedRef.current && !opts?.customTemplate) {
         const isHostStarter = mpModeRef.current === 'host';
+        const myRole: CoopPlayerRole = isHostStarter
+          ? 'p1'
+          : mpLocalRoleRef.current === 'p3'
+            ? 'p3'
+            : 'p2';
         setCoopSession({
           battleId,
           mode: isHostStarter ? 'host' : 'solo',
-          localRole: isHostStarter ? 'p1' : 'p2',
+          localRole: myRole,
           partnerHero: null,
+          partner2Hero: null,
           partnerDisconnected: false,
+          partner2Disconnected: false,
           incomingSync: null,
           incomingGuestAction: null,
         });
@@ -14372,21 +15228,25 @@ export default function App() {
           type: 'combat_lock',
           entityId: verified.id,
           locked: true,
-          byRole: isHostStarter ? 'p1' : 'p2',
+          byRole: myRole,
         });
         const inviteSent = mpSendRef.current({
           type: 'combat_invite',
           invite: {
             battleId,
             fromName: heroRef.current.name,
-            fromRole: isHostStarter ? 'p1' : 'p2',
+            fromRole: myRole,
+            fromPeerId: mpLocalPeerIdRef.current,
             entity: combatEntityWithTerrain,
           },
           starterHero: buildCompactHeroSnapshot(heroRef.current),
         });
         if (inviteSent) {
+          const peerCount = Object.keys(remotePeersRef.current).length;
           setWorldMessage(
-            `Co-op battle invite sent to ${remotePresenceRef.current?.name ?? (isHostStarter ? 'Player 2' : 'Host')}!`
+            peerCount > 1
+              ? 'Co-op battle invite sent to party!'
+              : `Co-op battle invite sent to ${remotePresenceRef.current?.name ?? (isHostStarter ? 'Player 2' : 'Host')}!`
           );
         }
       } else {
@@ -14585,16 +15445,25 @@ export default function App() {
     (type: 'health' | 'mana' | 'energy' | 'cleansing') => {
       setHero((prev) => {
         if (type === 'health') {
-          return { ...prev, potions: Math.max(0, prev.potions - 1) };
+          return {
+            ...prev,
+            potions: Math.max(0, prev.potions - 1),
+            lastUsedBattleConsumable: 'health',
+          };
         }
         if (type === 'cleansing') {
-          return { ...prev, cleansingPotions: Math.max(0, (prev.cleansingPotions ?? 0) - 1) };
+          return {
+            ...prev,
+            cleansingPotions: Math.max(0, (prev.cleansingPotions ?? 0) - 1),
+            lastUsedBattleConsumable: 'cleansing',
+          };
         }
         return {
           ...prev,
           manaPotions: Math.max(0, (prev.manaPotions ?? 2) - 1),
           manaPotionsDrunk: (prev.manaPotionsDrunk ?? 0) + 1,
           energyPotions: 0,
+          lastUsedBattleConsumable: 'mana',
         };
       });
     },
@@ -15092,6 +15961,7 @@ export default function App() {
             ? [...prevProg.brokenSealImmortalIds, immId]
             : prevProg.brokenSealImmortalIds;
         return {
+          ...prevProg,
           attunedRealmIds: nextAttuned,
           brokenSealImmortalIds: nextBroken,
           bestDamageByImmortal: {
@@ -15140,10 +16010,14 @@ export default function App() {
       setHero((prev) => {
         const xpResult = applyXpGain(prev.level, prev.xp, beelzebubReckoning.xpGained);
         const nextLevel = xpResult.newLevel;
+        const nextUnlockedSubs = syncUnlockedMilestonesForLevel(
+          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+          nextLevel
+        );
         const computedTier = computeActiveHeroTier(
           nextLevel,
           prev.archetype,
-          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
+          nextUnlockedSubs
         );
         const nextTier = Math.max(prev.tier, computedTier);
         const salvageRes = partitionSalvageThresholdLoot(
@@ -15155,6 +16029,7 @@ export default function App() {
         const baseDraft: HeroBuildState = {
           ...prev,
           level: nextLevel,
+          unlockedSubClasses: nextUnlockedSubs,
         ...(() => {
           const autoSkin = getAutoTransformationSkinForLevel(
             prev.archetype,
@@ -15163,7 +16038,13 @@ export default function App() {
           );
           if (!autoSkin) return {};
           SpriteManager.invalidateHeroSpriteCache();
-          return { equippedSpriteSkin: autoSkin };
+          return {
+            equippedSpriteSkin: autoSkin,
+            classSpriteSkins: {
+              ...(prev.classSpriteSkins ?? {}),
+              [prev.archetype]: autoSkin,
+            },
+          };
         })(),
           tier: nextTier,
           xp: xpResult.newXp,
@@ -15177,6 +16058,19 @@ export default function App() {
           viewDistancePotions: (prev.viewDistancePotions ?? 0) + (dCons.viewDistancePotions ?? 0),
           bossRunes: (prev.bossRunes ?? 0) + (dCons.bossRunes ?? 0),
           raidRunes: (prev.raidRunes ?? 0) + (dCons.raidRunes ?? 0),
+          spellCraftParts: (() => {
+            if (!dCons.spellCraftParts) return prev.spellCraftParts;
+            const nextParts: Partial<Record<SpellCraftPartId, number>> = {
+              ...(prev.spellCraftParts ?? {}),
+            };
+            for (const [partId, qty] of Object.entries(dCons.spellCraftParts)) {
+              if (typeof qty === 'number' && qty > 0) {
+                nextParts[partId as SpellCraftPartId] =
+                  (nextParts[partId as SpellCraftPartId] ?? 0) + qty;
+              }
+            }
+            return nextParts;
+          })(),
           lootInventory: nextInventory,
           bestBeelzebubDamage:
             immId === 'raid_beelzebub'
@@ -15223,6 +16117,7 @@ export default function App() {
           hp: totals.maxHp,
           resource: totals.maxResource,
           overworldAfflictions: [],
+          bloodMageSelfBleed: null,
         };
       });
 
@@ -15287,6 +16182,7 @@ export default function App() {
         resource: getHeroMaxResource(prev, forgeEndgameRef.current),
         potions: Math.max(3, prev.potions),
         overworldAfflictions: [],
+        bloodMageSelfBleed: null,
       }));
       if (saveableRaidState) {
         setEntities((prev) =>
@@ -15347,6 +16243,8 @@ export default function App() {
           seedOverride: curZoneSnap.seed,
           summoningPads: snapshotHero.summoningPads,
           activeRaids: snapshotHero.activeRaids,
+          campaignComplete: isCampaignCompleted(snapshotHero),
+          isAscended: Boolean(getEffectiveAscensionId(snapshotHero)),
         });
         const refreshedZone: GeneratedThemedZone = reconcileZoneSummoningPad(
           {
@@ -15396,11 +16294,17 @@ export default function App() {
     if (defeatedCombat) {
       setInBattleEntityIds((prev) => prev.filter((id) => id !== defeatedCombat.id));
       if (mpIsConnectedRef.current) {
+        const myRole: CoopPlayerRole =
+          mpModeRef.current === 'host'
+            ? 'p1'
+            : mpLocalRoleRef.current === 'p3'
+              ? 'p3'
+              : 'p2';
         mpSendRef.current({
           type: 'combat_lock',
           entityId: defeatedCombat.id,
           locked: false,
-          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+          byRole: myRole,
         });
         if (mpModeRef.current === 'host' && coopSessionRef.current) {
           mpSendRef.current({
@@ -15467,7 +16371,8 @@ export default function App() {
   const handleCombatFlee = (
     remainingHp: number,
     remainingResource: number,
-    raidState?: PersistentRaidState
+    raidState?: PersistentRaidState,
+    carryoverSnapshot?: CombatCarryoverSnapshot
   ) => {
     const fledCombat = activeCombatEntityRef.current;
     if (fledCombat?.id.startsWith('bastion-training-')) {
@@ -15500,19 +16405,29 @@ export default function App() {
       setInBattleEntityIds((prev) => prev.filter((id) => id !== fledCombat.id && !pulledIds.has(id)));
       if (pulledIds.size > 0) setActiveCombatReinforcements([]);
       if (mpIsConnectedRef.current) {
+        const myRole: CoopPlayerRole =
+          mpModeRef.current === 'host'
+            ? 'p1'
+            : mpLocalRoleRef.current === 'p3'
+              ? 'p3'
+              : 'p2';
         mpSendRef.current({
           type: 'combat_lock',
           entityId: fledCombat.id,
           locked: false,
-          byRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+          byRole: myRole,
         });
         const activeCoop = coopSessionRef.current;
         if (activeCoop) {
-          if (activeCoop.partnerHero && !activeCoop.partnerDisconnected) {
+          const hasPartner =
+            Boolean(activeCoop.partnerHero && !activeCoop.partnerDisconnected) ||
+            Boolean(activeCoop.partner2Hero && !activeCoop.partner2Disconnected);
+          if (hasPartner) {
             mpSendRef.current({
               type: 'combat_player_left',
               battleId: activeCoop.battleId,
-              leaverRole: mpModeRef.current === 'host' ? 'p1' : 'p2',
+              leaverRole: myRole,
+              leaverPeerId: mpLocalPeerIdRef.current,
               reason: 'fled',
             });
           } else if (mpModeRef.current === 'host') {
@@ -15542,6 +16457,9 @@ export default function App() {
       const dmg = Math.round(prev.maxHp * fleeDmgPct);
       const newHp = Math.max(1, remainingHp - dmg);
       const maxResource = getHeroMaxResource(prev, forgeEndgameRef.current);
+      const hasLedgerEquipped =
+        prev.archetype === 'blood_mage' &&
+        hasMythicUniqueEquipped(prev, 'the_phlebotomists_ledger');
       return {
         ...prev,
         activeRaids: raidState
@@ -15554,6 +16472,9 @@ export default function App() {
         dungeonCarryover: wasDungeon ? null : prev.dungeonCarryover,
         hp: newHp,
         resource: Math.max(0, Math.min(maxResource, remainingResource)),
+        bloodMageSelfBleed: hasLedgerEquipped
+          ? carryoverSnapshot?.bloodMageSelfBleed ?? prev.bloodMageSelfBleed ?? null
+          : null,
       };
     });
     setCustomCombatTemplate(undefined);
@@ -15808,17 +16729,40 @@ export default function App() {
       return;
     }
     soundFx.playVictory();
-    setBloodMageAccountUnlocked(false);
-    setBloodMageUnlocked(false);
+    setBloodMageAccountUnlocked(CRIMSON_MOON_DLC_ENABLED);
+    setBloodMageUnlocked(CRIMSON_MOON_DLC_ENABLED);
 
-    const unlocked = snap.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
     const xpRes = applyXpGain(snap.level, snap.xp, VAN_HELSING_REWARD_XP);
-    const nextTier = Math.max(snap.tier, getTierForLevel(xpRes.newLevel));
+    const unlocked = syncUnlockedMilestonesForLevel(
+      snap.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+      xpRes.newLevel
+    );
+    const nextTier = Math.max(
+      snap.tier,
+      computeActiveHeroTier(xpRes.newLevel, snap.archetype, unlocked)
+    );
+    const vhAutoSkin = getAutoTransformationSkinForLevel(
+      snap.archetype,
+      snap.level ?? 1,
+      xpRes.newLevel
+    );
+    if (vhAutoSkin) {
+      SpriteManager.invalidateHeroSpriteCache();
+    }
     const draftBase: HeroBuildState = {
       ...snap,
       level: xpRes.newLevel,
       tier: nextTier,
       xp: xpRes.newXp,
+      ...(vhAutoSkin
+        ? {
+            equippedSpriteSkin: vhAutoSkin,
+            classSpriteSkins: {
+              ...(snap.classSpriteSkins ?? {}),
+              [snap.archetype]: vhAutoSkin,
+            },
+          }
+        : {}),
       souls: (snap.souls ?? 0) + VAN_HELSING_REWARD_SOULS,
       gold: snap.gold + VAN_HELSING_REWARD_GOLD,
       bossRunes: (snap.bossRunes ?? 0) + VAN_HELSING_REWARD_BOSS_RUNES,
@@ -15898,15 +16842,46 @@ export default function App() {
   const handleClaimZoneQuestStage = (questId: string) => {
     const def = ZONE_QUEST_NPCS_BY_ID[questId];
     if (!def) return;
-    const res = claimReadyZoneQuestStage(heroRef.current, questId);
+    const prevSnap = heroRef.current;
+    const res = claimReadyZoneQuestStage(prevSnap, questId);
     if (!res.claimedStage) return;
     soundFx.playVictory();
 
-    const totals = computeHeroTotalStats(res.hero, forgeEndgameRef.current);
-    const nextHero: HeroBuildState = {
+    const zqUnlockedSubs = syncUnlockedMilestonesForLevel(
+      res.hero.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+      res.hero.level
+    );
+    const zqAutoSkin = getAutoTransformationSkinForLevel(
+      prevSnap.archetype,
+      prevSnap.level ?? 1,
+      res.hero.level
+    );
+    if (zqAutoSkin) {
+      SpriteManager.invalidateHeroSpriteCache();
+    }
+    const zqTier = Math.max(
+      res.hero.tier,
+      computeActiveHeroTier(res.hero.level, res.hero.archetype, zqUnlockedSubs)
+    );
+    const zqDraftHero: HeroBuildState = {
       ...res.hero,
+      tier: zqTier,
+      unlockedSubClasses: zqUnlockedSubs,
+      ...(zqAutoSkin
+        ? {
+            equippedSpriteSkin: zqAutoSkin,
+            classSpriteSkins: {
+              ...(res.hero.classSpriteSkins ?? {}),
+              [res.hero.archetype]: zqAutoSkin,
+            },
+          }
+        : {}),
+    };
+    const totals = computeHeroTotalStats(zqDraftHero, forgeEndgameRef.current);
+    const nextHero: HeroBuildState = {
+      ...zqDraftHero,
       maxHp: totals.maxHp,
-      hp: res.leveledUpTo ? totals.maxHp : Math.min(totals.maxHp, res.hero.hp),
+      hp: res.leveledUpTo ? totals.maxHp : Math.min(totals.maxHp, zqDraftHero.hp),
     };
     heroRef.current = nextHero;
     setHero(nextHero);
@@ -15969,41 +16944,49 @@ export default function App() {
   };
 
   const handleUnlockSubClass = (subClassId: string, cost: number) => {
-    const unlockedFrag = getFragmentByMilestoneId(subClassId);
-    const potentialBridges = getTier5BridgedUnlocksOnMilestone(subClassId, heroRef.current.level);
-    const existingUnlockedSet = new Set(heroRef.current.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES);
-    const newlyBridged = potentialBridges.filter((b) => !existingUnlockedSet.has(b.milestoneId));
+    const prev = heroRef.current;
+    const currentSouls = prev.souls ?? 150;
+    const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
+    const effectiveCost = cost;
+    if (currentSouls < effectiveCost || unlocked.includes(subClassId)) return;
 
-    setHero((prev) => {
-      const currentSouls = prev.souls ?? 150;
-      const unlocked = prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES;
-      const effectiveCost = cost;
-      if (currentSouls < effectiveCost || unlocked.includes(subClassId)) return prev;
-      soundFx.playVictory();
-      const bridgedForPrev = getTier5BridgedUnlocksOnMilestone(subClassId, prev.level)
-        .map((b) => b.milestoneId)
-        .filter((id) => !unlocked.includes(id));
-      const newUnlocked = Array.from(new Set([...unlocked, subClassId, ...bridgedForPrev]));
-      const newTier = computeActiveHeroTier(prev.level, prev.archetype, newUnlocked);
-      const draft: HeroBuildState = {
-        ...prev,
-        souls: currentSouls - effectiveCost,
-        unlockedSubClasses: newUnlocked,
-        tier: Math.max(prev.tier, newTier),
-      };
-      const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
-      const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
-      const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
-      return {
-        ...draft,
-        maxHp: totals.maxHp,
-        hp: Math.min(totals.maxHp, prev.hp + Math.max(0, totals.maxHp - prev.maxHp)),
-        resource: Math.max(
-          0,
-          Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
-        ),
-      };
-    });
+    const unlockedFrag = getFragmentByMilestoneId(subClassId);
+    const newlyBridged = getTier5BridgedUnlocksOnMilestone(subClassId, prev.level).filter(
+      (b) => !unlocked.includes(b.milestoneId)
+    );
+    const bridgedIds = newlyBridged.map((b) => b.milestoneId);
+
+    soundFx.playVictory();
+    const prevVisualKey = SpriteManager.resolveVisualKey(prev);
+    const newUnlocked = syncUnlockedMilestonesForLevel(
+      Array.from(new Set([...unlocked, subClassId, ...bridgedIds])),
+      prev.level
+    );
+    const newTier = computeActiveHeroTier(prev.level, prev.archetype, newUnlocked);
+    const draft: HeroBuildState = {
+      ...prev,
+      souls: currentSouls - effectiveCost,
+      unlockedSubClasses: newUnlocked,
+      tier: Math.max(prev.tier, newTier),
+    };
+    const prevMaxRes = getHeroMaxResource(prev, forgeEndgameRef.current);
+    const totals = computeHeroTotalStats(draft, forgeEndgameRef.current);
+    const resDelta = Math.max(0, totals.maxResource - prevMaxRes);
+    const nextHero: HeroBuildState = {
+      ...draft,
+      maxHp: totals.maxHp,
+      hp: Math.min(totals.maxHp, prev.hp + Math.max(0, totals.maxHp - prev.maxHp)),
+      resource: Math.max(
+        0,
+        Math.min(totals.maxResource, (prev.resource ?? prevMaxRes) + resDelta)
+      ),
+    };
+    const nextVisualKey = SpriteManager.resolveVisualKey(nextHero);
+    SpriteManager.invalidateHeroSpriteCache([prevVisualKey, nextVisualKey]);
+    heroRef.current = nextHero;
+    setHero(nextHero);
+    persistGameState('inventory_change', nextHero);
+
     const bridgeNotice =
       newlyBridged.length > 0
         ? ` Tier 5 Bridging Convergence also unlocked: ${newlyBridged.map((b) => b.label).join(', ')}!`
@@ -16149,7 +17132,6 @@ export default function App() {
     setActiveTownProvisionerModal(null);
     setActiveCombatEntity(null);
     setPlayerScreenOpen(false);
-    setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
     setShowOptionsModal(false);
@@ -16174,6 +17156,8 @@ export default function App() {
       timeOfDay: getTimeOfDay(),
       summoningPads: freshHeroWithZone.summoningPads,
       activeRaids: freshHeroWithZone.activeRaids,
+      campaignComplete: isCampaignCompleted(freshHeroWithZone),
+      isAscended: Boolean(getEffectiveAscensionId(freshHeroWithZone)),
     });
     zoneSessionCacheRef.current.set(startZoneDef.id, startZoneInst);
     activeZoneInstanceRef.current = startZoneInst;
@@ -16279,13 +17263,15 @@ export default function App() {
 
     const nowPhase = getTimeOfDay();
     const isLoadedAscended = Boolean(getEffectiveAscensionId(loadedHero));
+    const isLoadedCampaignComplete = isCampaignCompleted(loadedHero);
     const restoredWorldBase = createInitialEntities(
       mapGrid,
       loadedHero.tier,
       Math.random,
       loadedHero.level,
       nowPhase,
-      isLoadedAscended
+      isLoadedAscended,
+      isLoadedCampaignComplete
     ).map((ent) =>
       ent.isBoss && loadedHero.defeatedBossIds.includes(ent.enemyId)
         ? { ...ent, defeated: true }
@@ -16306,7 +17292,7 @@ export default function App() {
           loadedWorldMap.heroPos,
           loadedHero.level,
           nowPhase,
-          { isAscended: isLoadedAscended }
+          { isAscended: isLoadedAscended, campaignComplete: isLoadedCampaignComplete }
         )
       );
     const restoredWorldEntities = [...restoredWorldBase, ...savedWorldRaids];
@@ -16317,7 +17303,8 @@ export default function App() {
       Math.random,
       loadedHero.level,
       nowPhase,
-      isLoadedAscended
+      isLoadedAscended,
+      isLoadedCampaignComplete
     ).map((ent) =>
       ent.isBoss && loadedHero.defeatedBossIds.includes(ent.enemyId)
         ? { ...ent, defeated: true }
@@ -16338,7 +17325,7 @@ export default function App() {
           loadedGreeceMap.heroPos,
           loadedHero.level,
           nowPhase,
-          { isAscended: isLoadedAscended }
+          { isAscended: isLoadedAscended, campaignComplete: isLoadedCampaignComplete }
         )
       );
     const restoredGreeceEntities = [...restoredGreeceBase, ...savedGreeceRaids];
@@ -16398,7 +17385,6 @@ export default function App() {
     setActiveDungeonRun(null);
     setDungeonIntermissionMode(null);
     setPlayerScreenOpen(false);
-    setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
     setShowOptionsModal(false);
@@ -16419,6 +17405,8 @@ export default function App() {
       timeOfDay: nowPhase,
       summoningPads: loadedHero.summoningPads,
       activeRaids: loadedHero.activeRaids,
+      campaignComplete: isLoadedCampaignComplete,
+      isAscended: isLoadedAscended,
     });
     const validZonePos =
       record.zoneHeroPos &&
@@ -16651,8 +17639,8 @@ export default function App() {
   const handleDevSignedOut = useCallback(() => {
     setDevSession(null);
     devSessionRef.current = null;
-    setBloodMageAccountUnlocked(false);
-    setBloodMageUnlocked(false);
+    setBloodMageAccountUnlocked(CRIMSON_MOON_DLC_ENABLED);
+    setBloodMageUnlocked(CRIMSON_MOON_DLC_ENABLED);
   }, []);
 
   const handleDevEquipBestGear = useCallback(async () => {
@@ -16673,6 +17661,7 @@ export default function App() {
         hp: totals.maxHp,
         resource: totals.maxResource,
         overworldAfflictions: [],
+        bloodMageSelfBleed: null,
       };
     });
     setWorldMessage('Developer Heal: Full HP, Resource, and cleansed afflictions.');
@@ -16683,14 +17672,16 @@ export default function App() {
     const nowPhase = getTimeOfDay();
     const h = heroRef.current;
     const isAscended = Boolean(getEffectiveAscensionId(h));
-    const freshWorld = createInitialEntities(mapGrid, h.tier, Math.random, h.level, nowPhase, isAscended);
+    const campDone = isCampaignCompleted(h);
+    const freshWorld = createInitialEntities(mapGrid, h.tier, Math.random, h.level, nowPhase, isAscended, campDone);
     const freshGreece = createInitialGreeceEntities(
       greeceMapGrid,
       h.tier,
       Math.random,
       h.level,
       nowPhase,
-      isAscended
+      isAscended,
+      campDone
     );
     inactiveWorldEntitiesRef.current = freshWorld;
     inactiveGreeceEntitiesRef.current = freshGreece;
@@ -16734,7 +17725,7 @@ export default function App() {
             heroPosRef.current,
             heroRef.current.level,
             timeOfDayRef.current,
-            { isAscended: true }
+            { isAscended: true, campaignComplete: isCampaignCompleted(heroRef.current) }
           )
         )
       );
@@ -16800,7 +17791,8 @@ export default function App() {
               Math.random,
               heroRef.current.level,
               nowPhase,
-              Boolean(getEffectiveAscensionId(heroRef.current))
+              Boolean(getEffectiveAscensionId(heroRef.current)),
+              isCampaignCompleted(heroRef.current)
             );
           const rawGFog = inactiveGreeceMapRef.current.fogGrid;
           const gFog =
@@ -16841,7 +17833,8 @@ export default function App() {
               Math.random,
               heroRef.current.level,
               nowPhase,
-              Boolean(getEffectiveAscensionId(heroRef.current))
+              Boolean(getEffectiveAscensionId(heroRef.current)),
+              isCampaignCompleted(heroRef.current)
             );
           const rawWFog = inactiveWorldMapRef.current.fogGrid;
           const wFog =
@@ -16873,7 +17866,6 @@ export default function App() {
       setActiveCombatEntity(null);
       setActivePortModal(null);
       setActiveShopBiome(null);
-      setShowPortsDirectory(false);
       setCameraPan({ x: 0, y: 0 });
       soundFx.playObelisk();
     },
@@ -16954,7 +17946,6 @@ export default function App() {
     setActiveDungeonRun(null);
     setDungeonIntermissionMode(null);
     setPlayerScreenOpen(false);
-    setShowPortsDirectory(false);
     setActivePortModal(null);
     setActiveShopBiome(null);
     setActiveZoneQuestId(null);
@@ -17119,7 +18110,6 @@ export default function App() {
     showStygianRiftModal ||
     Boolean(activeOuterRealmSanctuaryId) ||
     showLeaderboardsModal ||
-    showRealmShrinesModal ||
     showSoulReliquaryModal ||
     showOrinModal ||
     showThingvellirRiftModal ||
@@ -17277,6 +18267,7 @@ export default function App() {
               ? { x: remotePresence.x, y: remotePresence.y, mapId: remotePresence.mapId }
               : null
           }
+          partners={remotePresenceList}
           isOnTitleScreen={screenState !== 'playing'}
           onHostGame={mp.hostGame}
           onJoinGame={mp.joinGame}
@@ -17292,10 +18283,10 @@ export default function App() {
               : undefined
           }
           onWarpToPartner={
-            screenState === 'playing' && remotePresence
-              ? () => {
+            screenState === 'playing' && remotePresenceList.length > 0
+              ? (peerId) => {
                   setShowOptionsModal(false);
-                  handleWarpToPartner();
+                  handleWarpToPartner(peerId);
                 }
               : undefined
           }
@@ -17311,23 +18302,50 @@ export default function App() {
     const curProg = getHeroSeasonalProgress(heroRef.current, eventId);
     if (!evaluateSeasonalQuestStatus(quest, curProg).ready) return;
 
+    const prevLevelSnapshot = heroRef.current.level ?? 1;
+    const prevArchetypeSnapshot = heroRef.current.archetype;
+    const predictedXpRes = applyXpGain(prevLevelSnapshot, heroRef.current.xp, quest.rewardXp);
+    const seasonalAutoSkin = getAutoTransformationSkinForLevel(
+      prevArchetypeSnapshot,
+      prevLevelSnapshot,
+      predictedXpRes.newLevel
+    );
+    if (seasonalAutoSkin) {
+      SpriteManager.invalidateHeroSpriteCache();
+    }
+
     setHero((prev) => {
       const prog = getHeroSeasonalProgress(prev, eventId);
       if (!evaluateSeasonalQuestStatus(quest, prog).ready) return prev;
       const xpRes = applyXpGain(prev.level, prev.xp, quest.rewardXp);
+      const nextUnlockedSubs = syncUnlockedMilestonesForLevel(
+        prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES,
+        xpRes.newLevel
+      );
+      const autoSkin = getAutoTransformationSkinForLevel(
+        prev.archetype,
+        prev.level ?? 1,
+        xpRes.newLevel
+      );
       const nextTier = Math.max(
         prev.tier,
-        computeActiveHeroTier(
-          xpRes.newLevel,
-          prev.archetype,
-          prev.unlockedSubClasses ?? BASE_UNLOCKED_SUBCLASSES
-        )
+        computeActiveHeroTier(xpRes.newLevel, prev.archetype, nextUnlockedSubs)
       );
       const nextDraft: HeroBuildState = {
         ...prev,
         level: xpRes.newLevel,
         tier: nextTier,
         xp: xpRes.newXp,
+        unlockedSubClasses: nextUnlockedSubs,
+        ...(autoSkin
+          ? {
+              equippedSpriteSkin: autoSkin,
+              classSpriteSkins: {
+                ...(prev.classSpriteSkins ?? {}),
+                [prev.archetype]: autoSkin,
+              },
+            }
+          : {}),
         gold: prev.gold + quest.rewardGold,
         eventCurrency: (prev.eventCurrency ?? 0) + quest.rewardAetherMarks,
         seasonalEventProgress: {
@@ -17405,6 +18423,9 @@ export default function App() {
         rarity: tpl.rarity,
         rarityRollPct: rollRarityRollPct(tpl.rarity),
         dropBiome: currentBiome.id,
+        dropZoneId:
+          activeZoneInstanceRef.current?.zoneId ??
+          getDefaultZoneIdForBiome(currentBiome.id, heroRef.current.tier),
         acquiredAtTurnOrTime: Date.now(),
       };
       setForgeEndgame((prevForge) => ({
@@ -17851,7 +18872,6 @@ export default function App() {
         onUseShrine={handleUseShrine}
         onEnterPort={handleEnterPort}
         onEnterShop={(biome) => {
-          setShowPortsDirectory(false);
           setActivePortModal(null);
           setActiveShopBiome(biome);
         }}
@@ -17901,6 +18921,7 @@ export default function App() {
           setActiveSummoningPadZoneId(padZoneId);
         }}
         remotePlayer={mp.isConnected && !activeGauntletFloor ? remotePresence : null}
+        remotePlayers={mp.isConnected && !activeGauntletFloor ? remotePresenceList : []}
         remotePeerSummons={mp.isConnected && !activeGauntletFloor ? remoteOverworldSummons : []}
         currentMapScopeId={
           activeZoneInstance && !activeTownArea && !activeGauntletFloor
@@ -17943,10 +18964,14 @@ export default function App() {
               : activeTownArea
                 ? `${activeTownArea.town.name} · Safe Sanctuary`
                 : activeZoneInstance
-                  ? `${activeZoneInstance.def.actTitle} · ${activeZoneInstance.def.name} (T${activeZoneInstance.def.minTier}${
-                      activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
-                        ? `–${activeZoneInstance.def.maxTier}`
-                        : ''
+                  ? `${activeZoneInstance.def.actTitle} · ${activeZoneInstance.def.name} (${
+                      isCampaignCompleted(hero) || activeZoneInstance.scaledCampaignComplete
+                        ? `Scaled T${Math.min(12, Math.max(2, Math.round(hero.tier || 1) + 1))}`
+                        : `T${activeZoneInstance.def.minTier}${
+                            activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                              ? `–${activeZoneInstance.def.maxTier}`
+                              : ''
+                          }`
                     })`
                   : currentGreeceIsland
                     ? `${currentGreeceIsland.name} · T${currentGreeceIsland.tier}`
@@ -17995,11 +19020,14 @@ export default function App() {
                   actTitle: activeZoneInstance.def.actTitle,
                   zoneName: activeZoneInstance.def.name,
                   subtitle: activeZoneInstance.def.subtitle,
-                  tierBadge: `T${activeZoneInstance.def.minTier}${
-                    activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
-                      ? `–${activeZoneInstance.def.maxTier}`
-                      : ''
-                  }`,
+                  tierBadge:
+                    isCampaignCompleted(hero) || activeZoneInstance.scaledCampaignComplete
+                      ? `Scaled T${Math.min(12, Math.max(2, Math.round(hero.tier || 1) + 1))}`
+                      : `T${activeZoneInstance.def.minTier}${
+                          activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                            ? `–${activeZoneInstance.def.maxTier}`
+                            : ''
+                        }`,
                   accentHex: activeZoneInstance.def.accentHex,
                   remainingFoes: activeZoneInstance.entities.filter((e) => !e.defeated).length,
                   bossAlive: activeZoneInstance.entities.some((e) => !e.defeated && e.isBoss),
@@ -18030,12 +19058,8 @@ export default function App() {
           heroDir={heroDir}
           onOpenLogOverlay={handleOpenLogOverlay}
           liveFeedCount={liveFeed.length}
-          currentPort={currentPort}
-          currentRegionPort={currentRegionPort}
           showCollisionOverlay={showCollisionOverlay}
           muted={muted}
-          showPortsDirectory={showPortsDirectory}
-          setShowPortsDirectory={setShowPortsDirectory}
           cameraZoom={cameraZoom}
           isPannedAway={isPannedAway}
           isQuestLogOpen={isQuestLogOpen}
@@ -18082,7 +19106,6 @@ export default function App() {
           activeStygianRift={activeStygianRift}
           onOpenDeathsLedger={() => setShowDeathsLedgerModal(true)}
           onOpenStygianRift={() => setShowStygianRiftModal(true)}
-          onOpenPortModal={(port) => setActivePortModal(port)}
           onToggleCollision={toggleCollisionOverlay}
           onToggleMute={toggleMute}
           onResetWorld={handleResetExpedition}
@@ -18095,10 +19118,6 @@ export default function App() {
           onOpenLeaderboards={() => {
             soundFx.playUiConfirm();
             setShowLeaderboardsModal(true);
-          }}
-          onOpenRealmShrines={() => {
-            soundFx.playUiConfirm();
-            setShowRealmShrinesModal(true);
           }}
           onOpenSoulReliquary={() => {
             soundFx.playUiConfirm();
@@ -18119,7 +19138,7 @@ export default function App() {
                   soundFx.playUiConfirm();
                   setShowHudMpPanel((v) => !v);
                 }}
-                title="2-Player P2P Co-Op Settings"
+                title="3-Player P2P Co-Op Settings"
                 className={`h-8 px-2.5 rounded-[5px] border text-[11px] font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   mp.isConnected
                     ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200 hover:bg-emerald-900/90'
@@ -18135,16 +19154,18 @@ export default function App() {
                 )}
                 <span>
                   {mp.isConnected
-                    ? remotePresence?.name
-                      ? `2P · ${remotePresence.name}`
-                      : '2P Connected'
+                    ? remotePresenceList.length > 1
+                      ? `${1 + remotePresenceList.length}P · Party`
+                      : remotePresence?.name
+                        ? `${1 + remotePresenceList.length}P · ${remotePresence.name}`
+                        : '2P Connected'
                     : mp.mode === 'host' && mp.roomId
                       ? mp.roomId
-                      : '2P Co-Op'}
+                      : '3P Co-Op'}
                 </span>
               </button>
               {showHudMpPanel && (
-                <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[62] w-[min(95vw,820px)]">
+                <div className="fixed top-[max(5.75rem,calc(env(safe-area-inset-top)+5.1rem))] sm:top-24 left-1/2 -translate-x-1/2 z-[62] w-[min(95vw,820px)]">
                   <MultiplayerConnectionBar
                     mode={mp.mode}
                     status={mp.status}
@@ -18158,12 +19179,13 @@ export default function App() {
                         ? { x: remotePresence.x, y: remotePresence.y, mapId: remotePresence.mapId }
                         : null
                     }
+                    partners={remotePresenceList}
                     onHostGame={mp.hostGame}
                     onJoinGame={mp.joinGame}
                     onRetryJoin={mp.retryJoin}
                     onCopyRoomId={mp.copyRoomId}
                     onPlaySolo={mp.playSolo}
-                    onWarpToPartner={remotePresence ? handleWarpToPartner : undefined}
+                    onWarpToPartner={remotePresenceList.length > 0 ? handleWarpToPartner : undefined}
                     onClose={() => setShowHudMpPanel(false)}
                   />
                 </div>
@@ -18601,6 +19623,8 @@ export default function App() {
                 hero={hero}
                 currentBiomeId={activeShopBiome}
                 onPurchaseSkill={handlePurchaseShopSkill}
+                onCraftSpell={handleCraftSpell}
+                onForgeCustomSpell={handleForgeCustomSpell}
                 onPurchaseProvision={handlePurchaseProvision}
                 onPurchasePet={handlePurchasePet}
                 onEquipPet={handleEquipPet}
@@ -18663,6 +19687,7 @@ export default function App() {
         onToggleActiveSkill={handleToggleActiveSkill}
         onUpgradeSkillSoulRank={handleUpgradeSkillSoulRank}
         onApplySkillLoadout={handleApplySkillLoadout}
+        onForgeCustomSpell={handleForgeCustomSpell}
         onUnlockSpecialisation={handleUnlockSpecialisation}
         onEquipSpecialisation={handleEquipSpecialisation}
         onSelectMonkMastery={handleSelectMonkMastery}
@@ -18723,11 +19748,6 @@ export default function App() {
           soundFx.playObelisk();
           setActiveOuterRealmSanctuaryId('iceland');
         }}
-        onOpenRealmShrines={() => {
-          setPlayerScreenOpen(false);
-          soundFx.playUiConfirm();
-          setShowRealmShrinesModal(true);
-        }}
         onOpenSoulReliquary={() => {
           setPlayerScreenOpen(false);
           soundFx.playUiConfirm();
@@ -18741,8 +19761,48 @@ export default function App() {
         }}
         onChallengeImmortal={(immId) => {
           setPlayerScreenOpen(false);
-          soundFx.playObelisk();
-          setActiveOuterRealmSanctuaryId(resolveRealmIdFromImmortal(immId));
+          const resolvedId = resolveRealmIdFromImmortal(immId);
+          if (resolvedId === 'atlantis') {
+            const devModeActive = Boolean(
+              devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+            );
+            const hasVisitedPortal = outerRealmProgressRef.current.attunedRealmIds.includes('atlantis');
+            const hasBestedFirstEncounter =
+              (heroRef.current.defeatedStandardRealms ?? []).includes('atlantis') ||
+              (outerRealmProgressRef.current.defeatedStandardRealms ?? []).includes('atlantis');
+            if (!devModeActive && (!hasVisitedPortal || !hasBestedFirstEncounter)) {
+              soundFx.playLockedLatch();
+              setWorldMessage(
+                !hasVisitedPortal
+                  ? 'Atlantis Throne Portal is locked. Travel to Ancient Greece in the open world and best Poseidon in his first encounter to unlock teleportation.'
+                  : 'Atlantis Throne teleportation is sealed until you best Poseidon in his first encounter.'
+              );
+              return;
+            }
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId('atlantis');
+            return;
+          }
+          if (resolvedId === 'iceland') {
+            const devModeActive = Boolean(
+              devSessionRef.current && devSessionRef.current.expiresAt > Date.now()
+            );
+            const icelandUnlocked = Boolean(
+              heroRef.current.icelandRealmRoomUnlocked ||
+                outerRealmProgressRef.current.icelandRealmRoomUnlocked
+            );
+            if (!devModeActive && !icelandUnlocked) {
+              soundFx.playLockedLatch();
+              setWorldMessage(
+                'Iceland Glacial Caldera is sealed until all 17 Standard Realm Gods are bested.'
+              );
+              return;
+            }
+            soundFx.playObelisk();
+            setActiveOuterRealmSanctuaryId('iceland');
+            return;
+          }
+          handleEnterOuterRealm(resolvedId, 'overview');
         }}
         onOpenOptions={() => {
           setPlayerScreenOpen(false);
@@ -18761,10 +19821,14 @@ export default function App() {
             : activeTownArea
               ? `${activeTownArea.town.name} · Safe Sanctuary`
               : activeZoneInstance
-                ? `${activeZoneInstance.def.actTitle} · ${activeZoneInstance.def.name} (T${activeZoneInstance.def.minTier}${
-                    activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
-                      ? `–${activeZoneInstance.def.maxTier}`
-                      : ''
+                ? `${activeZoneInstance.def.actTitle} · ${activeZoneInstance.def.name} (${
+                    isCampaignCompleted(hero) || activeZoneInstance.scaledCampaignComplete
+                      ? `Scaled T${Math.min(12, Math.max(2, Math.round(hero.tier || 1) + 1))}`
+                      : `T${activeZoneInstance.def.minTier}${
+                          activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                            ? `–${activeZoneInstance.def.maxTier}`
+                            : ''
+                        }`
                   })`
                 : currentGreeceIsland
                   ? `${currentGreeceIsland.name} · T${currentGreeceIsland.tier}`
@@ -18778,12 +19842,14 @@ export default function App() {
         devModeActive={Boolean(devSession)}
         multiplayerLabel={
           mp.isConnected
-            ? remotePresence?.name
-              ? `2P · ${remotePresence.name}`
-              : '2P Connected'
+            ? remotePresenceList.length > 1
+              ? `${1 + remotePresenceList.length}P · Party`
+              : remotePresence?.name
+                ? `${1 + remotePresenceList.length}P · ${remotePresence.name}`
+                : '2P Connected'
             : mp.mode === 'host' && mp.roomId
               ? mp.roomId
-              : '2P Co-Op'
+              : '3P Co-Op'
         }
         multiplayerConnected={mp.isConnected}
         activeTownName={activeGauntletFloor ? null : activeTownArea?.town.name ?? null}
@@ -18809,11 +19875,14 @@ export default function App() {
                 actTitle: activeZoneInstance.def.actTitle,
                 zoneName: activeZoneInstance.def.name,
                 subtitle: activeZoneInstance.def.subtitle,
-                tierBadge: `T${activeZoneInstance.def.minTier}${
-                  activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
-                    ? `–${activeZoneInstance.def.maxTier}`
-                    : ''
-                }`,
+                tierBadge:
+                  isCampaignCompleted(hero) || activeZoneInstance.scaledCampaignComplete
+                    ? `Scaled T${Math.min(12, Math.max(2, Math.round(hero.tier || 1) + 1))}`
+                    : `T${activeZoneInstance.def.minTier}${
+                        activeZoneInstance.def.maxTier > activeZoneInstance.def.minTier
+                          ? `–${activeZoneInstance.def.maxTier}`
+                          : ''
+                      }`,
                 accentHex: activeZoneInstance.def.accentHex,
                 remainingFoes: activeZoneInstance.entities.filter((e) => !e.defeated).length,
                 bossAlive: activeZoneInstance.entities.some((e) => !e.defeated && e.isBoss),
@@ -18840,14 +19909,6 @@ export default function App() {
         onOpenSeasonalHub={() => {
           soundFx.playUiConfirm();
           setShowSeasonalHubModal(true);
-        }}
-        onOpenPorts={() => {
-          soundFx.playUiConfirm();
-          if (currentPort) {
-            setActivePortModal(currentPort);
-          } else {
-            setShowPortsDirectory(true);
-          }
         }}
         onOpenDevMode={() => setShowDevModeModal(true)}
         onExitTown={!activeGauntletFloor && activeTownArea ? handleExitTown : undefined}
@@ -19166,30 +20227,6 @@ export default function App() {
         />
       )}
 
-      {showRealmShrinesModal && !activeCombatEntity && (
-        <RealmShrinesTrackerModal
-          isOpen={showRealmShrinesModal}
-          heroTier={hero.tier}
-          defeatedStandardRealms={
-            hero.defeatedStandardRealms ?? outerRealmProgress.defeatedStandardRealms ?? []
-          }
-          claimedRealmBlessings={
-            hero.claimedRealmBlessings ?? outerRealmProgress.claimedRealmBlessings ?? []
-          }
-          icelandRealmRoomUnlocked={Boolean(
-            hero.icelandRealmRoomUnlocked || outerRealmProgress.icelandRealmRoomUnlocked
-          )}
-          isDevRealmsUnlocked={Boolean(devSession)}
-          onClose={() => setShowRealmShrinesModal(false)}
-          onClaimShrineBlessing={handleClaimRealmShrineBlessing}
-          onOpenRealmThroneRoom={(rId) => {
-            setShowRealmShrinesModal(false);
-            soundFx.playObelisk();
-            setActiveOuterRealmSanctuaryId(rId);
-          }}
-        />
-      )}
-
       {showSoulReliquaryModal && !activeCombatEntity && (
         <SoulReliquaryModal
           hero={hero}
@@ -19270,7 +20307,7 @@ export default function App() {
 
       {showIcelandUnlockBanner && !activeCombatEntity && (
         <div
-          className="fixed inset-x-0 top-16 sm:top-20 z-[60] flex justify-center px-3 pointer-events-none"
+          className="fixed inset-x-0 top-[max(5.75rem,calc(env(safe-area-inset-top)+5.1rem))] sm:top-24 z-[60] flex justify-center px-3 pointer-events-none"
           role="status"
           aria-live="polite"
         >
@@ -19390,8 +20427,11 @@ export default function App() {
                       mode: coopSession.mode,
                       localRole: coopSession.localRole,
                       localPeerId: mp.localPeerId,
-                      remotePeerId: mp.connectedPeerId ?? remotePresence?.peerId ?? null,
+                      remotePeerId:
+                        coopSession.partnerPeerId ?? mp.connectedPeerId ?? remotePresence?.peerId ?? null,
                       partnerHero: coopSession.partnerHero,
+                      partner2PeerId: coopSession.partner2PeerId ?? null,
+                      partner2Hero: coopSession.partner2Hero ?? null,
                       enemyMaxHpOverride: coopSession.enemyMaxHpOverride,
                       initialEnemyHp: coopSession.initialEnemyHp,
                       incomingSync: coopSession.incomingSync,
@@ -19399,6 +20439,7 @@ export default function App() {
                       incomingSummonSync: coopSession.incomingSummonSync,
                       incomingAggroReset: coopSession.incomingAggroReset,
                       partnerDisconnected: coopSession.partnerDisconnected,
+                      partner2Disconnected: coopSession.partner2Disconnected,
                       onHostSyncState: handleHostSyncCombatState,
                       onGuestSendAction: handleGuestSendCombatAction,
                       onSendSummonSync: handleSendCoopSummonSync,

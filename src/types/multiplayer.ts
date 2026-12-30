@@ -24,9 +24,11 @@ export type MultiplayerStatus =
   | 'disconnected'
   | 'error';
 
+export type CoopPlayerRole = 'p1' | 'p2' | 'p3';
+
 export interface RemotePlayerPresence {
   peerId?: string;
-  role: 'p1' | 'p2';
+  role: CoopPlayerRole;
   name: string;
   archetype: ArchetypeId;
   ascensionId?: ClassAscensionId | null;
@@ -59,7 +61,7 @@ export type SyncedSummonAnimState =
 
 export interface SyncedPeerSummon {
   ownerPeerId: string;
-  ownerRole: 'p1' | 'p2';
+  ownerRole: CoopPlayerRole;
   summonId: string;
   specId: string;
   name: string;
@@ -86,7 +88,7 @@ export interface SyncedPeerSummon {
 export interface CoopSummonSyncPayload {
   seq: number;
   ownerPeerId: string;
-  ownerRole: 'p1' | 'p2';
+  ownerRole: CoopPlayerRole;
   scope: 'combat' | 'overworld';
   battleId?: string | null;
   event: 'spawn' | 'update' | 'despawn' | 'snapshot';
@@ -95,21 +97,22 @@ export interface CoopSummonSyncPayload {
 }
 
 export interface CoopEnemyAggroState {
-  targetRole: 'p1' | 'p2' | 'idle';
+  targetRole: CoopPlayerRole | 'idle';
   targetPeerId: string | null;
   threatByRole: {
     p1: number;
     p2: number;
+    p3?: number;
   };
   leashed: boolean;
 }
 
 export interface PlayerDeathAggroResetPayload {
   battleId?: string | null;
-  deadRole: 'p1' | 'p2';
+  deadRole: CoopPlayerRole;
   deadPeerId: string;
   deadPlayerName: string;
-  newTargetRole: 'p1' | 'p2' | 'idle';
+  newTargetRole: CoopPlayerRole | 'idle';
   newTargetPeerId: string | null;
   leashed: boolean;
   purgedEntityIds: string[];
@@ -118,7 +121,8 @@ export interface PlayerDeathAggroResetPayload {
 
 export interface CoopCombatPopup {
   id: number;
-  target: 'hero' | 'partner' | 'enemy';
+  target: 'hero' | 'partner' | 'partner2' | 'enemy';
+  targetPeerId?: string;
   text: string;
   color: string;
   kind?: 'damage' | 'crit' | 'synergy' | 'status' | 'heal' | 'ward' | 'info';
@@ -126,7 +130,8 @@ export interface CoopCombatPopup {
 
 export interface CoopCombatFxEvent {
   id: number;
-  target: 'hero' | 'partner' | 'enemy';
+  target: 'hero' | 'partner' | 'partner2' | 'enemy';
+  targetPeerId?: string;
   kind: 'physical' | 'magic' | 'status' | 'kelp';
   color: string;
   element?: string;
@@ -175,6 +180,8 @@ export interface CoopCombatPlayerAction {
     | 'recover'
     | 'flee';
   skillId?: string;
+  senderRole?: CoopPlayerRole;
+  senderPeerId?: string;
 }
 
 export interface CoopCombatStateSyncPayload {
@@ -187,12 +194,14 @@ export interface CoopCombatStateSyncPayload {
   enemyStatuses: ActiveStatusEffect[];
   enemyStatMods: ActiveStatModifier[];
   turnNumber: number;
-  turnActor: 'hero' | 'partner' | 'pet' | 'summons' | 'enemy';
+  turnActor: 'hero' | 'partner' | 'partner2' | 'pet' | 'summons' | 'enemy';
   isBusy: boolean;
   p1: CoopCombatUnitSnapshot;
-  p2: CoopCombatUnitSnapshot;
+  p2: CoopCombatUnitSnapshot | null;
+  p3?: CoopCombatUnitSnapshot | null;
   p1Summons?: SyncedPeerSummon[];
   p2Summons?: SyncedPeerSummon[];
+  p3Summons?: SyncedPeerSummon[];
   enemyAggro?: CoopEnemyAggroState;
   combatLog: CombatLogEntry[];
   popups: CoopCombatPopup[];
@@ -218,7 +227,8 @@ export interface CoopCombatEndPayload {
 export interface CombatInviteInfo {
   battleId: string;
   fromName: string;
-  fromRole: 'p1' | 'p2';
+  fromRole: CoopPlayerRole;
+  fromPeerId?: string;
   entity: RoamingEntity;
 }
 
@@ -232,8 +242,18 @@ export type PeerWireMessage =
       ts: number;
     }
   | {
+      type: 'role_assign';
+      role: 'p2' | 'p3';
+      targetPeerId: string;
+      hostPeerId: string;
+    }
+  | {
+      type: 'room_full';
+      reason: string;
+    }
+  | {
       type: 'hello';
-      role: 'p1' | 'p2';
+      role: CoopPlayerRole;
       presence: RemotePlayerPresence;
       heroSnapshot: HeroBuildState;
       inGame?: boolean;
@@ -278,7 +298,7 @@ export type PeerWireMessage =
       type: 'combat_lock';
       entityId: string;
       locked: boolean;
-      byRole: 'p1' | 'p2';
+      byRole: CoopPlayerRole;
     }
   | {
       type: 'combat_invite';
@@ -291,7 +311,8 @@ export type PeerWireMessage =
       type: 'combat_invite_reply';
       battleId: string;
       accepted: boolean;
-      responderRole: 'p1' | 'p2';
+      responderRole: CoopPlayerRole;
+      responderPeerId?: string;
       responderHero?: HeroBuildState;
       currentEnemyHp?: number;
       currentEnemyStatuses?: ActiveStatusEffect[];
@@ -303,7 +324,10 @@ export type PeerWireMessage =
       scaledEnemyMaxHp: number;
       initialEnemyHp: number;
       hostHero: HeroBuildState;
-      guestHero: HeroBuildState;
+      hostPeerId?: string;
+      guestHero?: HeroBuildState | null;
+      guestPeerId?: string | null;
+      guests?: Array<{ role: 'p2' | 'p3'; peerId: string; hero: HeroBuildState }>;
     }
   | {
       type: 'combat_state_sync';
@@ -312,6 +336,8 @@ export type PeerWireMessage =
   | {
       type: 'combat_guest_action';
       battleId: string;
+      senderRole?: 'p2' | 'p3';
+      senderPeerId?: string;
       action: CoopCombatPlayerAction;
     }
   | {
@@ -321,7 +347,8 @@ export type PeerWireMessage =
   | {
       type: 'combat_player_left';
       battleId: string;
-      leaverRole: 'p1' | 'p2';
+      leaverRole: CoopPlayerRole;
+      leaverPeerId?: string;
       reason: 'fled' | 'disconnected';
     }
   | {

@@ -4,6 +4,7 @@ import type { Dir4Weights } from '../overworldImmersion';
 import {
   drawPixelSprite,
   drawPixelSpriteBackAuras,
+  drawPixelSpriteFrontAuras,
   drawPixelSpriteSparkles,
   type DrawPixelSpriteOptions,
   type SpriteKey,
@@ -174,87 +175,9 @@ export interface DrawDirectionalHeroOptions {
   dirWeights?: Dir4Weights;
   facingAngle?: number;
   accelLagX?: number;
-  cloakSwingPx?: number;
   walkWeight?: number;
   crownAccessory?: CrownAccessoryId;
   spriteOpts?: DrawPixelSpriteOptions;
-  cloakPrimaryHex?: string;
-  cloakRimHex?: string;
-  showDirectionalCue?: boolean;
-}
-
-/**
- * Draws a subtle grounded back-cloak drape behind the sprite for north-facing (`up`) movement
- * without covering the character's head, hair, or face.
- */
-function drawNorthFacingBackMantle(
-  ctx: CanvasRenderingContext2D,
-  drawSize: number,
-  cloakSwingPx: number,
-  primaryHex: string,
-  rimHex: string,
-  alphaScale = 1
-): void {
-  if (alphaScale <= 0.02) return;
-  const half = drawSize * 0.5;
-  const swing = cloakSwingPx * 0.65;
-
-  ctx.save();
-  const baseAlpha = ctx.globalAlpha;
-  // Wide trailing travel cloak silhouette behind the character's shoulders & legs
-  ctx.fillStyle = primaryHex;
-  ctx.beginPath();
-  ctx.moveTo(-half * 0.36, -drawSize * 0.58);
-  ctx.quadraticCurveTo(0, -drawSize * 0.62, half * 0.36, -drawSize * 0.58);
-  ctx.lineTo(half * 0.46 + swing, -drawSize * 0.12);
-  ctx.quadraticCurveTo(swing * 0.6, -drawSize * 0.06, -half * 0.46 + swing, -drawSize * 0.12);
-  ctx.closePath();
-  ctx.globalAlpha = baseAlpha * 0.72 * alphaScale;
-  ctx.fill();
-
-  ctx.strokeStyle = '#090D16';
-  ctx.lineWidth = Math.max(1, drawSize * 0.028);
-  ctx.stroke();
-
-  // Crisp shoulder-rim highlight behind the neckline so movement upward stays readable
-  ctx.strokeStyle = rimHex;
-  ctx.lineWidth = Math.max(0.8, drawSize * 0.022);
-  ctx.globalAlpha = baseAlpha * 0.5 * alphaScale;
-  ctx.beginPath();
-  ctx.moveTo(-half * 0.34, -drawSize * 0.57);
-  ctx.quadraticCurveTo(0, -drawSize * 0.61, half * 0.34, -drawSize * 0.57);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/**
- * Draws a subtle billowing cape hem behind front-facing (`down`) or side movement
- * to accentuate stride depth.
- */
-function drawTrailingCloakHem(
-  ctx: CanvasRenderingContext2D,
-  drawSize: number,
-  cloakSwingPx: number,
-  primaryHex: string,
-  alphaScale = 1
-): void {
-  if (alphaScale <= 0.02) return;
-  const half = drawSize * 0.5;
-  ctx.save();
-  const baseAlpha = ctx.globalAlpha;
-  ctx.fillStyle = primaryHex;
-  ctx.globalAlpha = baseAlpha * 0.68 * alphaScale;
-  ctx.beginPath();
-  ctx.moveTo(-half * 0.26, -drawSize * 0.55);
-  ctx.lineTo(half * 0.26, -drawSize * 0.55);
-  ctx.lineTo(half * 0.38 + cloakSwingPx, -drawSize * 0.16);
-  ctx.lineTo(-half * 0.38 + cloakSwingPx, -drawSize * 0.16);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#090D16';
-  ctx.lineWidth = Math.max(0.9, drawSize * 0.028);
-  ctx.stroke();
-  ctx.restore();
 }
 
 function getExplicitDirCanvas(effectiveKey: string, dir: Direction4): HTMLCanvasElement | null {
@@ -279,14 +202,8 @@ export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): vo
     dir,
     turnFromDir,
     turnBlend = 1,
-    dirWeights,
-    cloakSwingPx = 0,
-    walkWeight = 0,
     crownAccessory,
     spriteOpts,
-    cloakPrimaryHex = '#1E2638',
-    cloakRimHex = '#94A3B8',
-    showDirectionalCue = true,
   } = opts;
 
   const effectiveKey = resolveDirectionalEffectiveKey(
@@ -320,19 +237,7 @@ export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): vo
       Boolean(inExplicitCanvas) !== Boolean(outExplicitCanvas) ||
       (!inExplicitCanvas && !outExplicitCanvas && inFlip !== outFlip));
 
-  const northWeight = dirWeights
-    ? Math.max(0, Math.min(1, dirWeights.up * 1.45))
-    : isTurning && turnFromDir === 'up'
-      ? 1 - smoothT
-      : dir === 'up'
-        ? isTurning
-          ? smoothT
-          : 1
-        : 0;
-
-  const cloakFade = Math.max(0, Math.min(1, walkWeight * 1.2)) * (1 - northWeight * 0.85);
-
-  // Render back auras once before layered directional cross-fade
+  // Render back auras once before layered directional cross-fade (only when Wardrobe VFX is equipped)
   if (inExplicitCanvas || outExplicitCanvas) {
     drawPixelSpriteBackAuras(
       ctx,
@@ -343,13 +248,6 @@ export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): vo
       crownAccessory,
       spriteOpts
     );
-  }
-
-  // Always draw travel cloaks BEHIND the sprite so the head/face are never covered
-  if (showDirectionalCue && !inExplicitCanvas && northWeight > 0.03) {
-    drawNorthFacingBackMantle(ctx, drawSize, cloakSwingPx, cloakPrimaryHex, cloakRimHex, northWeight);
-  } else if (showDirectionalCue && cloakFade > 0.06) {
-    drawTrailingCloakHem(ctx, drawSize, cloakSwingPx, cloakPrimaryHex, cloakFade);
   }
 
   const drawLayer = (
@@ -404,6 +302,15 @@ export function drawDirectionalPixelSprite(opts: DrawDirectionalHeroOptions): vo
 
   if (inExplicitCanvas || outExplicitCanvas) {
     drawPixelSpriteSparkles(ctx, spriteKey, -drawSize * 0.5, -drawSize, drawSize, spriteOpts);
+    drawPixelSpriteFrontAuras(
+      ctx,
+      spriteKey,
+      -drawSize * 0.5,
+      -drawSize,
+      drawSize,
+      crownAccessory,
+      spriteOpts
+    );
   }
 }
 

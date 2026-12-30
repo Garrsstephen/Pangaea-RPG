@@ -79,6 +79,7 @@ export interface ScanProximityReinforcementsParams {
   timeOfDay: 'day' | 'night';
   inBattleEntityIds: string[];
   isAscended: boolean;
+  campaignComplete?: boolean;
   isTownMap: boolean;
   isMultiplayerGuest: boolean;
   isCustomEncounter: boolean;
@@ -263,6 +264,7 @@ export function buildForcedCombatAddSpecs(params: {
   heroTier: number;
   timeOfDay: 'day' | 'night';
   isAscended: boolean;
+  campaignComplete?: boolean;
   isThemedZone?: boolean;
   isGauntletFloor?: boolean;
   engagementSource?: 'player_attack' | 'enemy_rush';
@@ -280,6 +282,7 @@ export function buildForcedCombatAddSpecs(params: {
     heroTier,
     timeOfDay,
     isAscended,
+    campaignComplete = false,
     isThemedZone = false,
     isGauntletFloor = false,
     engagementSource = 'player_attack',
@@ -354,9 +357,9 @@ export function buildForcedCombatAddSpecs(params: {
               heroPos,
               heroLevel,
               timeOfDay,
-              { isAscended }
+              { isAscended, campaignComplete }
             );
-      const scaled = scaleRoamingEntity(audited, heroTier, { isAscended });
+      const scaled = scaleRoamingEntity(audited, heroTier, { isAscended, campaignComplete });
       resolvedEntity = {
         ...audited,
         id: raw.id,
@@ -412,6 +415,7 @@ export function scanProximityReinforcements(
     timeOfDay,
     inBattleEntityIds,
     isAscended,
+    campaignComplete = false,
     isTownMap,
     isMultiplayerGuest,
     isCustomEncounter,
@@ -616,9 +620,9 @@ export function scanProximityReinforcements(
             heroPos,
             heroLevel,
             timeOfDay,
-            { isAscended }
+            { isAscended, campaignComplete }
           );
-      const scaled = scaleRoamingEntity(audited, heroTier, { isAscended });
+      const scaled = scaleRoamingEntity(audited, heroTier, { isAscended, campaignComplete });
       resolvedEntity = {
         ...audited,
         id: rawCand.id,

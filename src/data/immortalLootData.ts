@@ -20,6 +20,7 @@ import {
   type SalvageMaterialId,
 } from './forgeEndgameData';
 import { rollProceduralAffixesForItem } from './affixCraftingData';
+import { rollSpellCraftPartDrops } from './spellCraftingData';
 
 interface ImmortalLootSeed {
   immortalId: ImmortalId;
@@ -65,7 +66,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     ultra: {
       name: 'Trident of Poseidon (Triaina)',
       slot: 'Weapon',
-      icon: 'item_greece_keraunos_staff',
+      icon: 'item_raid_leek_lance',
       weaponHandedness: 'two_handed',
       stats: { atk: 60, mag: 62, def: 26, spd: 28, crit: 22, hpBonus: 265, wardBonus: 185, resBonus: 17 },
       perk: 'Earth-Shaker’s Triaina: Water & Storm attacks ignore 45% DEF, gain +45% Power, +40% Echo Strike, and +20% Ward regen.',
@@ -114,7 +115,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     ultra: {
       name: 'Gungnir, Spear of the All-Father',
       slot: 'Weapon',
-      icon: 'item_greece_keraunos_staff',
+      icon: 'item_adv_vajra_spear',
       weaponHandedness: 'two_handed',
       stats: { atk: 64, mag: 58, def: 24, spd: 30, crit: 26, hpBonus: 255, wardBonus: 175, resBonus: 17 },
       perk: 'All-Father’s Omen: Strikes pierce 55% Ward & DEF, gain +24% Crit, +45% Astral/Storm DMG, and 45% Echo Strike.',
@@ -410,7 +411,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     ultra: {
       name: 'Great Sword of the Red Rider',
       slot: 'Weapon',
-      icon: 'item_orn_crimson_labrys',
+      icon: 'item_greece_kopis',
       weaponHandedness: 'two_handed',
       stats: { atk: 70, mag: 54, def: 32, spd: 28, crit: 26, hpBonus: 320, wardBonus: 200, resBonus: 18 },
       perk: 'Second Seal’s Mandate: +48% Fire & Physical DMG, 55% Ward/DEF Pierce, 48% Echo Strike (85% dmg), and +42% Boss DMG.',
@@ -447,7 +448,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       },
     ],
     normalGear: [
-      { name: 'Bastion Siege Halberd', slot: 'Weapon', rarity: 'Ornate', icon: 'item_orn_crimson_labrys', weaponHandedness: 'two_handed', stats: { atk: 32, mag: 14, def: 12, spd: 11, crit: 7, hpBonus: 82, wardBonus: 34 }, lore: 'Heavy sulfur-gold polearm issued to Bastion citadel guards.' },
+      { name: 'Bastion Siege Halberd', slot: 'Weapon', rarity: 'Ornate', icon: 'item_weapon_firepike', weaponHandedness: 'two_handed', stats: { atk: 32, mag: 14, def: 12, spd: 11, crit: 7, hpBonus: 82, wardBonus: 34 }, lore: 'Heavy sulfur-gold polearm issued to Bastion citadel guards.' },
       { name: 'Crimson Tower Aegis', slot: 'Off-Hand', rarity: 'Legendary', icon: 'item_orn_caldera_tower', stats: { atk: 12, mag: 10, def: 28, spd: 6, crit: 4, hpBonus: 92, wardBonus: 72 }, lore: 'Spiked siege shield emblazoned with War’s red sigil.' },
       { name: 'War-Torn Iron Greaves', slot: 'Legs', rarity: 'Advanced', icon: 'item_orn_legs', stats: { atk: 14, mag: 8, def: 20, spd: 10, crit: 5, hpBonus: 65, wardBonus: 30 }, lore: 'Scarred leg plates battered across a hundred battles.' },
       { name: 'Ruin-Rider Sabatons', slot: 'Feet', rarity: 'Standard', icon: 'item_orn_feet', stats: { atk: 10, mag: 6, def: 13, spd: 15, crit: 5, hpBonus: 48, wardBonus: 24 }, lore: 'Spurred steel war-boots built for heavy cavalry charges.' },
@@ -488,7 +489,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       {
         name: 'Druid-King Sarsen Shield',
         slot: 'Off-Hand',
-        icon: 'item_leg_veda_yantra_wheel',
+        icon: 'item_leg_phalanx_mirror',
         stats: { atk: 16, mag: 22, def: 34, spd: 12, crit: 7, hpBonus: 155, wardBonus: 130, resBonus: 11 },
         perk: 'Megalithic Guard: +28% Ward Shield, 20% Thorns Reflect, and +25% Ward Detonation.',
         mythicMod: { elementBonus: 'earth', bonusPct: 18, wardShieldPct: 28, thornsReflectPct: 20, wardenWardDetonationPct: 25 },
@@ -496,7 +497,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       },
     ],
     normalGear: [
-      { name: 'Solstice Oak Quarterstaff', slot: 'Weapon', rarity: 'Ornate', icon: 'item_raid_royal_oak_club', weaponHandedness: 'two_handed', weaponType: 'quarterstaff', stats: { atk: 26, mag: 20, def: 12, spd: 12, crit: 6, hpBonus: 72, wardBonus: 36 }, lore: 'Bronze-bound druid staff cut during the summer solstice.' },
+      { name: 'Solstice Oak Quarterstaff', slot: 'Weapon', rarity: 'Ornate', icon: 'item_hearth_shard_staff', weaponHandedness: 'two_handed', weaponType: 'quarterstaff', stats: { atk: 26, mag: 20, def: 12, spd: 12, crit: 6, hpBonus: 72, wardBonus: 36 }, lore: 'Bronze-bound druid staff cut during the summer solstice.' },
       { name: 'Sarsen Warden Helm', slot: 'Helmet', rarity: 'Legendary', icon: 'item_crown_t9_chancton_antlers', stats: { atk: 12, mag: 14, def: 22, spd: 8, crit: 5, hpBonus: 78, wardBonus: 46 }, lore: 'Emerald-inlaid iron helm of Albion’s circle keepers.' },
       { name: 'Ley-Moss Greaves', slot: 'Legs', rarity: 'Advanced', icon: 'item_orn_legs', stats: { atk: 10, mag: 10, def: 16, spd: 9, crit: 4, hpBonus: 58, wardBonus: 32 }, lore: 'Soft moss-lined greaves buzzing with earth mana.' },
       { name: 'Bluestone Traveler Boots', slot: 'Feet', rarity: 'Standard', icon: 'item_raid_chalk_treads', stats: { atk: 6, mag: 8, def: 12, spd: 14, crit: 4, hpBonus: 42, wardBonus: 24 }, lore: 'Rugged leather boots dusted with Salisbury chalk.' },
@@ -643,7 +644,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       },
     ],
     normalGear: [
-      { name: 'Iron-Wood Legion Gladius', slot: 'Weapon', rarity: 'Ornate', icon: 'item_orn_crimson_labrys', weaponHandedness: 'one_handed', stats: { atk: 29, mag: 8, def: 10, spd: 14, crit: 7, hpBonus: 60, wardBonus: 24 }, lore: 'Broad bronze-iron short sword forged for close formation thrusting.' },
+      { name: 'Iron-Wood Legion Gladius', slot: 'Weapon', rarity: 'Ornate', icon: 'item_greece_kopis', weaponHandedness: 'one_handed', stats: { atk: 29, mag: 8, def: 10, spd: 14, crit: 7, hpBonus: 60, wardBonus: 24 }, lore: 'Broad bronze-iron short sword forged for close formation thrusting.' },
       { name: 'Martial Aquila Medallion', slot: 'Amulet', rarity: 'Legendary', icon: 'item_rome_eagle_scutum', stats: { atk: 18, mag: 10, def: 14, spd: 11, crit: 6, hpBonus: 62, wardBonus: 36 }, lore: 'Cast iron eagle emblem awarded for broken battle-lines.' },
       { name: 'Iron-Shod Caligae', slot: 'Feet', rarity: 'Advanced', icon: 'item_orn_feet', stats: { atk: 10, mag: 6, def: 14, spd: 16, crit: 5, hpBonus: 46, wardBonus: 24 }, lore: 'Hobnailed marching sandals echoing across stone highways.' },
       { name: 'Cohort Bronze Greaves', slot: 'Legs', rarity: 'Standard', icon: 'item_orn_legs', stats: { atk: 9, mag: 6, def: 16, spd: 9, crit: 4, hpBonus: 52, wardBonus: 22 }, lore: 'Polished bronze shin-guards polished to mirror brightness.' },
@@ -763,7 +764,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       {
         name: 'Obsidian Sun-Fang Macuahuitl',
         slot: 'Weapon',
-        icon: 'item_orn_crimson_labrys',
+        icon: 'macuahuitl_fifth_sun',
         weaponHandedness: 'one_handed',
         stats: { atk: 40, mag: 32, def: 14, spd: 20, crit: 12, hpBonus: 135, wardBonus: 80, resBonus: 10 },
         perk: 'Razor Obsidian: 55% Bleed/Burn on hit, pierces 32% DEF & Ward, and +28% Fire/Physical DMG.',
@@ -790,8 +791,8 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       },
     ],
     normalGear: [
-      { name: 'Turquoise Wind-Spear', slot: 'Weapon', rarity: 'Ornate', icon: 'item_orn_astral_runebow', weaponHandedness: 'two_handed', stats: { atk: 28, mag: 22, def: 8, spd: 16, crit: 7, hpBonus: 54, wardBonus: 28 }, lore: 'Feathered throwing lance tipped in glowing jade.' },
-      { name: 'Sun-Calendar Buckler', slot: 'Off-Hand', rarity: 'Legendary', icon: 'item_leg_veda_yantra_wheel', stats: { atk: 12, mag: 18, def: 24, spd: 12, crit: 6, hpBonus: 68, wardBonus: 62 }, lore: 'Round golden calendar shield humming with wind.' },
+      { name: 'Turquoise Wind-Spear', slot: 'Weapon', rarity: 'Ornate', icon: 'item_raid_leek_lance', weaponHandedness: 'two_handed', stats: { atk: 28, mag: 22, def: 8, spd: 16, crit: 7, hpBonus: 54, wardBonus: 28 }, lore: 'Feathered throwing lance tipped in glowing jade.' },
+      { name: 'Sun-Calendar Buckler', slot: 'Off-Hand', rarity: 'Legendary', icon: 'item_std_hoplon_rim', stats: { atk: 12, mag: 18, def: 24, spd: 12, crit: 6, hpBonus: 68, wardBonus: 62 }, lore: 'Round golden calendar shield humming with wind.' },
       { name: 'Quetzal Wing Sandals', slot: 'Feet', rarity: 'Advanced', icon: 'item_raid_chalk_treads', stats: { atk: 9, mag: 11, def: 12, spd: 19, crit: 6, hpBonus: 42, wardBonus: 26 }, lore: 'Feather-buckled mountain sandals for high cloud terraces.' },
       { name: 'Jade Temple Greaves', slot: 'Legs', rarity: 'Standard', icon: 'item_orn_legs', stats: { atk: 9, mag: 10, def: 15, spd: 10, crit: 4, hpBonus: 48, wardBonus: 24 }, lore: 'Carved green-stone shin guards wrapped in gold cord.' },
     ],
@@ -839,7 +840,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       },
     ],
     normalGear: [
-      { name: 'Saffron-Ash Quarterstaff', slot: 'Weapon', rarity: 'Ornate', icon: 'item_greece_keraunos_staff', weaponHandedness: 'two_handed', weaponType: 'quarterstaff', stats: { atk: 24, mag: 26, def: 10, spd: 15, crit: 7, hpBonus: 58, wardBonus: 32 }, lore: 'Copper-capped sacred staff glowing with violet embers.' },
+      { name: 'Saffron-Ash Quarterstaff', slot: 'Weapon', rarity: 'Ornate', icon: 'item_adv_agni_censer_staff', weaponHandedness: 'two_handed', weaponType: 'quarterstaff', stats: { atk: 24, mag: 26, def: 10, spd: 15, crit: 7, hpBonus: 58, wardBonus: 32 }, lore: 'Copper-capped sacred staff glowing with violet embers.' },
       { name: 'Rudraksha Cosmic Beads', slot: 'Amulet', rarity: 'Legendary', icon: 'item_std_carnelian_beads', stats: { atk: 14, mag: 20, def: 12, spd: 14, crit: 7, hpBonus: 58, wardBonus: 46 }, lore: 'Sacred lotus-seed rosary vibrating with meditative power.' },
       { name: 'Sanctum Dancer Anklets', slot: 'Feet', rarity: 'Advanced', icon: 'item_raid_chalk_treads', stats: { atk: 10, mag: 12, def: 12, spd: 19, crit: 6, hpBonus: 42, wardBonus: 26 }, lore: 'Bronze bell anklets worn amidst cosmic ash storms.' },
       { name: 'Violet Lotus Dhoti-Greaves', slot: 'Legs', rarity: 'Standard', icon: 'item_orn_legs', stats: { atk: 8, mag: 12, def: 14, spd: 11, crit: 4, hpBonus: 48, wardBonus: 28 }, lore: 'Embroidered temple wraps woven with fireproof silk.' },
@@ -891,7 +892,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     normalGear: [
       { name: 'Imperial Jade War-Staff', slot: 'Weapon', rarity: 'Ornate', icon: 'item_greece_keraunos_staff', weaponHandedness: 'two_handed', weaponType: 'quarterstaff', stats: { atk: 30, mag: 16, def: 10, spd: 16, crit: 8, hpBonus: 62, wardBonus: 28 }, lore: 'Carved luminous jade pole capped in beaten cloud-gold.' },
       { name: 'Cloud-Palace Jade Seal', slot: 'Amulet', rarity: 'Legendary', icon: 'item_leg_jade_seal_haojing', stats: { atk: 16, mag: 16, def: 12, spd: 15, crit: 7, hpBonus: 58, wardBonus: 42 }, lore: 'Imperial court seal radiating auspicious green light.' },
-      { name: 'Jade Sage Arm-Targe', slot: 'Off-Hand', rarity: 'Advanced', icon: 'item_leg_veda_yantra_wheel', stats: { atk: 10, mag: 10, def: 18, spd: 11, crit: 5, hpBonus: 54, wardBonus: 44 }, lore: 'Light jade disc strapped to the forearm for parrying staves.' },
+      { name: 'Jade Sage Arm-Targe', slot: 'Off-Hand', rarity: 'Advanced', icon: 'item_basic_reed_buckler', stats: { atk: 10, mag: 10, def: 18, spd: 11, crit: 5, hpBonus: 54, wardBonus: 44 }, lore: 'Light jade disc strapped to the forearm for parrying staves.' },
       { name: 'Cloud-Gold Brigand Greaves', slot: 'Legs', rarity: 'Standard', icon: 'item_orn_legs', stats: { atk: 10, mag: 8, def: 15, spd: 12, crit: 4, hpBonus: 50, wardBonus: 24 }, lore: 'Flexible lacquered battle-greaves worn in celestial skirmishes.' },
     ],
   },
@@ -999,7 +1000,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
     ultra: {
       name: 'Solar Zenith Mirror & Halberd of Inti',
       slot: 'Weapon',
-      icon: 'item_greece_keraunos_staff',
+      icon: 'item_weapon_firepike',
       weaponHandedness: 'two_handed',
       stats: { atk: 64, mag: 70, def: 28, spd: 30, crit: 26, hpBonus: 280, wardBonus: 220, resBonus: 18 },
       perk: 'Coronal Convergence: +48% Fire/Astral DMG, 55% DEF/RES Pierce, 48% Echo Strike (85% dmg), +24% Crit & 75% Burning.',
@@ -1036,7 +1037,7 @@ const IMMORTAL_LOOT_SEEDS: ImmortalLootSeed[] = [
       },
     ],
     normalGear: [
-      { name: 'Chavín Solar Spear', slot: 'Weapon', rarity: 'Ornate', icon: 'item_greece_keraunos_staff', weaponHandedness: 'one_handed', stats: { atk: 28, mag: 24, def: 9, spd: 14, crit: 7, hpBonus: 58, wardBonus: 32 }, lore: 'Gold-inlaid ceremonial spear gleaming fiercely in mountain air.' },
+      { name: 'Chavín Solar Spear', slot: 'Weapon', rarity: 'Ornate', icon: 'item_weapon_firepike', weaponHandedness: 'one_handed', stats: { atk: 28, mag: 24, def: 9, spd: 14, crit: 7, hpBonus: 58, wardBonus: 32 }, lore: 'Gold-inlaid ceremonial spear gleaming fiercely in mountain air.' },
       { name: 'Patagonian Sun-Crest', slot: 'Amulet', rarity: 'Legendary', icon: 'item_adv_stepwell_astrolabe', stats: { atk: 14, mag: 20, def: 12, spd: 14, crit: 7, hpBonus: 56, wardBonus: 48 }, lore: 'Engraved golden disc radiating dry Andean heat.' },
       { name: 'Inca Terraced Greaves', slot: 'Legs', rarity: 'Advanced', icon: 'item_orn_legs', stats: { atk: 11, mag: 13, def: 17, spd: 11, crit: 5, hpBonus: 54, wardBonus: 30 }, lore: 'Bronze shin-guards etched with stepped condor motifs.' },
       { name: 'Glacier-Peak Sun-Treads', slot: 'Feet', rarity: 'Standard', icon: 'item_raid_chalk_treads', stats: { atk: 8, mag: 10, def: 13, spd: 16, crit: 5, hpBonus: 44, wardBonus: 26 }, lore: 'Fleece-lined solar-buckled mountain boots.' },
@@ -1359,6 +1360,11 @@ export function rollImmortalReckoningRewards(
     void_star_fragments: sealBroken ? 3 : 1,
   };
 
+  const spellCraftParts =
+    sealBroken || dmg >= 40_000
+      ? rollSpellCraftPartDrops({ enemyTier: 10, isBoss: true, isRaid: sealBroken })
+      : {};
+
   return {
     xpGained,
     goldGained,
@@ -1371,6 +1377,7 @@ export function rollImmortalReckoningRewards(
       energyPotions: 0,
       ...(sealBroken ? { cleansingPotions: 2, raidRunes: 1 } : { cleansingPotions: 1 }),
       craftingMaterials,
+      ...(Object.keys(spellCraftParts).length > 0 ? { spellCraftParts } : {}),
       lootTier: 'realm_boss_or_raid',
     },
   };

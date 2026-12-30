@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { ClassAscensionId, CrownAccessoryId, DruidFormId } from '../types/game';
-import { getAscensionDef, getAscensionSpriteKey, parseAscensionFromSpriteKey } from '../data/ascensionData';
+import { getAscensionSpriteKey, parseAscensionFromSpriteKey } from '../data/ascensionData';
 import {
   AscensionSpriteKey,
   drawPixelSprite,
@@ -61,13 +61,13 @@ export const PixelSprite = memo(function PixelSprite({
   hpRatio,
   spiritBladesCount,
   reaveChargePct,
-  animateAscension = true,
-  awakeningRank = 0,
+  animateAscension: _animateAscension = false,
+  awakeningRank: _awakeningRank = 0,
   flipX = false,
 }: PixelSpriteProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hdRev, setHdRev] = useState(0);
-  const { reduceAnimations } = usePerformanceSettings();
+  const { reduceAnimations, vfxQuality } = usePerformanceSettings();
 
   const isItemSprite = sprite.startsWith('item_') || isHdItemSpriteKey(sprite);
   const spriteStr = String(sprite);
@@ -81,6 +81,11 @@ export const PixelSprite = memo(function PixelSprite({
     ? (ascensionId ?? parseAscensionFromSpriteKey(effectiveSprite)?.ascensionId ?? null)
     : null;
   const isHdSprite = isHdHeroSpriteKey(effectiveSprite) || isHdItemSpriteKey(effectiveSprite);
+  const hasCrownAura = Boolean(
+    crownAccessory && crownAccessory !== 'none' && !isItemSprite
+  );
+  const bleedCss = hasCrownAura ? Math.round(size * 0.28) : 0;
+  const totalCssSize = size + bleedCss * 2;
 
   useEffect(() => {
     const checkReady = () =>
@@ -123,36 +128,38 @@ export const PixelSprite = memo(function PixelSprite({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr =
+    const nativeDpr =
       typeof window !== 'undefined'
         ? Math.max(1, window.devicePixelRatio || 1)
         : 1;
-    const renderSize = Math.round(size * dpr);
-    if (canvas.width !== renderSize || canvas.height !== renderSize) {
-      canvas.width = renderSize;
-      canvas.height = renderSize;
+    const dpr = hasCrownAura
+      ? Math.min(3, vfxQuality === 'minimal' ? nativeDpr : Math.max(2, nativeDpr))
+      : nativeDpr;
+    const renderTotal = Math.round(totalCssSize * dpr);
+    const renderSpriteSize = Math.round(size * dpr);
+    const renderBleed = Math.round((renderTotal - renderSpriteSize) * 0.5);
+    if (canvas.width !== renderTotal || canvas.height !== renderTotal) {
+      canvas.width = renderTotal;
+      canvas.height = renderTotal;
     }
 
-    const hasCrownAura = Boolean(
-      crownAccessory && crownAccessory !== 'none' && !isItemSprite
-    );
-    const animateAura =
-      !reduceAnimations && (hasCrownAura || (animateAscension && Boolean(resolvedAscId)));
+    const animateAura = !reduceAnimations && vfxQuality !== 'minimal' && hasCrownAura;
 
-    const paint = () => {
+    const paint = (timeMs?: number) => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, renderSize, renderSize);
+      ctx.imageSmoothingEnabled = hasCrownAura;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, renderTotal, renderTotal);
       if (flipX) {
-        ctx.setTransform(-1, 0, 0, 1, renderSize, 0);
+        ctx.setTransform(-1, 0, 0, 1, renderTotal, 0);
       }
 
       drawPixelSprite(
         ctx,
         effectiveSprite,
-        0,
-        0,
-        renderSize,
+        renderBleed,
+        renderBleed,
+        renderSpriteSize,
         crownAccessory,
         {
           showAura,
@@ -162,6 +169,8 @@ export const PixelSprite = memo(function PixelSprite({
           hpRatio,
           spiritBladesCount,
           reaveChargePct,
+          vfxQuality,
+          vfxTimeMs: timeMs,
         }
       );
 
@@ -170,12 +179,12 @@ export const PixelSprite = memo(function PixelSprite({
       }
     };
 
-    paint();
+    paint(animateAura ? performance.now() : 1200);
     if (!animateAura) return;
 
     let rafId = 0;
     let lastPaintAt = performance.now();
-    const minIntervalMs = 50; // smooth ~20fps aura pulse redraw when crown/ascension aura is active
+    const minIntervalMs = vfxQuality === 'high' ? 24 : 40;
     const step = (now: number) => {
       if (typeof document !== 'undefined' && document.hidden) {
         rafId = window.requestAnimationFrame(step);
@@ -183,7 +192,7 @@ export const PixelSprite = memo(function PixelSprite({
       }
       if (now - lastPaintAt >= minIntervalMs) {
         lastPaintAt = now;
-        paint();
+        paint(now);
       }
       rafId = window.requestAnimationFrame(step);
     };
@@ -198,21 +207,19 @@ export const PixelSprite = memo(function PixelSprite({
     hpRatio,
     spiritBladesCount,
     reaveChargePct,
-    animateAscension,
     size,
+    totalCssSize,
+    hasCrownAura,
     crownAccessory,
     showAura,
     showSparkles,
     hdRev,
     reduceAnimations,
+    vfxQuality,
     flipX,
   ]);
 
-  const clampedAwakening = Math.max(0, Math.min(3, Math.floor(awakeningRank || 0)));
-  const ascDef = resolvedAscId ? getAscensionDef(resolvedAscId) : null;
-  const showGpuTrail = !isItemSprite && (clampedAwakening > 0 || (Boolean(resolvedAscId) && animateAscension));
-
-  if (!showGpuTrail) {
+  if (!hasCrownAura) {
     return (
       <canvas
         ref={canvasRef}
@@ -237,112 +244,39 @@ export const PixelSprite = memo(function PixelSprite({
     );
   }
 
-  const primaryHex = ascDef?.accentHex ?? '#FBBF24';
-  const secondaryHex = ascDef?.secondaryHex ?? '#38BDF8';
-
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center ${className}`.trim()}
-      style={{ width: size, height: size, maxWidth: '100%', maxHeight: '100%', aspectRatio: '1 / 1' }}
+      style={{
+        width: size,
+        height: size,
+        maxWidth: '100%',
+        maxHeight: '100%',
+        aspectRatio: '1 / 1',
+        position: 'relative',
+        display: 'inline-block',
+        overflow: 'visible',
+        touchAction: 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+      }}
+      className={`shrink-0 select-none ${className}`.trim()}
       aria-hidden="true"
     >
-      {Boolean(resolvedAscId) && animateAscension && (
-        <svg
-          viewBox="0 0 100 100"
-          shapeRendering="crispEdges"
-          className={`pointer-events-none absolute -inset-1.5 h-[calc(100%+12px)] w-[calc(100%+12px)] ${
-            reduceAnimations ? '' : 'ascension-vfx-aura'
-          }`}
-        >
-          <circle
-            cx="50"
-            cy="50"
-            r="45"
-            fill="none"
-            stroke={primaryHex}
-            strokeOpacity="0.34"
-            strokeWidth="1.5"
-            strokeDasharray="10 7 3 7"
-          />
-          <circle
-            cx="50"
-            cy="5"
-            r="2.4"
-            fill={secondaryHex}
-            fillOpacity="0.85"
-          />
-          <circle
-            cx="50"
-            cy="95"
-            r="2.4"
-            fill={primaryHex}
-            fillOpacity="0.85"
-          />
-        </svg>
-      )}
-      {clampedAwakening > 0 && (
-        <svg
-          viewBox="0 0 100 100"
-          shapeRendering="crispEdges"
-          className={`pointer-events-none absolute -inset-2.5 h-[calc(100%+20px)] w-[calc(100%+20px)] ${
-            reduceAnimations ? '' : clampedAwakening >= 2 ? 'awakening-trail-orbit' : 'awakening-trail-ring'
-          }`}
-        >
-          <circle
-            cx="50"
-            cy="50"
-            r="47"
-            fill="none"
-            stroke={clampedAwakening >= 3 ? '#FDE047' : '#F59E0B'}
-            strokeOpacity={0.32 + clampedAwakening * 0.14}
-            strokeWidth={clampedAwakening >= 2 ? '1.8' : '1.3'}
-            strokeDasharray={clampedAwakening === 1 ? '14 10' : clampedAwakening === 2 ? '10 6 4 6' : '8 4 2 4'}
-          />
-          {clampedAwakening >= 2 && (
-            <circle
-              cx="50"
-              cy="50"
-              r="41"
-              fill="none"
-              stroke={secondaryHex}
-              strokeOpacity="0.45"
-              strokeWidth="1.2"
-              strokeDasharray="4 9"
-            />
-          )}
-          {Array.from({ length: clampedAwakening + 1 }, (_, idx) => {
-            const angle = (idx / (clampedAwakening + 1)) * Math.PI * 2;
-            const cx = 50 + Math.cos(angle) * 47;
-            const cy = 50 + Math.sin(angle) * 47;
-            return (
-              <circle
-                key={idx}
-                cx={cx}
-                cy={cy}
-                r={clampedAwakening >= 3 ? 2.6 : 2.1}
-                fill={idx % 2 === 0 ? '#FDE047' : secondaryHex}
-              />
-            );
-          })}
-        </svg>
-      )}
       <canvas
         ref={canvasRef}
-        width={size}
-        height={size}
+        width={totalCssSize}
+        height={totalCssSize}
         style={{
-          width: '100%',
-          height: '100%',
-          aspectRatio: '1 / 1',
-          objectFit: 'contain',
-          overflow: 'hidden',
-          imageRendering: 'pixelated',
-          touchAction: 'none',
-          userSelect: 'none',
-          WebkitUserSelect: 'none',
+          position: 'absolute',
+          left: -bleedCss,
+          top: -bleedCss,
+          width: totalCssSize,
+          height: totalCssSize,
+          maxWidth: 'none',
+          maxHeight: 'none',
+          pointerEvents: 'none',
+          imageRendering: 'auto',
         }}
-        className="relative z-[1] shrink-0 select-none"
-        aria-hidden="true"
       />
     </span>
   );

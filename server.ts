@@ -409,32 +409,42 @@ async function startServer() {
   });
 
   // ============================================================
-  // 2-PLAYER CO-OP NAT-FALLBACK RELAY (/api/coop/*)
+  // 3-PLAYER CO-OP NAT-FALLBACK RELAY (/api/coop/*)
   // Used transparently when PeerJS WebRTC P2P is blocked by strict NAT/firewall
   // ============================================================
   interface CoopRelayEnvelope {
     seq: number;
     msg: unknown;
   }
+  interface CoopRelayGuest {
+    role: 'p2' | 'p3';
+    peerId: string;
+    token: string;
+    clientId: string;
+    lastSeenAt: number;
+    queue: CoopRelayEnvelope[];
+  }
   interface CoopRelayRoom {
     roomId: string;
+    hostPeerId: string;
     hostToken: string;
-    guestToken: string | null;
     hostLastSeenAt: number;
-    guestLastSeenAt: number;
     toHostQueue: CoopRelayEnvelope[];
-    toGuestQueue: CoopRelayEnvelope[];
+    guests: CoopRelayGuest[];
     nextSeq: number;
     createdAt: number;
   }
   const COOP_ROOM_TTL_MS = 10 * 60 * 1000;
+  const COOP_GUEST_STALE_MS = 25 * 1000;
+  const COOP_MAX_GUESTS = 2;
   const COOP_MAX_ROOMS = 256;
   const COOP_MAX_QUEUE = 120;
   const coopRelayRooms = new Map<string, CoopRelayRoom>();
 
   const pruneStaleCoopRooms = (now = Date.now()) => {
     for (const [id, room] of coopRelayRooms.entries()) {
-      const latestActivity = Math.max(room.hostLastSeenAt, room.guestLastSeenAt);
+      const guestMax = room.guests.reduce((mx, g) => Math.max(mx, g.lastSeenAt), 0);
+      const latestActivity = Math.max(room.hostLastSeenAt, guestMax);
       if (now - latestActivity > COOP_ROOM_TTL_MS) {
         coopRelayRooms.delete(id);
       }
@@ -446,6 +456,62 @@ async function startServer() {
     const trimmed = raw.trim().toUpperCase();
     if (!/^GAME-[A-Z0-9]{4,12}$/.test(trimmed)) return null;
     return `game-${trimmed.slice(5)}`;
+  };
+
+  const pushToRelayQueue = (
+    queue: CoopRelayEnvelope[],
+    room: CoopRelayRoom,
+    msg: unknown
+  ) => {
+    if (msg && typeof msg === 'object') {
+      const msgObj = msg as {
+        type?: unknown;
+        presence?: { peerId?: unknown };
+        payload?: { ownerPeerId?: unknown; scope?: unknown; event?: unknown };
+      };
+      if (
+        msgObj.type === 'world_snap' ||
+        msgObj.type === 'player_pos' ||
+        msgObj.type === 'guest_pos'
+      ) {
+        const senderKey =
+          typeof msgObj.presence?.peerId === 'string' ? msgObj.presence.peerId : '';
+        const existingIdx = queue.findIndex((env) => {
+          if (!env.msg || typeof env.msg !== 'object') return false;
+          const prev = env.msg as { type?: unknown; presence?: { peerId?: unknown } };
+          if (prev.type !== msgObj.type) return false;
+          const prevSender = typeof prev.presence?.peerId === 'string' ? prev.presence.peerId : '';
+          return prevSender === senderKey;
+        });
+        if (existingIdx !== -1) {
+          queue.splice(existingIdx, 1);
+        }
+      } else if (msgObj.type === 'summon_sync' && msgObj.payload?.event === 'update') {
+        const ownerKey =
+          typeof msgObj.payload.ownerPeerId === 'string' ? msgObj.payload.ownerPeerId : '';
+        const scopeKey = typeof msgObj.payload.scope === 'string' ? msgObj.payload.scope : '';
+        const existingIdx = queue.findIndex((env) => {
+          if (!env.msg || typeof env.msg !== 'object') return false;
+          const prev = env.msg as {
+            type?: unknown;
+            payload?: { ownerPeerId?: unknown; scope?: unknown; event?: unknown };
+          };
+          return (
+            prev.type === 'summon_sync' &&
+            prev.payload?.event === 'update' &&
+            prev.payload?.ownerPeerId === ownerKey &&
+            prev.payload?.scope === scopeKey
+          );
+        });
+        if (existingIdx !== -1) {
+          queue.splice(existingIdx, 1);
+        }
+      }
+    }
+    queue.push({ seq: room.nextSeq++, msg });
+    while (queue.length > COOP_MAX_QUEUE) {
+      queue.shift();
+    }
   };
 
   app.use('/api/coop', (_req: Request, res: Response, next: NextFunction) => {
@@ -461,12 +527,16 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid roomId.' });
       return;
     }
+    const hostPeerId =
+      typeof req.body?.peerId === 'string' && req.body.peerId.trim().length > 0
+        ? req.body.peerId.trim().slice(0, 64)
+        : `${roomId}:relay-p1`;
     const existing = coopRelayRooms.get(roomId);
     const providedToken = typeof req.body?.token === 'string' ? req.body.token : '';
     const now = Date.now();
     if (existing && existing.hostToken === providedToken) {
       existing.hostLastSeenAt = now;
-      res.json({ ok: true, roomId, token: existing.hostToken });
+      res.json({ ok: true, roomId, token: existing.hostToken, role: 'p1', peerId: existing.hostPeerId });
       return;
     }
     if (existing && now - existing.hostLastSeenAt < 30000) {
@@ -480,22 +550,25 @@ async function startServer() {
     const hostToken = crypto.randomUUID();
     coopRelayRooms.set(roomId, {
       roomId,
+      hostPeerId,
       hostToken,
-      guestToken: null,
       hostLastSeenAt: now,
-      guestLastSeenAt: 0,
       toHostQueue: [],
-      toGuestQueue: [],
+      guests: [],
       nextSeq: 1,
       createdAt: now,
     });
-    res.json({ ok: true, roomId, token: hostToken });
+    res.json({ ok: true, roomId, token: hostToken, role: 'p1', peerId: hostPeerId });
   });
 
   app.post('/api/coop/join', (req: Request, res: Response) => {
     pruneStaleCoopRooms();
     const roomId = normalizeCoopRoomKey(req.body?.roomId);
     const forceFailover = Boolean(req.body?.forceFailover);
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim().length > 0
+        ? req.body.clientId.trim().slice(0, 64)
+        : '';
     if (!roomId) {
       res.status(400).json({ error: 'Invalid roomId.' });
       return;
@@ -506,20 +579,63 @@ async function startServer() {
       res.status(404).json({ error: `Room "${roomId}" was not found or Host is offline.` });
       return;
     }
-    if (!forceFailover && room.guestToken && now - room.guestLastSeenAt < 25000) {
-      res.status(409).json({ error: `Room "${roomId}" already has 2 players connected.` });
+
+    // Remove stale guests before checking capacity
+    room.guests = room.guests.filter((g) => now - g.lastSeenAt < COOP_GUEST_STALE_MS);
+
+    let assignedRole: 'p2' | 'p3' | null = null;
+    if (clientId) {
+      const existingSameClientIdx = room.guests.findIndex((g) => g.clientId === clientId);
+      if (existingSameClientIdx !== -1) {
+        assignedRole = room.guests[existingSameClientIdx].role;
+        room.guests.splice(existingSameClientIdx, 1);
+      }
+    }
+
+    if (!assignedRole) {
+      const usedRoles = new Set(room.guests.map((g) => g.role));
+      if (!usedRoles.has('p2')) {
+        assignedRole = 'p2';
+      } else if (!usedRoles.has('p3')) {
+        assignedRole = 'p3';
+      } else if (forceFailover && room.guests.length > 0) {
+        const replaced = room.guests.shift()!;
+        assignedRole = replaced.role;
+      }
+    }
+
+    if (!assignedRole || room.guests.length >= COOP_MAX_GUESTS) {
+      res.status(409).json({
+        error: `Room "${roomId}" is full (max 3 players connected).`,
+      });
       return;
     }
+
     const guestToken = crypto.randomUUID();
-    room.guestToken = guestToken;
-    room.guestLastSeenAt = now;
-    room.toGuestQueue = [];
-    // Notify Host immediately via synthetic relay event so Host switches to relay transport seamlessly
-    room.toHostQueue.push({
-      seq: room.nextSeq++,
-      msg: { type: '__relay_peer_joined' },
+    const guestPeerId = clientId || `${roomId}:relay-${assignedRole}`;
+    room.guests.push({
+      role: assignedRole,
+      peerId: guestPeerId,
+      token: guestToken,
+      clientId: clientId || guestToken,
+      lastSeenAt: now,
+      queue: [],
     });
-    res.json({ ok: true, roomId, token: guestToken });
+
+    pushToRelayQueue(room.toHostQueue, room, {
+      type: '__relay_peer_joined',
+      peerId: guestPeerId,
+      role: assignedRole,
+    });
+
+    res.json({
+      ok: true,
+      roomId,
+      token: guestToken,
+      role: assignedRole,
+      peerId: guestPeerId,
+      hostPeerId: room.hostPeerId,
+    });
   });
 
   app.post('/api/coop/sync', (req: Request, res: Response) => {
@@ -542,74 +658,92 @@ async function startServer() {
       res.status(404).json({ error: 'Co-op room closed.' });
       return;
     }
-    const authorized =
-      role === 'host' ? room.hostToken === token : room.guestToken === token;
+
+    const now = Date.now();
+    const guestEntry = role === 'guest' ? room.guests.find((g) => g.token === token) ?? null : null;
+    const authorized = role === 'host' ? room.hostToken === token : Boolean(guestEntry);
     if (!authorized) {
       res.status(401).json({ error: 'Unauthorized room token.' });
       return;
     }
 
-    const now = Date.now();
     if (role === 'host') {
       room.hostLastSeenAt = now;
-    } else {
-      room.guestLastSeenAt = now;
+      // Prune timed-out guests and notify host cleanly
+      const activeGuests: CoopRelayGuest[] = [];
+      for (const g of room.guests) {
+        if (now - g.lastSeenAt >= 45000) {
+          pushToRelayQueue(room.toHostQueue, room, {
+            type: '__relay_peer_left',
+            peerId: g.peerId,
+            role: g.role,
+          });
+        } else {
+          activeGuests.push(g);
+        }
+      }
+      room.guests = activeGuests;
+    } else if (guestEntry) {
+      guestEntry.lastSeenAt = now;
     }
 
-    const outboundQueue = role === 'host' ? room.toGuestQueue : room.toHostQueue;
-    const inboundQueue = role === 'host' ? room.toHostQueue : room.toGuestQueue;
-
     if (Array.isArray(body.messages)) {
-      for (const m of body.messages.slice(0, 24)) {
+      for (const m of body.messages.slice(0, 32)) {
         if (!m || typeof m !== 'object') continue;
-        const msgObj = m as { type?: unknown };
-        // Coalesce high-frequency overworld position/snapshot packets inside the server queue
-        if (
-          msgObj.type === 'world_snap' ||
-          msgObj.type === 'player_pos' ||
-          msgObj.type === 'guest_pos'
-        ) {
-          const existingIdx = outboundQueue.findIndex(
-            (env) =>
-              env.msg &&
-              typeof env.msg === 'object' &&
-              (env.msg as { type?: unknown }).type === msgObj.type
-          );
-          if (existingIdx !== -1) {
-            outboundQueue.splice(existingIdx, 1);
+        const envelopeObj = m as { __toPeerId?: unknown };
+        const targetPeerId =
+          typeof envelopeObj.__toPeerId === 'string' && envelopeObj.__toPeerId.length > 0
+            ? envelopeObj.__toPeerId
+            : null;
+        if (role === 'host') {
+          for (const g of room.guests) {
+            if (!targetPeerId || g.peerId === targetPeerId) {
+              pushToRelayQueue(g.queue, room, m);
+            }
           }
-        }
-        outboundQueue.push({ seq: room.nextSeq++, msg: m });
-        while (outboundQueue.length > COOP_MAX_QUEUE) {
-          outboundQueue.shift();
+        } else if (guestEntry) {
+          if (!targetPeerId || targetPeerId === room.hostPeerId) {
+            pushToRelayQueue(room.toHostQueue, room, m);
+          }
+          // Forward guest broadcasts (presence/hello/summons/locks) to sibling guest as well
+          for (const other of room.guests) {
+            if (other.peerId === guestEntry.peerId) continue;
+            if (!targetPeerId || other.peerId === targetPeerId) {
+              pushToRelayQueue(other.queue, room, m);
+            }
+          }
         }
       }
     }
 
+    const inboundQueue = role === 'host' ? room.toHostQueue : guestEntry!.queue;
     const sinceSeq =
       typeof body.sinceSeq === 'number' && Number.isFinite(body.sinceSeq)
         ? body.sinceSeq
         : 0;
     const deliveries = inboundQueue.filter((env) => env.seq > sinceSeq);
-    // Prune delivered messages once polled
     if (deliveries.length > 0) {
       const maxDeliveredSeq = deliveries[deliveries.length - 1].seq;
       const keep = inboundQueue.filter((env) => env.seq > maxDeliveredSeq);
       if (role === 'host') {
         room.toHostQueue = keep;
-      } else {
-        room.toGuestQueue = keep;
+      } else if (guestEntry) {
+        guestEntry.queue = keep;
       }
     }
 
+    const activePeers = room.guests
+      .filter((g) => now - g.lastSeenAt < 45000)
+      .map((g) => ({ peerId: g.peerId, role: g.role }));
     const peerAlive =
       role === 'host'
-        ? Boolean(room.guestToken && now - room.guestLastSeenAt < 45000)
+        ? activePeers.length > 0
         : now - room.hostLastSeenAt < 45000;
 
     res.json({
       ok: true,
       peerAlive,
+      activePeers,
       messages: deliveries,
     });
   });
@@ -623,13 +757,20 @@ async function startServer() {
       if (room) {
         if (role === 'host' && room.hostToken === token) {
           coopRelayRooms.delete(roomId);
-        } else if (role === 'guest' && room.guestToken === token) {
-          room.guestToken = null;
-          room.guestLastSeenAt = 0;
-          room.toHostQueue.push({
-            seq: room.nextSeq++,
-            msg: { type: '__relay_peer_left' },
-          });
+        } else if (role === 'guest') {
+          const idx = room.guests.findIndex((g) => g.token === token);
+          if (idx !== -1) {
+            const [removed] = room.guests.splice(idx, 1);
+            const leftMsg = {
+              type: '__relay_peer_left',
+              peerId: removed.peerId,
+              role: removed.role,
+            };
+            pushToRelayQueue(room.toHostQueue, room, leftMsg);
+            for (const other of room.guests) {
+              pushToRelayQueue(other.queue, room, leftMsg);
+            }
+          }
         }
       }
     }

@@ -341,63 +341,15 @@ function drawSkaldCharacter(ctx: CanvasRenderingContext2D, cfg: SkaldVisualConfi
     ctx.stroke();
   }
 
-  // Harmonic Skald luminous chord aura behind hero
-  if (cfg.hasChordStrings) {
-    const aura = ctx.createRadialGradient(160, 136, 20, 160, 136, 112);
-    aura.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
-    aura.addColorStop(0.6, 'rgba(56, 189, 248, 0.16)');
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(160, 136, 112, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Dual harmonic stave arcs
-    ctx.strokeStyle = '#FACC15';
-    ctx.lineWidth = 2.4;
-    for (const r of [84, 96]) {
-      ctx.beginPath();
-      ctx.arc(160, 146, r, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-    }
-  }
-
-  // Flowing Nordic cloak
-  ctx.fillStyle = cfg.cloakColor;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(118, 118);
-  ctx.lineTo(202, 118);
-  ctx.lineTo(226, 258);
-  ctx.quadraticCurveTo(160, 272, 94, 258);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Static storm crackles on T8/T10 cloak
-  if (cfg.hasStaticCloak) {
-    ctx.strokeStyle = cfg.accentGlow;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(106, 210);
-    ctx.lineTo(118, 224);
-    ctx.lineTo(108, 236);
-    ctx.moveTo(212, 198);
-    ctx.lineTo(202, 214);
-    ctx.lineTo(216, 228);
-    ctx.stroke();
-  }
-
-  // Fur mantle / wolf-pelt across shoulders
+  // Fitted fur collar trim across shoulders (no trailing cloak)
   ctx.fillStyle = cfg.cloakFur;
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 3.6;
+  ctx.lineWidth = 3.2;
   ctx.beginPath();
-  ctx.moveTo(96, 128);
-  ctx.quadraticCurveTo(160, 102, 224, 128);
-  ctx.lineTo(214, 152);
-  ctx.quadraticCurveTo(160, 140, 106, 152);
+  ctx.moveTo(116, 130);
+  ctx.quadraticCurveTo(160, 114, 204, 130);
+  ctx.lineTo(198, 146);
+  ctx.quadraticCurveTo(160, 138, 122, 146);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();

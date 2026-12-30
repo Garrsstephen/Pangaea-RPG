@@ -2556,8 +2556,7 @@ export function PixelUnitStatusVfx({
         <div className="vfx-status-wind-evade absolute -inset-2 flex items-center justify-center">
           <svg
             viewBox="0 0 96 96"
-            shapeRendering="crispEdges"
-            className="w-full h-full overflow-visible pixelated"
+            className="w-full h-full overflow-visible"
             style={{ filter: 'drop-shadow(0 0 7px rgba(45,212,191,0.75))' }}
           >
             <circle cx="48" cy="48" r="42" fill="none" stroke="#5EEAD4" strokeWidth="1.8" strokeDasharray="16 9" strokeOpacity="0.85" />
@@ -2647,8 +2646,7 @@ export function PixelUnitStatusVfx({
         <div className="vfx-status-buff-orbit absolute -inset-2 flex items-center justify-center">
           <svg
             viewBox="0 0 96 96"
-            shapeRendering="crispEdges"
-            className="w-full h-full overflow-visible pixelated"
+            className="w-full h-full overflow-visible"
             style={{ filter: 'drop-shadow(0 0 6px rgba(251,191,36,0.75))' }}
           >
             {/* Top-left golden diamond rune */}
@@ -2769,8 +2767,7 @@ export function PixelUnitStatusVfx({
         <>
           <svg
             viewBox="0 0 96 28"
-            shapeRendering="crispEdges"
-            className="vfx-status-frost-shard absolute bottom-0 left-1/2 -translate-x-1/2 w-28 h-6 overflow-visible pixelated"
+            className="vfx-status-frost-shard absolute bottom-0 left-1/2 -translate-x-1/2 w-28 h-6 overflow-visible"
             style={{ filter: 'drop-shadow(0 0 7px rgba(56,189,248,0.75))' }}
           >
             <ellipse cx="48" cy="15" rx="42" ry="9" fill="#38BDF8" fillOpacity="0.14" stroke="#38BDF8" strokeWidth="1.8" strokeDasharray="10 5" />
@@ -2812,14 +2809,13 @@ export function PixelUnitStatusVfx({
           </div>
           <svg
             viewBox="0 0 96 96"
-            shapeRendering="crispEdges"
-            className="vfx-status-shock-arc absolute inset-0 w-full h-full overflow-visible pixelated"
+            className="vfx-status-shock-arc absolute inset-0 w-full h-full overflow-visible"
             style={{ filter: 'drop-shadow(0 0 7px rgba(250,204,21,0.85))' }}
           >
-            <polyline points="14,34 26,42 20,52 34,62" fill="none" stroke="#FACC15" strokeWidth="2.4" />
-            <polyline points="14,34 26,42 20,52 34,62" fill="none" stroke="#FEF9C3" strokeWidth="1" />
-            <polyline points="82,28 70,38 78,48 64,58" fill="none" stroke="#38BDF8" strokeWidth="2.4" />
-            <polyline points="82,28 70,38 78,48 64,58" fill="none" stroke="#F0F9FF" strokeWidth="1" />
+            <polyline points="14,34 26,42 20,52 34,62" fill="none" stroke="#FACC15" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points="14,34 26,42 20,52 34,62" fill="none" stroke="#FEF9C3" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points="82,28 70,38 78,48 64,58" fill="none" stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points="82,28 70,38 78,48 64,58" fill="none" stroke="#F0F9FF" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </>
       )}
@@ -2828,8 +2824,7 @@ export function PixelUnitStatusVfx({
       {isSuspended && (
         <svg
           viewBox="0 0 96 96"
-          shapeRendering="crispEdges"
-          className="vfx-status-wind-evade absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] overflow-visible pixelated"
+          className="vfx-status-wind-evade absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] overflow-visible"
           style={{ filter: 'drop-shadow(0 0 8px rgba(192,132,252,0.8))' }}
         >
           <ellipse cx="48" cy="48" rx="42" ry="18" fill="none" stroke="#C084FC" strokeWidth="2" strokeDasharray="8 5" />
@@ -2841,14 +2836,13 @@ export function PixelUnitStatusVfx({
       {isBleeding && (
         <svg
           viewBox="0 0 64 64"
-          shapeRendering="crispEdges"
-          className="vfx-status-bleed-gash absolute inset-2 w-[calc(100%-16px)] h-[calc(100%-16px)] opacity-90 overflow-visible pixelated"
+          className="vfx-status-bleed-gash absolute inset-2 w-[calc(100%-16px)] h-[calc(100%-16px)] opacity-90 overflow-visible"
           style={{ filter: 'drop-shadow(0 0 6px rgba(239,68,68,0.8))' }}
         >
-          <path d="M12 18 L52 44 M20 42 L48 16" stroke="#EF4444" strokeWidth="2.6" strokeLinecap="square" />
-          <path d="M14 19 L50 43 M22 40 L46 18" stroke="#FECACA" strokeWidth="1" strokeLinecap="square" />
-          <rect x="48" y="46" width="3" height="5" fill="#EF4444" />
-          <rect x="16" y="42" width="3" height="4" fill="#DC2626" />
+          <path d="M12 18 L52 44 M20 42 L48 16" stroke="#EF4444" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M14 19 L50 43 M22 40 L46 18" stroke="#FECACA" strokeWidth="1" strokeLinecap="round" />
+          <rect x="48" y="46" width="3" height="5" rx="1.5" fill="#EF4444" />
+          <rect x="16" y="42" width="3" height="4" rx="1.5" fill="#DC2626" />
         </svg>
       )}
 

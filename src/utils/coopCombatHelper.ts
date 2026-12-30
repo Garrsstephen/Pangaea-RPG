@@ -27,7 +27,8 @@ import {
   getSkillHpCost,
   isBloodWardMageAscension,
 } from '../data/lineageData';
-import { computeHeroTotalStats } from '../data/lootData';
+import { computeHeroTotalStats, computeWeaponRuleBonuses } from '../data/lootData';
+import { resolveSkillTargetingProfile } from './skillTargeting';
 import { SHOP_SKILLS } from '../data/shopSkillsData';
 import {
   getActiveSpecialisationSkills,
@@ -40,6 +41,7 @@ import type {
   CoopCombatPopup,
   CoopCombatUnitSnapshot,
   CoopEnemyAggroState,
+  CoopPlayerRole,
   SyncedPeerSummon,
 } from '../types/multiplayer';
 import { ELEMENT_VISUALS } from './elementVisuals';
@@ -55,75 +57,107 @@ export function isCoopUnitAlive(
 export function selectAuthoritativeCoopEnemyTarget(params: {
   p1: { hp: number; isDead?: boolean; peerId?: string } | null | undefined;
   p2: { hp: number; isDead?: boolean; peerId?: string } | null | undefined;
-  threatByRole: { p1: number; p2: number };
+  p3?: { hp: number; isDead?: boolean; peerId?: string } | null | undefined;
+  threatByRole: { p1: number; p2: number; p3?: number };
   preferVariance?: boolean;
 }): CoopEnemyAggroState {
   const p1Alive = isCoopUnitAlive(params.p1);
   const p2Alive = isCoopUnitAlive(params.p2);
+  const p3Alive = isCoopUnitAlive(params.p3);
 
   // Immediately exclude any dead player from threat & target evaluation
-  const cleanThreat = {
+  const cleanThreat: { p1: number; p2: number; p3?: number } = {
     p1: p1Alive ? Math.max(0, Math.round(params.threatByRole.p1)) : 0,
     p2: p2Alive ? Math.max(0, Math.round(params.threatByRole.p2)) : 0,
+    ...(params.p3 !== undefined || typeof params.threatByRole.p3 === 'number'
+      ? { p3: p3Alive ? Math.max(0, Math.round(params.threatByRole.p3 ?? 0)) : 0 }
+      : {}),
   };
 
-  if (!p1Alive && !p2Alive) {
+  const living: Array<{ role: CoopPlayerRole; peerId: string; threat: number }> = [];
+  if (p1Alive) {
+    living.push({ role: 'p1', peerId: params.p1?.peerId ?? 'p1', threat: cleanThreat.p1 });
+  }
+  if (p2Alive) {
+    living.push({ role: 'p2', peerId: params.p2?.peerId ?? 'p2', threat: cleanThreat.p2 });
+  }
+  if (p3Alive) {
+    living.push({ role: 'p3', peerId: params.p3?.peerId ?? 'p3', threat: cleanThreat.p3 ?? 0 });
+  }
+
+  if (living.length === 0) {
     return {
       targetRole: 'idle',
       targetPeerId: null,
-      threatByRole: { p1: 0, p2: 0 },
+      threatByRole: { p1: 0, p2: 0, ...(cleanThreat.p3 !== undefined ? { p3: 0 } : {}) },
       leashed: true,
     };
   }
-  if (p1Alive && !p2Alive) {
+  if (living.length === 1) {
     return {
-      targetRole: 'p1',
-      targetPeerId: params.p1?.peerId ?? 'p1',
-      threatByRole: cleanThreat,
-      leashed: false,
-    };
-  }
-  if (!p1Alive && p2Alive) {
-    return {
-      targetRole: 'p2',
-      targetPeerId: params.p2?.peerId ?? 'p2',
+      targetRole: living[0].role,
+      targetPeerId: living[0].peerId,
       threatByRole: cleanThreat,
       leashed: false,
     };
   }
 
-  // Both alive: use threat weighting with a mild pull so highest-threat hero holds aggro
-  const t1 = Math.max(10, cleanThreat.p1);
-  const t2 = Math.max(10, cleanThreat.p2);
-  let chosen: 'p1' | 'p2';
+  // Multiple living heroes: use threat weighting with a mild pull so highest-threat hero holds aggro
+  let chosen = living[0];
   if (params.preferVariance === false) {
-    chosen = t2 > t1 ? 'p2' : 'p1';
+    for (const candidate of living) {
+      if (candidate.threat > chosen.threat) {
+        chosen = candidate;
+      }
+    }
   } else {
-    const p2Share = Math.min(0.82, Math.max(0.18, t2 / (t1 + t2)));
-    chosen = Math.random() < p2Share ? 'p2' : 'p1';
+    const weights = living.map((c) => Math.max(12, c.threat));
+    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+    // Guarantee every living hero has at least a small chance while preserving threat dominance
+    const minShare = living.length >= 3 ? 0.12 : 0.18;
+    const adjusted = weights.map((w) => Math.max(minShare, w / Math.max(1, totalWeight)));
+    const adjTotal = adjusted.reduce((acc, w) => acc + w, 0);
+    let roll = Math.random() * adjTotal;
+    for (let i = 0; i < living.length; i += 1) {
+      roll -= adjusted[i];
+      if (roll <= 0) {
+        chosen = living[i];
+        break;
+      }
+    }
   }
+
   return {
-    targetRole: chosen,
-    targetPeerId:
-      chosen === 'p1' ? (params.p1?.peerId ?? 'p1') : (params.p2?.peerId ?? 'p2'),
+    targetRole: chosen.role,
+    targetPeerId: chosen.peerId,
     threatByRole: cleanThreat,
     leashed: false,
   };
 }
 
 export function purgeDeadPlayerFromAggroTable(params: {
-  deadRole: 'p1' | 'p2';
+  deadRole: CoopPlayerRole;
   p1: { hp: number; isDead?: boolean; peerId?: string } | null | undefined;
   p2: { hp: number; isDead?: boolean; peerId?: string } | null | undefined;
-  threatByRole: { p1: number; p2: number };
+  p3?: { hp: number; isDead?: boolean; peerId?: string } | null | undefined;
+  threatByRole: { p1: number; p2: number; p3?: number };
 }): CoopEnemyAggroState {
-  const purgedThreat = {
+  const purgedThreat: { p1: number; p2: number; p3?: number } = {
     p1: params.deadRole === 'p1' ? 0 : Math.max(0, params.threatByRole.p1),
     p2: params.deadRole === 'p2' ? 0 : Math.max(0, params.threatByRole.p2),
+    ...(params.p3 !== undefined || typeof params.threatByRole.p3 === 'number'
+      ? { p3: params.deadRole === 'p3' ? 0 : Math.max(0, params.threatByRole.p3 ?? 0) }
+      : {}),
   };
   return selectAuthoritativeCoopEnemyTarget({
     p1: params.deadRole === 'p1' ? { ...(params.p1 ?? { hp: 0 }), hp: 0, isDead: true } : params.p1,
     p2: params.deadRole === 'p2' ? { ...(params.p2 ?? { hp: 0 }), hp: 0, isDead: true } : params.p2,
+    p3:
+      params.p3 === undefined
+        ? undefined
+        : params.deadRole === 'p3'
+          ? { ...(params.p3 ?? { hp: 0 }), hp: 0, isDead: true }
+          : params.p3,
     threatByRole: purgedThreat,
     preferVariance: false,
   });
@@ -131,10 +165,12 @@ export function purgeDeadPlayerFromAggroTable(params: {
 
 export function computeCoopScaledEnemyHp(
   baseHp: number,
-  isInfiniteHp: boolean
+  isInfiniteHp: boolean,
+  playerCount = 2
 ): number {
   if (isInfiniteHp) return baseHp;
-  return Math.max(100, Math.round(baseHp * 1.65));
+  const mult = playerCount >= 3 ? 2.35 : 1.65;
+  return Math.max(100, Math.round(baseHp * mult));
 }
 
 export function buildCoopUnitSnapshot(
@@ -509,7 +545,14 @@ export function executePartnerActionOnHost(params: {
     });
   } else if (action.kind === 'skill' && action.skillId && skillMap.get(action.skillId)) {
     const skill = skillMap.get(action.skillId)!;
-    const resCost = getAdaptedSkillCost(skill, partnerHero.archetype, costReduction, ascensionId);
+    const weaponRuleBonuses = computeWeaponRuleBonuses(partnerHero);
+    const resCost = getAdaptedSkillCost(
+      skill,
+      partnerHero.archetype,
+      costReduction,
+      ascensionId,
+      weaponRuleBonuses.spellCostModifierPct
+    );
     const hpCost = getSkillHpCost(skill, partnerHero.archetype, partnerSnap.maxHp, costReduction, ascensionId);
     nextRes = Math.max(0, nextRes - resCost);
     if (hpCost > 0) nextHp = Math.max(1, nextHp - hpCost);
@@ -518,26 +561,37 @@ export function executePartnerActionOnHost(params: {
     const skillTaxonomy = resolveSkillTaxonomy(skill, partnerAscensionId);
     const usesMagicStat =
       skillTaxonomy.scalingStat === 'mag' || skillTaxonomy.scalingStat === 'mag_res';
-    const isEarthPhysicalScaledSpell = skillTaxonomy.subtype === 'Earth';
     const skillElements = skill.secondaryElement
       ? [skill.element, skill.secondaryElement]
       : [skill.element];
     const isWaterCoopSkill = skillElements.includes('water');
+    const coopTargetProfile = resolveSkillTargetingProfile(skill);
+    const weaponProfileDmgPct =
+      coopTargetProfile.mode === 'cleave'
+        ? weaponRuleBonuses.cleaveDmgPct
+        : coopTargetProfile.mode === 'aoe' || coopTargetProfile.mode === 'chain'
+          ? weaponRuleBonuses.aoeDmgPct
+          : coopTargetProfile.mode === 'multi_hit'
+            ? weaponRuleBonuses.triHitDmgPct
+            : weaponRuleBonuses.singleTargetDmgPct;
+    const weaponProfileMult = 1 + weaponProfileDmgPct / 100;
 
     const elVis = ELEMENT_VISUALS[skill.element];
-    const baseOffense =
-      !isEarthPhysicalScaledSpell && usesMagicStat
-        ? modStats.mag
-        : Math.max(modStats.atk, modStats.spd * 0.85);
+    const baseOffense = usesMagicStat
+      ? modStats.mag
+      : Math.max(modStats.atk, modStats.spd * 0.85);
     const mult = Math.max(0.8, skill.powerMultiplier || 1.35) * Math.max(1, skill.hitCount ?? 1);
-    const isCrit = Math.random() * 100 < modStats.crit + (skill.critCascadeBonusPct ?? 0);
+    const spellCritBonus = skill.skillKind === 'spell' ? weaponRuleBonuses.spellCritChancePct : 0;
+    const isCrit = Math.random() * 100 < modStats.crit + (skill.critCascadeBonusPct ?? 0) + spellCritBonus;
     const elAff = resolveEnemyElementMultiplier(enemyTemplate, skillElements, 1.25);
+    const defIgnoreMult = Math.max(0.15, 1 - weaponRuleBonuses.defIgnorePct / 100);
     let rawDmg =
       skill.powerMultiplier > 0
         ? Math.max(
             gapMods.minChipFloor,
             Math.round(
-              (baseOffense * mult - enemyTemplate.def * 0.35) *
+              (baseOffense * mult - enemyTemplate.def * 0.35 * defIgnoreMult) *
+                weaponProfileMult *
                 (isCrit ? 1.6 : 1) *
                 (elAff.outcome === 'immune' ? 0 : elAff.multiplier) *
                 gapMods.heroOutgoingMult

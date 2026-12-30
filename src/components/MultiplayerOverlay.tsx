@@ -17,6 +17,7 @@ import type {
   CombatInviteInfo,
   MultiplayerMode,
   MultiplayerStatus,
+  RemotePlayerPresence,
 } from '../types/multiplayer';
 import { soundFx } from '../utils/soundFx';
 
@@ -27,6 +28,7 @@ interface MultiplayerConnectionBarProps {
   roomId: string;
   errorMsg: string | null;
   copied: boolean;
+  partners?: RemotePlayerPresence[];
   partnerName?: string | null;
   partnerCoords?: { x: number; y: number; mapId: string } | null;
   isOnTitleScreen?: boolean;
@@ -37,7 +39,7 @@ interface MultiplayerConnectionBarProps {
   onCopyRoomId: () => void;
   onPlaySolo: () => void;
   onEnterWorldWithHost?: () => void;
-  onWarpToPartner?: () => void;
+  onWarpToPartner?: (peerId?: string) => void;
   onClose?: () => void;
 }
 
@@ -48,6 +50,7 @@ export function MultiplayerConnectionBar({
   roomId,
   errorMsg,
   copied,
+  partners = [],
   partnerName,
   partnerCoords,
   isOnTitleScreen = false,
@@ -63,6 +66,15 @@ export function MultiplayerConnectionBar({
 }: MultiplayerConnectionBarProps) {
   const [joinInput, setJoinInput] = useState('');
 
+  const partyCount =
+    status === 'connected'
+      ? Math.min(3, Math.max(2, 1 + partners.length))
+      : 1;
+  const connectedNamesLabel =
+    partners.length > 0
+      ? partners.map((p) => `${p.role.toUpperCase()} ${p.name}`).join(' · ')
+      : partnerName || null;
+
   const statusMeta = (() => {
     switch (status) {
       case 'connecting':
@@ -74,18 +86,18 @@ export function MultiplayerConnectionBar({
         };
       case 'waiting':
         return {
-          label: statusDetail || 'Waiting for Player 2...',
+          label: statusDetail || 'Waiting for Players (1/3)...',
           dotClass: 'bg-sky-400 animate-pulse',
           textClass: 'text-sky-200',
           borderClass: 'border-sky-400/50',
         };
       case 'connected':
         return {
-          label: partnerName
-            ? `Connected · ${partnerName}`
+          label: connectedNamesLabel
+            ? `Party ${partyCount}/3 · ${connectedNamesLabel}`
             : mode === 'host'
-              ? 'Connected · Player 2 Online'
-              : 'Connected · Host Online',
+              ? `Connected (${partyCount}/3)`
+              : `Connected (${partyCount}/3) · Host Online`,
           dotClass: 'bg-emerald-400',
           textClass: 'text-emerald-200',
           borderClass: 'border-emerald-400/55',
@@ -140,7 +152,7 @@ export function MultiplayerConnectionBar({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-display font-bold uppercase tracking-wider text-[#F6E2B3]">
-                2P Co-Op P2P
+                3P Co-Op P2P
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-[#0B0F17] border ${statusMeta.borderClass} text-[10px] font-mono font-bold ${statusMeta.textClass}`}
@@ -201,7 +213,7 @@ export function MultiplayerConnectionBar({
           )}
 
           {/* Join Game Input + Button */}
-          {status !== 'connected' && (
+          {status !== 'connected' && mode !== 'host' && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -246,24 +258,41 @@ export function MultiplayerConnectionBar({
             </button>
           )}
 
-          {/* In-Game One-Click Warp to Partner */}
+          {/* In-Game One-Click Warp to Teammates */}
           {!isOnTitleScreen && status === 'connected' && onWarpToPartner && (
-            <button
-              type="button"
-              onClick={onWarpToPartner}
-              title={
-                partnerCoords
-                  ? `Warp beside ${partnerName ?? 'partner'} (${partnerCoords.x}, ${partnerCoords.y})`
-                  : 'Warp beside partner'
-              }
-              className="min-h-[34px] px-3 py-1 rounded-[5px] bg-sky-800 hover:bg-sky-700 border border-sky-300/70 text-sky-50 text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow transition-colors"
-            >
-              <Navigation className="w-3.5 h-3.5 text-sky-200" />
-              <span>
-                Warp to {partnerName ? partnerName : mode === 'guest' ? 'Host' : 'P2'}
-                {partnerCoords ? ` (${partnerCoords.x},${partnerCoords.y})` : ''}
-              </span>
-            </button>
+            partners.length > 0 ? (
+              partners.map((p) => (
+                <button
+                  key={p.peerId || p.role}
+                  type="button"
+                  onClick={() => onWarpToPartner(p.peerId)}
+                  title={`Warp beside ${p.name} (${p.x}, ${p.y})`}
+                  className="min-h-[34px] px-2.5 py-1 rounded-[5px] bg-sky-800 hover:bg-sky-700 border border-sky-300/70 text-sky-50 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer shadow transition-colors"
+                >
+                  <Navigation className="w-3 h-3 text-sky-200" />
+                  <span>
+                    Warp {p.role.toUpperCase()} {p.name} ({p.x},{p.y})
+                  </span>
+                </button>
+              ))
+            ) : partnerName || partnerCoords ? (
+              <button
+                type="button"
+                onClick={() => onWarpToPartner()}
+                title={
+                  partnerCoords
+                    ? `Warp beside ${partnerName ?? 'partner'} (${partnerCoords.x}, ${partnerCoords.y})`
+                    : 'Warp beside partner'
+                }
+                className="min-h-[34px] px-3 py-1 rounded-[5px] bg-sky-800 hover:bg-sky-700 border border-sky-300/70 text-sky-50 text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow transition-colors"
+              >
+                <Navigation className="w-3.5 h-3.5 text-sky-200" />
+                <span>
+                  Warp to {partnerName ? partnerName : mode === 'guest' ? 'Host' : 'P2'}
+                  {partnerCoords ? ` (${partnerCoords.x},${partnerCoords.y})` : ''}
+                </span>
+              </button>
+            ) : null
           )}
 
           {/* Play Solo Fallback / Disconnect */}

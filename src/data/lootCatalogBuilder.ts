@@ -1586,7 +1586,7 @@ function buildAllNewBossMythics(): LootItemTemplate[] {
       'Skoll Horn',
       'Off-Hand',
       ['mage', 'warden'],
-      'item_leg_veda_yantra_wheel',
+      'item_skald_warhorn',
       b('fenrir_boss'),
       2.5,
       'Runic sun-and-moon warhorn calling celestial wolf-spirits at dusk.',
@@ -1727,7 +1727,7 @@ function buildAllNewBossMythics(): LootItemTemplate[] {
       'Caldera Grimoire',
       'Off-Hand',
       ['mage'],
-      'item_orn_oracle_pythia_censer',
+      'item_leg_feathered_encyclopaedia',
       b('chimera_boss'),
       2.5,
       'Three-chambered Etruscan bronze censer venting lion-flame and adder-mist.',
@@ -1979,7 +1979,7 @@ function buildAllNewBossMythics(): LootItemTemplate[] {
       'Meroe Greatsword',
       'Weapon',
       ['warrior', 'warden'],
-      'item_orn_crimson_labrys',
+      'item_greece_kopis',
       b('apedemak_boss'),
       2.5,
       'Bloom-iron warblade inlaid with Kushite sun-gold lion sigils.',
@@ -2120,7 +2120,7 @@ function buildAllNewBossMythics(): LootItemTemplate[] {
       'Haojing Halberd',
       'Weapon',
       ['warrior', 'warden'],
-      'item_leg_marduk_cleaver',
+      'item_adv_vajra_spear',
       b('jiuding_general_boss'),
       2.5,
       'Imperial bronze ge-halberd inlaid with Zhou jade dragon reliefs.',
@@ -2167,7 +2167,7 @@ function buildAllNewBossMythics(): LootItemTemplate[] {
       'Oni Kanabo',
       'Weapon',
       ['warrior', 'monk'],
-      'item_orn_crimson_labrys',
+      'item_glacial_craghammer',
       b('shuten_doji_boss'),
       2.5,
       'Studded black-iron oni war-club that craters volcanic granite.',
@@ -2323,7 +2323,7 @@ function buildAllNewBossMythics(): LootItemTemplate[] {
       'Songline Staff',
       'Weapon',
       ['mage', 'warden'],
-      'item_apep_mirror_ra_barge',
+      'item_orn_brahmanda_scepter',
       b('yurlunggur_boss'),
       2.5,
       'Prismatic sandstone-and-opal totem staff summoning torrential outback monsoons.',
@@ -2677,18 +2677,128 @@ export function buildRevisedLootCatalog(legacyPool: LootItemTemplate[]): BuiltLo
       Legendary: 'item_leg_gilded_quiver',
       Ornate: 'item_orn_astral_quiver',
     };
+    const STAFF_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_greece_keraunos_staff',
+      Standard: 'item_greece_keraunos_staff',
+      Advanced: 'item_adv_agni_censer_staff',
+      Legendary: 'item_leg_babylon_grimoire_staff',
+      Ornate: 'item_orn_brahmanda_scepter',
+    };
+    const SPEAR_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_adv_vajra_spear',
+      Standard: 'item_adv_vajra_spear',
+      Advanced: 'item_raid_leek_lance',
+      Legendary: 'item_weapon_firepike',
+      Ornate: 'item_weapon_firepike',
+    };
+    const AXE_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_std_bronze_cleaver',
+      Standard: 'item_std_bronze_cleaver',
+      Advanced: 'item_leg_marduk_cleaver',
+      Legendary: 'item_leg_marduk_cleaver',
+      Ornate: 'item_orn_crimson_labrys',
+    };
+    const DAGGER_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_basic_flint_dirk',
+      Standard: 'item_adv_serpent_kukri',
+      Advanced: 'item_adv_serpent_kukri',
+      Legendary: 'item_leg_xibalba_twin_fangs',
+      Ornate: 'item_orn_tezcat_mirror_blade',
+    };
+    const SWORD_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_basic_copper_khopesh',
+      Standard: 'item_std_obsidian_macana',
+      Advanced: 'item_greece_kopis',
+      Legendary: 'item_greece_kopis',
+      Ornate: 'item_greece_kopis',
+    };
+    const BUCKLER_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_basic_reed_buckler',
+      Standard: 'item_std_hoplon_rim',
+      Advanced: 'item_adv_obsidian_buckler',
+      Legendary: 'item_leg_phalanx_mirror',
+      Ornate: 'item_adv_obsidian_buckler',
+    };
+    const TOWER_SHIELD_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_adv_bullhorn_shield',
+      Standard: 'item_rome_eagle_scutum',
+      Advanced: 'item_leg_phalanx_mirror',
+      Legendary: 'item_raid_iron_grate_bulwark',
+      Ornate: 'item_orn_caldera_tower',
+    };
+    const TOME_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_basic_clay_tablet_focus',
+      Standard: 'item_std_monsoon_tome',
+      Advanced: 'item_std_monsoon_tome',
+      Legendary: 'item_leg_feathered_encyclopaedia',
+      Ornate: 'item_leg_feathered_encyclopaedia',
+    };
+    const ORB_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_adv_astrologer_orb',
+      Standard: 'item_adv_astrologer_orb',
+      Advanced: 'item_leg_veda_yantra_wheel',
+      Legendary: 'item_raid_pendragon_focus',
+      Ornate: 'item_apep_mirror_ra_barge',
+    };
+    const CHALICE_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_adv_soma_chalice',
+      Standard: 'item_adv_soma_chalice',
+      Advanced: 'item_orn_oracle_pythia_censer',
+      Legendary: 'item_orn_oracle_pythia_censer',
+      Ornate: 'item_orn_oracle_pythia_censer',
+    };
+    const KATAR_ICON_MAP: Record<Exclude<LootRarity, 'Mythic'>, SpriteKey> = {
+      Basic: 'item_std_parrying_katar',
+      Standard: 'item_std_parrying_katar',
+      Advanced: 'item_leg_smoke_gauntlet',
+      Legendary: 'item_leg_smoke_gauntlet',
+      Ornate: 'item_orn_scorpion_stiletto',
+    };
 
-    const icon = isWand
-      ? WAND_ICON_MAP[rarity]
-      : isCrossbow
-        ? CROSSBOW_ICON_MAP[rarity]
-        : isBow
-          ? BOW_ICON_MAP[rarity]
-          : isScythe
-            ? SCYTHE_ICON_MAP[rarity]
-            : isQuiver
-              ? QUIVER_ICON_MAP[rarity]
-              : ICON_BY_SLOT_CLASS_RARITY[slot][cls][rarity];
+    const resolveNounMatchedIcon = (): SpriteKey => {
+      if (slot === 'Weapon') {
+        if (isWand || /\b(wand|rod|spellwand)\b/.test(lowerNoun)) return WAND_ICON_MAP[rarity];
+        if (isCrossbow) return CROSSBOW_ICON_MAP[rarity];
+        if (isBow) return BOW_ICON_MAP[rarity];
+        if (isScythe) return SCYTHE_ICON_MAP[rarity];
+        if (/\b(quarterstaff|bostaff|staff|crook|scepter)\b/.test(lowerNoun)) return STAFF_ICON_MAP[rarity];
+        if (/\b(spear|broadspear|halberd|glaive)\b/.test(lowerNoun)) return SPEAR_ICON_MAP[rarity];
+        if (/\b(cleaver)\b/.test(lowerNoun) || lowerNoun.includes('axe')) return AXE_ICON_MAP[rarity];
+        if (/\b(kris|athame|fang|dirk|seax)\b/.test(lowerNoun)) return DAGGER_ICON_MAP[rarity];
+        if (/\b(cestus)\b/.test(lowerNoun)) return KATAR_ICON_MAP[rarity];
+        if (/\b(baton)\b/.test(lowerNoun)) return 'item_raid_royal_oak_club';
+        if (/\b(khopesh|greatsword|scimitar|shamshir|sabre|tulwar|runeblade|wraithblade)\b/.test(lowerNoun)) {
+          return SWORD_ICON_MAP[rarity];
+        }
+      } else if (slot === 'Off-Hand') {
+        if (isQuiver) return QUIVER_ICON_MAP[rarity];
+        if (lowerNoun.includes('horn')) return 'item_skald_warhorn';
+        if (/\b(war-drum|disc)\b/.test(lowerNoun)) return 'item_leg_veda_yantra_wheel';
+        if (/\b(buckler|targe|hoplon)\b/.test(lowerNoun)) return BUCKLER_ICON_MAP[rarity];
+        if (/\b(tower|aegis|shield|banner-shield)\b/.test(lowerNoun)) return TOWER_SHIELD_ICON_MAP[rarity];
+        if (/\b(folio|tablet|grimoire)\b/.test(lowerNoun)) return TOME_ICON_MAP[rarity];
+        if (/\b(orb|focus|phylactery)\b/.test(lowerNoun)) return ORB_ICON_MAP[rarity];
+        if (/\b(katar|bracer)\b/.test(lowerNoun)) return KATAR_ICON_MAP[rarity];
+        if (/\b(beads|seal)\b/.test(lowerNoun)) return rarity === 'Basic' ? 'item_basic_clay_seal' : 'item_std_carnelian_beads';
+        if (/\b(chalice|censer|blood-vessel|phial|reliquary|lantern|effigy|fetish|bell|chime)\b/.test(lowerNoun)) {
+          return CHALICE_ICON_MAP[rarity];
+        }
+        if (/\b(fan)\b/.test(lowerNoun)) return 'chakra_kurukshetra';
+      } else if (slot === 'Amulet') {
+        if (/\b(astrolabe|disc|pendulum|song-stone)\b/.test(lowerNoun)) {
+          return rarity === 'Ornate' ? 'item_talos_ankle_seal' : 'item_adv_stepwell_astrolabe';
+        }
+        if (/\b(seal|signet|oath-ring|chalice-seal|medallion)\b/.test(lowerNoun) || lowerNoun.includes('seal')) {
+          return rarity === 'Basic' ? 'item_basic_clay_seal' : rarity === 'Standard' ? 'item_basic_clay_seal' : 'item_leg_jade_seal_haojing';
+        }
+        if (/\b(scarab|bloodstone|heartstone|phial)\b/.test(lowerNoun)) {
+          return rarity === 'Ornate' ? 'item_orn_obsidian_heart_vessel' : 'item_std_lapis_scarab';
+        }
+      }
+      return ICON_BY_SLOT_CLASS_RARITY[slot][cls][rarity];
+    };
+
+    const icon = resolveNounMatchedIcon();
     const templateId = `mob_${enemy.id}_${cls}_${variantIdx}_${slot.toLowerCase().replace('-', '')}_${idx}`;
 
     const elemTag = suffixMap[enemy.signatureSkill.element];

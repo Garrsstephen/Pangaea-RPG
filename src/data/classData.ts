@@ -5,6 +5,10 @@ import type {
   MonkMasteryBranchId,
   MonkStanceId,
   SkillTargetingMode,
+  SpellCatalystPartId,
+  SpellCorePartId,
+  SpellInscriptionPartId,
+  SpellStonePartId,
   SwordDancerMasteryBranchId,
 } from '../types/game';
 import { isSkillForbiddenByAscension } from './ascensionData';
@@ -146,6 +150,8 @@ export interface SummonCompanionSpec {
   summonCritBonusPct?: number;
   spawnCount?: 1 | 2;
   aiToolkit?: SummonAiSkillSpec[];
+  /** Explicit stat override for custom 5-part crafted summons */
+  customScalingStat?: 'atk' | 'mag';
 }
 
 export interface PackCommandSpec {
@@ -332,9 +338,19 @@ export interface SkillDefinition {
   triggersReave?: boolean;
   /** Detonates Blood Mage Crimson Lord Blood-Ward at 100% Charge */
   detonatesBloodWard?: boolean;
-  source?: 'class' | 'shop' | 'specialisation';
+  source?: 'class' | 'shop' | 'specialisation' | 'crafted';
   goldCost?: number;
   inheritable: boolean;
+  /** Authoritative ATK vs MAG override determined by 5-part modular crafting (Core 1 + Core 2 + Stone) */
+  customScalingStat?: 'atk' | 'mag';
+  /** 5-part forging recipe components for custom player-forged spells and skills */
+  craftedComponents?: {
+    core1Id: SpellCorePartId;
+    core2Id: SpellCorePartId;
+    stoneId: SpellStonePartId;
+    inscriptionId: SpellInscriptionPartId;
+    catalystId: SpellCatalystPartId;
+  };
   /** Streamlined tactical role tag for tight high-impact kits */
   tacticalRole?: SkillTacticalRole;
   /** Cooldown in combat turns after use (0 or omitted = at-will/spammable) */
@@ -584,46 +600,29 @@ export function getBridgedMilestonesForActiveClass(
 }
 
 export function isSkillAllowedForClass(
-  skill: Pick<SkillDefinition, 'archetype' | 'allowedArchetypes'>,
-  activeArchetype: ArchetypeId
+  _skill: Pick<SkillDefinition, 'archetype' | 'allowedArchetypes'>,
+  _activeArchetype: ArchetypeId
 ): boolean {
-  if (skill.archetype === activeArchetype) return true;
-  if (skill.archetype === 'universal') {
-    return !skill.allowedArchetypes || skill.allowedArchetypes.includes(activeArchetype);
-  }
-  return Boolean(skill.allowedArchetypes?.includes(activeArchetype));
+  return true;
 }
 
 export function formatSkillAllowedClasses(
-  skill: Pick<SkillDefinition, 'archetype' | 'allowedArchetypes'>
+  _skill: Pick<SkillDefinition, 'archetype' | 'allowedArchetypes'>
 ): string {
-  if (skill.archetype !== 'universal') {
-    return getArchetypeDisplayName(skill.archetype);
-  }
-  if (!skill.allowedArchetypes || skill.allowedArchetypes.length === 0) {
-    return 'All Classes';
-  }
-  return skill.allowedArchetypes.map((id) => getArchetypeDisplayName(id)).join(' · ');
+  return 'All Classes';
 }
 
 export function isSkillNativeToHeroClass(
   skill: SkillDefinition,
-  activeArchetype: ArchetypeId,
-  unlockedSubClasses: string[] | undefined,
-  heroLevel: number,
+  _activeArchetype: ArchetypeId,
+  _unlockedSubClasses: string[] | undefined,
+  _heroLevel: number,
   equippedSpecialisationId?: string | null
 ): boolean {
   if (skill.source === 'specialisation') {
     return Boolean(equippedSpecialisationId && skill.milestoneId === equippedSpecialisationId);
   }
-  if (skill.archetype === 'universal') return isSkillAllowedForClass(skill, activeArchetype);
-  if (skill.archetype === activeArchetype) return true;
-  const bridgedMilestones = getBridgedMilestonesForActiveClass(
-    activeArchetype,
-    unlockedSubClasses,
-    heroLevel
-  );
-  return skill.source !== 'shop' && bridgedMilestones.has(skill.milestoneId);
+  return true;
 }
 
 export function isSkillEligibleForFlexEchoSlot(
@@ -633,7 +632,7 @@ export function isSkillEligibleForFlexEchoSlot(
   heroLevel: number,
   equippedSpecialisationId?: string | null
 ): boolean {
-  if (skill.source === 'shop' || skill.source === 'specialisation') return false;
+  if (skill.source === 'shop' || skill.source === 'specialisation' || skill.source === 'crafted') return false;
   if (isSkillNativeToHeroClass(skill, activeArchetype, unlockedSubClasses, heroLevel, equippedSpecialisationId)) {
     return false;
   }
@@ -654,9 +653,6 @@ export function getSkillEquipPartition(
   if (isSkillNativeToHeroClass(skill, activeArchetype, unlockedSubClasses, heroLevel, equippedSpecialisationId)) {
     return 'class';
   }
-  if (skill.inheritable && skill.source !== 'shop' && skill.source !== 'specialisation') {
-    return 'flex_echo';
-  }
   return 'locked_cross_class';
 }
 
@@ -669,6 +665,7 @@ export function sanitizeEquippedActiveSkillIds(params: {
   ascensionId?: ClassAscensionId | null;
   skillLookup: Map<string, SkillDefinition>;
   purchasedSkillIds?: string[];
+  craftedSpellIds?: string[];
   equippedSpecialisationId?: string | null;
   normalizeId?: (id: string) => string;
 }): string[] {
@@ -676,18 +673,16 @@ export function sanitizeEquippedActiveSkillIds(params: {
     skillIds,
     activeArchetype,
     activeSlotCap,
-    unlockedSubClasses,
-    heroLevel,
     ascensionId,
     skillLookup,
     purchasedSkillIds,
+    craftedSpellIds,
     equippedSpecialisationId,
     normalizeId,
   } = params;
   const purchasedSet = new Set(purchasedSkillIds ?? []);
-  const unlockedSet = new Set(unlockedSubClasses ?? []);
+  const craftedSet = new Set(craftedSpellIds ?? []);
   const result: string[] = [];
-  let flexUsed = false;
 
   for (const rawId of skillIds ?? []) {
     const id = normalizeId ? normalizeId(rawId) : rawId;
@@ -698,29 +693,14 @@ export function sanitizeEquippedActiveSkillIds(params: {
 
     if (sk.source === 'shop') {
       if (!purchasedSet.has(id)) continue;
-      // Preserve legacy purchased shop skills in existing saves even if re-scoped, while still blocking non-native hardcoded shop skills
-      if (sk.archetype !== 'universal' && !isSkillAllowedForClass(sk, activeArchetype)) continue;
+      result.push(id);
+    } else if (sk.source === 'crafted') {
+      if (!craftedSet.has(id)) continue;
       result.push(id);
     } else if (sk.source === 'specialisation') {
       if (!equippedSpecialisationId || sk.milestoneId !== equippedSpecialisationId) continue;
       result.push(id);
-    } else if (
-      isSkillNativeToHeroClass(
-        sk,
-        activeArchetype,
-        unlockedSubClasses,
-        heroLevel,
-        equippedSpecialisationId
-      )
-    ) {
-      result.push(id);
-    } else if (
-      sk.inheritable &&
-      unlockedSet.has(sk.milestoneId) &&
-      heroLevel >= (sk.levelReq ?? 1)
-    ) {
-      if (flexUsed) continue;
-      flexUsed = true;
+    } else {
       result.push(id);
     }
 

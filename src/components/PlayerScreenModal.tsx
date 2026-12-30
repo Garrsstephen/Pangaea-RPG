@@ -48,6 +48,7 @@ import {
   PixelLineageCrestIcon,
   PixelPetIcon,
   PixelRuneCrestIcon,
+  PixelScrollQuillIcon,
   PixelSkillsStaffScrollIcon,
   PixelSoulFlameIcon,
   PixelStoreStallIcon,
@@ -78,9 +79,9 @@ import {
 } from './PlayerRadialMenu';
 import { PremiumStoreView } from './PremiumStoreView';
 import { SkillLoadoutView } from './SkillLoadoutView';
+import type { CustomSpellForgeInput } from './CustomSpellForgeWorkbench';
 import { PangaeaLogo } from './PangaeaLogo';
 import { WorldAtlasView } from './WorldAtlasView';
-import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { useResolvedUiLayout } from '../utils/uiLayoutSettings';
 import type { ActivityLoadoutId } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
@@ -126,6 +127,7 @@ interface PlayerScreenModalProps {
   onToggleInheritedSkill: (skillId: string) => void;
   onSetEchoSlot?: (slotIndex: 0 | 1, echoId: string | 'swap') => void;
   onToggleActiveSkill: (skillId: string) => void;
+  onForgeCustomSpell?: (input: CustomSpellForgeInput) => void;
   onUpgradeSkillSoulRank?: (skillId: string) => void;
   onApplySkillLoadout?: (
     skillIds: string[],
@@ -198,7 +200,6 @@ interface PlayerScreenModalProps {
   isDevRealmsUnlocked?: boolean;
   onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
   onEnterIcelandRealm?: () => void;
-  onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
   currentBiome?: BiomeDefinition;
   subLocationLabel?: string;
@@ -213,7 +214,6 @@ interface PlayerScreenModalProps {
   onOpenQuestLog?: () => void;
   onOpenLeaderboards?: () => void;
   onOpenSeasonalHub?: () => void;
-  onOpenPorts?: () => void;
   onOpenDevMode?: () => void;
   onExitTown?: () => void;
   onOpenTownWaystone?: () => void;
@@ -303,11 +303,10 @@ export function PlayerScreenModal({
   onToggleInheritedSkill,
   onSetEchoSlot,
   onToggleActiveSkill,
+  onForgeCustomSpell,
   onUpgradeSkillSoulRank,
   onApplySkillLoadout,
   onAssignEquipmentSlot,
-  onSaveActivityLoadout,
-  onApplyActivityLoadout,
   onSalvageLootItem,
   forgeEndgame,
   activeStygianRift,
@@ -362,7 +361,6 @@ export function PlayerScreenModal({
   isDevRealmsUnlocked,
   onEnterOuterRealm,
   onEnterIcelandRealm,
-  onOpenRealmShrines,
   onChallengeImmortal,
   currentBiome,
   subLocationLabel,
@@ -377,7 +375,6 @@ export function PlayerScreenModal({
   onOpenQuestLog,
   onOpenLeaderboards,
   onOpenSeasonalHub,
-  onOpenPorts,
   onOpenDevMode,
   onExitTown,
   onOpenTownWaystone,
@@ -421,7 +418,6 @@ export function PlayerScreenModal({
         activeStygianRift={activeStygianRift}
         currentBiome={currentBiome}
         subLocationLabel={subLocationLabel}
-        currentPortName={currentPort?.name ?? null}
         primarySeasonalEvent={primarySeasonalEvent}
         claimableSeasonalQuestCount={claimableSeasonalQuestCount}
         devModeActive={devModeActive}
@@ -444,9 +440,7 @@ export function PlayerScreenModal({
         onOpenStygianRift={onOpenStygianRift}
         onOpenQuestLog={onOpenQuestLog}
         onOpenLeaderboards={onOpenLeaderboards}
-        onOpenRealmShrines={onOpenRealmShrines}
         onOpenSeasonalHub={onOpenSeasonalHub}
-        onOpenPorts={onOpenPorts}
         onOpenDevMode={onOpenDevMode}
         onExitTown={onExitTown}
         onOpenTownWaystone={onOpenTownWaystone}
@@ -623,6 +617,17 @@ export function PlayerScreenModal({
                   Runes
                 </span>
               </span>
+              <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
+              <span
+                title="Arcane Vellum — Spell Crafting Currency"
+                className="inline-flex items-center gap-1.5 text-sky-200 font-bold min-w-0"
+              >
+                <PixelScrollQuillIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="truncate">{(hero.arcaneVellum ?? 0).toLocaleString()}</span>
+                <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-sky-300/90 font-semibold shrink-0">
+                  Vellum
+                </span>
+              </span>
               {hero.tier >= 10 && (
                 <>
                   <span className="hidden sm:inline text-white/20" aria-hidden="true">·</span>
@@ -664,23 +669,6 @@ export function PlayerScreenModal({
             uiLayout.isMobile ? 'p-2.5' : uiLayout.isTablet ? 'p-3' : 'p-3 sm:p-4'
           }`}
         >
-          {onSaveActivityLoadout &&
-            onApplyActivityLoadout &&
-            (activeTab === 'status' ||
-              activeTab === 'equipment' ||
-              activeTab === 'skills' ||
-              activeTab === 'pets' ||
-              activeTab === 'deck_builder') && (
-              <div className="mb-3.5">
-                <ActivityLoadoutQuickBar
-                  hero={hero}
-                  onSaveLoadout={onSaveActivityLoadout}
-                  onApplyLoadout={onApplyActivityLoadout}
-                  recommendedPresetId={activeTab === 'deck_builder' ? 'pvp_duel' : undefined}
-                />
-              </div>
-            )}
-
           {activeTab === 'status' && (
             <HeroStatusView
               hero={hero}
@@ -771,8 +759,6 @@ export function PlayerScreenModal({
               onActivateBossRune={onActivateBossRune}
               onResumeRaid={onResumeRaid}
               onSetRaidIntensity={onSetRaidIntensity}
-              onSaveActivityLoadout={onSaveActivityLoadout}
-              onApplyActivityLoadout={onApplyActivityLoadout}
               onOpenEncyclopaedia={
                 onOpenEncyclopaedia
                   ? (focus) =>
@@ -791,6 +777,7 @@ export function PlayerScreenModal({
               forgeEndgame={forgeEndgame}
               onChangeArchetype={onChangeArchetype}
               onToggleActiveSkill={onToggleActiveSkill}
+              onForgeCustomSpell={onForgeCustomSpell}
               onUpgradeSkillSoulRank={onUpgradeSkillSoulRank}
               onApplySkillLoadout={onApplySkillLoadout}
               onToggleInheritedSkill={onToggleInheritedSkill}
@@ -948,14 +935,6 @@ export function PlayerScreenModal({
                   ? () => {
                       onClose();
                       onEnterIcelandRealm();
-                    }
-                  : undefined
-              }
-              onOpenRealmShrines={
-                onOpenRealmShrines
-                  ? () => {
-                      onClose();
-                      onOpenRealmShrines();
                     }
                   : undefined
               }

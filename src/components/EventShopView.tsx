@@ -6,9 +6,11 @@ import {
   RARITY_ORDER,
   computeEquipmentSwapDiff,
   getArmourPieceProfile,
+  getEquipmentTooltipText,
   getEquippedSlotItems,
   getLootRarityDisplay,
   getLootTemplate,
+  getWeaponSubtypeLabel,
   isItemUsableByClass,
   scaleLootStats,
 } from '../data/lootData';
@@ -314,6 +316,7 @@ export function EventShopView({
                 key={offer.id}
                 role="button"
                 tabIndex={0}
+                title={tpl ? getEquipmentTooltipText(tpl) : undefined}
                 onClick={openOfferCard}
                 onKeyDown={(e) => {
                   if (e.repeat) return;
@@ -357,7 +360,7 @@ export function EventShopView({
                       }`}
                     >
                       {tpl && rarityStyle
-                        ? `${rarityStyle.label} · ${tpl.slot} · T${tpl.minTier ?? 1}+`
+                        ? `${rarityStyle.label} · ${tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot} · T${tpl.minTier ?? 1}+`
                         : offer.badgeLabel}
                     </p>
                     <h4

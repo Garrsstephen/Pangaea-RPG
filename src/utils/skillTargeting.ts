@@ -41,15 +41,15 @@ interface CuratedSkillTargetingOverride {
  */
 const CURATED_SKILL_TARGETING: Record<string, CuratedSkillTargetingOverride> = {
   // === WARRIOR ===
-  warrior_bone_crusher_slam: { mode: 'cleave', splashPct: 0.45 },
+  warrior_bone_crusher_slam: { mode: 'aoe', aoeScale: 0.85 },
   warrior_hamstring_cleave: { mode: 'cleave', splashPct: 0.6 },
   warrior_gouging_rend: { mode: 'multi_hit', hitCount: 2 },
   warrior_red_mist_whirlwind: { mode: 'aoe', aoeScale: 0.9 },
-  warrior_relentless_tackle: { mode: 'cleave', splashPct: 0.5 },
+  warrior_relentless_tackle: { mode: 'aoe', aoeScale: 0.84 },
 
   // === OMNIMANCER (MAGE) ===
   omnimancer_cinder_lance: { mode: 'multi_hit', hitCount: 2 },
-  omnimancer_riptide_surge: { mode: 'cleave', splashPct: 0.55 },
+  omnimancer_riptide_surge: { mode: 'aoe', aoeScale: 0.84 },
   omnimancer_fulmination_arc: { mode: 'chain', chainTargets: 3, chainDecayPct: 0.74 },
   omnimancer_convection_nova: { mode: 'aoe', aoeScale: 0.85 },
   omnimancer_glacial_monsoon: { mode: 'aoe', aoeScale: 0.85 },
@@ -71,12 +71,12 @@ const CURATED_SKILL_TARGETING: Record<string, CuratedSkillTargetingOverride> = {
 
   // === MONK ===
   monk_cyclone_palm: { mode: 'multi_hit', hitCount: 3 },
-  monk_avalanche_heel: { mode: 'cleave', splashPct: 0.5 },
-  monk_thunderclap_fist: { mode: 'cleave', splashPct: 0.65 },
+  monk_avalanche_heel: { mode: 'aoe', aoeScale: 0.84 },
+  monk_thunderclap_fist: { mode: 'aoe', aoeScale: 0.86 },
   monk_four_element_palm_cataclysm: { mode: 'aoe', aoeScale: 0.9 },
 
   // === SHADOWMANCER ===
-  shadowmancer_rift_edge_slash: { mode: 'cleave', splashPct: 0.55 },
+  shadowmancer_rift_edge_slash: { mode: 'aoe', aoeScale: 0.84 },
   shadowmancer_abyssal_tether: { mode: 'chain', chainTargets: 3, chainDecayPct: 0.75 },
   shadowmancer_nether_wraith_volley: { mode: 'multi_hit', hitCount: 3, randomMultiTarget: true },
   shadowmancer_astral_cataclysm: { mode: 'aoe', aoeScale: 0.9 },
@@ -92,7 +92,7 @@ const CURATED_SKILL_TARGETING: Record<string, CuratedSkillTargetingOverride> = {
   bm_scarlet_mist: { mode: 'aoe', aoeScale: 1.0 },
 
   // === EXORCIST ===
-  exorcist_brimstone_flare: { mode: 'cleave', splashPct: 0.55 },
+  exorcist_brimstone_flare: { mode: 'aoe', aoeScale: 0.84 },
   exorcist_ironbound_chain: { mode: 'chain', chainTargets: 3, chainDecayPct: 0.76 },
   exorcist_silver_dusted_shot: { mode: 'multi_hit', hitCount: 2 },
   exorcist_rite_of_banishment: { mode: 'aoe', aoeScale: 0.86 },
@@ -288,15 +288,15 @@ export function resolveSkillTargetingProfile(skill: SkillDefinition): SkillTarge
     lower.includes('cataclysm') ||
     lower.includes('monsoon') ||
     lower.includes('all enemies') ||
-    lower.includes('detonation')
+    lower.includes('all opponents') ||
+    lower.includes('detonation') ||
+    lower.includes('shockwave')
   ) {
     return buildProfile('aoe', { aoeScale: 0.84 });
   }
   if (
-    lower.includes('cleave') ||
-    lower.includes('sweeping') ||
-    lower.includes('shockwave') ||
-    lower.includes('arcing slash')
+    skill.skillKind !== 'spell' &&
+    (lower.includes('cleave') || lower.includes('sweeping') || lower.includes('arcing slash'))
   ) {
     return buildProfile('cleave', { splashPct: 0.55 });
   }
@@ -323,3 +323,84 @@ export function getPerHitDamageScalar(skill: SkillDefinition, profile: SkillTarg
   // Curated multi-hit upgrade: total ~1.06x spread across N crisp hits (strong with on-hit/crit synergy)
   return Number((1.06 / profile.hitCount).toFixed(3));
 }
+
+export interface SkillAttackTypeDisplay {
+  tag: string;
+  label: string;
+  badgeClass: string;
+  tooltipLine: string;
+}
+
+/**
+ * Returns a consistent, user-facing Attack Type label & badge style for all skill selection UIs
+ * (Combat Bar, Skill Loadout, Spell Shop / Crafting, Encyclopedia, and Arena buttons).
+ */
+export function getSkillAttackTypeDisplay(skill: SkillDefinition): SkillAttackTypeDisplay {
+  if (skill.summon && skill.powerMultiplier <= 0) {
+    return {
+      tag: 'Summon',
+      label: 'Summon',
+      badgeClass: 'bg-emerald-950/90 text-emerald-200 border-emerald-500/75',
+      tooltipLine: 'Summons an allied companion into battle to fight alongside you.',
+    };
+  }
+  if (skill.powerMultiplier <= 0) {
+    const isDefensive = Boolean(skill.wardDamageAbsorbPct || skill.wardGainPct || skill.selfBuff === 'ironwall');
+    return {
+      tag: isDefensive ? 'Defense' : 'Support',
+      label: isDefensive ? 'Defensive' : 'Support',
+      badgeClass: isDefensive
+        ? 'bg-sky-950/90 text-sky-200 border-sky-400/75'
+        : 'bg-cyan-950/90 text-cyan-200 border-cyan-500/75',
+      tooltipLine: isDefensive
+        ? 'Defensive Ward, Barrier, and Mitigation rite.'
+        : 'Non-damaging Healing, Stance, Buff, or Cleansing utility action.',
+    };
+  }
+  const profile = resolveSkillTargetingProfile(skill);
+  const rolePrefix =
+    skill.craftedComponents?.inscriptionId === 'inscr_defensive'
+      ? 'Defensive · '
+      : skill.craftedComponents?.inscriptionId === 'inscr_support'
+        ? 'Support · '
+        : '';
+  switch (profile.mode) {
+    case 'cleave':
+      return {
+        tag: profile.shortTag,
+        label: `${rolePrefix}Cleave`,
+        badgeClass: profile.badgeClasses,
+        tooltipLine: profile.tooltipLine,
+      };
+    case 'aoe':
+      return {
+        tag: profile.shortTag,
+        label: `${rolePrefix}AoE`,
+        badgeClass: profile.badgeClasses,
+        tooltipLine: profile.tooltipLine,
+      };
+    case 'multi_hit':
+      return {
+        tag: profile.shortTag,
+        label: `${rolePrefix}${profile.hitCount}× Multi-Hit`,
+        badgeClass: profile.badgeClasses,
+        tooltipLine: profile.tooltipLine,
+      };
+    case 'chain':
+      return {
+        tag: profile.shortTag,
+        label: `${rolePrefix}Chain (${profile.chainTargets})`,
+        badgeClass: profile.badgeClasses,
+        tooltipLine: profile.tooltipLine,
+      };
+    case 'single':
+    default:
+      return {
+        tag: profile.shortTag,
+        label: `${rolePrefix}Single-Target`,
+        badgeClass: profile.badgeClasses,
+        tooltipLine: profile.tooltipLine,
+      };
+  }
+}
+

@@ -68,6 +68,7 @@ export const ASTRAL_LOOM_SKY_DOMAINS: AstralLoomSkyDomainDef[] = [
     constellationIds: ['leo', 'libra', 'virgo', 'scorpio'],
     originClasses: [
       { archetype: 'mage', label: 'Omnimancer', anchorConstellation: 'virgo', anchorNodeName: 'Magic Domain Origin Anchor' },
+      { archetype: 'exorcist', label: 'Exorcist', anchorConstellation: 'libra', anchorNodeName: 'Magic Domain Origin Anchor' },
       { archetype: 'blood_mage', label: 'Blood Mage', anchorConstellation: 'scorpio', anchorNodeName: 'Magic Domain Origin Anchor' },
     ],
     focusSummary:

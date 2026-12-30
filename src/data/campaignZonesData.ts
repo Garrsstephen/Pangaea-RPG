@@ -3279,3 +3279,21 @@ export function checkTierTravelGate(
 
   return { allowed: true, requiredTier: effectiveRequiredTier, requiredAct: targetAct };
 }
+
+/**
+ * Returns true once the hero has completed the Acts 1–16 campaign (cleared Act 16 /
+ * unsealed Hell / slain Beelzebub or entered New Game+).
+ */
+export function isCampaignCompleted(
+  hero:
+    | Pick<HeroBuildState, 'newGamePlusCycle' | 'paleRidersHarvestQuest' | 'soulReliquary'>
+    | null
+    | undefined
+): boolean {
+  if (!hero) return false;
+  if ((hero.newGamePlusCycle ?? 0) > 0) return true;
+  if (hero.paleRidersHarvestQuest?.beelzebubSlain) return true;
+  if (hero.paleRidersHarvestQuest?.hellUnsealed) return true;
+  if (hero.soulReliquary?.beelzebubSoulReaped) return true;
+  return Boolean(hero.soulReliquary?.harvestedSouls?.some((s) => s.act === 16));
+}

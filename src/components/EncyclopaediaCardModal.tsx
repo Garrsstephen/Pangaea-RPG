@@ -1,11 +1,21 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Lock, RotateCw, X } from '@/src/components/LucideIcons';
-import type { ElementType } from '../data/classData';
+import type { ElementType, SkillDefinition } from '../data/classData';
 import type { ClassAscensionId } from '../types/game';
 import type { SpriteKey } from '../utils/pixelSprites';
 import { AscensionSpriteSvg } from './AscensionSpriteSvg';
 import { PixelSprite } from './PixelSprite';
-import { ElementIcon, ELEMENT_VISUALS } from '../utils/elementVisuals';
+import {
+  ElementIcon,
+  ELEMENT_VISUALS,
+  SkillAttackTypeBadge,
+  SkillTypeGlyph,
+  isChainSkill,
+  isHolyThemedSkill,
+  isMultiHitArrowsSkill,
+  resolveMultiHitPartSpecs,
+} from '../utils/elementVisuals';
+import { resolveSkillTargetingProfile } from '../utils/skillTargeting';
 
 export type CardGemTheme =
   | 'blood'
@@ -16,6 +26,7 @@ export type CardGemTheme =
   | 'wind'
   | 'curse'
   | 'astral'
+  | 'holy'
   | 'rosegold'
   | 'physical'
   | 'emerald';
@@ -82,11 +93,21 @@ export interface EncyclopaediaCardData {
         sublabel?: string;
       }
     | {
+        kind: 'skill';
+        skill: SkillDefinition;
+        ascensionId?: ClassAscensionId | null;
+        sublabel?: string;
+      }
+    | {
         kind: 'effect';
         icon: ReactNode;
         accentHex: string;
         badgeText: string;
       };
+  headerSkill?: {
+    skill: SkillDefinition;
+    ascensionId?: ClassAscensionId | null;
+  };
   frontStatCells?: CardStatCell[];
   frontBullets: CardBulletLine[];
   frontFlipLabel?: string;
@@ -204,24 +225,24 @@ const GEM_PALETTE: Record<
     auraSecondary: 'rgba(99, 102, 241, 0.28)',
   },
   earth: {
-    topGemLight: '#FCD34D',
-    topGemMid: '#D97706',
+    topGemLight: '#FDE68A',
+    topGemMid: '#B45309',
     topGemDark: '#78350F',
-    cornerGemLight: '#6EE7B7',
-    cornerGemMid: '#059669',
-    cornerGemDark: '#064E3B',
-    auraColor: 'rgba(217, 119, 6, 0.44)',
-    auraSecondary: 'rgba(16, 185, 129, 0.22)',
+    cornerGemLight: '#F59E0B',
+    cornerGemMid: '#92400E',
+    cornerGemDark: '#451A03',
+    auraColor: 'rgba(180, 83, 9, 0.48)',
+    auraSecondary: 'rgba(146, 64, 14, 0.24)',
   },
   wind: {
-    topGemLight: '#A7F3D0',
-    topGemMid: '#34D399',
-    topGemDark: '#065F46',
-    cornerGemLight: '#99F6E4',
-    cornerGemMid: '#0D9488',
-    cornerGemDark: '#134E4A',
-    auraColor: 'rgba(52, 211, 153, 0.44)',
-    auraSecondary: 'rgba(20, 184, 166, 0.24)',
+    topGemLight: '#E0F2FE',
+    topGemMid: '#7DD3FC',
+    topGemDark: '#0369A1',
+    cornerGemLight: '#BAE6FD',
+    cornerGemMid: '#38BDF8',
+    cornerGemDark: '#0C4A6E',
+    auraColor: 'rgba(125, 211, 252, 0.46)',
+    auraSecondary: 'rgba(56, 189, 248, 0.24)',
   },
   curse: {
     topGemLight: '#E9D5FF',
@@ -234,14 +255,24 @@ const GEM_PALETTE: Record<
     auraSecondary: 'rgba(192, 132, 252, 0.25)',
   },
   astral: {
-    topGemLight: '#FEF9C3',
-    topGemMid: '#FACC15',
-    topGemDark: '#854D0E',
-    cornerGemLight: '#FDA4AF',
-    cornerGemMid: '#E11D48',
-    cornerGemDark: '#881337',
-    auraColor: 'rgba(250, 204, 21, 0.48)',
-    auraSecondary: 'rgba(192, 132, 252, 0.26)',
+    topGemLight: '#FCE7F3',
+    topGemMid: '#F472B6',
+    topGemDark: '#9D174D',
+    cornerGemLight: '#FBCFE8',
+    cornerGemMid: '#EC4899',
+    cornerGemDark: '#831843',
+    auraColor: 'rgba(244, 114, 182, 0.48)',
+    auraSecondary: 'rgba(236, 72, 153, 0.26)',
+  },
+  holy: {
+    topGemLight: '#FFFFFF',
+    topGemMid: '#FDE047',
+    topGemDark: '#B45309',
+    cornerGemLight: '#FFFBEB',
+    cornerGemMid: '#F59E0B',
+    cornerGemDark: '#92400E',
+    auraColor: 'rgba(255, 251, 235, 0.56)',
+    auraSecondary: 'rgba(245, 158, 11, 0.34)',
   },
   rosegold: {
     topGemLight: '#FCE4DE',
@@ -264,14 +295,14 @@ const GEM_PALETTE: Record<
     auraSecondary: 'rgba(212, 162, 76, 0.22)',
   },
   physical: {
-    topGemLight: '#BAE6FD',
-    topGemMid: '#3B82F6',
-    topGemDark: '#1E3A8A',
-    cornerGemLight: '#FCA5A5',
-    cornerGemMid: '#DC2626',
-    cornerGemDark: '#7F1D1D',
-    auraColor: 'rgba(148, 163, 184, 0.42)',
-    auraSecondary: 'rgba(212, 162, 76, 0.2)',
+    topGemLight: '#FFFBEB',
+    topGemMid: '#FDE68A',
+    topGemDark: '#854D0E',
+    cornerGemLight: '#FEF08A',
+    cornerGemMid: '#FACC15',
+    cornerGemDark: '#78350F',
+    auraColor: 'rgba(253, 230, 138, 0.44)',
+    auraSecondary: 'rgba(212, 162, 76, 0.22)',
   },
 };
 
@@ -608,6 +639,31 @@ export function EncyclopaediaCardModal({
                       );
                     })()}
 
+                    {card.visual.kind === 'skill' && (() => {
+                      const sk = card.visual.skill;
+                      const isHoly = isHolyThemedSkill(sk);
+                      const elVis = ELEMENT_VISUALS[sk.element] ?? ELEMENT_VISUALS.physical;
+                      const accentColor = isHoly ? '#FDE047' : elVis.accentHex;
+                      return (
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <SkillTypeGlyph
+                            skill={sk}
+                            size="lg"
+                            ascensionId={card.visual.ascensionId}
+                            className="!w-24 !h-24 [&_svg]:!w-20 [&_svg]:!h-20 shadow-[0_0_28px_rgba(0,0,0,0.85)]"
+                          />
+                          {card.visual.sublabel && (
+                            <span
+                              className="text-[11px] font-display font-bold tracking-wider px-2.5 py-0.5 rounded bg-[#090D16]/75 border border-white/15"
+                              style={{ color: accentColor }}
+                            >
+                              {card.visual.sublabel}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {card.visual.kind === 'effect' && (
                       <div className="flex flex-col items-center justify-center gap-2">
                         <div
@@ -829,6 +885,43 @@ export function EncyclopaediaCardModal({
                   >
                     {card.subtitle}
                   </p>
+                  {card.headerSkill && (() => {
+                    const hSk = card.headerSkill.skill;
+                    const isMulti = isMultiHitArrowsSkill(hSk);
+                    const isChain = isChainSkill(hSk);
+                    const multiParts = isMulti ? resolveMultiHitPartSpecs(hSk) : [];
+                    const targeting = resolveSkillTargetingProfile(hSk);
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                        <SkillAttackTypeBadge
+                          skill={hSk}
+                          displayMode="label"
+                          className="px-2 py-0.5 text-[10px] font-bold shadow-sm"
+                          symbolClassName="w-4 h-3"
+                        />
+                        {isMulti && multiParts.length > 0 && (
+                          <div className="inline-flex flex-wrap items-center gap-1 rounded border border-[#5B3D24]/35 bg-[#1A1412] px-1.5 py-0.5 text-[9.5px] font-mono text-[#F3E2C1]">
+                            {multiParts.map((part, pIdx) => (
+                              <span key={pIdx} className="inline-flex items-center gap-1">
+                                <span
+                                  className="w-2 h-2 rounded-full border border-black/50 shrink-0"
+                                  style={{ backgroundColor: part.colorHex }}
+                                />
+                                <span>
+                                  {pIdx + 1}:{part.label}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {isChain && (
+                          <span className="inline-flex items-center rounded border border-[#5B3D24]/35 bg-[#1A1412] px-1.5 py-0.5 text-[9.5px] font-mono text-[#DDD6FE]">
+                            Up to {targeting.chainTargets} foes · {Math.round(targeting.chainDecayPct * 100)}%/hop
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Bulleted Stats / Skills / Effects List */}
@@ -1028,6 +1121,16 @@ export function EncyclopaediaCardModal({
                         <p className="font-display text-[11px] font-semibold text-[#4E3928] leading-snug break-words">
                           {card.subtitle}
                         </p>
+                        {card.headerSkill && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <SkillAttackTypeBadge
+                              skill={card.headerSkill.skill}
+                              displayMode="label"
+                              className="px-1.5 py-0.5 text-[9.5px] font-bold"
+                              symbolClassName="w-3.5 h-2.5"
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
 

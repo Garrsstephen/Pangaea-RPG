@@ -1,21 +1,10 @@
-import { X } from '@/src/components/LucideIcons';
-import {
-  BiomeDefinition,
-  BIOMES,
-  WORLD_PORTS,
-  WorldPort,
-  checkMaritimeTierGate,
-} from '../../data/worldData';
+import { BiomeDefinition } from '../../data/worldData';
 import type { LocalForgeEndgameSave, StygianRiftState } from '../../data/forgeEndgameData';
 import { WeatherDefinition, rollWeatherForBiome } from '../../data/combatData';
 import { Direction4 } from '../../data/artSpecData';
 import { HeroBuildState, RoamingEntity } from '../../types/game';
 import { useResolvedUiLayout } from '../../utils/uiLayoutSettings';
-import {
-  PixelChronicleLogIcon,
-  PixelLockPadlockIcon,
-  PixelPortAnchorIcon,
-} from '../PixelUiIcons';
+import { PixelChronicleLogIcon } from '../PixelUiIcons';
 import { MovementPad } from './MovementPad';
 import { PlayerDock } from './PlayerDock';
 import { TopActionsBar } from './TopActionsBar';
@@ -39,12 +28,8 @@ interface GameHudProps {
   heroDir: Direction4;
   onOpenLogOverlay: (tab?: 'feed' | 'battle') => void;
   liveFeedCount: number;
-  currentPort: WorldPort | undefined;
-  currentRegionPort: WorldPort;
   showCollisionOverlay: boolean;
   muted: boolean;
-  showPortsDirectory: boolean;
-  setShowPortsDirectory: React.Dispatch<React.SetStateAction<boolean>>;
   cameraZoom: number;
   isPannedAway: boolean;
   isQuestLogOpen: boolean;
@@ -73,7 +58,6 @@ interface GameHudProps {
   activeStygianRift?: StygianRiftState | null;
   onOpenDeathsLedger?: () => void;
   onOpenStygianRift?: () => void;
-  onOpenPortModal: (port: WorldPort) => void;
   onToggleCollision: () => void;
   onToggleMute: () => void;
   onResetWorld: () => void;
@@ -87,7 +71,6 @@ interface GameHudProps {
   devModeActive?: boolean;
   onOpenDevMode?: () => void;
   onOpenLeaderboards?: () => void;
-  onOpenRealmShrines?: () => void;
   onOpenSoulReliquary?: () => void;
   onOpenEncyclopaedia?: () => void;
   multiplayerHudSlot?: React.ReactNode;
@@ -132,9 +115,6 @@ export function GameHud({
   heroDir,
   onOpenLogOverlay,
   liveFeedCount,
-  currentPort,
-  showPortsDirectory,
-  setShowPortsDirectory,
   isQuestLogOpen,
   focusedQuestId,
   onCloseQuestLog,
@@ -151,7 +131,6 @@ export function GameHud({
   onHoldDirection,
   onOpenPlayerTab,
   forgeEndgame,
-  onOpenPortModal,
   onHoldItemsRefill,
   activeTownName,
   themedZoneHud,
@@ -164,14 +143,6 @@ export function GameHud({
 
   const activeWeather = propWeather ?? rollWeatherForBiome(currentBiome.id);
   const locationLabel = themedZoneHud?.zoneName ?? activeTownName ?? currentBiome.name;
-
-  const handlePortAction = () => {
-    if (currentPort) {
-      onOpenPortModal(currentPort);
-    } else {
-      setShowPortsDirectory((prev) => !prev);
-    }
-  };
 
   return (
     <div
@@ -220,7 +191,6 @@ export function GameHud({
           hero={hero}
           currentBiome={currentBiome}
           exploredPct={exploredPct}
-          currentPort={currentPort}
           activeWeather={activeWeather}
           weatherCycleSecLeft={weatherCycleSecLeft}
           entities={entities}
@@ -235,72 +205,11 @@ export function GameHud({
           onOpenVanHelsingConversation={onOpenVanHelsingConversation}
           onToggleTrackQuest={onToggleTrackQuest}
           onOpenAtlas={() => onOpenPlayerTab('atlas')}
-          onPortAction={handlePortAction}
         />
       </header>
 
-      {/* MIDDLE ROW: Optional Ports Directory Drawer (Opened via Weather Popout) */}
-      <div className="flex flex-col items-end justify-center my-auto w-full gap-2 min-h-0">
-        {showPortsDirectory && (
-          <section
-            aria-label="Global Harbor Directory"
-            className="pointer-events-auto w-full max-w-[330px] max-h-[min(58dvh,380px)] flex flex-col rpg-frame-bronze rounded-xl p-3 space-y-2.5 shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <PixelPortAnchorIcon className="w-4 h-4 shrink-0" />
-                <h3 className="text-xs font-display font-bold text-[#F6E2B3] leading-tight">
-                  Maritime Harbors
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPortsDirectory(false)}
-                aria-label="Close Ports Directory"
-                className="w-7 h-7 rounded rpg-btn-stone flex items-center justify-center text-[#C8D0DC] hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="text-[11px] font-mono text-[#9AA4B2]">
-              Click any coastal port within range to board galleons between realms:
-            </p>
-            <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
-              {WORLD_PORTS.map((port) => {
-                const isHere = port.biome === currentBiome.id;
-                const biomeInfo = BIOMES[port.biome];
-                const gate = checkMaritimeTierGate(hero.tier, port.biome);
-                return (
-                  <div
-                    key={port.id}
-                    className={`rpg-panel-recessed rounded px-2.5 py-2 flex items-center justify-between gap-2 border ${
-                      !gate.allowed
-                        ? 'opacity-55 grayscale-[45%] border-white/10'
-                        : isHere
-                          ? 'border-[#22D3EE]/50'
-                          : 'border-white/10'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#F3F4F6] leading-snug flex items-start gap-1.5">
-                        {!gate.allowed && <PixelLockPadlockIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
-                        <span className="break-words">{port.name}</span>
-                      </p>
-                      <p className="text-[10px] font-mono text-[#9AA4B2] leading-snug break-words mt-0.5">
-                        {port.countryLabel} · {biomeInfo?.tierRange.split('(')[0].trim()}
-                        {!gate.allowed ? ` · Helm Locked (Need T${gate.requiredHeroTierToUnlock})` : ''}
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-mono tabular-nums text-[#7DD3FC] shrink-0">
-                      ({port.x},{port.y})
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-      </div>
+      {/* MIDDLE ROW */}
+      <div className="flex flex-col items-end justify-center my-auto w-full gap-2 min-h-0" />
 
       {/* BOTTOM BAR: Left Thumbstick + Center Player Dock + Right Chronicle Log */}
       <footer className="flex items-end justify-between gap-1.5 sm:gap-4 w-full min-w-0">

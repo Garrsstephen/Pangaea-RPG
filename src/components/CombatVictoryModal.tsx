@@ -1,13 +1,21 @@
 import { Check } from '@/src/components/LucideIcons';
-import { HeroBuildState, LootItemInstance, PetDefinition, RaidIntensity, RiftMutatorId } from '../types/game';
+import {
+  HeroBuildState,
+  LootItemInstance,
+  PetDefinition,
+  RaidIntensity,
+  RiftMutatorId,
+  SpellCraftPartId,
+} from '../types/game';
 import { getClassManaPotionConfig } from '../data/classData';
 import { ENEMY_BESTIARY, EnemyTemplate } from '../data/combatData';
 import {
   ConsumableDrops,
   RARITY_CONFIG,
-  UNIFIED_TIER_LOOT_TABLES,
   formatClassRestriction,
+  getEquipmentTooltipText,
   getLootRarityDisplay,
+  getWeaponSubtypeLabel,
   resolveItemRollPct,
   resolveLootInstanceTemplate,
 } from '../data/lootData';
@@ -25,6 +33,11 @@ import { PET_TYPE_META } from '../data/petData';
 import { RAID_INTENSITY_CONFIG } from '../data/raidData';
 import { getDungeonThemeMeta } from '../data/dungeonData';
 import { applyXpGain } from '../data/worldData';
+import {
+  ARCANE_VELLUM_NAME,
+  SPELL_CRAFT_PART_BY_ID,
+  computeVictoryVellumReward,
+} from '../data/spellCraftingData';
 import { getEffectiveAscensionId } from '../data/ascensionData';
 import { formatNumber } from '../utils/formatNumber';
 import { ImmortalSpriteSvg } from './ImmortalSpriteSvg';
@@ -32,10 +45,11 @@ import { PixelSprite } from './PixelSprite';
 import type { ImmortalId } from '../data/realmImmortalData';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
 import {
+  PixelAetherMarkIcon,
   PixelEncyclopaediaIcon,
   PixelGoldCoinIcon,
   PixelLevelStarIcon,
-  PixelLootChestIcon,
+  PixelScrollQuillIcon,
   PixelSoulFlameIcon,
   PixelSwordSlashIcon,
   PixelTrophyIcon,
@@ -71,6 +85,7 @@ interface CombatVictoryModalProps {
   autoSalvagedGold?: number;
   autoSalvagedCount?: number;
   worldEventMarks?: number;
+  arcaneVellumGained?: number;
   tamedPet?: PetDefinition | null;
   beelzebubReckoning?: {
     turnsSurvived: number;
@@ -111,6 +126,7 @@ export function CombatVictoryModal({
   autoSalvagedGold = 0,
   autoSalvagedCount = 0,
   worldEventMarks = 0,
+  arcaneVellumGained,
   tamedPet = null,
   beelzebubReckoning,
   forgeEndgame,
@@ -128,6 +144,19 @@ export function CombatVictoryModal({
     : isBossRuneSpawn
       ? Math.max(1, Math.round(rawSoulTribute * 0.5))
       : rawSoulTribute;
+  const vellumAward =
+    typeof arcaneVellumGained === 'number'
+      ? arcaneVellumGained
+      : beelzebubReckoning
+        ? 0
+        : computeVictoryVellumReward({
+            enemyTier: enemyTemplate.tier,
+            wasBoss: enemyTemplate.isBoss,
+            isRaid,
+            isDungeonEncounter: Boolean(dungeonInfo),
+            isGauntletEncounter: Boolean(gauntletInfo),
+            isBossRuneSpawn,
+          });
 
   // Projected XP and Level check using exponential curve
   const { newLevel: projectedLevel, levelsGained } = applyXpGain(hero.level, hero.xp, finalXpReward);
@@ -281,47 +310,77 @@ export function CombatVictoryModal({
           )}
         </div>
 
-        {/* Grid: XP, Gold, Souls & Battle Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
-          <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
-            <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
-              <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" /> Total XP
-            </p>
-            <p className="text-lg font-bold text-[#38BDF8]">
-              +{formatNumber(finalXpReward)}
-            </p>
-            {isPreviouslySlain && (
-              <p className="text-[9px] text-[#D4A24C]">(+10% Slain Bonus)</p>
-            )}
-          </div>
+        {/* Grid: XP, Gold, Souls, Arcane Vellum, Aether Marks & Battle Stats */}
+        {(() => {
+          const currencyCardCount =
+            4 + (vellumAward > 0 ? 1 : 0) + (worldEventMarks > 0 ? 1 : 0);
+          const gridColsClass =
+            currencyCardCount >= 5 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4';
+          return (
+            <div className={`grid ${gridColsClass} gap-3 font-mono tabular-nums`}>
+              <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
+                <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
+                  <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" /> Total XP
+                </p>
+                <p className="text-lg font-bold text-[#38BDF8]">
+                  +{formatNumber(finalXpReward)}
+                </p>
+                {isPreviouslySlain && (
+                  <p className="text-[9px] text-[#D4A24C]">(+10% Slain Bonus)</p>
+                )}
+              </div>
 
-          <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
-            <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
-              <PixelGoldCoinIcon className="w-3.5 h-3.5 shrink-0" /> Gold Earned
-            </p>
-            <p className="text-lg font-bold text-[#FDE68A]">
-              +{formatNumber(goldGained)}g
-            </p>
-          </div>
+              <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
+                <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
+                  <PixelGoldCoinIcon className="w-3.5 h-3.5 shrink-0" /> Gold Earned
+                </p>
+                <p className="text-lg font-bold text-[#FDE68A]">
+                  +{formatNumber(goldGained)}g
+                </p>
+              </div>
 
-          <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
-            <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
-              <PixelSoulFlameIcon className="w-3.5 h-3.5 shrink-0" /> Souls Tribute
-            </p>
-            <p className="text-lg font-bold text-[#E9D5FF]">
-              +{formatNumber(soulTribute)}
-            </p>
-          </div>
+              <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
+                <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
+                  <PixelSoulFlameIcon className="w-3.5 h-3.5 shrink-0" /> Souls Tribute
+                </p>
+                <p className="text-lg font-bold text-[#E9D5FF]">
+                  +{formatNumber(soulTribute)}
+                </p>
+              </div>
 
-          <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
-            <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
-              <PixelSwordSlashIcon className="w-3.5 h-3.5 shrink-0" /> Damage Dealt
-            </p>
-            <p className="text-lg font-bold text-red-300">
-              {formatNumber(damageDealt)}
-            </p>
-          </div>
-        </div>
+              {vellumAward > 0 && (
+                <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
+                  <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
+                    <PixelScrollQuillIcon className="w-3.5 h-3.5 shrink-0" /> {ARCANE_VELLUM_NAME}
+                  </p>
+                  <p className="text-lg font-bold text-[#7DD3FC]">
+                    +{formatNumber(vellumAward)}
+                  </p>
+                </div>
+              )}
+
+              {worldEventMarks > 0 && (
+                <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
+                  <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
+                    <PixelAetherMarkIcon className="w-3.5 h-3.5 shrink-0" /> Aether Marks
+                  </p>
+                  <p className="text-lg font-bold text-[#FBBF24]">
+                    +{formatNumber(worldEventMarks)}
+                  </p>
+                </div>
+              )}
+
+              <div className="rpg-panel-recessed rounded-lg p-3.5 text-center space-y-1">
+                <p className="text-[10px] uppercase text-[#8892A0] flex items-center justify-center gap-1">
+                  <PixelSwordSlashIcon className="w-3.5 h-3.5 shrink-0" /> Damage Dealt
+                </p>
+                <p className="text-lg font-bold text-red-300">
+                  {formatNumber(damageDealt)}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Beelzebub / Immortal Reaped Souls Banner */}
         {beelzebubReckoning && beelzebubReckoning.reapedSoulsGained > 0 && (
@@ -337,25 +396,6 @@ export function CombatVictoryModal({
             <span className="text-base font-mono font-extrabold text-[#FDE047] tabular-nums shrink-0 inline-flex items-center gap-1.5">
               <PixelSoulFlameIcon className="w-4 h-4 shrink-0" />
               <span>+{formatNumber(beelzebubReckoning.reapedSoulsGained)} Reaped Souls</span>
-            </span>
-          </div>
-        )}
-
-        {/* World Event Currency Banner */}
-        {worldEventMarks > 0 && (
-          <div className="bg-gradient-to-r from-rose-500/20 via-amber-500/15 to-purple-500/20 border-2 border-rose-400/55 rounded-lg p-3.5 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-mono uppercase tracking-wider text-rose-300 font-bold">
-                {isRaid
-                  ? `Raid Intensity Tribute${raidIntensity ? ` · ${RAID_INTENSITY_CONFIG[raidIntensity].label}` : ''}`
-                  : 'World Event Apex Vanquished'}
-              </p>
-              <p className="text-xs text-[#E2E8F0]">
-                Exchange Aether Marks in the Bounties &amp; Events Reliquary for exclusive artifacts.
-              </p>
-            </div>
-            <span className="text-base font-mono font-extrabold text-[#FDE68A] tabular-nums shrink-0">
-              +{worldEventMarks} Aether Marks
             </span>
           </div>
         )}
@@ -425,10 +465,9 @@ export function CombatVictoryModal({
             const materialEntries = Object.entries(droppedConsumables.craftingMaterials ?? {}).filter(
               ([, qty]) => typeof qty === 'number' && qty > 0
             ) as Array<[SalvageMaterialId, number]>;
-            const totalMaterialQty = materialEntries.reduce((sum, [, qty]) => sum + qty, 0);
-            const tierBadgeLabel = droppedConsumables.lootTier
-              ? UNIFIED_TIER_LOOT_TABLES[droppedConsumables.lootTier]?.label
-              : undefined;
+            const spellPartEntries = Object.entries(droppedConsumables.spellCraftParts ?? {}).filter(
+              ([, qty]) => typeof qty === 'number' && qty > 0
+            ) as Array<[SpellCraftPartId, number]>;
             const totalConsumables =
               droppedConsumables.healthPotions +
               totalManaDrops +
@@ -439,22 +478,9 @@ export function CombatVictoryModal({
               raidRuneCount;
             return (
               <>
-                <h4 className="text-xs font-mono uppercase text-[#38BDF8] flex flex-wrap items-center gap-2">
-                  <PixelLootChestIcon className="w-4 h-4 shrink-0" />
-                  <span>
-                    Spoils, Materials &amp; Gear ({droppedLoot.length} gear · {totalConsumables}{' '}
-                    consumables
-                    {totalMaterialQty > 0 ? ` · ${totalMaterialQty} materials` : ''})
-                  </span>
-                  {tierBadgeLabel && (
-                    <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/15 text-[10px] text-[#CBD5E1] normal-case">
-                      {tierBadgeLabel} Tier
-                    </span>
-                  )}
-                </h4>
 
                 {/* Consumable, Rune & Crafting Material Drops Strip */}
-                {(totalConsumables > 0 || materialEntries.length > 0) && (
+                {(totalConsumables > 0 || materialEntries.length > 0 || spellPartEntries.length > 0) && (
                   <div className="flex flex-wrap items-center gap-2">
                     {droppedConsumables.healthPotions > 0 && (
                       <div className="px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-950/35 flex items-center gap-2 text-xs font-mono text-emerald-200">
@@ -509,6 +535,30 @@ export function CombatVictoryModal({
                         </div>
                       );
                     })}
+                    {spellPartEntries.map(([partId, qty]) => {
+                      const part = SPELL_CRAFT_PART_BY_ID[partId];
+                      return (
+                        <div
+                          key={partId}
+                          style={
+                            part
+                              ? {
+                                  borderColor: `${part.accentHex}88`,
+                                  backgroundColor: `${part.accentHex}1F`,
+                                  color: '#F8FAFC',
+                                }
+                              : undefined
+                          }
+                          className="px-3 py-2 rounded-lg border flex items-center gap-1.5 text-xs font-mono font-semibold"
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: part?.accentHex ?? '#FDE047' }}
+                          />
+                          <span>+{qty} {part?.name ?? partId}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -543,6 +593,7 @@ export function CombatVictoryModal({
                       return (
                         <div
                           key={drop.instanceId}
+                          title={getEquipmentTooltipText(tpl)}
                           className={`p-3 rounded-lg border ${
                             style.isUltraMythic
                               ? 'ultra-mythic-card border-[#E5988E]/80 shadow-[0_0_16px_rgba(232,164,154,0.28)]'
@@ -585,7 +636,7 @@ export function CombatVictoryModal({
                               </div>
                             </div>
                             <p className="text-[10px] font-mono text-[#A3ACB9]">
-                              {tpl.slot} · {formatClassRestriction(tpl)} ·{' '}
+                              {tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot} · {formatClassRestriction(tpl)} ·{' '}
                               <span style={{ color: regionalSet.accentHex }}>{regionalSet.name}</span>
                             </p>
                             {tpl.ascensionSynergy && (

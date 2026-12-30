@@ -70,10 +70,14 @@ export function parseTierClassSkinInfo(
  */
 export function isTransformationSkinUnlocked(
   skinId: HeroSpriteSkinId | string | null | undefined,
-  heroLevel?: number | null
+  heroLevel?: number | null,
+  unlockedSubClasses?: string[] | null
 ): boolean {
   const info = parseTierClassSkinInfo(skinId);
   if (!info) return true;
+  if (Array.isArray(unlockedSubClasses) && unlockedSubClasses.includes(info.milestoneId)) {
+    return true;
+  }
   const level = typeof heroLevel === 'number' && Number.isFinite(heroLevel) ? heroLevel : 1;
   const milestone = getAllArchetypeMilestones(info.archetype).find((m) => m.tier === info.tier);
   if (!milestone) return true;
@@ -85,10 +89,43 @@ export function isTransformationSkinUnlocked(
  */
 export function isTierClassSkinPurchased(
   skinId: HeroSpriteSkinId | string | null | undefined,
-  _unlockedSubClasses?: string[] | null,
+  unlockedSubClasses?: string[] | null,
   heroLevel?: number | null
 ): boolean {
-  return isTransformationSkinUnlocked(skinId, heroLevel);
+  return isTransformationSkinUnlocked(skinId, heroLevel, unlockedSubClasses);
+}
+
+const ALL_PLAYABLE_ARCHETYPES_FOR_MILESTONES: ArchetypeId[] = [
+  'warrior',
+  'mage',
+  'rogue',
+  'warden',
+  'shadowmancer',
+  'monk',
+  'sword_dancer',
+  'exorcist',
+  'skald',
+  'blood_mage',
+];
+
+/**
+ * Ensures all class tier milestones (T1–T10) unlocked at `heroLevel` are recorded persistently
+ * in `unlockedSubClasses` so unlocked class transformation sprites stay unlocked permanently.
+ */
+export function syncUnlockedMilestonesForLevel(
+  unlockedSubClasses: string[] | null | undefined,
+  heroLevel: number
+): string[] {
+  const level = typeof heroLevel === 'number' && Number.isFinite(heroLevel) ? heroLevel : 1;
+  const next = new Set<string>(Array.isArray(unlockedSubClasses) ? unlockedSubClasses : []);
+  for (const arch of ALL_PLAYABLE_ARCHETYPES_FOR_MILESTONES) {
+    for (const m of getAllArchetypeMilestones(arch)) {
+      if (level >= m.levelReq) {
+        next.add(m.milestoneId);
+      }
+    }
+  }
+  return Array.from(next);
 }
 
 /**
@@ -179,7 +216,8 @@ export const SpriteManager = {
     const heroLevel = typeof hero.level === 'number' ? hero.level : 1;
     const rawSkin: HeroSpriteSkinId = hero.equippedSpriteSkin ?? 'class_default';
     const effectiveSkin: HeroSpriteSkinId =
-      rawSkin !== 'class_default' && !isTransformationSkinUnlocked(rawSkin, heroLevel)
+      rawSkin !== 'class_default' &&
+      !isTransformationSkinUnlocked(rawSkin, heroLevel, hero.unlockedSubClasses)
         ? 'class_default'
         : rawSkin;
     const ascId = effectiveSkin === 'class_default' ? getEffectiveAscensionId(hero) : null;

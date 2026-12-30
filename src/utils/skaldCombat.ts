@@ -105,7 +105,7 @@ export const SKALD_SONGS: Record<SkaldSongId, SkaldSongDefinition> = {
 
 export interface SkaldCombatState {
   buffer: SkaldNoteValue[];
-  resonance: number; // 0..3
+  resonance: number; // 0..3 (or 0..4 with Gjallar's Broken Reed)
   echoedSongs: Partial<Record<SkaldSongId, number>>; // turns remaining
   lastNotePlayed: SkaldNoteValue | null;
   lastUniqueSongs: SkaldSongId[]; // Up to 3 unique songs for Symphony of Blood & Iron
@@ -116,6 +116,20 @@ export interface SkaldCombatState {
   dirgeTauntTurns: number;
   warHymnBoostStacks: number;
   dissonanceTurns: number;
+  // Mythic Unique HUD & mechanics flags
+  slot1AnchorTurns: number; // Skofnung's Tuning Peg anchor turns remaining
+  replayNoteNextTurn: SkaldNoteValue | null; // Banner of the Mute Jarl queued free note replay
+}
+
+export interface SkaldMythicOptions {
+  hasBrokenReed?: boolean;
+  hasMuteJarlBanner?: boolean;
+  hasTuningPeg?: boolean;
+  preserveResonance?: boolean;
+}
+
+export function getRequiredCrescendoResonance(hasBrokenReed?: boolean): number {
+  return hasBrokenReed ? 4 : 3;
 }
 
 export function createInitialSkaldState(
@@ -125,7 +139,7 @@ export function createInitialSkaldState(
     buffer: Array.isArray(carryover?.buffer) ? carryover.buffer.slice(-4) : [],
     resonance:
       typeof carryover?.resonance === 'number'
-        ? Math.max(0, Math.min(3, Math.round(carryover.resonance)))
+        ? Math.max(0, Math.min(4, Math.round(carryover.resonance)))
         : 0,
     echoedSongs: carryover?.echoedSongs ? { ...carryover.echoedSongs } : {},
     lastNotePlayed: carryover?.lastNotePlayed ?? null,
@@ -150,6 +164,11 @@ export function createInitialSkaldState(
         ? Math.max(0, Math.round(carryover.warHymnBoostStacks))
         : 0,
     dissonanceTurns: 0,
+    slot1AnchorTurns:
+      typeof carryover?.slot1AnchorTurns === 'number'
+        ? Math.max(0, Math.round(carryover.slot1AnchorTurns))
+        : 0,
+    replayNoteNextTurn: carryover?.replayNoteNextTurn ?? null,
   };
 }
 
@@ -217,114 +236,182 @@ export interface SkaldNoteEvaluationResult {
   triggeredSongs: SkaldSongDefinition[];
   isChordOverlap: boolean;
   blockedByEchoed: SkaldSongDefinition | null;
+  shatteredVerseTriggered: boolean;
+  shatteredVerseNote: SkaldNoteValue | null;
 }
 
 /**
  * Appends a played monotone note (I, II, III, or IV) into the Skald's Rolling Note Buffer
- * and evaluates Song Auto-Triggers, Anti-Spam Echoed lockouts, and Harmonic Skald
- * 4-slot overlapping Chord-Triggers.
+ * and evaluates Song Auto-Triggers, Anti-Spam Echoed lockouts, Harmonic Skald
+ * 4-slot overlapping Chord-Triggers, and Skald Mythic Unique overrides.
  */
 export function appendSkaldNoteAndResolve(
   prev: SkaldCombatState,
   note: SkaldNoteValue,
-  ascensionId?: string | null
+  ascensionId?: string | null,
+  options?: SkaldMythicOptions
 ): SkaldNoteEvaluationResult {
   const isHarmonic = ascensionId === 'skald_harmonic';
   const cap = getSkaldBufferCapacity(ascensionId);
+  const hasBrokenReed = Boolean(options?.hasBrokenReed);
+  const hasTuningPeg = Boolean(options?.hasTuningPeg);
+  const preserveResonance = Boolean(options?.preserveResonance);
+  const requiredResonance = getRequiredCrescendoResonance(hasBrokenReed);
+  const wasAnchoredBefore = (prev.slot1AnchorTurns ?? 0) > 0 && prev.buffer.length > 0;
 
   // Tick existing Echoed locks down by 1 when a different note is played
   const tickedEchoed: Partial<Record<SkaldSongId, number>> = {};
-  for (const [k, v] of Object.entries(prev.echoedSongs)) {
-    const rem = typeof v === 'number' ? v : 0;
-    if (rem > 1) {
-      tickedEchoed[k as SkaldSongId] = rem - 1;
+  if (!hasBrokenReed) {
+    for (const [k, v] of Object.entries(prev.echoedSongs)) {
+      const rem = typeof v === 'number' ? v : 0;
+      if (rem > 1) {
+        tickedEchoed[k as SkaldSongId] = rem - 1;
+      }
     }
   }
 
-  let workingBuffer = [...prev.buffer, note].slice(-cap);
+  // Skofnung's Tuning Peg: Keep Slot 1 note anchored while turns remain, pushing new notes behind it
+  let workingBuffer: SkaldNoteValue[];
+  if (wasAnchoredBefore && hasTuningPeg) {
+    const anchoredNote = prev.buffer[0];
+    const tail = [...prev.buffer.slice(1), note].slice(-(cap - 1));
+    workingBuffer = [anchoredNote, ...tail];
+  } else {
+    workingBuffer = [...prev.buffer, note].slice(-cap);
+  }
+
+  let nextAnchorTurns =
+    hasTuningPeg && wasAnchoredBefore ? Math.max(0, prev.slot1AnchorTurns - 1) : 0;
   let nextResonance = prev.resonance;
   const nextUniqueSongs = [...prev.lastUniqueSongs];
   const triggeredSongs: SkaldSongDefinition[] = [];
   let isChordOverlap = false;
   let blockedByEchoed: SkaldSongDefinition | null = null;
+  let shatteredVerseTriggered = false;
+  let shatteredVerseNote: SkaldNoteValue | null = null;
+
+  const isEchoedLocked = (songId: SkaldSongId): boolean =>
+    !hasBrokenReed && (prev.echoedSongs[songId] ?? 0) > 0;
 
   const recordSong = (song: SkaldSongDefinition) => {
     triggeredSongs.push(song);
     if (song.id === 'crescendo') {
-      nextResonance = 0;
+      if (!preserveResonance) {
+        nextResonance = 0;
+      }
     } else {
-      nextResonance = Math.min(3, nextResonance + 1);
-      if (song.id === 'endless_chorus') {
-        nextResonance = Math.min(3, nextResonance + 1);
+      if (!preserveResonance) {
+        nextResonance = Math.min(requiredResonance, nextResonance + 1);
+        if (song.id === 'endless_chorus') {
+          nextResonance = Math.min(requiredResonance, nextResonance + 1);
+        }
       }
       const existingIdx = nextUniqueSongs.indexOf(song.id);
       if (existingIdx >= 0) nextUniqueSongs.splice(existingIdx, 1);
       nextUniqueSongs.push(song.id);
       while (nextUniqueSongs.length > 3) nextUniqueSongs.shift();
     }
-    tickedEchoed[song.id] = 1;
+    if (!hasBrokenReed) {
+      // Skofnung's Tuning Peg: While anchored, Echoed duration on other notes/Songs increases by +1T (2T)
+      tickedEchoed[song.id] = hasTuningPeg && (wasAnchoredBefore || nextAnchorTurns > 0) ? 2 : 1;
+    }
   };
 
-  if (isHarmonic) {
-    // 1) Check 4-note songs first (I->II->III->II, IV->III->IV->I, or Crescendo I->II->III->IV when Resonance full)
-    if (workingBuffer.length === 4) {
-      const match4 = findMatchingSongForSlice(workingBuffer, ascensionId);
-      if (match4 && (match4.id !== 'crescendo' || prev.resonance >= 3)) {
-        if ((prev.echoedSongs[match4.id] ?? 0) > 0) {
-          blockedByEchoed = match4;
-        } else {
-          recordSong(match4);
-          workingBuffer = [];
+  const applyPostSongBufferResolution = () => {
+    if (hasTuningPeg && workingBuffer.length > 0) {
+      // Lock Slot 1 note for 2 turns instead of clearing/popping Slot 1
+      workingBuffer = [workingBuffer[0]];
+      nextAnchorTurns = 2;
+    } else {
+      workingBuffer = [];
+    }
+  };
+
+  // Gjallar's Broken Reed: 3 identical consecutive notes trigger Shattered Verse
+  if (hasBrokenReed && workingBuffer.length >= 3) {
+    const tail3 = workingBuffer.slice(-3);
+    if (tail3[0] === tail3[1] && tail3[1] === tail3[2]) {
+      shatteredVerseTriggered = true;
+      shatteredVerseNote = tail3[0];
+      if (!preserveResonance) {
+        nextResonance = Math.min(requiredResonance, nextResonance + 1);
+      }
+      applyPostSongBufferResolution();
+    }
+  }
+
+  if (!shatteredVerseTriggered) {
+    if (isHarmonic) {
+      // 1) Check 4-note songs first (I->II->III->II, IV->III->IV->I, or Crescendo I->II->III->IV when Resonance full)
+      if (workingBuffer.length === 4) {
+        const match4 = findMatchingSongForSlice(workingBuffer, ascensionId);
+        if (match4 && (match4.id !== 'crescendo' || prev.resonance >= requiredResonance)) {
+          if (isEchoedLocked(match4.id)) {
+            blockedByEchoed = match4;
+          } else {
+            recordSong(match4);
+            applyPostSongBufferResolution();
+          }
         }
       }
-    }
 
-    // 2) Check 3-note overlapping Chord-Triggering inside the 4-slot buffer
-    if (triggeredSongs.length === 0 && !blockedByEchoed && workingBuffer.length === 4) {
-      const first3 = findMatchingSongForSlice(workingBuffer.slice(0, 3), ascensionId);
-      const last3 = findMatchingSongForSlice(workingBuffer.slice(1, 4), ascensionId);
-      if (first3 && last3 && first3.id !== last3.id && first3.sequence.length === 3 && last3.sequence.length === 3) {
-        isChordOverlap = true;
-        recordSong(first3);
-        recordSong(last3);
-        workingBuffer = [];
-      }
-    }
-
-    // 3) Otherwise check trailing 3-note song (keeping buffer rolling so overlaps & 4-note melodies can form)
-    if (triggeredSongs.length === 0 && !blockedByEchoed && workingBuffer.length >= 3) {
-      const match3 = findMatchingSongForSlice(workingBuffer.slice(-3), ascensionId);
-      if (match3 && match3.sequence.length === 3) {
-        if ((prev.echoedSongs[match3.id] ?? 0) > 0) {
-          blockedByEchoed = match3;
-        } else {
-          recordSong(match3);
-          // Keep the trailing 3 notes rolling in the 4-slot buffer so an adjacent 4th note can overlap
+      // 2) Check 3-note overlapping Chord-Triggering inside the 4-slot buffer
+      if (triggeredSongs.length === 0 && !blockedByEchoed && workingBuffer.length === 4) {
+        const first3 = findMatchingSongForSlice(workingBuffer.slice(0, 3), ascensionId);
+        const last3 = findMatchingSongForSlice(workingBuffer.slice(1, 4), ascensionId);
+        if (
+          first3 &&
+          last3 &&
+          first3.id !== last3.id &&
+          first3.sequence.length === 3 &&
+          last3.sequence.length === 3 &&
+          !isEchoedLocked(first3.id) &&
+          !isEchoedLocked(last3.id)
+        ) {
+          isChordOverlap = true;
+          recordSong(first3);
+          recordSong(last3);
+          applyPostSongBufferResolution();
         }
       }
-    }
-  } else {
-    // Base Skald & Iron-Horn Skald (3-slot buffer; triggering clears buffer + sets 1T Echoed)
-    const rawWithFourth = [...prev.buffer, note];
-    if (
-      rawWithFourth.length === 4 &&
-      prev.resonance >= 3 &&
-      sequenceEquals(rawWithFourth, SKALD_SONGS.crescendo.sequence)
-    ) {
-      if ((prev.echoedSongs.crescendo ?? 0) > 0) {
-        blockedByEchoed = SKALD_SONGS.crescendo;
-      } else {
-        recordSong(SKALD_SONGS.crescendo);
-        workingBuffer = [];
+
+      // 3) Otherwise check trailing 3-note song (or leading 3-note when Tuning Peg clears to Slot 1 on match)
+      if (triggeredSongs.length === 0 && !blockedByEchoed && workingBuffer.length >= 3) {
+        const match3 = findMatchingSongForSlice(workingBuffer.slice(-3), ascensionId);
+        if (match3 && match3.sequence.length === 3) {
+          if (isEchoedLocked(match3.id)) {
+            blockedByEchoed = match3;
+          } else {
+            recordSong(match3);
+            if (hasTuningPeg) {
+              applyPostSongBufferResolution();
+            }
+          }
+        }
       }
-    } else if (workingBuffer.length === 3) {
-      const match3 = findMatchingSongForSlice(workingBuffer, ascensionId);
-      if (match3 && match3.sequence.length === 3) {
-        if ((prev.echoedSongs[match3.id] ?? 0) > 0) {
-          blockedByEchoed = match3;
+    } else {
+      // Base Skald & Iron-Horn Skald (3-slot buffer; triggering clears buffer + sets 1T Echoed unless Tuning Peg anchors Slot 1)
+      const rawWithFourth = [...prev.buffer, note];
+      if (
+        rawWithFourth.length === 4 &&
+        prev.resonance >= requiredResonance &&
+        sequenceEquals(rawWithFourth, SKALD_SONGS.crescendo.sequence)
+      ) {
+        if (isEchoedLocked('crescendo')) {
+          blockedByEchoed = SKALD_SONGS.crescendo;
         } else {
-          recordSong(match3);
-          workingBuffer = [];
+          recordSong(SKALD_SONGS.crescendo);
+          applyPostSongBufferResolution();
+        }
+      } else if (workingBuffer.length === 3) {
+        const match3 = findMatchingSongForSlice(workingBuffer, ascensionId);
+        if (match3 && match3.sequence.length === 3) {
+          if (isEchoedLocked(match3.id)) {
+            blockedByEchoed = match3;
+          } else {
+            recordSong(match3);
+            applyPostSongBufferResolution();
+          }
         }
       }
     }
@@ -338,9 +425,12 @@ export function appendSkaldNoteAndResolve(
       echoedSongs: tickedEchoed,
       lastNotePlayed: note,
       lastUniqueSongs: nextUniqueSongs,
+      slot1AnchorTurns: nextAnchorTurns,
     },
     triggeredSongs,
     isChordOverlap,
     blockedByEchoed,
+    shatteredVerseTriggered,
+    shatteredVerseNote,
   };
 }

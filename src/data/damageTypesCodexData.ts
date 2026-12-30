@@ -1,6 +1,6 @@
-// Complete in-game Encyclopedia reference for all 10 Pangaea RPG Damage Types.
-// Covers combat roles, mitigation domains, signature classes/skills, associated statuses,
-// elemental/status interactions, and resistances/weaknesses.
+// Complete in-game Encyclopedia reference for all Pangaea RPG Damage Types & Emblem Disciplines.
+// Covers icon colors, physical weapon symbols (Hammer/Spear/Scimitar), combat roles, mitigation domains,
+// signature classes/skills, associated statuses, elemental/status interactions, and resistances/weaknesses.
 
 import type { StatusEffectId } from './classData';
 import type { VfxElementFamily, VfxSpriteArchetype } from '../utils/sprites/elementalVfxAtlas';
@@ -11,7 +11,9 @@ export type DamageTypeCodexId =
   | 'fire_ember'
   | 'earth'
   | 'water'
+  | 'wind'
   | 'astral'
+  | 'holy'
   | 'storm_lightning'
   | 'hex_curse'
   | 'venom_poison'
@@ -51,15 +53,15 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
   {
     id: 'physical',
     name: 'Physical',
-    shortLabel: 'Martial & Kinetic',
+    shortLabel: 'Yellow Sorbet · Hammer / Spear / Scimitar',
     mitigationFilter: 'defense',
     mitigationLabel: 'Mitigated by Defense (DEF)',
-    accentHex: '#F59E0B',
+    accentHex: '#FDE68A',
     vfxElement: 'earth',
     vfxPreviewArchetype: 'melee_cleave',
-    combatRole: 'Reliable direct weapon strikes, multi-hit crits, armor-breaking cleaves, and Stun executions.',
+    combatRole: 'Reliable ATK-scaled weapon strikes: Crushing Hammers (AoE pummel), Piercing Spears (2×/3× Multi-Hit), and Slashing Scimitars (Cleave).',
     overview:
-      'Physical damage is the backbone of martial weapons, bows, polearms, and unarmed strikes. It scales directly off Attack (ATK), ignores elemental immunities, and punishes stunned or armor-broken foes with guaranteed critical executions.',
+      'Physical Skills strictly scale with Attack (ATK) unless an Ascension or item overrides the rule, and are represented in Yellow Sorbet (#FDE68A). Weapon emblems distinguish subtype at a glance: Hammers signify Crush (+ AoE downward pummel & shockwave), Spears signify Stab/Pierce (+ 2×/3× colored arrowheads), and Scimitars signify Slash (the exclusive host of Cleave swipe arcs). Multi-type physical skills split to show each weapon.',
     signatureSkillsAndArchetypes: [
       'Warrior (Heavy Plate, 2H Greatswords & Poise Cleaves)',
       'Rogue (Bow Volleys, Crossbow Bolts & High-Crit Strikes)',
@@ -200,7 +202,7 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
     shortLabel: 'Tectonic Crush & Aegis',
     mitigationFilter: 'resistance',
     mitigationLabel: 'Mitigated by Resistance (RES)',
-    accentHex: '#D97706',
+    accentHex: '#B45309',
     vfxElement: 'earth',
     vfxPreviewArchetype: 'ground_aoe',
     combatRole: 'Heavy tectonic spikes, stagger/Stun disruption, armor-crushing mudslides, and stone shielding.',
@@ -245,7 +247,7 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
     shortLabel: 'Tidal Primer & Deluge',
     mitigationFilter: 'resistance',
     mitigationLabel: 'Mitigated by Resistance (RES)',
-    accentHex: '#0EA5E9',
+    accentHex: '#2563EB',
     vfxElement: 'water',
     vfxPreviewArchetype: 'projectile',
     combatRole: 'Battlefield soaking, armor-cracking steam reactions, cleansing flow, and Storm setup.',
@@ -285,19 +287,64 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
     searchKeywords: ['water', 'tidal', 'wave', 'geyser', 'drenched', 'soak', 'steam', 'hydro', 'aqua'],
   },
   {
-    id: 'astral',
-    name: 'Astral',
-    shortLabel: 'Celestial & Cosmic Burst',
+    id: 'wind',
+    name: 'Air / Wind',
+    shortLabel: 'Light Blue · Gales & Multi-Hit',
     mitigationFilter: 'resistance',
     mitigationLabel: 'Mitigated by Resistance (RES)',
     accentHex: '#7DD3FC',
+    vfxElement: 'ice',
+    vfxPreviewArchetype: 'dash_lunge',
+    combatRole: 'High-tempo cyclones, evasion tempo, Drenched Typhoon reactions, and swift multi-hit combos.',
+    overview:
+      'Air / Wind is depicted in Light Blue (#7DD3FC) with spiraling cyclone emblems. Air skills amplify Burning flames into sweeping infernos, scatter Drenched foes inside Typhoon Vortices, and pair cleanly with Storm or Physical strikes.',
+    signatureSkillsAndArchetypes: [
+      'Monk Tempest & Gale Stances (Cyclone Palm, Gale Flurries)',
+      'Omnimancer & 5-Part Craftable Wind Cores (Storm-Wind & Fire-Wind hybrids)',
+      'High-SPD Skirmisher & Evasion Tempo Loadouts',
+    ],
+    associatedStatuses: [
+      {
+        id: 'slowed',
+        label: 'Slowed (Gale Shear)',
+        roleNote: 'Cyclone gusts disrupt enemy footing and swing turn order in your favor.',
+      },
+      {
+        id: 'drenched',
+        label: 'Drenched (Primer)',
+        roleNote: 'Gale gusts whipped across Drenched enemies surge into a Typhoon Vortex.',
+      },
+    ],
+    interactions: [
+      {
+        title: 'Multi-Element Hybrids (Storm-Wind & Fire-Wind)',
+        detail:
+          'When forged or paired with Storm or Fire, skill icons split cleanly to display both Light Blue Air and the companion element.',
+      },
+      {
+        title: 'Multi-Hit Arrowhead Coloring',
+        detail:
+          'When Air / Wind contributes to a 2× or 3× Multi-Hit strike, its arrowhead shines Light Blue (#7DD3FC) for that strike.',
+      },
+    ],
+    strengths: 'Fastest tempo coverage; pairs seamlessly with Storm Chain, Water primers, and Burning targets.',
+    weaknesses: 'Relies on Resistance penetration or elemental pairings against heavy high-RES stone constructs.',
+    searchKeywords: ['air', 'wind', 'cyclone', 'gale', 'tempest', 'typhoon', 'light blue', 'monk'],
+  },
+  {
+    id: 'astral',
+    name: 'Astral',
+    shortLabel: 'Pink · Cosmic & Starlight Burst',
+    mitigationFilter: 'resistance',
+    mitigationLabel: 'Mitigated by Resistance (RES)',
+    accentHex: '#F472B6',
     vfxElement: 'astral',
     vfxPreviewArchetype: 'nova',
     combatRole: 'High-scaling cosmic nukes, resource recovery synergies, gravity Suspension, and celestial wards.',
     overview:
-      'Astral draws directly from the Zodiac Astral Loom and falling starlight. Rarely resisted by mortal or elemental foes, Astral strikes cleave through underworld defenses, suspend enemies in zero-gravity rings, and refund hero resources.',
+      'Astral shines in vivid Pink (#F472B6) starlight emblems drawn directly from the Zodiac Astral Loom. Rarely resisted by mortal or elemental foes, Astral strikes cleave through underworld defenses, suspend enemies in zero-gravity rings, and refund hero resources.',
     signatureSkillsAndArchetypes: [
-      'Sword-Dancer (Shehai Spirit Blades & Celestial Cleaves)',
+      'Sword-Dancer (Shehai Spirit Blades & Celestial Strikes)',
       'Omnimancer & Zodiac Astral Loom Keystone Skills (Meteor Strike, Starlight Rift, Astral Nova)',
       'Endgame Astral Spire & Realm Guardian celestial encounters',
     ],
@@ -327,7 +374,52 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
     ],
     strengths: 'Rarely resisted; sustains long boss fights via Stygian Eclipse resource/HP recovery and celestial wards.',
     weaknesses: 'High mana/resource costs on Meteor and Nova casts unless paired with Zodiac Astral Loom efficiency nodes.',
-    searchKeywords: ['astral', 'star', 'cosmic', 'meteor', 'celestial', 'suspended', 'zodiac', 'shehai', 'eclipse', 'light'],
+    searchKeywords: ['astral', 'star', 'cosmic', 'meteor', 'celestial', 'suspended', 'zodiac', 'shehai', 'eclipse', 'pink'],
+  },
+  {
+    id: 'holy',
+    name: 'Holy',
+    shortLabel: 'White & Gold · Exorcist & Consecration',
+    mitigationFilter: 'resistance',
+    mitigationLabel: 'Mitigated by Resistance (RES)',
+    accentHex: '#FDE047',
+    vfxElement: 'astral',
+    vfxPreviewArchetype: 'nova',
+    combatRole: 'Radiant banishment spells, Sanctified wards, purification, and anti-undead / anti-curse bursts.',
+    overview:
+      'Holy magic glows in crisp White & Gold (#FFFBEB / #F59E0B) sunburst emblems distinct from Pink Astral sorcery. Consecrated Exorcist spells and radiant rites scale with Magic (MAG) and Resistance (RES), cleansing afflictions while smiting cursed and underworld foes.',
+    signatureSkillsAndArchetypes: [
+      'Exorcist (Sanctum, Consecrated Rites, Absolution & Judicator Banishment)',
+      'Vessel of Grace & Radiant Ward Support Spells',
+      'Anti-Undead, Tartarus & Cursed Realm Purifier Builds',
+    ],
+    associatedStatuses: [
+      {
+        id: 'cursed',
+        label: 'Banishment vs Cursed',
+        roleNote: 'Consecrated rites punish Cursed, Demon, and Undead threats while shielding the caster.',
+      },
+      {
+        id: 'ward_barrier' as unknown as StatusEffectId,
+        label: 'Sanctified Ward',
+        roleNote: 'Radiant White & Gold wards scale with RES to blunt stepped Boss Ultimates.',
+      },
+    ],
+    interactions: [
+      {
+        title: 'White & Gold Emblem Distinction',
+        detail:
+          'Holy skills automatically render a White & Gold sunburst emblem, border, and arrowhead/chain highlights so consecrated spells stand apart from Pink Astral magic.',
+      },
+      {
+        title: 'Cleansing & Sanctum Sustain',
+        detail:
+          'Radiant heals and wards strip debilitating DoTs and stack Binding Sigils without sacrificing HP.',
+      },
+    ],
+    strengths: 'Dominates undead/cursed encounters while combining MAG/RES ward durability with burst banishment.',
+    weaknesses: 'Binding Sigil finishers peak only once early defensive or setup turns build Sigil stacks.',
+    searchKeywords: ['holy', 'white', 'gold', 'exorcist', 'sanctum', 'consecrated', 'sacred', 'absolve', 'blessed', 'light'],
   },
   {
     id: 'storm_lightning',
@@ -335,7 +427,7 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
     shortLabel: 'High-Voltage & Stun',
     mitigationFilter: 'resistance',
     mitigationLabel: 'Mitigated by Resistance (RES)',
-    accentHex: '#60A5FA',
+    accentHex: '#FACC15',
     vfxElement: 'storm',
     vfxPreviewArchetype: 'projectile',
     combatRole: 'High-speed chain arcs, Stun disruption, Drenched amplification, and resource-looping dashes.',
@@ -470,7 +562,7 @@ export const DAMAGE_TYPES_CODEX: DamageTypeCodexEntry[] = [
     shortLabel: 'Sanguine Drain & Bleed',
     mitigationFilter: 'resistance',
     mitigationLabel: 'RES (Sanguine Magic) · DEF (Bleed DoT)',
-    accentHex: '#E11D48',
+    accentHex: '#EF4444',
     vfxElement: 'blood',
     vfxPreviewArchetype: 'melee_cleave',
     combatRole: 'High-risk HP-fueled hemomancy, relentless Bleeding attrition, life drain, and Ward sustain.',

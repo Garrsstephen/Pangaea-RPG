@@ -537,14 +537,18 @@ export function TcgCardView({
               <span className="text-[8px] font-mono text-[#FEF08A]">+{attachedEnergy.length - 6}</span>
             )}
           </div>
-          {card.attacks[0] && (
-            <div className="flex items-start justify-between gap-1 text-[8.5px] font-mono text-[#E2E8F0] bg-black/40 rounded px-1 py-0.5">
-              <span className="leading-tight break-words min-w-0">{card.attacks[0].name}</span>
-              <span className="font-bold text-[#FDE047] shrink-0">
-                {card.attacks[card.attacks.length - 1].damage}
-              </span>
-            </div>
-          )}
+          {(() => {
+            const benchAtk = card.attacks[card.attacks.length - 1] ?? card.attacks[0];
+            if (!benchAtk) return null;
+            return (
+              <div className="flex items-start justify-between gap-1 text-[8.5px] font-mono text-[#E2E8F0] bg-black/40 rounded px-1 py-0.5">
+                <span className="leading-tight break-words min-w-0">{benchAtk.name}</span>
+                <span className="font-bold text-[#FDE047] shrink-0">
+                  {benchAtk.damage}
+                </span>
+              </div>
+            );
+          })()}
         </div>
       ) : (
         <div className="mt-1.5 flex-1 flex flex-col justify-between gap-1 bg-[#0B0D13]/82 border border-white/10 rounded-lg p-1.5">

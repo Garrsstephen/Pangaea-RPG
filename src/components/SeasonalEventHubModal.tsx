@@ -24,6 +24,10 @@ import {
   getSafeCooldownRemainingMs,
 } from '../data/seasonalEventsData';
 import { WORLD_EVENT_CURRENCY_NAME } from '../data/worldEventData';
+import {
+  getEquipmentTooltipText,
+  getLootTemplate,
+} from '../data/lootData';
 import type { HeroBuildState } from '../types/game';
 import { soundFx } from '../utils/soundFx';
 import { dispatchInputFlush } from '../utils/inputFlush';
@@ -626,10 +630,15 @@ export function SeasonalEventHubModal({
                       Boolean(rew.titleId && hero.equippedTitle === rew.titleId);
                     const canAfford = progress.currency >= rew.costCurrency;
                     const canClaim = selected.isActive && canAfford && !alreadyOwned;
+                    const weaponTpl =
+                      rew.kind === 'weapon' && rew.templateId
+                        ? getLootTemplate(rew.templateId)
+                        : undefined;
 
                     return (
                       <div
                         key={rew.id}
+                        title={weaponTpl ? getEquipmentTooltipText(weaponTpl) : undefined}
                         className={`rounded-lg border p-2.5 flex items-center justify-between gap-2.5 ${
                           isMidwinter
                             ? 'bg-[#061322] border-cyan-400/25'

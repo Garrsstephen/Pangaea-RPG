@@ -8,7 +8,7 @@ import {
   getSkillTacticalRole,
   getSkillTravelArchetype,
 } from '../data/classData';
-import { CLASS_CODEX_LORE } from '../data/classCodexData';
+import { CLASS_CODEX_LORE, CRIMSON_MOON_DLC_ENABLED } from '../data/classCodexData';
 import {
   ELEMENTAL_MYTHOS_SYNERGIES,
   ENEMY_BESTIARY,
@@ -31,12 +31,14 @@ import {
 } from '../data/lineageData';
 import {
   computeHeroTotalStats,
+  computeWeaponRuleBonuses,
   formatClassRestriction,
   getArmourPieceProfile,
   getBalancedBaseLootStats,
+  getEnemyEncounterLootPools,
   getItemWeaponStatPolicy,
   getLootRarityDisplay,
-  getMobLootTemplates,
+  getWeaponPassiveSummary,
   getWeaponSubtypeLabel,
   isUltraMythicItem,
 } from '../data/lootData';
@@ -72,7 +74,16 @@ import type {
   LootRarity,
   PetDefinition,
 } from '../types/game';
-import { ELEMENT_VISUALS, getSkillClassification } from './elementVisuals';
+import {
+  ELEMENT_VISUALS,
+  getSkillClassification,
+  isChainSkill,
+  isHolyThemedSkill,
+  isMultiHitArrowsSkill,
+  resolveMultiHitPartSpecs,
+} from './elementVisuals';
+import { getSkillAttackTypeDisplay, resolveSkillTargetingProfile } from './skillTargeting';
+import { getCraftableSpellRecipe, SPELL_CRAFT_PART_BY_ID } from '../data/spellCraftingData';
 import { STATUS_TAXONOMY_MAP, getStatusSourceDisplay } from '../data/combatTaxonomy';
 import type { SpriteKey } from './pixelSprites';
 import { PIXEL_SPRITES } from './pixelSprites';
@@ -172,13 +183,27 @@ export function buildSkillCardData(
   const skInfo = getSkillClassification(sk, resolvedAscId);
   const basis = skInfo.scalingShortTag;
   const hasCostReduction = getSpecCostReductionFraction(hero);
-  const adaptedCost = getAdaptedSkillCost(sk, hero.archetype, hasCostReduction, resolvedAscId);
+  const weaponSpellCostPct = computeWeaponRuleBonuses(hero).spellCostModifierPct;
+  const adaptedCost = getAdaptedSkillCost(sk, hero.archetype, hasCostReduction, resolvedAscId, weaponSpellCostPct, {
+    heroTier: hero.tier,
+    skillRank: soulRank,
+  });
   const isShop = sk.source === 'shop';
+  const isCrafted = sk.source === 'crafted';
   const isSpec = sk.source === 'specialisation';
+  const craftedRecipe = isCrafted ? getCraftableSpellRecipe(sk.id) : undefined;
+  const attackTypeDisplay = getSkillAttackTypeDisplay(sk);
+  const targetingProfile = resolveSkillTargetingProfile(sk);
+  const isHoly = isHolyThemedSkill(sk);
+  const isMultiArrows = isMultiHitArrowsSkill(sk);
+  const isChain = isChainSkill(sk);
+  const multiHitParts = isMultiArrows ? resolveMultiHitPartSpecs(sk) : [];
   const parentSpec = isSpec ? SPECIALISATION_BY_ID[sk.milestoneId] : undefined;
   const isUnlocked =
     isShop
       ? purchasedSet.has(sk.id)
+      : isCrafted
+      ? (hero.craftedSpellIds ?? []).includes(sk.id)
       : isSpec
       ? unlockedSpecSet.has(sk.milestoneId) && hero.tier >= (parentSpec?.minTier ?? sk.tierUnlock)
       : true;
@@ -197,6 +222,8 @@ export function buildSkillCardData(
       ? 'Monk'
       : sk.archetype === 'sword_dancer'
       ? 'Sword-Dancer'
+      : sk.archetype === 'skald'
+      ? 'Skald'
       : sk.archetype === 'universal'
       ? sk.allowedArchetypes?.length
         ? sk.allowedArchetypes.map((a) => ARCHETYPE_TREES[a]?.title.split(' ')[0] ?? a).join(' · ')
@@ -209,6 +236,8 @@ export function buildSkillCardData(
 
   const subtitle = isShop
     ? `Tier ${tierRoman} ${kindLabel}`
+    : isCrafted
+    ? `Tier ${tierRoman} Crafted Spell · ${kindLabel}`
     : isSpec
     ? `Tier ${tierRoman} ${parentSpec?.name ?? 'Sub-Class'} · ${kindLabel}`
     : `${archetypeLabel} · Rank ${soulRank}/${MAX_SKILL_SOUL_RANK} · ${kindLabel}`;
@@ -246,7 +275,7 @@ export function buildSkillCardData(
         } else if (ai.critOneUpAllSummonsAndHero) {
           summonSubBullets.push({
             label: ai.name,
-            text: 'Grants +15% Critical Strike Chance (one-up) to all summoned creatures and the player.',
+            text: 'Grants +15% Critical Strike Chance to all summoned creatures and the hero.',
           });
         } else {
           const extras: string[] = [ai.powerMult > 0 ? `${Math.round(ai.powerMult * 100)}% Volley strike` : 'Bolster Rite'];
@@ -293,9 +322,30 @@ export function buildSkillCardData(
       text: `${costLabel}`,
     });
     frontBullets.push({
-      label: 'Role & Scaling',
-      text: `${tacticalRoleLabel.toUpperCase()} · ${skInfo.subtype} · Scales: ${skInfo.scalingLabel} · Motion: ${travelLabel}`,
+      label: 'Role & Attack Type',
+      text: `${attackTypeDisplay.label} · ${tacticalRoleLabel.toUpperCase()} · ${skInfo.subtype} · Scales: ${skInfo.scalingLabel} · Motion: ${travelLabel}`,
     });
+    if (isMultiArrows && multiHitParts.length > 0) {
+      frontBullets.push({
+        label: 'Arrowhead Points',
+        text: multiHitParts.map((p, i) => `Hit ${i + 1}: ${p.label}`).join(' · '),
+      });
+    } else if (isChain) {
+      frontBullets.push({
+        label: 'Chain Ricochet',
+        text: `Bounces across up to ${targetingProfile.chainTargets} enemies (${Math.round(targetingProfile.chainDecayPct * 100)}% per bounce).`,
+      });
+    } else if (targetingProfile.mode === 'cleave' && sk.powerMultiplier > 0) {
+      frontBullets.push({
+        label: 'Slashing Cleave',
+        text: `Full strike on primary target + ${Math.round(targetingProfile.splashPct * 100)}% sweeping splash to all other enemies.`,
+      });
+    } else if (targetingProfile.mode === 'aoe' && sk.powerMultiplier > 0) {
+      frontBullets.push({
+        label: 'Area Impact',
+        text: `${skInfo.subtype === 'Crush' ? 'Downward pummel & shockwave' : 'All-enemy wave'} (${Math.round(targetingProfile.aoeScale * 100)}% vs secondary foes).`,
+      });
+    }
     frontBullets.push({
       label: 'Potency',
       text:
@@ -366,11 +416,25 @@ export function buildSkillCardData(
     });
   }
 
+  const customOriginParts = sk.craftedComponents
+    ? [
+        SPELL_CRAFT_PART_BY_ID[sk.craftedComponents.core1Id]?.name,
+        SPELL_CRAFT_PART_BY_ID[sk.craftedComponents.core2Id]?.name,
+        SPELL_CRAFT_PART_BY_ID[sk.craftedComponents.stoneId]?.name,
+        SPELL_CRAFT_PART_BY_ID[sk.craftedComponents.inscriptionId]?.name,
+        SPELL_CRAFT_PART_BY_ID[sk.craftedComponents.catalystId]?.name,
+      ].filter(Boolean)
+    : [];
+
   const originLabel = isShop
     ? 'Arcanum Shop'
-    : isSpec
-    ? `Sub-Class: ${parentSpec?.name ?? 'Specialisation'}`
-    : `${ARCHETYPE_TREES[sk.archetype as ArchetypeId].title}`;
+    : sk.craftedComponents
+      ? `5-Part Spell & Skill Forge (${customOriginParts.join(' + ')})`
+      : isCrafted
+        ? `Arcane Spell Crafting (${craftedRecipe?.vellumCost ?? 0} Arcane Vellum)`
+        : isSpec
+          ? `Sub-Class: ${parentSpec?.name ?? 'Specialisation'}`
+          : `${ARCHETYPE_TREES[sk.archetype as ArchetypeId].title}`;
   const lineageBadges = getSkillLineageSynergyBadges(sk, hero.archetype);
   const activeLineage = LINEAGE_PROFICIENCIES[hero.archetype];
   const matchingSynergies = ELEMENTAL_MYTHOS_SYNERGIES.filter((r) => r.triggerElement === sk.element);
@@ -422,7 +486,9 @@ export function buildSkillCardData(
   }
 
   const hangTagValue =
-    isShop && sk.goldCost !== undefined
+    isCrafted && craftedRecipe
+      ? `${craftedRecipe.vellumCost} Vellum`
+      : isShop && sk.goldCost !== undefined
       ? `${sk.goldCost.toLocaleString()} G`
       : adaptedCost > 0
       ? `${adaptedCost} ${sk.resourceLabel}`
@@ -478,17 +544,31 @@ export function buildSkillCardData(
     },
   ];
 
+  const secondaryElLabel =
+    sk.secondaryElement && sk.secondaryElement !== sk.element
+      ? ELEMENT_VISUALS[sk.secondaryElement]?.label
+      : null;
+  const aspectSublabel = `${isHoly ? 'Holy (White & Gold)' : elVis.label}${
+    secondaryElLabel ? ` + ${secondaryElLabel}` : ''
+  }`;
+
   return {
     id: `skill-${sk.id}`,
     title: sk.name,
     subtitle,
     romanTier: isRankable ? `R${soulRank}` : tierRoman,
-    gemTheme: elementToGemTheme(sk.element),
+    gemTheme: isHoly ? 'holy' : elementToGemTheme(sk.element),
     statusText: isEquipped ? 'Equipped in Loadout' : isUnlocked ? 'Unlocked' : 'Locked',
     hangTagValue,
     visual: spriteKey
-      ? { kind: 'sprite', sprite: spriteKey, aura: true }
-      : { kind: 'element', element: sk.element, sublabel: elVis.label },
+      ? { kind: 'sprite', sprite: spriteKey, aura: false }
+      : {
+          kind: 'skill',
+          skill: sk,
+          ascensionId: resolvedAscId,
+          sublabel: aspectSublabel,
+        },
+    headerSkill: { skill: sk, ascensionId: resolvedAscId },
     frontStatCells,
     frontBullets,
     frontFlipLabel: 'Lore',
@@ -497,7 +577,7 @@ export function buildSkillCardData(
         ? `Rank ${soulRank}/${MAX_SKILL_SOUL_RANK} · ${kindLabel}`
         : `Tier ${tierRoman} (${sk.tierUnlock}/10) · ${kindLabel}`,
       rankLabel: archetypeLabel,
-      weaknessLabel: `${elVis.label} Aspect`,
+      weaknessLabel: `${aspectSublabel} Aspect`,
     },
     backSummary: sk.description,
     backSections,
@@ -598,9 +678,23 @@ export function buildEnemyCardData(
   const discovered = killCount > 0;
   const biomeInfo = BIOMES[enemy.biome];
   const weakVis = ELEMENT_VISUALS[enemy.weakness];
-  const loot = getMobLootTemplates(enemy.id);
-  const mythics = loot.filter((i) => i.rarity === 'Mythic');
-  const gear = loot.filter((i) => i.rarity !== 'Mythic');
+  const enemyPools = getEnemyEncounterLootPools({
+    id: enemy.id,
+    tier: enemy.tier,
+    isBoss: enemy.isBoss,
+    biome: enemy.biome,
+  });
+  const mythics = [...enemyPools.ultraMythicPool, ...enemyPools.mythicPool];
+  const gearSeen = new Set<string>();
+  const gear = [...enemyPools.normalPool, ...enemyPools.trophyPool].filter((item) => {
+    if (item.rarity === 'Mythic' || gearSeen.has(item.templateId)) return false;
+    gearSeen.add(item.templateId);
+    return true;
+  });
+  const nonMythicRarityRange =
+    enemyPools.tier === 'realm_boss_or_raid' || enemyPools.tier === 'event_raid'
+      ? 'Standard → Ornate'
+      : 'Basic → Ornate';
   const soulsDrop = enemy.isBoss
     ? Math.min(2400, 120 + enemy.tier * 180) * 2
     : Math.min(450, Math.max(20, Math.round(enemy.xpReward * 0.4)));
@@ -812,22 +906,24 @@ export function buildEnemyCardData(
           return {
             title: m.name,
             detail: `${mStyle.label} · ${m.slot} · ${formatClassRestriction(m)}`,
-            rightText: m.isRaidMythic ? 'Raid Mythic' : 'Mythic Drop',
+            rightText: m.isUltraMythic
+              ? 'Ultra-Mythic'
+              : m.isRaidMythic
+                ? 'Raid Mythic'
+                : 'Mythic Drop',
             accentColor: mStyle.hex,
           };
         }),
       });
     }
     backSections.push({
-      heading: `${enemy.isBoss ? 'Guaranteed Boss Gear' : 'Mob Gear Drop Pool'} (${gear.length})`,
-      items: gear.map((item) => {
-        const gStyle = getLootRarityDisplay(item);
-        return {
-          title: item.name,
-          detail: `${gStyle.label} · ${item.slot} · ${formatClassRestriction(item)}`,
-          accentColor: gStyle.hex,
-        };
-      }),
+      heading: `${enemy.isBoss ? 'Boss Gear Drop Pool' : 'Mob Gear Drop Pool'} (${gear.length} · ${nonMythicRarityRange})`,
+      items: gear.map((item) => ({
+        title: item.name,
+        detail: `${nonMythicRarityRange} · ${item.slot} · ${formatClassRestriction(item)}`,
+        rightText: nonMythicRarityRange,
+        accentColor: '#EF4444',
+      })),
     });
   } else {
     backSections.push({
@@ -968,7 +1064,7 @@ export function buildClassCardData(
       ? codex.unlockTag ?? 'Unlocked'
       : `${codex.lineageName} · Lv. ${c.levelReq}+ · ${soulCostLabel}`,
     hangTagValue: isLocked ? 'Open' : c.soulCost === 0 ? 'Free' : `${c.soulCost.toLocaleString()} Souls`,
-    visual: { kind: 'sprite', sprite: c.spriteKey, aura: c.tier >= 7 && !isLocked },
+    visual: { kind: 'sprite', sprite: c.spriteKey, aura: false },
     frontBullets: [
       { label: 'Unlock Req', text: `Hero Level ${c.levelReq}+ · Cost: ${soulCostLabel}` },
       { label: 'Lineage Focus', text: c.branchFocus },
@@ -984,7 +1080,7 @@ export function buildClassCardData(
       ? {
           badgeText: codex.unlockTag ?? 'Open Lineage',
           unlockBannerText:
-            'All 8 Lineages—including Blood Mage—are unlocked from creation. Speak with Van Helsing in Vladivostok to claim his Crimson Covenant bounty.',
+            `All ${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} Lineages are unlocked from creation.${CRIMSON_MOON_DLC_ENABLED ? ' Speak with Van Helsing in Vladivostok to claim his Crimson Covenant bounty.' : ''}`,
         }
       : undefined,
     backTierHeader: {
@@ -1029,7 +1125,7 @@ export function buildSpecialisationCardData(sp: SpecialisationDefinition): Encyc
     gemTheme: 'curse',
     statusText: `Requires Tier ${sp.minTier}+ · ${sp.soulCost.toLocaleString()} Souls`,
     hangTagValue: `Tier ${toRomanNumeral(sp.minTier)}+`,
-    visual: { kind: 'sprite', sprite: sp.sprite, aura: sp.minTier >= 7 },
+    visual: { kind: 'sprite', sprite: sp.sprite, aura: false },
     frontBullets: [
       { label: 'Identity', text: sp.flavorLabel },
       { label: 'Lore', text: sp.lore },
@@ -1123,6 +1219,25 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
         : weaponPolicy.ruleSummary,
     });
   }
+  const passiveSummary = getWeaponPassiveSummary(weapon);
+  if (passiveSummary?.mainRule) {
+    frontBullets.push({
+      label: 'Main-Hand Passive',
+      text: passiveSummary.mainRule,
+    });
+  }
+  if (passiveSummary?.offRule) {
+    frontBullets.push({
+      label: weapon.slot === 'Off-Hand' ? 'Off-Hand Passive' : 'Off-Hand Rule',
+      text: passiveSummary.offRule,
+    });
+  }
+  if (passiveSummary?.synergyRule) {
+    frontBullets.push({
+      label: 'Pairing Synergy',
+      text: passiveSummary.synergyRule,
+    });
+  }
   if (weapon.mythicAbility) {
     frontBullets.push({
       label: weapon.mythicAbility.title,
@@ -1166,9 +1281,34 @@ export function buildWeaponCardData(weapon: LootItemTemplate): EncyclopaediaCard
       items: [
         { title: 'Origin', detail: sourceDetail },
         { title: 'Class Affinity', detail: `${classText} · ${slotDisplay}` },
+        ...(!isMythicTier
+          ? [{ title: 'Drop Rarities', detail: 'Rolls Basic (White) → Ornate (Red)' }]
+          : []),
       ],
     },
   ];
+  if (passiveSummary && (passiveSummary.mainRule || passiveSummary.offRule || passiveSummary.synergyRule)) {
+    weaponSections.push({
+      heading: 'Weapon Passives & Pairings',
+      items: [
+        ...(passiveSummary.mainRule
+          ? [{ title: 'Main-Hand Passive', detail: passiveSummary.mainRule, accentColor: '#34D399' }]
+          : []),
+        ...(passiveSummary.offRule
+          ? [
+              {
+                title: weapon.slot === 'Off-Hand' ? 'Off-Hand Passive' : 'Off-Hand Rule',
+                detail: passiveSummary.offRule,
+                accentColor: '#38BDF8',
+              },
+            ]
+          : []),
+        ...(passiveSummary.synergyRule
+          ? [{ title: 'Pairing Synergy', detail: passiveSummary.synergyRule, accentColor: '#FBBF24' }]
+          : []),
+      ],
+    });
+  }
   if (weapon.mythicAbility) {
     weaponSections.push({
       heading: rStyle.isUltraMythic ? 'Ultra-Mythic Heritage' : 'Mythic Relic Heritage',

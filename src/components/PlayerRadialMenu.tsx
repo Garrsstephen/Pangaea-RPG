@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Lock,
-  Sparkles,
   Trophy,
   Wifi,
   X,
 } from '@/src/components/LucideIcons';
 import { isStoreDisabledForDesktop } from '../billing/playBilling';
 import type { LocalForgeEndgameSave, StygianRiftState } from '../data/forgeEndgameData';
-import { ALL_THRONE_REALM_IDS } from '../data/realmShrinesData';
 import {
   ZONE_QUEST_NPCS,
   getVanHelsingIndicatorState,
@@ -35,10 +33,8 @@ import {
   PixelEquipmentIcon,
   PixelExitSaveIcon,
   PixelFloppyIcon,
-  PixelGalleonShipIcon,
   PixelLineageCrestIcon,
   PixelPetIcon,
-  PixelPortAnchorIcon,
   PixelScrollQuillIcon,
   PixelSkillsStaffScrollIcon,
   PixelStoreStallIcon,
@@ -94,7 +90,6 @@ interface PlayerRadialMenuProps {
   activeStygianRift?: StygianRiftState | null;
   currentBiome?: BiomeDefinition;
   subLocationLabel?: string;
-  currentPortName?: string | null;
   primarySeasonalEvent?: ResolvedSeasonalEvent | null;
   claimableSeasonalQuestCount?: number;
   devModeActive?: boolean;
@@ -112,9 +107,7 @@ interface PlayerRadialMenuProps {
   onOpenStygianRift?: () => void;
   onOpenQuestLog?: () => void;
   onOpenLeaderboards?: () => void;
-  onOpenRealmShrines?: () => void;
   onOpenSeasonalHub?: () => void;
-  onOpenPorts?: () => void;
   onOpenDevMode?: () => void;
   onExitTown?: () => void;
   onOpenTownWaystone?: () => void;
@@ -190,7 +183,6 @@ export function PlayerRadialMenu({
   activeStygianRift,
   currentBiome,
   subLocationLabel,
-  currentPortName,
   primarySeasonalEvent = null,
   claimableSeasonalQuestCount = 0,
   devModeActive = false,
@@ -208,9 +200,7 @@ export function PlayerRadialMenu({
   onOpenStygianRift,
   onOpenQuestLog,
   onOpenLeaderboards,
-  onOpenRealmShrines,
   onOpenSeasonalHub,
-  onOpenPorts,
   onOpenDevMode,
   onExitTown,
   onOpenTownWaystone,
@@ -307,10 +297,6 @@ export function PlayerRadialMenu({
     ZONE_QUEST_NPCS.some((zq) => isZoneQuestReadyToTurnIn(hero, zq.id)) ||
     getVanHelsingIndicatorState(hero) === 'ready_to_turn_in';
   const needsForgeStart = !hero.buildGuide?.spokeToLondiniumForgeMaster;
-
-  const claimedShrines = hero.claimedRealmBlessings ?? [];
-  const defeatedRealms = hero.defeatedStandardRealms ?? [];
-  const unclaimedShrines = defeatedRealms.filter((r) => !claimedShrines.includes(r)).length;
 
   void currentBiome;
   void subLocationLabel;
@@ -539,29 +525,6 @@ export function PlayerRadialMenu({
             <span className="md:hidden">Atlas</span>
           </button>
 
-          {onOpenRealmShrines && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenRealmShrines();
-              }}
-              aria-label="Open Realm Shrines"
-              title="Realm Shrines & Permanent +5% Stat Blessings Tracker"
-              className={`min-h-[32px] sm:min-h-[38px] px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg rpg-btn-stone border text-[10.5px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                unclaimedShrines > 0
-                  ? 'border-amber-300/80 text-amber-200'
-                  : 'border-emerald-400/45 text-emerald-200 hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
-              <span>
-                Shrines {claimedShrines.length}/{ALL_THRONE_REALM_IDS.length}
-                {unclaimedShrines > 0 ? ` (+${unclaimedShrines})` : ''}
-              </span>
-            </button>
-          )}
-
           {onOpenLeaderboards && (
             <button
               type="button"
@@ -599,26 +562,6 @@ export function PlayerRadialMenu({
                   +{claimableSeasonalQuestCount}
                 </span>
               )}
-            </button>
-          )}
-
-          {onOpenPorts && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenPorts();
-              }}
-              aria-label={currentPortName ? `Set Sail from ${currentPortName}` : 'Open Maritime Harbors'}
-              title={currentPortName ? `Docked at ${currentPortName} — Set Sail` : 'View Maritime Harbors'}
-              className="min-h-[32px] sm:min-h-[38px] px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg rpg-btn-stone text-[#7DD3FC] hover:text-white flex items-center justify-center gap-1 text-[10.5px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {currentPortName ? (
-                <PixelGalleonShipIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 pixelated" />
-              ) : (
-                <PixelPortAnchorIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 pixelated" />
-              )}
-              <span>{currentPortName ? 'Set Sail' : 'Ports'}</span>
             </button>
           )}
 
@@ -667,7 +610,7 @@ export function PlayerRadialMenu({
                   multiplayerConnected ? 'text-emerald-400' : 'text-cyan-300'
                 }`}
               />
-              <span>{multiplayerLabel || '2P Co-Op'}</span>
+              <span>{multiplayerLabel || '3P Co-Op'}</span>
             </button>
           )}
 

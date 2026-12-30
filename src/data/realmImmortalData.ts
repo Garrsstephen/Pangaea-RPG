@@ -1917,7 +1917,7 @@ export function buildImmortalEnemyTemplate(
 // =============================================================================
 
 export interface OuterRealmProgressState {
-  attunedRealmIds: OuterRealmId[];
+  attunedRealmIds: (OuterRealmId | 'atlantis')[];
   brokenSealImmortalIds: ImmortalId[];
   bestDamageByImmortal: Partial<Record<ImmortalId, number>>;
   defeatedStandardRealms?: string[];
@@ -1953,7 +1953,10 @@ export function readOuterRealmProgress(slot: SaveSlotId): OuterRealmProgressStat
           .map((id) =>
             id === 'aetherian_archive' || id === 'atherian_archive' ? 'astral_archive' : id
           )
-          .filter((id): id is OuterRealmId => id in OUTER_REALM_MAP)
+          .filter(
+            (id): id is OuterRealmId | 'atlantis' =>
+              id === 'atlantis' || id in OUTER_REALM_MAP
+          )
       )
     );
     const brokenSeals = Array.isArray(parsed.brokenSealImmortalIds)

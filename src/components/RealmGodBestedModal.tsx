@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { CheckCircle2, Crown, Flame, Shield, Sparkles, Trophy } from '@/src/components/LucideIcons';
-import type { ConsumableDrops, HeroBuildState, LootItemInstance } from '../types/game';
+import type {
+  ConsumableDrops,
+  HeroBuildState,
+  LootItemInstance,
+  SpellCraftPartId,
+} from '../types/game';
 import type { ImmortalEncounterDef } from '../data/realmImmortalData';
 import type { ThroneRealmId } from '../data/realmThemes';
 import { getRealmTheme } from '../data/realmThemes';
@@ -11,11 +16,14 @@ import {
   hasDefeatedAllStandardRealms,
 } from '../data/realmShrinesData';
 import {
+  getEquipmentTooltipText,
   getLootRarityDisplay,
+  getWeaponSubtypeLabel,
   resolveLootInstanceTemplate,
   scaleLootStats,
 } from '../data/lootData';
 import { SALVAGE_MATERIALS, type SalvageMaterialId } from '../data/forgeEndgameData';
+import { SPELL_CRAFT_PART_BY_ID } from '../data/spellCraftingData';
 import { ImmortalSpriteSvg } from './ImmortalSpriteSvg';
 import { formatNumber } from '../utils/formatNumber';
 import { combatAudio } from '../audio/combatAudio';
@@ -200,25 +208,50 @@ export function RealmGodBestedModal({
             </div>
           </div>
 
-          {droppedConsumables?.craftingMaterials &&
+          {((droppedConsumables?.craftingMaterials &&
             Object.entries(droppedConsumables.craftingMaterials).some(
               ([, qty]) => typeof qty === 'number' && qty > 0
-            ) && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {Object.entries(droppedConsumables.craftingMaterials).map(([mId, qty]) => {
-                  if (typeof qty !== 'number' || qty <= 0) return null;
-                  const meta = SALVAGE_MATERIALS[mId as SalvageMaterialId];
-                  return (
-                    <span
-                      key={mId}
-                      className="px-2 py-1 rounded-md border border-indigo-400/45 bg-indigo-950/45 text-[11px] font-mono text-indigo-100"
-                    >
-                      +{qty} {meta?.name ?? mId}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
+            )) ||
+            (droppedConsumables?.spellCraftParts &&
+              Object.entries(droppedConsumables.spellCraftParts).some(
+                ([, qty]) => typeof qty === 'number' && qty > 0
+              ))) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Object.entries(droppedConsumables.craftingMaterials ?? {}).map(([mId, qty]) => {
+                if (typeof qty !== 'number' || qty <= 0) return null;
+                const meta = SALVAGE_MATERIALS[mId as SalvageMaterialId];
+                return (
+                  <span
+                    key={mId}
+                    className="px-2 py-1 rounded-md border border-indigo-400/45 bg-indigo-950/45 text-[11px] font-mono text-indigo-100"
+                  >
+                    +{qty} {meta?.name ?? mId}
+                  </span>
+                );
+              })}
+              {Object.entries(droppedConsumables.spellCraftParts ?? {}).map(([pId, qty]) => {
+                if (typeof qty !== 'number' || qty <= 0) return null;
+                const part = SPELL_CRAFT_PART_BY_ID[pId as SpellCraftPartId];
+                return (
+                  <span
+                    key={pId}
+                    style={
+                      part
+                        ? {
+                            borderColor: `${part.accentHex}88`,
+                            backgroundColor: `${part.accentHex}22`,
+                            color: '#F8FAFC',
+                          }
+                        : undefined
+                    }
+                    className="px-2 py-1 rounded-md border text-[11px] font-mono font-semibold"
+                  >
+                    +{qty} {part?.name ?? pId}
+                  </span>
+                );
+              })}
+            </div>
+          )}
 
           {droppedLoot.length > 0 ? (
             <div className="grid grid-cols-1 gap-2">
@@ -240,6 +273,7 @@ export function RealmGodBestedModal({
                 return (
                   <div
                     key={item.instanceId}
+                    title={getEquipmentTooltipText(tpl)}
                     className={`rounded-lg border p-2.5 ${
                       rarityDisplay.isUltraMythic
                         ? 'ultra-mythic-card border-[#E5988E]/80 shadow-[0_0_16px_rgba(232,164,154,0.28)]'
@@ -257,7 +291,7 @@ export function RealmGodBestedModal({
                           </span>
                         )}
                         <span className="px-2 py-0.5 rounded bg-black/50 border border-white/15 text-[10px] font-mono text-slate-200">
-                          {rarityDisplay.label} · {tpl.slot}
+                          {rarityDisplay.label} · {tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot}
                         </span>
                       </div>
                     </div>

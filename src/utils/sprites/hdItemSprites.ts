@@ -788,12 +788,180 @@ function buildProceduralWandCanvas(key: string): HTMLCanvasElement | null {
   return out;
 }
 
+interface HornPaletteSpec {
+  outline: string;
+  bodyDark: string;
+  bodyMid: string;
+  bodyHighlight: string;
+  bandDark: string;
+  bandGold: string;
+  bandHighlight: string;
+  mouthpiece: string;
+  runeGlow: string;
+  aura?: string;
+  cracked?: boolean;
+}
+
+const HORN_PALETTES: Record<string, HornPaletteSpec> = {
+  item_skald_warhorn: {
+    outline: '#120D0A',
+    bodyDark: '#4A3323',
+    bodyMid: '#9B754B',
+    bodyHighlight: '#E7D1A8',
+    bandDark: '#7C5318',
+    bandGold: '#D4A24C',
+    bandHighlight: '#FEF08A',
+    mouthpiece: '#CBD5E1',
+    runeGlow: '#38BDF8',
+    aura: 'rgba(56, 189, 248, 0.24)',
+  },
+  item_gjallars_broken_reed: {
+    outline: '#14090B',
+    bodyDark: '#2B2029',
+    bodyMid: '#6E5A64',
+    bodyHighlight: '#D4B9B2',
+    bandDark: '#6B2118',
+    bandGold: '#F59E0B',
+    bandHighlight: '#FDE68A',
+    mouthpiece: '#FDE047',
+    runeGlow: '#FB7185',
+    aura: 'rgba(244, 63, 94, 0.28)',
+    cracked: true,
+  },
+};
+
+const proceduralHornCache = new Map<string, HTMLCanvasElement>();
+
+function buildProceduralHornCanvas(key: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = proceduralHornCache.get(key);
+  if (cached) return cached;
+  const spec = HORN_PALETTES[key];
+  if (!spec) return null;
+
+  const size = 64;
+  const hdSize = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = hdSize;
+  canvas.height = hdSize;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.scale(hdSize / size, hdSize / size);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  if (spec.aura) {
+    const glow = ctx.createRadialGradient(34, 34, 4, 34, 34, 27);
+    glow.addColorStop(0, spec.aura);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Curved Nordic Gjallarhorn silhouette: narrow mouthpiece top-right (52,13) sweeping down-left and flaring to wide bell at bottom-left (14,47)
+  const drawHornBody = () => {
+    ctx.beginPath();
+    ctx.moveTo(51, 13);
+    ctx.bezierCurveTo(44, 18, 34, 25, 22, 31);
+    ctx.bezierCurveTo(16, 34, 10, 39, 9, 44);
+    ctx.bezierCurveTo(12, 49, 20, 54, 27, 54);
+    ctx.bezierCurveTo(31, 49, 36, 42, 42, 32);
+    ctx.bezierCurveTo(48, 22, 53, 17, 54, 15);
+    ctx.closePath();
+  };
+
+  drawHornBody();
+  ctx.fillStyle = spec.bodyDark;
+  ctx.fill();
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = spec.outline;
+  ctx.stroke();
+
+  drawHornBody();
+  ctx.fillStyle = spec.bodyMid;
+  ctx.fill();
+
+  // Inner ivory/bone curve highlight
+  ctx.beginPath();
+  ctx.moveTo(49, 16);
+  ctx.bezierCurveTo(41, 21, 31, 28, 17, 37);
+  ctx.bezierCurveTo(15, 39, 16, 42, 20, 44);
+  ctx.bezierCurveTo(30, 37, 41, 27, 50, 18);
+  ctx.closePath();
+  ctx.fillStyle = spec.bodyHighlight;
+  ctx.fill();
+
+  // Hollow dark acoustic bell mouth at bottom-left
+  ctx.beginPath();
+  ctx.ellipse(17.5, 47.5, 8.8, 5.2, -0.58, 0, Math.PI * 2);
+  ctx.fillStyle = spec.outline;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = spec.bandGold;
+  ctx.stroke();
+
+  // Bell rim band & mid-horn engraved bronze/gold collars
+  const drawCollar = (x1: number, y1: number, x2: number, y2: number, w: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineWidth = w + 2.4;
+    ctx.strokeStyle = spec.outline;
+    ctx.stroke();
+    ctx.lineWidth = w;
+    ctx.strokeStyle = spec.bandGold;
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.2, w * 0.4);
+    ctx.strokeStyle = spec.bandHighlight;
+    ctx.stroke();
+  };
+
+  drawCollar(22, 32, 32, 43, 3.6);
+  drawCollar(34, 24, 42, 31, 3.2);
+  drawCollar(45, 16, 51, 21, 2.8);
+
+  // Mouthpiece ferrule tip
+  ctx.beginPath();
+  ctx.arc(52.5, 13.5, 3.1, 0, Math.PI * 2);
+  ctx.fillStyle = spec.mouthpiece;
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = spec.outline;
+  ctx.stroke();
+
+  // Runic sigil / sonic glow along the horn body
+  ctx.fillStyle = spec.runeGlow;
+  ctx.beginPath();
+  ctx.arc(32, 31, 1.8, 0, Math.PI * 2);
+  ctx.arc(41, 23, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Jagged split reed crack for Gjallar's Broken Reed
+  if (spec.cracked) {
+    ctx.beginPath();
+    ctx.moveTo(15, 42);
+    ctx.lineTo(21, 41);
+    ctx.lineTo(19, 46);
+    ctx.lineTo(25, 47);
+    ctx.strokeStyle = spec.runeGlow;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+  }
+
+  proceduralHornCache.set(key, canvas);
+  return canvas;
+}
+
 export function isHdItemSpriteKey(key: string): boolean {
   return (
     isMidwinterWeaponSpriteKey(key) ||
     key in HD_ITEM_KEY_MAP ||
     key in SCYTHE_PALETTES ||
-    key in WAND_PALETTES
+    key in WAND_PALETTES ||
+    key in HORN_PALETTES
   );
 }
 
@@ -1408,6 +1576,9 @@ export function getHdItemSpriteCanvas(key: string): HTMLCanvasElement | null {
   }
   if (key in SCYTHE_PALETTES) {
     return buildProceduralScytheCanvas(key);
+  }
+  if (key in HORN_PALETTES) {
+    return buildProceduralHornCanvas(key);
   }
   const mapping = HD_ITEM_KEY_MAP[key];
   if (!mapping) return null;

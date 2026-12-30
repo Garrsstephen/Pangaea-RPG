@@ -191,9 +191,11 @@ export function rollVerifiedMobAtTile(
   heroPos: { x: number; y: number } | null = null,
   rng: () => number = Math.random,
   heroLevel?: number,
-  timeOfDay: 'day' | 'night' = 'day'
+  timeOfDay: 'day' | 'night' = 'day',
+  options?: { campaignComplete?: boolean }
 ): VerifiedMobSpawnResult {
   const ctx = auditTerrainContext(mapGrid, x, y, heroPos);
+  const campaignComplete = Boolean(options?.campaignComplete);
   const allBiomeEnemies = Object.values(ENEMY_BESTIARY).filter(
     (e) => !e.isBoss && e.biome === ctx.biome
   );
@@ -259,11 +261,12 @@ export function rollVerifiedMobAtTile(
     }
   }
 
-  // Allow broader tier variety across the zone's full [zoneMinTier, zoneMaxTier] window
   const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
+  const postCampaignTier = Math.min(12, Math.max(2, clampedHeroTier + 1));
   let targetSpawnTier: number;
-  if (clampedHeroTier >= ctx.zoneMinTier && clampedHeroTier <= ctx.zoneMaxTier) {
-    // 55% chance to pick across adjacent zone tiers for wider ambient variety
+  if (campaignComplete) {
+    targetSpawnTier = Math.max(ctx.zoneMinTier, Math.min(ctx.zoneMaxTier, postCampaignTier));
+  } else if (clampedHeroTier >= ctx.zoneMinTier && clampedHeroTier <= ctx.zoneMaxTier) {
     const tierDelta = rng() < 0.28 ? -1 : rng() < 0.56 ? 1 : 0;
     targetSpawnTier = Math.max(ctx.zoneMinTier, Math.min(ctx.zoneMaxTier, clampedHeroTier + tierDelta));
   } else {
@@ -272,10 +275,10 @@ export function rollVerifiedMobAtTile(
 
   const exactTierMatches = preferredPool.filter((e) => e.tier === targetSpawnTier);
   const nearbyTierMatches = preferredPool.filter(
-    (e) => e.tier <= ctx.zoneMaxTier && Math.abs(e.tier - targetSpawnTier) <= 1
+    (e) => e.tier >= ctx.zoneMinTier && e.tier <= ctx.zoneMaxTier && Math.abs(e.tier - targetSpawnTier) <= 1
   );
   const finalCandidates =
-    exactTierMatches.length > 0 && rng() < 0.65
+    exactTierMatches.length > 0 && rng() < 0.72
       ? exactTierMatches
       : nearbyTierMatches.length > 0
       ? nearbyTierMatches
@@ -283,34 +286,31 @@ export function rollVerifiedMobAtTile(
 
   const tpl = finalCandidates[Math.floor(rng() * finalCandidates.length)] ?? basePool[0];
 
-  // Expanded Player-Relative Level Distribution:
-  // Blend regional tier bounds with an expanded player-relative window [heroLevel - 9, heroLevel + 14]
-  const { minLevel: zoneMinLvl } = getTierLevelBounds(ctx.zoneMinTier);
-  const { maxLevel: zoneMaxLvl } = getTierLevelBounds(ctx.zoneMaxTier);
-  const effectiveHeroLvl =
-    typeof heroLevel === 'number' && heroLevel > 0
-      ? heroLevel
-      : Math.max(1, (clampedHeroTier - 1) * 25 + 6);
-
-  // Broaden zone upper bound slightly if player is near top of zone, while respecting zone identity
-  const expandedZoneMin = Math.max(1, zoneMinLvl - 3);
-  const expandedZoneMax = Math.min(250, zoneMaxLvl + 8);
-  const playerSpreadLo = Math.max(1, effectiveHeroLvl - Math.max(6, Math.round(effectiveHeroLvl * 0.34)));
-  const playerSpreadHi = Math.min(250, effectiveHeroLvl + Math.max(9, Math.round(effectiveHeroLvl * 0.42)));
-
-  let bandMin = Math.max(expandedZoneMin, playerSpreadLo);
-  let bandMax = Math.min(expandedZoneMax, playerSpreadHi);
-  if (bandMin > bandMax) {
-    // When player is well outside the zone's tier bracket, span the entire expanded regional level range
-    bandMin = zoneMinLvl;
-    bandMax = expandedZoneMax;
+  let resolvedTier: number;
+  let rolledLevel: number;
+  if (campaignComplete) {
+    resolvedTier = postCampaignTier;
+    const { minLevel: scaledMinLvl, maxLevel: scaledMaxLvl } = getTierLevelBounds(resolvedTier);
+    rolledLevel = randomIntInclusive(scaledMinLvl, scaledMaxLvl, rng);
+  } else {
+    const { minLevel: zoneMinLvl } = getTierLevelBounds(ctx.zoneMinTier);
+    const { maxLevel: zoneMaxLvl } = getTierLevelBounds(ctx.zoneMaxTier);
+    const effectiveHeroLvl =
+      typeof heroLevel === 'number' && heroLevel > 0
+        ? heroLevel
+        : Math.max(1, (clampedHeroTier - 1) * 25 + 6);
+    const heroInZone = clampedHeroTier >= ctx.zoneMinTier && clampedHeroTier <= ctx.zoneMaxTier;
+    const bandMin = heroInZone
+      ? Math.max(zoneMinLvl, effectiveHeroLvl - Math.max(4, Math.round(effectiveHeroLvl * 0.2)))
+      : zoneMinLvl;
+    const bandMax = heroInZone
+      ? Math.min(zoneMaxLvl, effectiveHeroLvl + Math.max(5, Math.round(effectiveHeroLvl * 0.25)))
+      : zoneMaxLvl;
+    const safeMin = Math.min(bandMin, bandMax) <= zoneMaxLvl ? Math.min(bandMin, bandMax) : zoneMinLvl;
+    const safeMax = Math.max(safeMin, Math.min(zoneMaxLvl, Math.max(bandMin, bandMax)));
+    rolledLevel = randomIntInclusive(safeMin, safeMax, rng);
+    resolvedTier = Math.max(ctx.zoneMinTier, Math.min(ctx.zoneMaxTier, getTierForLevel(rolledLevel)));
   }
-
-  const rolledLevel = randomIntInclusive(bandMin, bandMax, rng);
-  const verifiedTier = Math.min(
-    Math.max(ctx.zoneMaxTier, getTierForLevel(rolledLevel)),
-    Math.max(1, getTierForLevel(rolledLevel))
-  );
 
   return {
     enemyId: tpl.id,
@@ -318,7 +318,7 @@ export function rollVerifiedMobAtTile(
     name: tpl.name,
     biome: ctx.biome,
     terrainTile: ctx.tile,
-    tier: Math.max(ctx.zoneMinTier, Math.min(10, verifiedTier)),
+    tier: resolvedTier,
     level: rolledLevel,
     spawnTime: tpl.spawnTime ?? 'any',
   };
@@ -508,10 +508,12 @@ export function auditEntityAtCoordinate(
   heroPos: { x: number; y: number } | null = null,
   heroLevel?: number,
   timeOfDay: 'day' | 'night' = 'day',
-  options?: { isAscended?: boolean }
+  options?: { isAscended?: boolean; campaignComplete?: boolean }
 ): RoamingEntity {
   const ctx = auditTerrainContext(mapGrid, entity.x, entity.y, heroPos);
   const isAscended = Boolean(options?.isAscended);
+  const campaignComplete = Boolean(options?.campaignComplete);
+  const postCampaignTier = Math.min(12, Math.max(2, Math.round(heroTier) + 1));
   if (
     entity.isRaid ||
     entity.isBossRuneSpawn ||
@@ -554,7 +556,9 @@ export function auditEntityAtCoordinate(
     const zone = BIOMES[targetCtx.biome];
     const cappedTier = isAscended
       ? 12
-      : Math.max(zone.minTier, Math.min(zone.maxTier, entity.tier));
+      : campaignComplete
+        ? postCampaignTier
+        : Math.max(zone.minTier, Math.min(zone.maxTier, entity.tier));
     const { minLevel, maxLevel } = getTierLevelBounds(cappedTier);
     const cappedLevel = isAscended ? 300 : Math.max(minLevel, Math.min(maxLevel, entity.level));
     return {
@@ -584,9 +588,11 @@ export function auditEntityAtCoordinate(
       ? 12
       : immortalDef
         ? immortalDef.tier
-        : greeceIsland
-          ? Math.max(1, Math.min(10, tpl?.tier ?? greeceIsland.tier))
-          : Math.max(zone.minTier, Math.min(zone.maxTier, tpl?.tier ?? entity.tier));
+        : campaignComplete
+          ? postCampaignTier
+          : greeceIsland
+            ? Math.max(1, Math.min(10, tpl?.tier ?? greeceIsland.tier))
+            : Math.max(zone.minTier, Math.min(zone.maxTier, tpl?.tier ?? entity.tier));
     const { minLevel, maxLevel } = getTierLevelBounds(cappedTier);
     const cappedLevel = isAscended
       ? Math.max(300, immortalDef ? immortalDef.level + 35 : 300)
@@ -605,7 +611,7 @@ export function auditEntityAtCoordinate(
   const tpl = ENEMY_BESTIARY[entity.enemyId];
   const habitat = tpl ? classifyEnemyHabitat(tpl) : 'general';
   const violatesBiome = !tpl || tpl.biome !== ctx.biome || entity.biome !== ctx.biome;
-  const violatesTier = tpl ? tpl.tier > ctx.zoneMaxTier + 1 : true;
+  const violatesTier = tpl ? tpl.tier > ctx.zoneMaxTier : true;
   const violatesCoastal = habitat === 'coastal' && !ctx.isCoastal;
   const violatesDaytime = (tpl?.spawnTime === 'night' || entity.spawnTime === 'night') && timeOfDay === 'day';
 
@@ -618,7 +624,8 @@ export function auditEntityAtCoordinate(
       heroPos,
       Math.random,
       heroLevel,
-      timeOfDay
+      timeOfDay,
+      { campaignComplete }
     );
     return {
       ...entity,
@@ -633,9 +640,21 @@ export function auditEntityAtCoordinate(
     };
   }
 
+  const resolvedTier = isAscended
+    ? 12
+    : campaignComplete
+      ? postCampaignTier
+      : Math.max(ctx.zoneMinTier, Math.min(ctx.zoneMaxTier, entity.tier));
+  const { minLevel: tierMinLvl, maxLevel: tierMaxLvl } = getTierLevelBounds(resolvedTier);
+  const resolvedLevel = isAscended
+    ? Math.max(300, entity.level)
+    : Math.max(tierMinLvl, Math.min(tierMaxLvl, entity.level));
+
   return {
     ...entity,
     terrainTile: entity.terrainTile ?? ctx.tile,
+    tier: resolvedTier,
+    level: resolvedLevel,
     spawnTime: entity.spawnTime ?? tpl?.spawnTime ?? 'any',
   };
 }
@@ -983,6 +1002,7 @@ export function syncMidwinterOverworldEntities(params: {
       defeated: false,
       seasonalEventId: 'midwinter',
       seasonalCurrencyReward: spec.shardReward,
+      worldEventCurrencyReward: 4,
       isRimeTouched: true,
       aiStance: 'breathe',
       bobSpeed: spec.enemyId === 'rime_bruiser' ? 0.92 : 1.05,

@@ -50,6 +50,11 @@ import {
   synthesizeEchoSurge,
 } from '../data/lineageData';
 import { SHOP_SKILLS } from '../data/shopSkillsData';
+import { getHeroCraftedSkills } from '../data/spellCraftingData';
+import {
+  CustomSpellForgeWorkbench,
+  type CustomSpellForgeInput,
+} from './CustomSpellForgeWorkbench';
 import {
   DRUID_FORM_DEFS,
   DRUID_FORM_ORDER,
@@ -84,6 +89,7 @@ import { ClassAscensionId, HeroBuildState, SupportRuneId } from '../types/game';
 import {
   ELEMENT_VISUALS,
   ElementIcon,
+  SkillAttackTypeBadge,
   SkillTypeGlyph,
   getSkillClassification,
 } from '../utils/elementVisuals';
@@ -97,6 +103,7 @@ import {
   summarizeShowcaseCoverage,
 } from '../data/classShowcaseData';
 import { buildEchoCardData, buildSkillCardData } from '../utils/encyclopaediaCardBuilders';
+import { computeWeaponRuleBonuses } from '../data/lootData';
 import { EncyclopaediaCardData, EncyclopaediaCardModal } from './EncyclopaediaCardModal';
 import { PixelSprite } from './PixelSprite';
 import {
@@ -117,6 +124,7 @@ interface SkillLoadoutViewProps {
   forgeEndgame?: LocalForgeEndgameSave;
   onChangeArchetype?: (archetype: ArchetypeId) => void;
   onToggleActiveSkill: (skillId: string) => void;
+  onForgeCustomSpell?: (input: CustomSpellForgeInput) => void;
   onUpgradeSkillSoulRank?: (skillId: string) => void;
   onApplySkillLoadout?: (
     skillIds: string[],
@@ -246,6 +254,7 @@ export function SkillLoadoutView({
   forgeEndgame,
   onChangeArchetype,
   onToggleActiveSkill,
+  onForgeCustomSpell,
   onUpgradeSkillSoulRank,
   onApplySkillLoadout,
   onToggleInheritedSkill,
@@ -308,6 +317,7 @@ export function SkillLoadoutView({
     'monk_1',
     'sword_dancer_1',
     'exorcist_1',
+    'blood_mage_1',
     'skald_1',
   ];
   const unlockedSet = new Set(unlockedSubClassesList);
@@ -322,19 +332,26 @@ export function SkillLoadoutView({
     [hero]
   );
   const effectiveAscId = getEffectiveAscensionId(hero);
+  const weaponSpellCostPct = useMemo(
+    () => computeWeaponRuleBonuses(hero).spellCostModifierPct,
+    [hero]
+  );
   const resourceUnitLabel = getActiveResourceUnitLabel(hero.archetype, effectiveAscId);
   const activeLineage = LINEAGE_PROFICIENCIES[hero.archetype];
   const lineageTheme = LINEAGE_THEME_CLASSES[hero.archetype];
   const wardenRoll = getWardenStartSummonRoll(hero.tier);
   const maxActiveSummons = getMaxActiveSummons(hero.archetype, hero.tier, effectiveAscId);
 
+  const allHeroCraftedSkills = useMemo(() => getHeroCraftedSkills(hero), [hero]);
+
   const skillLookup = useMemo(() => {
     const map = new Map<string, SkillDefinition>();
     for (const s of SKILL_CATALOG) map.set(s.id, s);
     for (const s of SHOP_SKILLS) map.set(s.id, s);
+    for (const s of allHeroCraftedSkills) map.set(s.id, s);
     for (const s of activeSpecSkills) map.set(s.id, s);
     return map;
-  }, [activeSpecSkills]);
+  }, [activeSpecSkills, allHeroCraftedSkills]);
 
   const equippedBarSkills = useMemo(() => {
     return (hero.equippedActiveSkillIds ?? [])
@@ -407,8 +424,14 @@ export function SkillLoadoutView({
       return a.tierUnlock - b.tierUnlock || a.name.localeCompare(b.name);
     }
     if (mode === 'cost_asc') {
-      const aCost = getAdaptedSkillCost(a, hero.archetype, hasCostReduction, effectiveAscId);
-      const bCost = getAdaptedSkillCost(b, hero.archetype, hasCostReduction, effectiveAscId);
+      const aCost = getAdaptedSkillCost(a, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+        heroTier: hero.tier,
+        skillRank: getSkillSoulRank(hero.skillRanks, a.id),
+      });
+      const bCost = getAdaptedSkillCost(b, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+        heroTier: hero.tier,
+        skillRank: getSkillSoulRank(hero.skillRanks, b.id),
+      });
       return aCost - bCost || a.tierUnlock - b.tierUnlock;
     }
     if (mode === 'name_asc') return a.name.localeCompare(b.name);
@@ -451,6 +474,10 @@ export function SkillLoadoutView({
     equippedIdSet,
   ]);
 
+  const craftedSpellSet = new Set(hero.craftedSpellIds ?? []);
+  const ownedCraftedSkills = allHeroCraftedSkills.filter(
+    (s) => craftedSpellSet.has(s.id) || Boolean(s.craftedComponents)
+  );
   const ownedShopIds = new Set(hero.purchasedSkillIds ?? []);
   const ownedShopSkills = SHOP_SKILLS.filter((s) => ownedShopIds.has(s.id));
   const filteredOwnedShopSkills = useMemo(() => {
@@ -530,6 +557,7 @@ export function SkillLoadoutView({
 
   const getOriginLabel = (skill: SkillDefinition) => {
     if (skill.source === 'specialisation') return 'Sub-Class';
+    if (skill.source === 'crafted') return 'Crafted';
     if (skill.archetype === 'universal') return 'Shop';
     if (skill.archetype === 'blood_mage') return 'Blood Mage';
     if (skill.archetype === 'sword_dancer') return 'Sword-Dancer';
@@ -544,26 +572,16 @@ export function SkillLoadoutView({
     const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
     const isUnlocked =
       skill.source === 'shop'
-        ? purchasedSkillSet.has(skill.id) &&
-          (skill.archetype === 'universal' || isSkillAllowedForClass(skill, hero.archetype))
-        : skill.source === 'specialisation'
-          ? equippedSpec?.id === skill.milestoneId
-          : true;
-    const partition = getSkillEquipPartition(
-      skill,
-      hero.archetype,
-      unlockedSubClassesList,
-      hero.level,
-      equippedSpec?.id ?? null
-    );
-    const flexSlotFull =
-      partition === 'flex_echo' && !isEquipped && Boolean(equippedFlexEchoSkill);
+        ? purchasedSkillSet.has(skill.id)
+        : skill.source === 'crafted'
+          ? craftedSpellSet.has(skill.id)
+          : skill.source === 'specialisation'
+            ? equippedSpec?.id === skill.milestoneId
+            : true;
     const atCap = !isEquipped && (hero.equippedActiveSkillIds ?? []).length >= activeSlotCap;
     const canToggle =
       isUnlocked &&
       !ascBlock.forbidden &&
-      partition !== 'locked_cross_class' &&
-      !flexSlotFull &&
       (isEquipped || !atCap);
 
     setInspectedCard({
@@ -684,7 +702,7 @@ export function SkillLoadoutView({
             }`}
           >
             <PixelStoreStallIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>Shop &amp; Lineage ({ownedShopSkills.length})</span>
+            <span>Shop &amp; Crafted ({ownedShopSkills.length + ownedCraftedSkills.length})</span>
           </button>
         </div>
 
@@ -735,7 +753,7 @@ export function SkillLoadoutView({
                 )}
               </div>
               <span className="text-[#8892A0] hidden sm:inline">
-                Class skills + max 1 Ancestral Echo
+                All class &amp; owned shop skills usable across classes
               </span>
             </div>
 
@@ -743,7 +761,10 @@ export function SkillLoadoutView({
               const renderEquippedSlotCard = (skill: SkillDefinition, isFlexEchoSlot: boolean) => {
                 const skillInfo = getSkillClassification(skill, effectiveAscId);
                 const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
-                const baseAdaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId);
+                const baseAdaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+                  heroTier: hero.tier,
+                  skillRank: getSkillSoulRank(hero.skillRanks, skill.id),
+                });
                 const supportCostMult = getSkillSupportResourceMultiplier(hero, skill.id);
                 const adaptedCost = Math.round(baseAdaptedCost * supportCostMult);
                 const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
@@ -780,6 +801,12 @@ export function SkillLoadoutView({
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold text-[#F3F4F6] truncate flex items-center gap-1.5">
                             <span className="truncate">{skill.name}</span>
+                            <SkillAttackTypeBadge
+                              skill={skill}
+                              displayMode="tag"
+                              className="px-1 py-0.5 text-[9px] font-mono font-semibold leading-none"
+                              symbolClassName="w-3 h-2.5"
+                            />
                             {isSkillRankableWithSouls(skill) && (
                               <span className="px-1 py-0.5 rounded bg-purple-950/70 border border-purple-400/45 text-[9px] font-mono font-bold text-[#E9D5FF] shrink-0 tabular-nums">
                                 R{getSkillSoulRank(hero.skillRanks, skill.id)}
@@ -918,26 +945,7 @@ export function SkillLoadoutView({
                     )}
                   </div>
 
-                  {/* Dedicated 1x Ancestral Echo (Flex) Slot */}
-                  <div className="space-y-1.5 pt-2.5 border-t border-white/10">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
-                      <span className="uppercase tracking-wider text-[#E9D5FF] font-semibold">
-                        Ancestral Echo (Flex Slot · {equippedFlexEchoSkill ? '1/1' : '0/1'})
-                      </span>
-                      <span className="text-[#8892A0]">
-                        1 inheritable cross-class technique · Signature class skills remain exclusive
-                      </span>
-                    </div>
-                    {equippedFlexEchoSkill ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {renderEquippedSlotCard(equippedFlexEchoSkill, true)}
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-dashed border-[#C084FC]/35 bg-[#0D1017]/60 px-3 py-2 text-[11px] text-[#9AA4B2]">
-                        Empty Flex Slot (0/1) — Equip any unlocked <span className="text-[#E9D5FF] font-mono">Echo Flex</span> cross-class skill below.
-                      </div>
-                    )}
-                  </div>
+                  {/* Cross-class flex notice removed — all unlocked skills are equippable directly */}
                 </div>
               );
             })()}
@@ -1068,7 +1076,10 @@ export function SkillLoadoutView({
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill, effectiveAscId);
                   const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
-                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId);
+                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+                    heroTier: hero.tier,
+                    skillRank: getSkillSoulRank(hero.skillRanks, skill.id),
+                  });
                   const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
 
                   return (
@@ -1094,13 +1105,14 @@ export function SkillLoadoutView({
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs font-semibold flex items-start gap-2 min-w-0">
                             <SkillTypeGlyph skill={skill} size="sm" ascensionId={effectiveAscId} />
-                            <span className="leading-snug break-words">
-                              {skill.name}
-                              {skill.summon && (
-                                <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/45 text-[9px] font-mono font-bold uppercase text-teal-200 align-middle">
-                                  Summon
-                                </span>
-                              )}
+                            <span className="leading-snug break-words flex flex-wrap items-center gap-1.5">
+                              <span>{skill.name}</span>
+                              <SkillAttackTypeBadge
+                                skill={skill}
+                                displayMode="label"
+                                className="px-1 py-0.5 text-[9px] font-mono font-semibold leading-none"
+                                symbolClassName="w-3.5 h-2.5"
+                              />
                             </span>
                           </span>
                           <span
@@ -1191,7 +1203,7 @@ export function SkillLoadoutView({
               </div>
 
               <span className="text-[11px] font-mono text-[#9AA4B2] px-2.5 py-1 rounded-lg bg-[#0D1017] border border-white/10 shrink-0 whitespace-nowrap">
-                All 8 Lineages · 9 Exclusive Skills Each
+                All Classes · Cross-Class Skills Unlocked
               </span>
             </div>
 
@@ -1292,18 +1304,12 @@ export function SkillLoadoutView({
                 hero.level,
                 equippedSpec?.id ?? null
               );
-              const isClassLockedCrossClass = partition === 'locked_cross_class';
-              const isFlexEchoSkill = partition === 'flex_echo';
-              const flexSlotOccupied =
-                isFlexEchoSkill && !isEquipped && Boolean(equippedFlexEchoSkill);
+              const isClassLockedCrossClass = false;
+              const isFlexEchoSkill = false;
+              const flexSlotOccupied = false;
               const atCap =
                 !isEquipped && (hero.equippedActiveSkillIds ?? []).length >= activeSlotCap;
-              const disabled =
-                !isUnlocked ||
-                atCap ||
-                ascBlock.forbidden ||
-                isClassLockedCrossClass ||
-                flexSlotOccupied;
+              const disabled = !isUnlocked || atCap || ascBlock.forbidden;
               const soulRank = getSkillSoulRank(hero.skillRanks, skill.id);
               const potency = getSkillSoulPotencyMetrics(soulRank);
               const rankedSkill = getRankedSkillDefinition(skill, soulRank);
@@ -1317,17 +1323,14 @@ export function SkillLoadoutView({
               const elVis = ELEMENT_VISUALS[skill.element];
               const skillInfo = getSkillClassification(rankedSkill, effectiveAscId);
               const hpCost = getSkillHpCost(rankedSkill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
-              const adaptedCost = getAdaptedSkillCost(rankedSkill, hero.archetype, hasCostReduction, effectiveAscId);
+              const adaptedCost = getAdaptedSkillCost(rankedSkill, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+                heroTier: hero.tier,
+                skillRank: soulRank,
+              });
               const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
               const lineageBadges = getSkillLineageSynergyBadges(rankedSkill, hero.archetype);
               const originName = getOriginLabel(skill);
-              const lockTooltip = ascBlock.forbidden
-                ? ascBlock.reason
-                : isClassLockedCrossClass
-                  ? `Exclusive ${originName} Lineage skill`
-                  : flexSlotOccupied
-                    ? '1/1 Ancestral Echo (Flex) slot already filled — unequip your active Flex Echo first'
-                    : undefined;
+              const lockTooltip = ascBlock.forbidden ? ascBlock.reason : undefined;
 
               return (
                 <div
@@ -1364,14 +1367,20 @@ export function SkillLoadoutView({
                       <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5">
                           <span className="truncate">{skill.name}</span>
+                          <SkillAttackTypeBadge
+                            skill={rankedSkill}
+                            displayMode="label"
+                            className="px-1.5 py-0.5 text-[9px] font-mono font-semibold leading-none"
+                            symbolClassName="w-3.5 h-2.5"
+                          />
                           {isSkillRankableWithSouls(skill) && (
                             <span className="px-1.5 py-0.5 rounded bg-purple-950/70 border border-purple-400/45 text-[9.5px] font-mono font-bold text-[#E9D5FF] shrink-0 tabular-nums">
                               R{soulRank}/{MAX_SKILL_SOUL_RANK}
                             </span>
                           )}
-                          {(skill.summon || skill.spiritCompanionSpec) && (
+                          {skill.spiritCompanionSpec && (
                             <span className="px-1 py-0.5 rounded bg-teal-500/20 border border-teal-400/45 text-[9px] font-mono font-bold uppercase text-teal-200 shrink-0">
-                              {skill.spiritCompanionSpec ? 'Rush/Pet' : 'Summon'}
+                              Rush/Pet
                             </span>
                           )}
                         </div>
@@ -2134,8 +2143,14 @@ export function SkillLoadoutView({
                                 </>
                               )}
                             </div>
-                            <div className="text-xs sm:text-sm font-semibold text-[#F3F4F6] leading-snug break-words">
-                              {skill.name}
+                            <div className="text-xs sm:text-sm font-semibold text-[#F3F4F6] leading-snug break-words flex flex-wrap items-center gap-1.5">
+                              <span>{skill.name}</span>
+                              <SkillAttackTypeBadge
+                                skill={rankedSkill}
+                                displayMode="label"
+                                className="px-1 py-0.5 text-[9px] font-mono font-semibold leading-none"
+                                symbolClassName="w-3.5 h-2.5"
+                              />
                             </div>
                           </div>
                         </div>
@@ -2710,15 +2725,17 @@ export function SkillLoadoutView({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {filteredOwnedShopSkills.map((skill) => {
                   const isEquipped = (hero.equippedActiveSkillIds ?? []).includes(skill.id);
-                  const isArchetypeLocked =
-                    skill.archetype !== 'universal' && !isSkillAllowedForClass(skill, hero.archetype);
+                  const isArchetypeLocked = false;
                   const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
                   const atCap =
                     !isEquipped && (hero.equippedActiveSkillIds ?? []).length >= activeSlotCap;
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill, effectiveAscId);
                   const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
-                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId);
+                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+                    heroTier: hero.tier,
+                    skillRank: getSkillSoulRank(hero.skillRanks, skill.id),
+                  });
                   const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
                   const lineageBadges = getSkillLineageSynergyBadges(skill, hero.archetype);
 
@@ -2750,7 +2767,15 @@ export function SkillLoadoutView({
                       >
                         <SkillTypeGlyph skill={skill} size="sm" ascensionId={effectiveAscId} />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs sm:text-sm font-semibold truncate">{skill.name}</div>
+                          <div className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5">
+                            <span className="truncate">{skill.name}</span>
+                            <SkillAttackTypeBadge
+                              skill={skill}
+                              displayMode="tag"
+                              className="px-1 py-0.5 text-[9px] font-mono font-semibold leading-none"
+                              symbolClassName="w-3 h-2.5"
+                            />
+                          </div>
                           <div className="text-[11px] font-mono text-[#8892A0] truncate tabular-nums mt-0.5">
                             <span className={skillInfo.roleTextClass}>{formatSkillRoleAndCooldown(skill)}</span>
                             <span> · </span>
@@ -2778,6 +2803,130 @@ export function SkillLoadoutView({
                         }`}
                       >
                         {ascBlock.forbidden || isArchetypeLocked ? (
+                          <PixelLockPadlockIcon className="w-3.5 h-3.5" />
+                        ) : isEquipped ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Set</span>
+                          </>
+                        ) : atCap ? (
+                          <span>Full</span>
+                        ) : (
+                          <span>Equip</span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 5-Part Modular Spell & Skill Forge */}
+          <CustomSpellForgeWorkbench hero={hero} onForgeCustomSpell={onForgeCustomSpell} />
+
+          {/* Crafted Spells & Skills (Arcane Vellum & 5-Part Forge) */}
+          <div className="bg-[#141822] border border-sky-400/25 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#7DD3FC]" />
+                <h3 className="text-sm sm:text-base font-bold text-[#F3F4F6]">
+                  Crafted Spells &amp; Skills
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-[#7DD3FC] tabular-nums">
+                {ownedCraftedSkills.length} Crafted · {(hero.arcaneVellum ?? 0).toLocaleString()} Vellum
+              </span>
+            </div>
+
+            {ownedCraftedSkills.length === 0 ? (
+              <div className="bg-[#0D1017] border border-white/10 rounded-xl p-4 text-center space-y-1">
+                <p className="text-xs sm:text-sm font-medium text-[#C8D0DC]">
+                  No crafted spells or skills inscribed yet.
+                </p>
+                <p className="text-[11px] text-[#8892A0]">
+                  Collect scarce Damage Cores, Effect Stones, Inscriptions &amp; Catalysts across the world to forge custom spells and skills above, or spend Arcane Vellum in any Spell &amp; Skill Shop.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {ownedCraftedSkills.map((skill) => {
+                  const isEquipped = (hero.equippedActiveSkillIds ?? []).includes(skill.id);
+                  const ascBlock = isSkillForbiddenByAscension(skill, effectiveAscId, hero.archetype);
+                  const atCap =
+                    !isEquipped && (hero.equippedActiveSkillIds ?? []).length >= activeSlotCap;
+                  const elVis = ELEMENT_VISUALS[skill.element];
+                  const skillInfo = getSkillClassification(skill, effectiveAscId);
+                  const hpCost = getSkillHpCost(skill, hero.archetype, hero.maxHp, hasCostReduction, effectiveAscId);
+                  const adaptedCost = getAdaptedSkillCost(skill, hero.archetype, hasCostReduction, effectiveAscId, weaponSpellCostPct, {
+                    heroTier: hero.tier,
+                    skillRank: getSkillSoulRank(hero.skillRanks, skill.id),
+                  });
+                  const costLabel = hpCost > 0 ? `${hpCost} HP` : `${adaptedCost} ${resourceUnitLabel}`;
+
+                  return (
+                    <div
+                      key={skill.id}
+                      className={`rounded-xl border flex items-stretch overflow-hidden transition-colors ${
+                        ascBlock.forbidden
+                          ? 'bg-[#0D1017]/55 border-rose-500/25 text-[#94A3B8]'
+                          : isEquipped
+                            ? 'bg-sky-500/15 border-sky-400/60 text-[#F3F4F6]'
+                            : 'bg-[#0D1017] hover:bg-[#141A26] border-white/10 text-[#C8D0DC]'
+                      }`}
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openSkillCardModal(skill)}
+                        onKeyDown={(e) => {
+                          if (e.repeat) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openSkillCardModal(skill);
+                          }
+                        }}
+                        className={`flex-1 min-w-0 min-h-[54px] p-3 text-left flex items-center gap-2.5 cursor-pointer ${
+                          ascBlock.forbidden ? 'opacity-65' : ''
+                        }`}
+                      >
+                        <SkillTypeGlyph skill={skill} size="sm" ascensionId={effectiveAscId} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5">
+                            <span className="truncate">{skill.name}</span>
+                            <SkillAttackTypeBadge
+                              skill={skill}
+                              displayMode="tag"
+                              className="px-1 py-0.5 text-[9px] font-mono font-semibold leading-none"
+                              symbolClassName="w-3 h-2.5"
+                            />
+                          </div>
+                          <div className="text-[11px] font-mono text-[#8892A0] truncate tabular-nums mt-0.5">
+                            <span className={skillInfo.roleTextClass}>{formatSkillRoleAndCooldown(skill)}</span>
+                            <span> · </span>
+                            <span className={elVis.textClass}>{skillInfo.subtype}</span>
+                            <span> · </span>
+                            <span className="text-[#CBD5E1]">{skillInfo.scalingShortTag}</span>
+                            <span> · </span>
+                            <span className={hpCost > 0 ? 'text-red-300 font-semibold' : ''}>{costLabel}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={atCap || ascBlock.forbidden}
+                        title={ascBlock.forbidden ? ascBlock.reason : undefined}
+                        onClick={() => onToggleActiveSkill(skill.id)}
+                        className={`px-3 min-h-[54px] border-l border-white/10 text-[11px] font-mono font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors ${
+                          ascBlock.forbidden || atCap
+                            ? 'bg-[#0B0E14] text-[#64748B] cursor-not-allowed'
+                            : isEquipped
+                              ? 'bg-sky-500/20 hover:bg-red-950/40 text-sky-300 hover:text-red-300 cursor-pointer'
+                              : 'bg-[#121722]/90 hover:bg-[#1D2638] text-[#F6E2B3] cursor-pointer'
+                        }`}
+                      >
+                        {ascBlock.forbidden ? (
                           <PixelLockPadlockIcon className="w-3.5 h-3.5" />
                         ) : isEquipped ? (
                           <>

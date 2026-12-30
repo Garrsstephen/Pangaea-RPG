@@ -8,8 +8,10 @@ import {
   LootRarity,
   LootStatTemplate,
   RaidIntensity,
+  SpellCraftPartId,
   WeaponHandedness,
 } from '../types/game';
+import { rollSpellCraftPartDrops } from './spellCraftingData';
 import {
   ARCHETYPE_TREES,
   ArchetypeId,
@@ -35,6 +37,7 @@ import {
   getDeterministicRarityRollPct,
   rollRarityRollPct,
 } from './forgeEndgameData';
+import { computeEquippedZoneSets } from './zoneSetsData';
 import {
   COMPLETE_MYTHIC_ROSTER_176,
   LEGACY_MYTHIC_TEMPLATE_ALIASES,
@@ -58,6 +61,13 @@ import {
   rollImmortalReckoningRewards,
 } from './immortalLootData';
 import { ENCOUNTER_MYTHIC_TEMPLATES } from './encounterMythicTemplates';
+import {
+  MYTHIC_UNIQUE_DEF_MAP,
+  MYTHIC_UNIQUE_ITEM_DEFS,
+  MYTHIC_UNIQUE_LOOT_TEMPLATES,
+  getEquippedMythicUniqueFlags,
+  hasMythicUniqueEquipped,
+} from './mythicUniquesData';
 import {
   ENEMY_LORE_LOOT_TABLE_MAP,
   ENEMY_LORE_LOOT_TEMPLATES,
@@ -98,6 +108,11 @@ export {
   getImmortalLootBundle,
   rollImmortalReckoningRewards,
   ENCOUNTER_MYTHIC_TEMPLATES,
+  MYTHIC_UNIQUE_ITEM_DEFS,
+  MYTHIC_UNIQUE_DEF_MAP,
+  MYTHIC_UNIQUE_LOOT_TEMPLATES,
+  getEquippedMythicUniqueFlags,
+  hasMythicUniqueEquipped,
   ENEMY_LORE_LOOT_TEMPLATES,
   ENEMY_LORE_LOOT_TABLE_MAP,
   DROP_RARITY_CASCADE_PROBABILITIES,
@@ -240,6 +255,7 @@ export interface LootRarityDisplayStyle {
   bgClass: string;
   hex: string;
   isUltraMythic: boolean;
+  isMythicUnique?: boolean;
 }
 
 export const ULTRA_MYTHIC_STYLE: LootRarityDisplayStyle = {
@@ -251,15 +267,31 @@ export const ULTRA_MYTHIC_STYLE: LootRarityDisplayStyle = {
   isUltraMythic: true,
 };
 
+export const MYTHIC_UNIQUE_STYLE: LootRarityDisplayStyle = {
+  label: 'Mythic Unique',
+  textClass: 'text-amber-200',
+  borderClass: 'border-rose-400/80',
+  bgClass: 'bg-gradient-to-r from-amber-500/15 to-rose-500/15',
+  hex: '#FBBF24',
+  isUltraMythic: false,
+  isMythicUnique: true,
+};
+
 export function isUltraMythicItem(
   template?: Pick<LootItemTemplate, 'rarity' | 'isUltraMythic'> | null
 ): boolean {
   return Boolean(template && template.rarity === 'Mythic' && template.isUltraMythic);
 }
 
+export function isMythicUniqueItem(
+  template?: Pick<LootItemTemplate, 'isMythicUnique' | 'mythicUniqueId'> | null
+): boolean {
+  return Boolean(template && (template.isMythicUnique || template.mythicUniqueId));
+}
+
 export function getLootRarityDisplay(
   templateOrRarity:
-    | Pick<LootItemTemplate, 'rarity' | 'isUltraMythic'>
+    | Pick<LootItemTemplate, 'rarity' | 'isUltraMythic' | 'isMythicUnique' | 'mythicUniqueId'>
     | LootRarity
     | undefined
 ): LootRarityDisplayStyle {
@@ -268,6 +300,9 @@ export function getLootRarityDisplay(
   }
   if (typeof templateOrRarity === 'string') {
     return { ...RARITY_CONFIG[templateOrRarity], isUltraMythic: false };
+  }
+  if (isMythicUniqueItem(templateOrRarity)) {
+    return MYTHIC_UNIQUE_STYLE;
   }
   if (isUltraMythicItem(templateOrRarity)) {
     return ULTRA_MYTHIC_STYLE;
@@ -428,7 +463,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     weaponType: 'quarterstaff',
     rarity: 'Basic',
     allowedClasses: ['monk'],
-    icon: 'item_basic_cedar_wand',
+    icon: 'item_hearth_shard_staff',
     lore: 'Two-handed fire-hardened ash quarterstaff balanced for Monk stance transitions and sweeping chi strikes (+25% Monk proficiency).',
     baseStats: { atk: 12, mag: 6, def: 4, spd: 6, crit: 6, hpBonus: 14 },
   },
@@ -440,7 +475,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     weaponType: 'quarterstaff',
     rarity: 'Standard',
     allowedClasses: ['monk'],
-    icon: 'item_std_lapis_rod',
+    icon: 'item_adv_agni_censer_staff',
     lore: 'Copper-ferruled ironwood quarterstaff humming with rhythmic wind-chi (+25% Monk proficiency).',
     baseStats: { atk: 18, mag: 9, def: 6, spd: 8, crit: 8, hpBonus: 22 },
   },
@@ -452,7 +487,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     weaponType: 'quarterstaff',
     rarity: 'Advanced',
     allowedClasses: ['monk'],
-    icon: 'item_adv_vajra_spear',
+    icon: 'item_leg_babylon_grimoire_staff',
     lore: 'Lightning-struck mountain bamboo bound in storm-bronze rings (+25% Monk proficiency).',
     baseStats: { atk: 24, mag: 14, def: 8, spd: 12, crit: 12, hpBonus: 32 },
   },
@@ -498,7 +533,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     weaponHandedness: 'one_handed',
     rarity: 'Standard',
     allowedClasses: ['sword_dancer', 'warrior'],
-    icon: 'item_std_bronze_cleaver',
+    icon: 'item_std_obsidian_macana',
     lore: 'Crescent-edged desert sabre etched with astral star-tracks (+25% Sword proficiency).',
     baseStats: { atk: 15, mag: 12, def: 4, spd: 9, crit: 7, hpBonus: 18 },
   },
@@ -520,7 +555,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     weaponHandedness: 'one_handed',
     rarity: 'Legendary',
     allowedClasses: ['sword_dancer'],
-    icon: 'item_leg_marduk_cleaver',
+    icon: 'item_greece_kopis',
     lore: 'Moon-silvered duelist khopesh forged for desert Blade-Dancers and Eclipse masters (+25% Sword proficiency).',
     baseStats: { atk: 30, mag: 27, def: 10, spd: 16, crit: 15, hpBonus: 42 },
   },
@@ -979,7 +1014,7 @@ const LEGACY_EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
     slot: 'Off-Hand',
     rarity: 'Advanced',
     allowedClasses: ['rogue'],
-    icon: 'item_adv_obsidian_buckler',
+    icon: 'item_orn_tezcat_mirror_blade',
     lore: 'Smoked volcanic glass blade used to deflect and riposte.',
     baseStats: { atk: 10, mag: 2, def: 7, spd: 8, crit: 6 },
   },
@@ -1401,7 +1436,7 @@ export const TIER_6_TO_10_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Legendary',
     minTier: 6,
     allowedClasses: ['warrior'],
-    icon: 'item_leg_marduk_cleaver',
+    icon: 'item_raid_leek_lance',
     lore: 'Tier 6 War-Forged bronze polearm quenched in Anatolian volcanic springs.',
     baseStats: { atk: 34, mag: 0, def: 10, spd: 5, crit: 8, hpBonus: 60 },
     mythicMod: { bossDmgBonusPct: 12 },
@@ -1414,7 +1449,7 @@ export const TIER_6_TO_10_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Legendary',
     minTier: 6,
     allowedClasses: ['mage'],
-    icon: 'item_leg_babylon_grimoire_staff',
+    icon: 'item_leg_amethyst_wand',
     lore: 'Tier 6 celestial rod etched with Chaldean zodiacal longitudes.',
     baseStats: { atk: 6, mag: 38, def: 4, spd: 8, crit: 9, hpBonus: 35 },
     mythicMod: { elementBonus: 'storm', bonusPct: 14 },
@@ -1427,7 +1462,7 @@ export const TIER_6_TO_10_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Legendary',
     minTier: 6,
     allowedClasses: ['rogue'],
-    icon: 'item_leg_xibalba_twin_fangs',
+    icon: 'item_orn_scorpion_stiletto',
     lore: 'Tier 6 twin obsidian-edged blades balanced for rapid vital strikes.',
     baseStats: { atk: 28, mag: 10, def: 4, spd: 16, crit: 15, hpBonus: 25 },
     mythicMod: { critBonus: 8 },
@@ -1440,7 +1475,7 @@ export const TIER_6_TO_10_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Legendary',
     minTier: 6,
     allowedClasses: ['warden'],
-    icon: 'item_leg_babylon_grimoire_staff',
+    icon: 'item_raid_leek_lance',
     lore: 'Tier 6 living cedar stave bound in spirit-iron to empower pack companions.',
     baseStats: { atk: 18, mag: 24, def: 12, spd: 8, crit: 7, hpBonus: 75 },
     mythicMod: { summonPowerPct: 18 },
@@ -1904,7 +1939,7 @@ export const TIER_6_TO_10_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 10,
     allowedClasses: ['mage', 'blood_mage', 'shadowmancer'],
-    icon: 'item_orn_crimson_bell_cauldrons',
+    icon: 'item_orn_obsidian_heart_vessel',
     lore: 'Tier 10 Mythic living lodestone from the ancient supercontinent core. [Ancient Sovereign · Mythic]',
     baseStats: { atk: 32, mag: 32, def: 42, spd: 24, crit: 20, hpBonus: 340 },
     mythicAbility: {
@@ -2341,7 +2376,7 @@ export const MYTHIC_COLLECTIBLES_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 1,
     allowedClasses: ['mage', 'shadowmancer', 'warden'],
-    icon: 'item_adv_astrologer_orb',
+    icon: 'item_talos_ankle_seal',
     lore: 'Murmurs softly with distant ocean waves when held to the ear (Astral Reliquary Mythic Collectible).',
     baseStats: { atk: 16, mag: 24, def: 18, spd: 18, crit: 14, hpBonus: 145, wardBonus: 82, resBonus: 12 },
     mythicAbility: {
@@ -2387,7 +2422,7 @@ export const TIER_5_TO_10_RAID_GEAR_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 5,
     allowedClasses: ['mage', 'warden'],
-    icon: 'item_raid_pendragon_focus',
+    icon: 'item_leg_feathered_encyclopaedia',
     lore: 'Bound in gilded Nile-croc leather from Kom Ombo sanctums; amplifies Water and Astral invocations.',
     baseStats: { atk: 10, mag: 46, def: 18, spd: 16, crit: 15, hpBonus: 150, wardBonus: 85, resBonus: 12 },
     isRaidGear: true,
@@ -2505,7 +2540,7 @@ export const TIER_5_TO_10_RAID_GEAR_POOL: LootItemTemplate[] = [
     slot: 'Off-Hand',
     rarity: 'Ornate',
     minTier: 7,
-    icon: 'item_raid_pendragon_focus',
+    icon: 'item_leg_feathered_encyclopaedia',
     lore: 'Gold-leaf solar calendar folded between obsidian plates; empowers Omni & Pact magic.',
     baseStats: { atk: 24, mag: 44, def: 30, spd: 20, crit: 16, hpBonus: 240, wardBonus: 120, resBonus: 14 },
     isRaidGear: true,
@@ -2647,7 +2682,7 @@ export const TIER_5_TO_10_RAID_GEAR_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 10,
     allowedClasses: ['warrior', 'warden'],
-    icon: 'item_raid_royal_oak_club',
+    icon: 'item_orn_brahmanda_scepter',
     lore: 'Supreme crushing scepter of the Primordial Pantheon—forged for heavy impact, Ward, and Pact mastery.',
     baseStats: { atk: 96, mag: 48, def: 46, spd: 24, crit: 22, hpBonus: 420, wardBonus: 180, resBonus: 16 },
     isRaidGear: true,
@@ -2814,7 +2849,7 @@ export const WORLD_EVENT_EXCHANGE_GEAR_POOL: LootItemTemplate[] = [
     weaponHandedness: 'two_handed',
     rarity: 'Ornate',
     minTier: 6,
-    icon: 'item_orn_crimson_labrys',
+    icon: 'item_yule_runed_greatsword',
     lore: 'Forged in Carpathian blood-eclipse iron; thirsts for bleeding & cursed foes.',
     baseStats: { atk: 78, mag: 62, def: 18, spd: 20, crit: 24, hpBonus: 260, wardBonus: 110 },
     isWorldEventGear: true,
@@ -2831,7 +2866,7 @@ export const WORLD_EVENT_EXCHANGE_GEAR_POOL: LootItemTemplate[] = [
     slot: 'Off-Hand',
     rarity: 'Ornate',
     minTier: 6,
-    icon: 'item_leg_babylon_grimoire_staff',
+    icon: 'item_leg_feathered_encyclopaedia',
     lore: 'Bound during rare celestial storms above Jelling; crackles with gale and thunder.',
     baseStats: { atk: 24, mag: 82, def: 38, spd: 26, crit: 22, hpBonus: 180, wardBonus: 210, resBonus: 14 },
     isWorldEventGear: true,
@@ -3096,7 +3131,7 @@ export const WORLD_EVENT_EXCHANGE_GEAR_POOL: LootItemTemplate[] = [
     weaponHandedness: 'two_handed',
     rarity: 'Ornate',
     minTier: 1,
-    icon: 'item_orn_solar_wand',
+    icon: 'item_weapon_firepike',
     lore: 'Forged at the Midsummer zenith; channels blinding solar flares through every thrust.',
     baseStats: { atk: 70, mag: 66, def: 18, spd: 24, crit: 24, hpBonus: 210, wardBonus: 120 },
     isWorldEventGear: true,
@@ -3114,7 +3149,7 @@ export const WORLD_EVENT_EXCHANGE_GEAR_POOL: LootItemTemplate[] = [
     weaponHandedness: 'two_handed',
     rarity: 'Ornate',
     minTier: 1,
-    icon: 'item_orn_crimson_labrys',
+    icon: 'item_orn_harbinger_scythe',
     lore: 'Crescent harvest blade quenched in red moonlight; carves crimson arcs across the battlefield.',
     baseStats: { atk: 72, mag: 64, def: 16, spd: 22, crit: 26, hpBonus: 210, wardBonus: 110 },
     isWorldEventGear: true,
@@ -3499,7 +3534,7 @@ export const GREECE_AND_ROME_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Legendary',
     minTier: 2,
     allowedClasses: ['monk', 'mage', 'warden'],
-    icon: 'item_std_lapis_rod',
+    icon: 'item_adv_agni_censer_staff',
     lore: 'Hollow Boeotian olive-wood quarterstaff whistling with wind-borne melodies.',
     baseStats: { atk: 24, mag: 26, def: 12, spd: 20, crit: 14, hpBonus: 80 },
     biome: 'ancient_greece',
@@ -3657,7 +3692,7 @@ export const GREECE_AND_ROME_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 10,
     allowedClasses: ['monk', 'mage', 'warrior', 'warden'],
-    icon: 'item_greece_keraunos_staff',
+    icon: 'item_orn_brahmanda_scepter',
     lore: 'Apex Cyclops-forged thunderbolt stave claimed atop Mount Olympus after felling Typhon.',
     baseStats: { atk: 98, mag: 98, def: 38, spd: 40, crit: 32, hpBonus: 420, wardBonus: 195, resBonus: 18 },
     biome: 'ancient_greece',
@@ -3804,6 +3839,7 @@ export const EQUIPMENT_LOOT_POOL: LootItemTemplate[] = [
   ...IMMORTAL_LOOT_TEMPLATES,
   ...ENCOUNTER_MYTHIC_TEMPLATES,
   ...ENEMY_LORE_LOOT_TEMPLATES,
+  ...MYTHIC_UNIQUE_LOOT_TEMPLATES,
 ];
 export const MOB_LOOT_TABLES: Record<string, string[]> = { ...BUILT_LOOT_CATALOG.mobLootTables };
 for (const item of [
@@ -3913,62 +3949,12 @@ export function isOrbOrFocusOffHand(
 }
 
 export function isItemUsableByClass(
-  template: Pick<LootItemTemplate, 'slot' | 'rarity' | 'allowedClasses'> &
+  _template: Pick<LootItemTemplate, 'slot' | 'rarity' | 'allowedClasses'> &
     Partial<Pick<LootItemTemplate, 'weaponType' | 'name'>>,
-  archetype: ArchetypeId,
-  ascensionId?: ClassAscensionId | null
+  _archetype: ArchetypeId,
+  _ascensionId?: ClassAscensionId | null
 ): boolean {
-  const normalizedArch = normalizeEquipArchetype(archetype);
-  if (normalizedArch === 'blood_mage' || normalizedArch === 'skald') {
-    return true;
-  }
-  const isAstralSdCasterGear =
-    normalizedArch === 'sword_dancer' &&
-    ascensionId === 'sword_dancer_astral' &&
-    ((template.slot === 'Weapon' &&
-      (isWandWeapon({
-        slot: template.slot,
-        weaponType: template.weaponType,
-        name: template.name ?? '',
-      }) ||
-        isStaffWeapon({
-          slot: template.slot,
-          weaponType: template.weaponType,
-          name: template.name ?? '',
-        }))) ||
-      (template.slot === 'Off-Hand' &&
-        isOrbOrFocusOffHand({
-          slot: template.slot,
-          weaponType: template.weaponType,
-          name: template.name ?? '',
-        })));
-  if (isAstralSdCasterGear) return true;
-
-  const allowsClass = (allowed: ArchetypeId[]) => {
-    const normalizedAllowed = allowed.map((cls) => normalizeEquipArchetype(cls));
-    return (
-      normalizedAllowed.includes(normalizedArch) ||
-      (normalizedArch === 'sword_dancer' &&
-        ascensionId === 'sword_dancer_astral' &&
-        normalizedAllowed.includes('mage'))
-    );
-  };
-
-  if (template.rarity === 'Mythic') {
-    if (
-      !template.allowedClasses ||
-      template.allowedClasses.length === 0 ||
-      template.allowedClasses.length >= 8
-    ) {
-      return true;
-    }
-    return allowsClass(template.allowedClasses);
-  }
-  if (template.slot === 'Weapon' || template.slot === 'Off-Hand') {
-    return true;
-  }
-  if (!template.allowedClasses || template.allowedClasses.length === 0) return true;
-  return allowsClass(template.allowedClasses);
+  return true;
 }
 
 export function hasNativeClassAffinity(
@@ -4019,31 +4005,11 @@ export function getEffectiveAllowedClasses(
 }
 
 export function formatClassRestriction(
-  allowedOrTemplate?:
+  _allowedOrTemplate?:
     | ArchetypeId[]
     | Pick<LootItemTemplate, 'slot' | 'rarity' | 'allowedClasses'>
 ): string {
-  const allowedClasses = Array.isArray(allowedOrTemplate)
-    ? allowedOrTemplate
-    : allowedOrTemplate
-      ? getEffectiveAllowedClasses(allowedOrTemplate)
-      : undefined;
-  if (!allowedClasses || allowedClasses.length === 0 || allowedClasses.length >= 8) {
-    return 'All Classes';
-  }
-  const labels: Record<ArchetypeId, string> = {
-    warrior: 'Warrior',
-    mage: 'Omnimancer',
-    rogue: 'Rogue',
-    warden: 'Warden',
-    shadowmancer: 'Shadowmancer',
-    monk: 'Monk',
-    sword_dancer: 'Sword-Dancer',
-    blood_mage: 'Blood Mage',
-    exorcist: 'Exorcist',
-    skald: 'Skald',
-  };
-  return allowedClasses.map((c) => labels[c]).join(' / ');
+  return 'All Classes';
 }
 
 export function resolveItemRollPct(
@@ -4248,10 +4214,19 @@ export interface ItemWeaponStatPolicy {
 }
 
 export function getWeaponSubtypeLabel(
-  template: Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'> & {
+  template: Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name' | 'icon'> & {
     templateId?: string;
   }
 ): string {
+  if (template.slot === 'Off-Hand') {
+    const offCat = getOffHandRuleCategory(template);
+    if (offCat === 'tower_shield') return 'Tower Shield';
+    if (offCat === 'buckler') return 'Buckler';
+    if (offCat === 'book') return 'Book / Tome';
+    if (offCat === 'quiver') return 'Quiver';
+    if (offCat === 'orb') return 'Orb / Focus';
+    return template.slot;
+  }
   if (template.slot !== 'Weapon') return template.slot;
   if (isWandWeapon(template)) return '1H Wand';
   if (isQuarterstaffWeapon(template)) return '2H Quarterstaff';
@@ -4260,6 +4235,10 @@ export function getWeaponSubtypeLabel(
   const handPrefix = getWeaponHandedness(template) === 'two_handed' ? '2H' : '1H';
   if (isStaffWeapon(template)) return `${handPrefix} Staff`;
   if (isDaggerWeapon(template)) return `${handPrefix} Dagger`;
+  const mainCat = getMainHandWeaponCategory(template);
+  if (mainCat === 'scimitar') return '1H Scimitar';
+  if (mainCat === 'axe_1h') return '1H Axe';
+  if (mainCat === 'axe_2h') return '2H Axe / Maul';
   if (isSwordWeapon(template)) return `${handPrefix} Sword`;
   return `${handPrefix} Weapon`;
 }
@@ -4722,7 +4701,7 @@ export function isStaffWeapon(
   if (!template || template.slot !== 'Weapon') return false;
   if (isWandWeapon(template) || isQuarterstaffWeapon(template)) return false;
   const lower = template.name.toLowerCase();
-  return /\b(staff|greatstaff|stave|rod|scepter|cane|crook)\b/.test(lower);
+  return /\b(staff|greatstaff|runestaff|stave|rod|scepter|sceptre|cane|crook)\b/.test(lower);
 }
 
 export function isDaggerWeapon(
@@ -4797,8 +4776,15 @@ export function isSwordWeapon(
   if (!template || template.slot !== 'Weapon') return false;
   if (template.templateId === 'ultra_sword_dancer_astral') return true;
   const lower = template.name.toLowerCase();
-  if (/\b(quarterstaff|bo-staff|bostaff|halberd|spear|broadspear|pike|firepike|lance|polearm|staff|greatstaff|stave|wand|spellwand|rod|scepter|cane|crook|axe|labrys|cleaver|kanabo|warclub)\b/.test(lower)) {
-    // Allow explicit dual sword/blade words even if none of the above match
+  if (
+    /\b(quarterstaff|bo-staff|bostaff|halberd|spear|broadspear|pike|firepike|lance|polearm|staff|greatstaff|runestaff|stave|wand|spellwand|rod|scepter|sceptre|cane|crook|axe|labrys|cleaver|kanabo|warclub)\b/.test(
+      lower
+    ) &&
+    !/\b(sword|shortsword|longsword|greatsword|scimitar|khopesh|kopis|sabre|saber|tulwar|shotel|shamshir|falchion|katana|rapier|claymore|estoc|blade|blades)\b|(runeblade|wraithblade|sunblade|starblade|astralblade|bloodblade|shehai)/i.test(
+      lower
+    )
+  ) {
+    return false;
   }
   return /\b(sword|shortsword|longsword|greatsword|scimitar|khopesh|kopis|sabre|saber|tulwar|shotel|shamshir|falchion|katana|rapier|claymore|estoc|blade|blades)\b|(runeblade|wraithblade|sunblade|starblade|astralblade|bloodblade|shehai)/i.test(
     lower
@@ -4839,6 +4825,254 @@ export function isTwoHandedMeleeWeapon(
   );
 }
 
+export function isTwoHandedAxeOrSword(
+  template: Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'> | undefined
+): boolean {
+  if (!isTwoHandedMeleeWeapon(template) || !template) return false;
+  const lower = template.name.toLowerCase();
+  return !/\b(spear|lance|pike|firepike|halberd|glaive|polearm|bident)\b/.test(lower);
+}
+
+export type MainHandWeaponRuleCategory =
+  | 'sword_1h'
+  | 'axe_1h'
+  | 'wand'
+  | 'dagger'
+  | 'scimitar'
+  | 'staff'
+  | 'bow'
+  | 'axe_2h'
+  | 'sword_2h'
+  | 'quarterstaff'
+  | 'crossbow';
+
+export type OffHandRuleCategory =
+  | 'weapon_1h'
+  | 'weapon_2h_titan'
+  | 'tower_shield'
+  | 'buckler'
+  | 'book'
+  | 'orb'
+  | 'quiver';
+
+export interface WeaponRuleBonuses {
+  mainCategory: MainHandWeaponRuleCategory | null;
+  offCategory: OffHandRuleCategory | null;
+  activeSynergies: string[];
+  atkPct: number;
+  magPct: number;
+  defPct: number;
+  spdPct: number;
+  maxManaPct: number;
+  critChancePct: number;
+  critDmgPct: number;
+  spellCritChancePct: number;
+  evasionPct: number;
+  blockGuardMitigationPct: number;
+  defIgnorePct: number;
+  bleedChancePct: number;
+  bleedDmgPct: number;
+  statusChancePct: number;
+  statusPotencyPct: number;
+  singleTargetDmgPct: number;
+  cleaveDmgPct: number;
+  aoeDmgPct: number;
+  triHitDmgPct: number;
+  spellCostModifierPct: number;
+  titanGripActive: boolean;
+}
+
+export function getMainHandWeaponCategory(
+  template:
+    | (Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name'> & {
+        templateId?: string;
+      })
+    | undefined
+): MainHandWeaponRuleCategory | null {
+  if (!template || template.slot !== 'Weapon') return null;
+  if (isCrossbowWeapon(template)) return 'crossbow';
+  if (isBowWeapon(template)) return 'bow';
+  if (isQuarterstaffWeapon(template)) return 'quarterstaff';
+  if (isWandWeapon(template)) return 'wand';
+  if (isStaffWeapon(template)) return 'staff';
+  const lower = template.name.toLowerCase();
+  const handedness = getWeaponHandedness(template);
+  if (handedness === 'two_handed') {
+    if (
+      /\b(axe|battleaxe|greataxe|labrys|cleaver|warclub|craghammer|hammer|maul|mace)\b/.test(
+        lower
+      )
+    ) {
+      return 'axe_2h';
+    }
+    return 'sword_2h';
+  }
+  if (isDaggerWeapon(template) || /\b(katar)\b/.test(lower)) return 'dagger';
+  if (/\b(scimitar|shamshir|khopesh|tulwar|falchion|sabre|saber|kopis)\b/.test(lower)) {
+    return 'scimitar';
+  }
+  if (/\b(axe|cleaver|hatchet|tomahawk|labrys|macana)\b/.test(lower)) {
+    return 'axe_1h';
+  }
+  return 'sword_1h';
+}
+
+export function getOffHandRuleCategory(
+  template:
+    | (Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name' | 'icon'> & {
+        templateId?: string;
+      })
+    | undefined
+): OffHandRuleCategory | null {
+  if (!template) return null;
+  if (isQuiverOffHand(template)) return 'quiver';
+  if (template.slot === 'Weapon') {
+    if (isTwoHandedAxeOrSword(template)) return 'weapon_2h_titan';
+    if (
+      !isStaffWeapon(template) &&
+      !isBowWeapon(template) &&
+      !isCrossbowWeapon(template) &&
+      !isQuarterstaffWeapon(template)
+    ) {
+      return 'weapon_1h';
+    }
+    return null;
+  }
+  if (isShieldEquipment(template)) {
+    const lower = template.name.toLowerCase();
+    if (/\b(tower|bulwark|scutum|aegis|phalanx|bastion|caldera|pavise|wall)\b/.test(lower)) {
+      return 'tower_shield';
+    }
+    return 'buckler';
+  }
+  const lower = template.name.toLowerCase();
+  if (/\b(book|tome|grimoire|codex|codices|folio|tablet|scroll|encyclopaedia|encyclopedia|ledger)\b/.test(lower)) {
+    return 'book';
+  }
+  return 'orb';
+}
+
+export function getWeaponPassiveSummary(
+  template:
+    | (Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name' | 'icon'> & {
+        templateId?: string;
+      })
+    | undefined
+): { mainRule?: string; offRule?: string; synergyRule?: string } | null {
+  if (!template || (template.slot !== 'Weapon' && template.slot !== 'Off-Hand')) return null;
+  if (template.slot === 'Weapon') {
+    const mainCat = getMainHandWeaponCategory(template);
+    const canOffHand = !isStaffWeapon(template) && !isBowWeapon(template) && !isCrossbowWeapon(template) && !isQuarterstaffWeapon(template);
+    const is2H = isTwoHandedWeapon(template);
+    const mainRuleByCat: Record<MainHandWeaponRuleCategory, string> = {
+      sword_1h: '1H Sword (Main Hand): +4% ATK, +2% DEF, +5% Single-Target DMG',
+      axe_1h: '1H Axe (Main Hand): +6% ATK, +4% Crit DMG, +6% Cleave DMG',
+      wand: '1H Wand (Main Hand): +5% MAG, +3% SPD, +5% Single-Target DMG',
+      dagger: '1H Dagger (Main Hand): +5% Crit Chance, +6% Multi-Hit DMG',
+      scimitar: '1H Scimitar (Main Hand): +4% ATK, +3% Bleed Chance, +6% Multi-Hit DMG',
+      staff: '2H Staff (Main Hand): +6% MAG, +4% Max Mana, +6% AoE DMG (Cannot Off-Hand)',
+      bow: '1H Bow (Main Hand): +5% ATK, +3% Crit Chance, +5% Single-Target DMG',
+      axe_2h: '2H Axe/Maul (Main Hand): +12% ATK, +3% Crit Chance, +10% Cleave DMG',
+      sword_2h: '2H Sword/Polearm (Main Hand): +10% ATK, +5% DEF, +8% AoE DMG',
+      quarterstaff: '2H Quarterstaff (Main Hand): +6% ATK, +6% MAG, +5% Evasion, +8% Multi-Hit DMG',
+      crossbow: '2H Crossbow (Main Hand): +10% ATK, +6% DEF Ignore, +10% Single-Target DMG',
+    };
+    const synergyByCat: Partial<Record<MainHandWeaponRuleCategory, string>> = {
+      sword_1h: 'Synergy: +8% Block/Guard Mitigation w/ Tower Shield or Buckler',
+      axe_1h: 'Synergy: +6% DEF w/ Tower Shield',
+      wand: 'Synergy: +6% Spell Crit w/ Orb',
+      dagger: 'Synergy: +5% Crit DMG when Dual-Wielding or w/ Buckler',
+      scimitar: 'Synergy: +10% Bleed DMG when Dual-Wielding',
+      staff: 'Synergy: +8% MAG & Status Potency w/ Book or Orb',
+      bow: 'Synergy: +8% Crit DMG w/ Quiver',
+    };
+    const offRule = !canOffHand
+      ? isStaffWeapon(template)
+        ? 'Off-Hand: Restricted (Staves cannot be Off-Handed)'
+        : 'Off-Hand: Main-Hand Only'
+      : is2H
+        ? isTwoHandedAxeOrSword(template)
+          ? "Titan's Grip (Berserker Off-Hand): Grants 50% of 2H Passives, +50% Spell Cost, -5% SPD"
+          : "Off-Hand: Main-Hand Only (Titan's Grip allows 2H Axes/Swords only)"
+        : `Off-Hand (Dual-Wield): +3% ${isWandWeapon(template) ? 'MAG' : 'ATK'}, +4% Multi-Hit DMG, +33% Spell Cost`;
+    return {
+      mainRule: mainCat ? mainRuleByCat[mainCat] : undefined,
+      offRule,
+      synergyRule: mainCat ? synergyByCat[mainCat] : undefined,
+    };
+  }
+  const offCat = getOffHandRuleCategory(template);
+  const offRuleByCat: Partial<Record<OffHandRuleCategory, string>> = {
+    tower_shield: 'Tower Shield (Off-Hand): +8% DEF, +4% Block/Guard Mitigation, +5% Single-Target DMG',
+    buckler: 'Buckler (Off-Hand): +4% DEF, +4% Evasion, +5% Multi-Hit DMG',
+    book: 'Book / Tome (Off-Hand): +5% MAG, +5% Status Chance, +6% AoE DMG',
+    orb: 'Orb / Focus (Off-Hand): +5% MAG, +4% Spell Crit, +5% Single-Target DMG, -33% Spell Cost',
+    quiver: 'Quiver (Off-Hand): +4% ATK, +4% SPD, +6% Single-Target DMG, -33% Spell Cost',
+  };
+  return {
+    offRule: offCat ? offRuleByCat[offCat] : undefined,
+  };
+}
+
+export function getWeaponPassiveTagline(
+  template:
+    | (Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name' | 'icon'> & {
+        templateId?: string;
+      })
+    | undefined
+): string | null {
+  const summary = getWeaponPassiveSummary(template);
+  if (!summary) return null;
+  if (template?.slot === 'Weapon') {
+    return summary.mainRule ?? summary.offRule ?? null;
+  }
+  return summary.offRule ?? summary.mainRule ?? null;
+}
+
+export function getEquipmentTooltipText(
+  template: LootItemTemplate | undefined,
+  extraLines?: string | string[]
+): string | undefined {
+  if (!template) return undefined;
+  const rStyle = getLootRarityDisplay(template);
+  const subtype =
+    template.slot === 'Weapon' || template.slot === 'Off-Hand'
+      ? getWeaponSubtypeLabel(template)
+      : template.slot;
+  const lines: string[] = [
+    `${template.name} [${rStyle.label} · ${subtype} · T${template.minTier ?? 1}+]`,
+  ];
+  const passiveSummary = getWeaponPassiveSummary(template);
+  if (passiveSummary) {
+    if (passiveSummary.mainRule) lines.push(`• ${passiveSummary.mainRule}`);
+    if (passiveSummary.offRule) lines.push(`• ${passiveSummary.offRule}`);
+    if (passiveSummary.synergyRule) lines.push(`• ${passiveSummary.synergyRule}`);
+  }
+  const weaponPolicy = getItemWeaponStatPolicy(template);
+  if (weaponPolicy) {
+    lines.push(
+      weaponPolicy.isHybridCapped
+        ? `• Hybrid Damage Cap (${weaponPolicy.hybridCapPct ?? MYTHIC_HYBRID_DAMAGE_CAP_PCT}% Max): Combined Attack & Magic capped per item.`
+        : `• ${weaponPolicy.ruleSummary}`
+    );
+  }
+  if (template.mythicAbility) {
+    lines.push(`★ ${template.mythicAbility.title}: ${template.mythicAbility.description}`);
+  }
+  if (template.ascensionSynergy) {
+    lines.push(
+      `◈ Path Resonance (${template.ascensionSynergy.ascensionName}): ${template.ascensionSynergy.description}`
+    );
+  }
+  if (extraLines) {
+    const arr = Array.isArray(extraLines) ? extraLines : [extraLines];
+    for (const ln of arr) {
+      if (ln && ln.trim().length > 0) lines.push(ln.trim());
+    }
+  }
+  return lines.join('\n');
+}
+
 export function canEquipTemplateInSlot(
   template:
     | (Pick<LootItemTemplate, 'slot' | 'weaponHandedness' | 'weaponType' | 'name' | 'icon'> & {
@@ -4850,9 +5084,14 @@ export function canEquipTemplateInSlot(
 ): boolean {
   if (!template) return false;
   if (slot === 'Off-Hand') {
+    if (isStaffWeapon(template) || isQuarterstaffWeapon(template)) return false;
     if (ascensionId === 'warrior_berserker') {
       if (isShieldEquipment(template)) return false;
-      if (template.slot === 'Weapon' && !isBowWeapon(template) && !isCrossbowWeapon(template)) return true;
+      if (template.slot === 'Weapon') {
+        if (isBowWeapon(template) || isCrossbowWeapon(template)) return false;
+        if (isTwoHandedWeapon(template)) return isTwoHandedAxeOrSword(template);
+        return true;
+      }
       return template.slot === 'Off-Hand' && !isShieldEquipment(template);
     }
     if (ascensionId === 'warrior_dreadnought') {
@@ -4860,7 +5099,10 @@ export function canEquipTemplateInSlot(
     }
     return (
       template.slot === 'Off-Hand' ||
-      (template.slot === 'Weapon' && !isTwoHandedWeapon(template) && !isBowWeapon(template) && !isCrossbowWeapon(template))
+      (template.slot === 'Weapon' &&
+        !isTwoHandedWeapon(template) &&
+        !isBowWeapon(template) &&
+        !isCrossbowWeapon(template))
     );
   }
   return template.slot === slot;
@@ -4884,6 +5126,9 @@ export function canPairOffHandWithWeapon(
   if (ascensionId === 'warrior_berserker') {
     if (isShieldEquipment(offHandCandidate)) return false;
     if (isBowWeapon(mainHandTemplate)) return isQuiverOffHand(offHandCandidate);
+    if (isTwoHandedWeapon(mainHandTemplate) && !isTwoHandedAxeOrSword(mainHandTemplate)) {
+      return false;
+    }
     return true;
   }
   if (ascensionId === 'warrior_dreadnought') {
@@ -4915,6 +5160,9 @@ export function getItemEquipBlockReason(
     return `Requires ${formatClassRestriction(template)}`;
   }
   if (targetSlot === 'Off-Hand') {
+    if (isStaffWeapon(template) || isQuarterstaffWeapon(template)) {
+      return 'Staves cannot be equipped in Off-Hand';
+    }
     if (ascensionId === 'warrior_berserker' && isShieldEquipment(template)) {
       return 'Shields Forbidden (Berserker)';
     }
@@ -4924,7 +5172,11 @@ export function getItemEquipBlockReason(
     if (!canEquipTemplateInSlot(template, 'Off-Hand', ascensionId)) {
       if (isCrossbowWeapon(template)) return '2H Crossbows occupy Main-Hand only';
       if (isBowWeapon(template)) return 'Bows occupy Main-Hand only';
-      if (isTwoHandedWeapon(template)) return '2H Weapons require Berserker to Off-Hand';
+      if (isTwoHandedWeapon(template)) {
+        return ascensionId === 'warrior_berserker'
+          ? "Titan's Grip Off-Hand allows 2H Axe or 2H Sword only"
+          : "2H Weapons require Barbarian Titan's Grip to Off-Hand";
+      }
       return `Cannot equip in ${targetSlot}`;
     }
     if (equippedMainHand && !canPairOffHandWithWeapon(equippedMainHand, template, ascensionId)) {
@@ -5066,17 +5318,13 @@ export function getDualWieldStatInfo(
   const isBerserkerTwoHandDualWield =
     isBerserker &&
     isDualWielding &&
-    (isTwoHandedWeapon(mainHandTemplate) || isTwoHandedWeapon(offHandTemplate));
+    (isTwoHandedAxeOrSword(mainHandTemplate) || isTwoHandedAxeOrSword(offHandTemplate));
   const isDreadnoughtShieldEquipped = isDreadnought && isShieldEquipment(offHandTemplate);
   const isDreadnoughtTwoHandWithShield = isDreadnoughtAllowed2H && isDreadnoughtShieldEquipped;
   const hasSequencerMastery = hasSpecCombatEffect(
     hero,
     'dual_wield_mastery'
   );
-  const hasUltraBerserkerTwinFangs =
-    isBerserker &&
-    (mainHandTemplate?.templateId === 'ultra_warrior_berserker' ||
-      offHandTemplate?.templateId === 'ultra_warrior_berserker');
   const weaponMultiplier = isBerserkerTwoHandDualWield
     ? 1
     : isDreadnoughtTwoHandWithShield
@@ -5091,7 +5339,7 @@ export function getDualWieldStatInfo(
       : isQuiverWithoutBow
         ? 0.35
         : isBerserkerTwoHandDualWield
-          ? (hasUltraBerserkerTwinFangs ? 1 : hasSequencerMastery ? 0.85 : 0.75)
+          ? 0.5
           : isDualWielding
             ? hasSequencerMastery
               ? 0.77
@@ -5123,6 +5371,228 @@ export function getDualWieldStatInfo(
         : 0,
     mainHandTemplate,
     offHandTemplate,
+  };
+}
+
+export function computeWeaponRuleBonuses(
+  hero: Pick<
+    HeroBuildState,
+    'tier' | 'archetype' | 'equippedSlots' | 'lootInventory' | 'equippedSpecialisationId' | 'unlockedSpecialisationIds' | 'ascensionId' | 'classAscensions'
+  >
+): WeaponRuleBonuses {
+  const dualWieldInfo = getDualWieldStatInfo(hero);
+  const mainTpl = dualWieldInfo.mainHandTemplate;
+  const offTpl = dualWieldInfo.isOffHandLockedByTwoHander ? undefined : dualWieldInfo.offHandTemplate;
+  const mainCategory = getMainHandWeaponCategory(mainTpl);
+  const offCategory = getOffHandRuleCategory(offTpl);
+
+  let atkPct = 0;
+  let magPct = 0;
+  let defPct = 0;
+  let spdPct = 0;
+  let maxManaPct = 0;
+  let critChancePct = 0;
+  let critDmgPct = 0;
+  let spellCritChancePct = 0;
+  let evasionPct = 0;
+  let blockGuardMitigationPct = 0;
+  let defIgnorePct = 0;
+  let bleedChancePct = 0;
+  let bleedDmgPct = 0;
+  let statusChancePct = 0;
+  let statusPotencyPct = 0;
+  let singleTargetDmgPct = 0;
+  let cleaveDmgPct = 0;
+  let aoeDmgPct = 0;
+  let triHitDmgPct = 0;
+  let spellCostModifierPct = 0;
+  const activeSynergies: string[] = [];
+
+  const isDualWieldActive = dualWieldInfo.isDualWielding;
+  const isTitanGripActive =
+    dualWieldInfo.isBerserkerTwoHandDualWield &&
+    offCategory === 'weapon_2h_titan';
+
+  switch (mainCategory) {
+    case 'sword_1h':
+      atkPct += 4;
+      defPct += 2;
+      singleTargetDmgPct += 5;
+      if (offCategory === 'tower_shield' || offCategory === 'buckler') {
+        blockGuardMitigationPct += 8;
+        activeSynergies.push('Sword + Shield (+8% Block/Guard Mitigation)');
+      }
+      break;
+    case 'axe_1h':
+      atkPct += 6;
+      critDmgPct += 4;
+      cleaveDmgPct += 6;
+      if (offCategory === 'tower_shield') {
+        defPct += 6;
+        activeSynergies.push('Axe + Tower Shield (+6% DEF)');
+      }
+      break;
+    case 'wand':
+      magPct += 5;
+      spdPct += 3;
+      singleTargetDmgPct += 5;
+      if (offCategory === 'orb') {
+        spellCritChancePct += 6;
+        activeSynergies.push('Wand + Orb (+6% Spell Crit)');
+      }
+      break;
+    case 'dagger':
+      critChancePct += 5;
+      triHitDmgPct += 6;
+      if (isDualWieldActive || offCategory === 'buckler') {
+        critDmgPct += 5;
+        activeSynergies.push('Dagger Synergy (+5% Crit Dmg)');
+      }
+      break;
+    case 'scimitar':
+      atkPct += 4;
+      bleedChancePct += 3;
+      triHitDmgPct += 6;
+      if (isDualWieldActive) {
+        bleedDmgPct += 10;
+        activeSynergies.push('Scimitar Dual-Wield (+10% Bleed Dmg)');
+      }
+      break;
+    case 'staff':
+      magPct += 6;
+      maxManaPct += 4;
+      aoeDmgPct += 6;
+      if (offCategory === 'book' || offCategory === 'orb') {
+        magPct += 8;
+        statusPotencyPct += 8;
+        activeSynergies.push('Staff + Focus (+8% MAG & Status Potency)');
+      }
+      break;
+    case 'bow':
+      atkPct += 5;
+      critChancePct += 3;
+      singleTargetDmgPct += 5;
+      if (offCategory === 'quiver') {
+        critDmgPct += 8;
+        activeSynergies.push('Bow + Quiver (+8% Crit Dmg)');
+      }
+      break;
+    case 'axe_2h':
+      atkPct += 12;
+      critChancePct += 3;
+      cleaveDmgPct += 10;
+      break;
+    case 'sword_2h':
+      atkPct += 10;
+      defPct += 5;
+      aoeDmgPct += 8;
+      break;
+    case 'quarterstaff':
+      atkPct += 6;
+      magPct += 6;
+      evasionPct += 5;
+      triHitDmgPct += 8;
+      break;
+    case 'crossbow':
+      atkPct += 10;
+      defIgnorePct += 6;
+      singleTargetDmgPct += 10;
+      break;
+    default:
+      break;
+  }
+
+  switch (offCategory) {
+    case 'weapon_1h':
+      if (isWandWeapon(offTpl)) {
+        magPct += 3;
+      } else {
+        atkPct += 3;
+      }
+      triHitDmgPct += 4;
+      spellCostModifierPct += 33;
+      break;
+    case 'weapon_2h_titan': {
+      const titanOffCategory = getMainHandWeaponCategory(offTpl);
+      if (titanOffCategory === 'axe_2h') {
+        atkPct += 6;
+        critChancePct += 1.5;
+        cleaveDmgPct += 5;
+      } else if (titanOffCategory === 'sword_2h') {
+        atkPct += 5;
+        defPct += 2.5;
+        aoeDmgPct += 4;
+      } else if (titanOffCategory === 'quarterstaff') {
+        atkPct += 3;
+        magPct += 3;
+        evasionPct += 2.5;
+        triHitDmgPct += 4;
+      } else if (titanOffCategory === 'crossbow') {
+        atkPct += 5;
+        defIgnorePct += 3;
+        singleTargetDmgPct += 5;
+      }
+      spellCostModifierPct += 50;
+      spdPct -= 5;
+      activeSynergies.push("Titan's Grip (50% Off-Hand 2H Rules, +50% Spell Cost, -5% SPD)");
+      break;
+    }
+    case 'tower_shield':
+      defPct += 8;
+      blockGuardMitigationPct += 4;
+      singleTargetDmgPct += 5;
+      break;
+    case 'buckler':
+      defPct += 4;
+      evasionPct += 4;
+      triHitDmgPct += 5;
+      break;
+    case 'book':
+      magPct += 5;
+      statusChancePct += 5;
+      aoeDmgPct += 6;
+      break;
+    case 'orb':
+      magPct += 5;
+      spellCritChancePct += 4;
+      singleTargetDmgPct += 5;
+      spellCostModifierPct -= 33;
+      break;
+    case 'quiver':
+      atkPct += 4;
+      spdPct += 4;
+      singleTargetDmgPct += 6;
+      spellCostModifierPct -= 33;
+      break;
+    default:
+      break;
+  }
+
+  return {
+    mainCategory,
+    offCategory,
+    activeSynergies,
+    atkPct,
+    magPct,
+    defPct,
+    spdPct,
+    maxManaPct,
+    critChancePct,
+    critDmgPct,
+    spellCritChancePct,
+    evasionPct,
+    blockGuardMitigationPct,
+    defIgnorePct,
+    bleedChancePct,
+    bleedDmgPct,
+    statusChancePct,
+    statusPotencyPct,
+    singleTargetDmgPct,
+    cleaveDmgPct,
+    aoeDmgPct,
+    triHitDmgPct,
+    spellCostModifierPct,
+    titanGripActive: isTitanGripActive,
   };
 }
 
@@ -5241,7 +5711,7 @@ export function computeSlotAwareEquipmentDiff(
   const nextBerserker2H =
     isBerserker &&
     nextDualWield &&
-    (isTwoHandedWeapon(simMainTpl) || isTwoHandedWeapon(simOffTpl));
+    (isTwoHandedAxeOrSword(simMainTpl) || isTwoHandedAxeOrSword(simOffTpl));
   const nextDread2HWithShield = nextDread2H && isShieldEquipment(simOffTpl);
   const dwMult = nextDualWield ? (currInfo.hasSequencerMastery ? 0.77 : 0.55) : 1;
   const nextMainMult = nextBerserker2H
@@ -5251,10 +5721,6 @@ export function computeSlotAwareEquipmentDiff(
       : nextDualWield
         ? dwMult
         : 1;
-  const simHasUltraTwinFangs =
-    isBerserker &&
-    (simMainTpl?.templateId === 'ultra_warrior_berserker' ||
-      simOffTpl?.templateId === 'ultra_warrior_berserker');
   const nextOffMult = nextLocked
     ? 0
     : nextBowMain && simOffTpl && !nextQuiverOff
@@ -5262,7 +5728,7 @@ export function computeSlotAwareEquipmentDiff(
       : !nextBowMain && nextQuiverOff
         ? 0.35
         : nextBerserker2H
-          ? (simHasUltraTwinFangs ? 1 : currInfo.hasSequencerMastery ? 0.85 : 0.75)
+          ? 0.5
           : nextDualWield
             ? dwMult
             : 1;
@@ -5530,10 +5996,13 @@ export interface HeroComputedTotalStats {
   viewDistanceBonusMeters: number;
   isBerserkerNoWard: boolean;
   hasGlassAstralCannon: boolean;
+  bloodMageHpCapPct?: number;
+  uncappedMaxHp?: number;
   baseProficiencyPct: number;
   maxDamageMitigationPct: number;
   wardMitigationStrengthPct: number;
   zodiacFlat: ZodiacFlatStats;
+  weaponRuleBonuses?: WeaponRuleBonuses;
 }
 
 export interface HeroStatBreakdownResult {
@@ -5920,6 +6389,22 @@ export function computeHeroStatBreakdown(
     }
     critAdds.gear += setBonuses.critAdd;
 
+    const zoneSetBonuses = computeEquippedZoneSets(
+      hero,
+      resolveLootInstanceTemplate
+    );
+    pctPools.atk.gear += zoneSetBonuses.atkPct;
+    pctPools.mag.gear += zoneSetBonuses.magPct;
+    pctPools.def.gear += zoneSetBonuses.defPct;
+    pctPools.spd.gear += zoneSetBonuses.spdPct;
+    pctPools.hp.gear += zoneSetBonuses.maxHpPct;
+    wardRetentionPctTotal += zoneSetBonuses.wardRetentionPct;
+    if (zoneSetBonuses.maxWardPct > 0) {
+      ensureWardBaseline(0.1, 'gear');
+      pctPools.ward.gear += zoneSetBonuses.maxWardPct;
+    }
+    critAdds.gear += zoneSetBonuses.critAdd;
+
     const shBonuses = computeStrongholdBonuses(
       forgeExtras.stronghold,
       hero.defeatedBossIds?.length ?? 0,
@@ -5959,17 +6444,20 @@ export function computeHeroStatBreakdown(
     critAdds.shrines_buffs += 15;
   }
 
-  // Affix percentage & trade-off stats
-  pctPools.spd.gear += affixBonuses.attackCastSpdPct - affixBonuses.spdPctPenalty;
-  pctPools.atk.gear += affixBonuses.atkPctBonus;
-  pctPools.mag.gear += affixBonuses.magPctBonus;
+  // Affix percentage & trade-off stats + #34 Weapon/Off-Hand Type & Synergy Rules
+  const weaponRuleBonuses = computeWeaponRuleBonuses(hero);
+  pctPools.spd.gear +=
+    affixBonuses.attackCastSpdPct - affixBonuses.spdPctPenalty + weaponRuleBonuses.spdPct;
+  pctPools.atk.gear += affixBonuses.atkPctBonus + weaponRuleBonuses.atkPct;
+  pctPools.mag.gear += affixBonuses.magPctBonus + weaponRuleBonuses.magPct;
+  pctPools.def.gear += weaponRuleBonuses.defPct - affixBonuses.defPctPenalty;
+  pctPools.mana.gear += weaponRuleBonuses.maxManaPct;
   pctPools.hp.gear -= affixBonuses.maxHpPctPenalty;
-  pctPools.def.gear -= affixBonuses.defPctPenalty;
   if (affixBonuses.wardPctBonus > 0) {
     ensureWardBaseline(0.08, 'gear');
     pctPools.ward.gear += affixBonuses.wardPctBonus;
   }
-  critAdds.gear += affixBonuses.critChancePct;
+  critAdds.gear += affixBonuses.critChancePct + weaponRuleBonuses.critChancePct;
 
   // Active Companion Pet Aura (with Shadowmancer Ghost synergy)
   const equippedPet = canHeroUsePets(hero.archetype) ? getPetById(hero.equippedPetId) : undefined;
@@ -6306,6 +6794,22 @@ export function computeHeroStatBreakdown(
     boosted.maxHp = 1;
   }
 
+  // Blood Mage Mythic Unique: Heart of the Weeping Martyr caps Max HP at 70% while equipped
+  let bloodMageHpCapPct: number | undefined;
+  let uncappedMaxHp: number | undefined;
+  let martyrHpCapDelta = 0;
+  if (
+    hero.archetype === 'blood_mage' &&
+    !constellationBonuses.hasGlassAstralCannon &&
+    hasMythicUniqueEquipped(hero, 'heart_of_the_weeping_martyr')
+  ) {
+    bloodMageHpCapPct = 70;
+    uncappedMaxHp = boosted.maxHp;
+    const cappedHp = Math.max(1, Math.round(uncappedMaxHp * 0.7));
+    martyrHpCapDelta = cappedHp - boosted.maxHp;
+    boosted.maxHp = cappedHp;
+  }
+
   // Hard class/ascension passive overrides: Berserker Warrior is never allowed a Ward
   const isBerserkerNoWard = ascId === 'warrior_berserker' && hero.archetype === 'warrior';
   if (isBerserkerNoWard) {
@@ -6346,19 +6850,22 @@ export function computeHeroStatBreakdown(
   const poiseAstralWeb = Math.round(constellationBonuses.parryBlockAdd * 2);
   const poiseShrines = Math.round(realmShrineBonuses.mitigationPct * 2);
   const stancePoise = 100 + poiseGear + poiseClassSpec + poiseAstralWeb + poiseShrines;
-  const guardMitigationPct = computeGuardDefenseScaling(
-    def,
-    hero.tier,
-    lineageDef.wardPotencyMultiplier,
-    MAX_DAMAGE_MITIGATION_CAP_PCT
-  ).totalGuardMitPct;
+  const guardMitigationPct = Math.min(
+    MAX_DAMAGE_MITIGATION_CAP_PCT,
+    computeGuardDefenseScaling(
+      def,
+      hero.tier,
+      lineageDef.wardPotencyMultiplier,
+      MAX_DAMAGE_MITIGATION_CAP_PCT
+    ).totalGuardMitPct + weaponRuleBonuses.blockGuardMitigationPct
+  );
   const staggerResistPct = Math.min(75, Math.round(((stancePoise - 100) / (stancePoise + 100)) * 100));
 
   // Critical Multiplier (%)
   // Base 150% + Base Class & Level bonus STRICTLY CAPPED at +10% (max 160% from base class & level)
   const baseClassLevelCrit = computeBaseClassLevelCritMultBonusPct(hero.archetype, hero.level);
   const baseCritMultPct = BASE_CRIT_MULTIPLIER_PCT + baseClassLevelCrit.cappedPct;
-  const rawAffixCritMult = Math.round(affixBonuses.critMultPct);
+  const rawAffixCritMult = Math.round(affixBonuses.critMultPct + weaponRuleBonuses.critDmgPct);
   const rawShrineCritMult = Math.round(realmShrineBonuses.critDmgPct);
   const rawWebCritMult = Math.round(constellationBonuses.critMultPct);
   const rawPoolCritMult = rawAffixCritMult + rawShrineCritMult + rawWebCritMult;
@@ -6531,7 +7038,7 @@ export function computeHeroStatBreakdown(
       baseHpCore,
       {
         base: baseHpCore,
-        gear: gearHpFlat + hpPctBuckets.gear,
+        gear: gearHpFlat + hpPctBuckets.gear + martyrHpCapDelta,
         zodiac: zodiacFlat.hp,
         class_lineage: specHpFlat + lineageHpGain + hpPctBuckets.class_lineage,
         astral_web: hpPctBuckets.astral_web + glassCannonHpDelta,
@@ -6544,9 +7051,11 @@ export function computeHeroStatBreakdown(
       },
       constellationBonuses.hasGlassAstralCannon
         ? 'Glass Astral Cannon locks Max HP at 1 and converts 35% of sacrificed HP into Max Ward.'
-        : preLineageHp === 0
-          ? undefined
-          : undefined
+        : bloodMageHpCapPct === 70 && uncappedMaxHp
+          ? `Heart of the Weeping Martyr caps Blood Mage Max HP at 70% (${boosted.maxHp.toLocaleString()} / ${uncappedMaxHp.toLocaleString()}).`
+          : preLineageHp === 0
+            ? undefined
+            : undefined
     ),
     resource: buildLedgerEntry(maxResource, resourceBaseVal, resourceBuckets),
     ward: buildLedgerEntry(
@@ -6728,10 +7237,13 @@ export function computeHeroStatBreakdown(
       viewDistanceBonusMeters,
       isBerserkerNoWard,
       hasGlassAstralCannon: Boolean(constellationBonuses.hasGlassAstralCannon),
+      bloodMageHpCapPct,
+      uncappedMaxHp,
       baseProficiencyPct: 25,
       maxDamageMitigationPct: MAX_DAMAGE_MITIGATION_CAP_PCT,
       wardMitigationStrengthPct,
       zodiacFlat,
+      weaponRuleBonuses,
     },
     rows,
   };
@@ -6966,6 +7478,36 @@ export function resolveEncounterLoot(ctx: EncounterLootContext): UnifiedLootReso
   });
 }
 
+export function getEnemyEncounterLootPools(enemy: {
+  id: string;
+  tier: number;
+  isBoss: boolean;
+  biome?: BiomeId;
+  isRaid?: boolean;
+  isRealmBoss?: boolean;
+}): ResolvedEncounterDropPools & { tier: EnemyLootTier } {
+  const ctx: EncounterLootContext = {
+    enemyId: enemy.id,
+    enemyTier: enemy.tier,
+    isBoss: enemy.isBoss,
+    isRaid: enemy.isRaid,
+    isRealmBoss: enemy.isRealmBoss,
+    dropBiome: enemy.biome,
+  };
+  const tier = classifyEnemyLootTier(ctx);
+  const pools = resolveEncounterDropPools(ctx, tier, {
+    allTemplates: EQUIPMENT_LOOT_POOL,
+    templateMap: LOOT_TEMPLATE_MAP,
+    mobLootTables: MOB_LOOT_TABLES,
+    raidGearPool: TIER_5_TO_10_RAID_GEAR_POOL,
+    tier6To10Pool: TIER_6_TO_10_LOOT_POOL,
+    dungeonGearPool: STONEHENGE_DUNGEON_LOOT_POOL,
+    isItemUsableByClass,
+    hasNativeClassAffinity,
+  });
+  return { ...pools, tier };
+}
+
 export function rollRosterMythicDrop(
   enemyTier: number,
   now = Date.now(),
@@ -7152,6 +7694,7 @@ export interface ConsumableDrops {
   bossRunes?: number;
   raidRunes?: number;
   craftingMaterials?: Partial<Record<SalvageMaterialId, number>>;
+  spellCraftParts?: Partial<Record<SpellCraftPartId, number>>;
   lootTier?: EnemyLootTier;
 }
 
@@ -7191,13 +7734,20 @@ export function rollTreasureChestLoot(
   if (gearDrops.length === 0 && Math.random() < 0.75) {
     const firepike = EQUIPMENT_LOOT_POOL.find((t) => t.templateId === 'weapon_firepike');
     if (firepike) {
+      const { rarity } = toPangaeaLootRarity(rollCascadeDropRarity('red', 'white'));
       gearDrops.push({
         instanceId: `chest-fp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         templateId: firepike.templateId,
+        rarity,
+        rarityRollPct: rollRarityRollPct(rarity),
         acquiredAtTurnOrTime: Date.now(),
       });
     }
   }
+  const chestSpellParts = rollSpellCraftPartDrops({
+    enemyTier: clampedTier,
+    isTreasureChest: true,
+  });
   const consumables: ConsumableDrops = {
     healthPotions: 1 + (Math.random() < 0.5 ? 1 : 0),
     manaPotions: 2,
@@ -7207,6 +7757,7 @@ export function rollTreasureChestLoot(
     viewDistancePotions: Math.random() < 0.65 ? 1 : 0,
     bossRunes: Math.random() < 0.5 ? 1 : 0,
     raidRunes: clampedTier >= 3 && Math.random() < 0.35 ? 1 : 0,
+    ...(Object.keys(chestSpellParts).length > 0 ? { spellCraftParts: chestSpellParts } : {}),
   };
   return { gold, souls, consumables, gearDrops };
 }

@@ -39,6 +39,8 @@ export interface GeneratedThemedZone {
   /** Lookup from compass slot ('S'|'N'|'E'|'W') to tile coordinates */
   slotPos: Record<'S' | 'N' | 'E' | 'W', { x: number; y: number }>;
   totalInitialFoes: number;
+  scaledCampaignComplete?: boolean;
+  scaledForHeroTier?: number;
 }
 
 export interface GenerateThemedZoneOptions {
@@ -50,6 +52,8 @@ export interface GenerateThemedZoneOptions {
   seedOverride?: number;
   summoningPads?: Record<string, SummonedPadOccupant>;
   activeRaids?: Record<string, PersistentRaidState>;
+  campaignComplete?: boolean;
+  isAscended?: boolean;
 }
 
 /**
@@ -630,7 +634,7 @@ function pickZoneMonsterPool(def: CampaignZoneDef, timeOfDay: 'day' | 'night'): 
       t.tier <= def.maxTier &&
       (!t.spawnTime || t.spawnTime === 'any' || t.spawnTime === timeOfDay)
   );
-  if (strict.length >= 2) return strict;
+  if (strict.length >= 1) return strict;
 
   const sameBiome = allTemplates.filter(
     (t) =>
@@ -639,6 +643,7 @@ function pickZoneMonsterPool(def: CampaignZoneDef, timeOfDay: 'day' | 'night'): 
       !t.isHellThemed &&
       !t.isInfiniteHp &&
       t.biome === def.biomeId &&
+      t.tier <= def.maxTier &&
       (!t.spawnTime || t.spawnTime === 'any' || t.spawnTime === timeOfDay)
   );
   if (sameBiome.length > 0) return sameBiome;
@@ -649,10 +654,12 @@ function pickZoneMonsterPool(def: CampaignZoneDef, timeOfDay: 'day' | 'night'): 
       !t.isImmortalTrial &&
       !t.isHellThemed &&
       !t.isInfiniteHp &&
-      t.tier >= Math.max(1, def.minTier - 1) &&
-      t.tier <= Math.min(10, def.maxTier + 1)
+      t.tier >= def.minTier &&
+      t.tier <= def.maxTier
   );
-  return tierFallback.length > 0 ? tierFallback : allTemplates.filter((t) => !t.isBoss).slice(0, 4);
+  return tierFallback.length > 0
+    ? tierFallback
+    : allTemplates.filter((t) => !t.isBoss && t.tier <= def.maxTier).slice(0, 4);
 }
 
 /**
@@ -1189,13 +1196,48 @@ export function generateThemedZone(
     }
   }
 
-  // 2b) Act Summoning Pad (placed cleanly near the zone Waypoint/entrance clearing for Boss & Raid Tome summoning)
+  // 2b) Act Summoning Pad (placed in an open clearing well clear of the Zone Waypoint & exit gates so large Raid Bosses never overlap badges)
   let summoningPadPos: { x: number; y: number } | undefined;
   if (!def.isPeaceful) {
+    const findClearPadTile = (): { x: number; y: number } | null => {
+      const candidates: Array<{ x: number; y: number; score: number }> = [];
+      const padAnchors = [championPos, waypointPos, bossSanctumPos];
+      for (const anchor of padAnchors) {
+        for (let dy = -8; dy <= 8; dy++) {
+          for (let dx = -8; dx <= 8; dx++) {
+            const nx = anchor.x + dx;
+            const ny = anchor.y + dy;
+            if (!isInsideInnerBounds(nx, ny)) continue;
+            if (occupiedNodeTiles.has(`${nx},${ny}`)) continue;
+            if (!mapGrid[ny][nx].walkable) continue;
+            if (Math.hypot(nx - waypointPos.x, ny - waypointPos.y) < 4.5) continue;
+            if (Math.hypot(nx - spawnPos.x, ny - spawnPos.y) < 4.0) continue;
+            if (activeExitSlots.some((ex) => Math.hypot(nx - ex.x, ny - ex.y) < 4.0)) continue;
+            if (Math.hypot(nx - bossSanctumPos.x, ny - bossSanctumPos.y) < 3.0) continue;
+            let openNb = 0;
+            for (let oy = -1; oy <= 1; oy++) {
+              for (let ox = -1; ox <= 1; ox++) {
+                if (mapGrid[ny + oy]?.[nx + ox]?.walkable) openNb++;
+              }
+            }
+            if (openNb < 6) continue;
+            const wpDist = Math.hypot(nx - waypointPos.x, ny - waypointPos.y);
+            const score = openNb * 2 - Math.abs(wpDist - 6.0);
+            candidates.push({ x: nx, y: ny, score });
+          }
+        }
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => b.score - a.score);
+          return { x: candidates[0].x, y: candidates[0].y };
+        }
+      }
+      return null;
+    };
+
     const padCandidate =
-      findFreeTile(waypointPos.x, waypointPos.y, occupiedNodeTiles, 5, 2) ??
-      findFreeTile(championPos.x, championPos.y, occupiedNodeTiles, 5, 3) ??
-      findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedNodeTiles, 5, 3);
+      findClearPadTile() ??
+      findFreeTile(championPos.x, championPos.y, occupiedNodeTiles, 7, 4) ??
+      findFreeTile(waypointPos.x, waypointPos.y, occupiedNodeTiles, 8, 4.5);
     if (padCandidate) {
       summoningPadPos = padCandidate;
       occupiedNodeTiles.add(`${padCandidate.x},${padCandidate.y}`);
@@ -1262,10 +1304,17 @@ export function generateThemedZone(
     if (!targetPos) continue;
     occupiedNodeTiles.add(`${targetPos.x},${targetPos.y}`);
 
-    if (src.kind === 'shrine') mapGrid[targetPos.y][targetPos.x].tile = 'shrine';
-    else if (src.kind === 'obelisk') mapGrid[targetPos.y][targetPos.x].tile = 'obelisk';
-    else if (src.kind === 'spell_shop') mapGrid[targetPos.y][targetPos.x].tile = 'spell_shop';
-    else if (src.kind === 'portal') mapGrid[targetPos.y][targetPos.x].tile = 'portal';
+    if (
+      src.kind === 'shrine' ||
+      src.kind === 'obelisk' ||
+      src.kind === 'spell_shop' ||
+      src.kind === 'portal'
+    ) {
+      mapGrid[targetPos.y][targetPos.x].tile = src.kind;
+      mapGrid[targetPos.y][targetPos.x].walkable = true;
+      mapGrid[targetPos.y][targetPos.x].obstacle = undefined;
+      ensureZonePathConnected(mapGrid, spawnPos, targetPos, roadStyle);
+    }
 
     nodes.push({
       ...src,
@@ -1305,10 +1354,51 @@ export function generateThemedZone(
   const entities: RoamingEntity[] = [];
   const occupiedMobTiles = new Set<string>(occupiedNodeTiles);
 
+  const campaignComplete = Boolean(opts.campaignComplete);
+  const clampedHeroTier = Math.max(1, Math.min(10, Math.round(opts.heroTier || 1)));
+  const postCampaignTier = Math.min(12, Math.max(2, clampedHeroTier + 1));
+
+  const resolveZoneEntityTierAndLevel = (
+    rawTier: number,
+    rawLevel: number,
+    kind: 'mob' | 'elite' | 'boss' = 'mob'
+  ): { tier: number; level: number } => {
+    if (opts.isAscended && kind === 'boss') {
+      return { tier: 12, level: 300 };
+    }
+    if (campaignComplete) {
+      const bounds = getTierLevelBounds(postCampaignTier);
+      const span = Math.max(1, bounds.maxLevel - bounds.minLevel);
+      const baseOffset = rawLevel % (span + 1);
+      const elevated =
+        kind === 'boss'
+          ? Math.max(baseOffset, Math.round(span * 0.65))
+          : kind === 'elite'
+            ? Math.max(baseOffset, Math.round(span * 0.45))
+            : baseOffset;
+      return {
+        tier: postCampaignTier,
+        level: Math.max(bounds.minLevel, Math.min(bounds.maxLevel, bounds.minLevel + elevated)),
+      };
+    }
+    const clampedTier = Math.max(def.minTier, Math.min(def.maxTier, rawTier));
+    const bounds = getTierLevelBounds(clampedTier);
+    const span = Math.max(1, bounds.maxLevel - bounds.minLevel);
+    const desiredLevel =
+      kind === 'boss'
+        ? Math.max(rawLevel, Math.round((bounds.minLevel + bounds.maxLevel) / 2))
+        : kind === 'elite'
+          ? Math.max(rawLevel + 2, bounds.minLevel + Math.round(span * 0.55))
+          : rawLevel;
+    return {
+      tier: clampedTier,
+      level: Math.max(bounds.minLevel, Math.min(bounds.maxLevel, desiredLevel)),
+    };
+  };
+
   if (!def.isPeaceful) {
     const monsterPool = pickZoneMonsterPool(def, opts.timeOfDay);
     const tierMid = Math.round((def.minTier + def.maxTier) / 2);
-    const tierBounds = getTierLevelBounds(tierMid);
 
     // 4a) Regional Boss(es) in the Boss Sanctum
     const activeBossIds = [
@@ -1324,6 +1414,7 @@ export function generateThemedZone(
         findFreeTile(bossSanctumPos.x, bossSanctumPos.y, occupiedMobTiles, 5, 2.5);
       if (!tile) continue;
       occupiedMobTiles.add(`${tile.x},${tile.y}`);
+      const bossScaled = resolveZoneEntityTierAndLevel(bossInfo.tier, bossInfo.level, 'boss');
       entities.push({
         id: `zone-boss-${def.id}-${bossId}`,
         enemyId: bossId,
@@ -1332,8 +1423,8 @@ export function generateThemedZone(
         x: tile.x,
         y: tile.y,
         biome: def.biomeId,
-        tier: bossInfo.tier,
-        level: bossInfo.level,
+        tier: bossScaled.tier,
+        level: bossScaled.level,
         isBoss: true,
         isRoamingChampion: false,
         packId: `zone-boss-pack-${def.id}-${bi}`,
@@ -1403,8 +1494,38 @@ export function generateThemedZone(
       arch === 'alpine_switchbacks';
 
     const highDensityZone = isDenOrFortressZone(def.layoutArchetype);
-    const minTargetMonsters = highDensityZone ? 50 : 35;
-    const maxTargetMonsters = highDensityZone ? 70 : 55;
+    const minTargetMonsters =
+      tierMid <= 1.5
+        ? highDensityZone
+          ? 16
+          : 12
+        : tierMid <= 2.5
+          ? highDensityZone
+            ? 22
+            : 18
+          : tierMid <= 4.5
+            ? highDensityZone
+              ? 32
+              : 24
+            : highDensityZone
+              ? 50
+              : 35;
+    const maxTargetMonsters =
+      tierMid <= 1.5
+        ? highDensityZone
+          ? 24
+          : 18
+        : tierMid <= 2.5
+          ? highDensityZone
+            ? 30
+            : 24
+          : tierMid <= 4.5
+            ? highDensityZone
+              ? 44
+              : 34
+            : highDensityZone
+              ? 70
+              : 55;
     const tierDensityFrac = Math.max(0, Math.min(1, (tierMid - 1) / 9));
     const targetTotalMonsters = Math.round(
       minTargetMonsters +
@@ -1423,8 +1544,7 @@ export function generateThemedZone(
       if (champTile) {
         occupiedMobTiles.add(`${champTile.x},${champTile.y}`);
         const champPackId = `zone-champ-pack-${def.id}`;
-        const champTier = Math.max(def.minTier, Math.min(10, def.maxTier));
-        const champLevel = Math.max(champTpl.level + 2, getTierLevelBounds(champTier).minLevel + 3);
+        const champScaled = resolveZoneEntityTierAndLevel(def.maxTier, champTpl.level, 'elite');
         entities.push({
           id: `zone-champ-${def.id}-${seed % 9973}`,
           enemyId: champTpl.id,
@@ -1433,8 +1553,8 @@ export function generateThemedZone(
           x: champTile.x,
           y: champTile.y,
           biome: def.biomeId,
-          tier: champTier,
-          level: champLevel,
+          tier: champScaled.tier,
+          level: champScaled.level,
           isBoss: false,
           isRoamingChampion: true,
           packId: champPackId,
@@ -1444,13 +1564,13 @@ export function generateThemedZone(
           ...makeJitter(),
         });
 
-        const escortCount = highDensityZone ? 5 : 4;
+        const escortCount = tierMid <= 1.5 ? 1 : tierMid <= 2.5 ? 2 : highDensityZone ? 5 : 4;
         for (let e = 0; e < escortCount; e++) {
           const escortTile = findOrganicPackTile(champTile.x, champTile.y, 3, 4.5);
           if (!escortTile) break;
           occupiedMobTiles.add(`${escortTile.x},${escortTile.y}`);
           const escortTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? champTpl;
-          const clampedLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, escortTpl.level));
+          const escortScaled = resolveZoneEntityTierAndLevel(escortTpl.tier, escortTpl.level, 'mob');
           entities.push({
             id: `zone-mob-${def.id}-champ-escort-${e}-${seed % 9973}`,
             enemyId: escortTpl.id,
@@ -1459,8 +1579,8 @@ export function generateThemedZone(
             x: escortTile.x,
             y: escortTile.y,
             biome: def.biomeId,
-            tier: escortTpl.tier,
-            level: clampedLvl,
+            tier: escortScaled.tier,
+            level: escortScaled.level,
             isBoss: false,
             isRoamingChampion: false,
             packId: champPackId,
@@ -1489,8 +1609,7 @@ export function generateThemedZone(
           occupiedMobTiles.add(`${wingTile.x},${wingTile.y}`);
           const wingPackId = `zone-wing-champ-pack-${def.id}`;
           const wingTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
-          const wingTier = Math.max(def.minTier, Math.min(10, def.maxTier));
-          const wingLevel = Math.max(wingTpl.level + 1, getTierLevelBounds(wingTier).minLevel + 2);
+          const wingScaled = resolveZoneEntityTierAndLevel(def.maxTier, wingTpl.level, 'elite');
           entities.push({
             id: `zone-wing-champ-${def.id}-${seed % 9973}`,
             enemyId: wingTpl.id,
@@ -1499,8 +1618,8 @@ export function generateThemedZone(
             x: wingTile.x,
             y: wingTile.y,
             biome: def.biomeId,
-            tier: wingTier,
-            level: wingLevel,
+            tier: wingScaled.tier,
+            level: wingScaled.level,
             isBoss: false,
             isRoamingChampion: true,
             packId: wingPackId,
@@ -1510,13 +1629,13 @@ export function generateThemedZone(
             ...makeJitter(),
           });
 
-          const wingEscortCount = highDensityZone ? 4 : 3;
+          const wingEscortCount = tierMid <= 1.5 ? 1 : tierMid <= 2.5 ? 2 : highDensityZone ? 4 : 3;
           for (let we = 0; we < wingEscortCount; we++) {
             const wTile = findOrganicPackTile(wingTile.x, wingTile.y, 2, 8);
             if (!wTile) break;
             occupiedMobTiles.add(`${wTile.x},${wTile.y}`);
             const eTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? wingTpl;
-            const clampedLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, eTpl.level));
+            const eScaled = resolveZoneEntityTierAndLevel(eTpl.tier, eTpl.level, 'mob');
             entities.push({
               id: `zone-wing-mob-${def.id}-${we}-${seed % 9973}`,
               enemyId: eTpl.id,
@@ -1525,8 +1644,8 @@ export function generateThemedZone(
               x: wTile.x,
               y: wTile.y,
               biome: def.biomeId,
-              tier: eTpl.tier,
-              level: clampedLvl,
+              tier: eScaled.tier,
+              level: eScaled.level,
               isBoss: false,
               isRoamingChampion: false,
               packId: wingPackId,
@@ -1552,7 +1671,7 @@ export function generateThemedZone(
       }
     }
     roadAnchors.sort(() => rng() - 0.5);
-    const warbandTarget = highDensityZone ? 2 : 1;
+    const warbandTarget = tierMid <= 2.5 ? 0 : tierMid <= 4.5 ? 1 : highDensityZone ? 2 : 1;
     for (let wi = 0; wi < Math.min(warbandTarget, roadAnchors.length); wi++) {
       if (entities.length >= clampedTargetMonsters - 4 || monsterPool.length === 0) break;
       const wAnchor = roadAnchors[wi];
@@ -1562,8 +1681,7 @@ export function generateThemedZone(
       const warbandLeaderTile = findOrganicPackTile(wAnchor.x, wAnchor.y, 2, 7.5);
       if (!warbandLeaderTile) continue;
       occupiedMobTiles.add(`${warbandLeaderTile.x},${warbandLeaderTile.y}`);
-      const leaderTier = Math.max(def.minTier, Math.min(10, leaderTpl.tier));
-      const leaderLevel = Math.max(tierBounds.minLevel + 1, Math.min(tierBounds.maxLevel, leaderTpl.level + 1));
+      const leaderScaled = resolveZoneEntityTierAndLevel(leaderTpl.tier, leaderTpl.level, 'elite');
       entities.push({
         id: `zone-warband-lead-${def.id}-w${wi}-${seed % 9973}`,
         enemyId: leaderTpl.id,
@@ -1572,8 +1690,8 @@ export function generateThemedZone(
         x: warbandLeaderTile.x,
         y: warbandLeaderTile.y,
         biome: def.biomeId,
-        tier: leaderTier,
-        level: leaderLevel,
+        tier: leaderScaled.tier,
+        level: leaderScaled.level,
         isBoss: false,
         isRoamingChampion: true,
         packId: warbandPackId,
@@ -1590,7 +1708,7 @@ export function generateThemedZone(
         if (!rTile) break;
         occupiedMobTiles.add(`${rTile.x},${rTile.y}`);
         const tpl = m % 2 === 0 ? leaderTpl : flankTpl;
-        const clampedLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, tpl.level));
+        const tplScaled = resolveZoneEntityTierAndLevel(tpl.tier, tpl.level, 'mob');
         entities.push({
           id: `zone-warband-mob-${def.id}-w${wi}-m${m}-${seed % 9973}`,
           enemyId: tpl.id,
@@ -1599,8 +1717,8 @@ export function generateThemedZone(
           x: rTile.x,
           y: rTile.y,
           biome: def.biomeId,
-          tier: tpl.tier,
-          level: clampedLvl,
+          tier: tplScaled.tier,
+          level: tplScaled.level,
           isBoss: false,
           isRoamingChampion: false,
           packId: warbandPackId,
@@ -1634,15 +1752,21 @@ export function generateThemedZone(
       if (entities.length >= clampedTargetMonsters || monsterPool.length === 0) break;
       const remainingNeeded = clampedTargetMonsters - entities.length;
       const openScore = countOpenNeighborhood(anchor.x, anchor.y);
-      const isSwarmClearing = openScore >= 16 && rng() < 0.44;
-      const desiredSize = isSwarmClearing
-        ? 6 + Math.floor(rng() * 4) // 6-9 foe swarm in open clearings
-        : 4 + Math.floor(rng() * 3); // 1 Champion/Elite + 3-5 minions
-      const packSize = Math.min(remainingNeeded, Math.max(3, desiredSize));
+      const isSwarmClearing = tierMid >= 3 && openScore >= 16 && rng() < 0.44;
+      const desiredSize =
+        tierMid <= 1.5
+          ? 2 + Math.floor(rng() * 2) // 2-3 foe skirmish pack in starter Acts
+          : tierMid <= 2.5
+            ? 2 + Math.floor(rng() * 3) // 2-4 foes in early zones
+            : isSwarmClearing
+              ? 6 + Math.floor(rng() * 4) // 6-9 foe swarm in open clearings
+              : 4 + Math.floor(rng() * 3); // 1 Champion/Elite + 3-5 minions
+      const minPackFloor = tierMid <= 2.5 ? 2 : 3;
+      const packSize = Math.min(remainingNeeded, Math.max(minPackFloor, desiredSize));
       const packId = `zone-pack-${def.id}-p${pi++}`;
       const leadTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? monsterPool[0];
       const flankTpl = monsterPool[Math.floor(rng() * monsterPool.length)] ?? leadTpl;
-      const hasPackElite = !isSwarmClearing && (pi % 2 === 1 || def.minTier >= 3);
+      const hasPackElite = !isSwarmClearing && (tierMid >= 3 ? (pi % 2 === 1 || def.minTier >= 3) : pi % 3 === 1);
 
       for (let m = 0; m < packSize; m++) {
         const mobTile = findOrganicPackTile(anchor.x, anchor.y, isSwarmClearing ? 4 : 3, 5.2);
@@ -1650,7 +1774,11 @@ export function generateThemedZone(
         occupiedMobTiles.add(`${mobTile.x},${mobTile.y}`);
         const isEliteLeader = m === 0 && hasPackElite;
         const tpl = m === 0 || rng() < 0.55 ? leadTpl : flankTpl;
-        const baseLvl = Math.max(tierBounds.minLevel, Math.min(tierBounds.maxLevel, tpl.level));
+        const scaledMob = resolveZoneEntityTierAndLevel(
+          tpl.tier,
+          tpl.level,
+          isEliteLeader ? 'elite' : 'mob'
+        );
         entities.push({
           id: `zone-mob-${def.id}-p${pi}-m${m}-${seed % 9973}`,
           enemyId: tpl.id,
@@ -1659,8 +1787,8 @@ export function generateThemedZone(
           x: mobTile.x,
           y: mobTile.y,
           biome: def.biomeId,
-          tier: isEliteLeader ? Math.min(10, Math.max(def.minTier, tpl.tier)) : tpl.tier,
-          level: isEliteLeader ? Math.min(tierBounds.maxLevel + 2, baseLvl + 1) : baseLvl,
+          tier: scaledMob.tier,
+          level: scaledMob.level,
           isBoss: false,
           isRoamingChampion: isEliteLeader,
           packId,
@@ -1692,6 +1820,8 @@ export function generateThemedZone(
     exitByNodeId,
     slotPos,
     totalInitialFoes: entities.length,
+    scaledCampaignComplete: campaignComplete,
+    scaledForHeroTier: campaignComplete ? clampedHeroTier : undefined,
   };
 
   return reconcileZoneSummoningPad(generatedZone, opts.summoningPads, opts.activeRaids);

@@ -294,6 +294,41 @@ class SkaldAudioSynthesizer {
       attackSec: 0.04,
     });
   }
+
+  /**
+   * Gjallar's Broken Reed: Distorted dissonant chord for Shattered Verse (3 identical notes).
+   */
+  public playShatteredVerseChord(): void {
+    const freqs = [146.83, 155.56, 207.65, 293.66]; // D3 + D#3 + G#3 + D4 tritone clash
+    freqs.forEach((f, idx) => {
+      this.triggerVoice(f, 0.42, idx * 0.014, {
+        wave: idx % 2 === 0 ? 'sawtooth' : 'square',
+        gain: 0.14,
+        filterHz: 1120,
+        attackSec: 0.008,
+        detuneCents: idx % 2 === 0 ? -18 : 22,
+      });
+    });
+  }
+
+  /**
+   * Banner of the Mute Jarl: Low-brass drone layered beneath Borrowed Rhythm free note replays.
+   */
+  public playBorrowedRhythmDrone(): void {
+    this.triggerVoice(73.42, 0.56, 0, {
+      wave: 'sawtooth',
+      gain: 0.16,
+      filterHz: 540,
+      attackSec: 0.025,
+      detuneCents: -10,
+    });
+    this.triggerVoice(110.0, 0.48, 0.02, {
+      wave: 'triangle',
+      gain: 0.11,
+      filterHz: 760,
+      attackSec: 0.025,
+    });
+  }
 }
 
 export const skaldAudioEngine = new SkaldAudioSynthesizer();

@@ -23,8 +23,8 @@ export const AscensionSpriteSvg = memo(function AscensionSpriteSvg({
   hpRatio = 1,
   spiritBladesCount = 3,
   reaveChargePct = 50,
-  animate = true,
-  awakeningRank = 0,
+  animate: _animate = false,
+  awakeningRank: _awakeningRank = 0,
 }: AscensionSpriteSvgProps) {
   return (
     <PixelSprite
@@ -36,9 +36,9 @@ export const AscensionSpriteSvg = memo(function AscensionSpriteSvg({
       hpRatio={hpRatio}
       spiritBladesCount={spiritBladesCount}
       reaveChargePct={reaveChargePct}
-      animateAscension={animate}
-      awakeningRank={awakeningRank}
-      showAura={true}
+      animateAscension={false}
+      awakeningRank={0}
+      showAura={false}
     />
   );
 });

@@ -331,21 +331,6 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
     ],
   },
   {
-    url: '', // Archived to dlc/blood_mage/sprites/
-    hasCaptions: false,
-    slots: [
-      'blood_mage_t7_sanguimancer',
-      'blood_mage_t8_hemomancer',
-      'blood_mage_t9_revenant_lord',
-      'blood_mage_t10_nosferatu_archon_asc_base',
-      'npc_van_helsing',
-      'carpathian_vampire_stalker',
-      'wallachian_strigoi_knight',
-      'koschei_deathless_lich',
-      'baba_yaga_crone',
-    ],
-  },
-  {
     url: '/src/assets/images/eastern_europe_russia_sheet_1795813390789.webp',
     hasCaptions: true,
     slots: [
@@ -700,19 +685,6 @@ const MOB_BOSS_SHEETS: readonly SheetSpec[] = [
       'sword_dancer_t8_astral',
       'sword_dancer_t9_star_forged',
       'sword_dancer_t10_ansei',
-    ],
-  },
-  {
-    url: '', // Archived to dlc/blood_mage/sprites/
-    hasCaptions: false,
-    preSliced: true,
-    cols: 4,
-    rows: 1,
-    slots: [
-      'blood_mage_t7_sanguimancer',
-      'blood_mage_t8_hemomancer',
-      'blood_mage_t9_revenant_lord',
-      'blood_mage_t10_nosferatu_archon',
     ],
   },
   {

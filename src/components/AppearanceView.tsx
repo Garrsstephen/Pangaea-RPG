@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Play, RotateCcw, RotateCw } from '@/src/components/LucideIcons';
 import { ACHIEVEMENTS_CATALOG } from '../data/achievementData';
-import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
+import { ARCHETYPE_TREES, ArchetypeId, getAllArchetypeMilestones } from '../data/classData';
 import {
   CROWN_ACCESSORIES_CATALOG,
   DUELIST_COSMETIC_SKINS,
@@ -17,7 +17,11 @@ import { getEffectiveAscensionId } from '../data/ascensionData';
 import { CrownAccessoryId, HeroBuildState, HeroSpriteSkinId } from '../types/game';
 import { SpriteKey } from '../utils/pixelSprites';
 import { shouldFlipSpriteForCombatSide } from '../utils/sprites/spriteFacing';
-import { getPurchasedArchetypeTier, SpriteManager } from '../utils/SpriteManager';
+import {
+  getPurchasedArchetypeTier,
+  isTransformationSkinUnlocked,
+  SpriteManager,
+} from '../utils/SpriteManager';
 import { buildCrownAuraCardData, buildSkinCardData } from '../utils/hubCardBuilders';
 import { CardGemTheme, EncyclopaediaCardData, EncyclopaediaCardModal } from './EncyclopaediaCardModal';
 import { PixelSprite } from './PixelSprite';
@@ -108,18 +112,30 @@ export function AppearanceView({
           'monk_1',
           'sword_dancer_1',
           'exorcist_1',
+          'blood_mage_1',
           'skald_1',
         ]
       ),
     [hero.unlockedSubClasses]
   );
 
-  const purchasedArchetypeTier = getPurchasedArchetypeTier(hero.archetype, hero.unlockedSubClasses);
+  const purchasedArchetypeTier = getPurchasedArchetypeTier(
+    hero.archetype,
+    hero.unlockedSubClasses,
+    hero.level
+  );
   const activeSprite = SpriteManager.resolveActiveSprite(hero);
   const activeCrown: CrownAccessoryId = hero.equippedCrownAccessory ?? 'none';
   const effectiveAscId = getEffectiveAscensionId(hero);
 
   const classSkins = useMemo(() => getLineageSkinEntries(previewArch), [previewArch]);
+  const milestoneLevelById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of getAllArchetypeMilestones(previewArch)) {
+      map.set(m.milestoneId, m.levelReq);
+    }
+    return map;
+  }, [previewArch]);
 
   const activeCrownMeta = useMemo(
     () => CROWN_ACCESSORIES_CATALOG.find((c) => c.id === activeCrown),
@@ -266,8 +282,8 @@ export function AppearanceView({
                   ascensionId={effectiveAscId}
                   druidForm={hero.druidForm}
                   hpRatio={hero.hp / Math.max(1, hero.maxHp)}
-                  showAura={purchasedArchetypeTier >= 3 || hero.equippedSpriteSkin !== 'class_default' || Boolean(effectiveAscId)}
-                  showSparkles={purchasedArchetypeTier >= 6 || hero.equippedSpriteSkin.startsWith('regalia_')}
+                  showAura={false}
+                  showSparkles={false}
                   flipX={shouldFlipSpriteForCombatSide(
                     activeSprite,
                     previewFacing,
@@ -400,7 +416,12 @@ export function AppearanceView({
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {classSkins.map((skin) => {
-              const unlocked = unlockedSubs.has(skin.milestoneId);
+              const levelReq =
+                milestoneLevelById.get(skin.milestoneId) ??
+                (skin.tier <= 1 ? 1 : (skin.tier - 1) * 25);
+              const unlocked =
+                isTransformationSkinUnlocked(skin.skinId, hero.level, hero.unlockedSubClasses) ||
+                unlockedSubs.has(skin.milestoneId);
               const canEquipForCurrentClass = previewArch === hero.archetype;
               const isSelected = hero.equippedSpriteSkin === skin.skinId;
               const archTitle = ARCHETYPE_TREES[previewArch].title;
@@ -415,12 +436,15 @@ export function AppearanceView({
                     gemTheme: skin.tier >= 7 ? 'astral' : 'rosegold',
                     unlocked,
                     active: isSelected,
-                    requirementLabel: `Purchase ${skin.title} (Tier ${skin.tier}) with Souls in ${archTitle}`,
+                    requirementLabel:
+                      skin.tier <= 1
+                        ? `Starter ${archTitle} transformation`
+                        : `Reach Level ${levelReq} as ${archTitle} (or unlock Tier ${skin.tier} in Classes)`,
                     progressText: unlocked
                       ? canEquipForCurrentClass
                         ? 'Unlocked and ready to wear'
                         : `Unlocked · Switch class to ${archTitle} to equip`
-                      : `Locked · Purchase Tier ${skin.tier} with Souls in Classes & Spec`,
+                      : `Locked · Reach Level ${levelReq} (currently Lv.${hero.level})`,
                     categoryLabel: 'Class Regalia',
                   }),
                   primaryActionLabel:
@@ -464,8 +488,8 @@ export function AppearanceView({
                     <PixelSprite
                       sprite={skin.skinId as SpriteKey}
                       size={48}
-                      showAura={unlocked && skin.tier >= 5}
-                      showSparkles={unlocked && skin.tier >= 7}
+                      showAura={false}
+                      showSparkles={false}
                       className={unlocked ? '' : 'grayscale opacity-45'}
                     />
                     {!unlocked && (
@@ -584,8 +608,8 @@ export function AppearanceView({
                       <PixelSprite
                         sprite={skin.skinId as SpriteKey}
                         size={42}
-                        showAura={skin.unlocked}
-                        showSparkles={skin.unlocked && skin.tier >= 7}
+                        showAura={false}
+                        showSparkles={false}
                         className={skin.unlocked ? '' : 'grayscale opacity-45'}
                       />
                       {!skin.unlocked && (

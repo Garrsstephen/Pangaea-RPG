@@ -47,6 +47,7 @@ import {
   MYTHIC_HYBRID_DAMAGE_CAP_PCT,
   RARITY_CONFIG,
   computeHeroTotalStats,
+  getEquipmentTooltipText,
   getItemWeaponStatPolicy,
   getLootRarityDisplay,
   getWeaponSubtypeLabel,
@@ -73,7 +74,6 @@ import { ACT_SOUL_MANIFEST, CAMPAIGN_ACTS } from '../data/campaignZonesData';
 import { STORY_SCENES, type StorySceneId } from '../data/storyBibleData';
 import { ActivityLoadoutId, ClassAscensionId, DruidFormId, HeroBuildState } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
-import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { formatNumber } from '../utils/formatNumber';
 import { getHdEnvDataUrl } from '../utils/sprites/hdEnvironmentSprites';
 import { preloadAscensionPairForArchetype } from '../utils/sprites/hdHeroSprites';
@@ -794,6 +794,7 @@ export function PaleBastionModal({
                             <button
                               key={inst.instanceId}
                               type="button"
+                              title={getEquipmentTooltipText(tpl)}
                               onClick={() => setSelectedCraftInstanceId(inst.instanceId)}
                               className={`w-full text-left px-2.5 py-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors ${
                                 isSelected
@@ -808,7 +809,7 @@ export function PaleBastionModal({
                                 </p>
                                 <p className="text-[10px] font-mono text-slate-400 truncate">
                                   {inst.rarity ?? tpl.rarity} ·{' '}
-                                  {tpl.slot === 'Weapon' ? getWeaponSubtypeLabel(tpl) : tpl.slot}
+                                  {tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot}
                                   {isEq ? ' · Equipped' : ''}
                                 </p>
                               </div>
@@ -829,7 +830,7 @@ export function PaleBastionModal({
                                 </p>
                                 <p className="text-[10px] font-mono text-slate-300">
                                   {activeRarity} ·{' '}
-                                  {activeEntry.tpl.slot === 'Weapon'
+                                  {activeEntry.tpl.slot === 'Weapon' || activeEntry.tpl.slot === 'Off-Hand'
                                     ? getWeaponSubtypeLabel(activeEntry.tpl)
                                     : activeEntry.tpl.slot}{' '}
                                   · Slots: {prefixCount}/{limits.maxPrefixes} Prefixes · {suffixCount}/{limits.maxSuffixes} Suffixes
@@ -1140,8 +1141,6 @@ export function ColosseumTournamentModal({
   onClose,
   onStartTournament,
   onFightCurrentRound,
-  onSaveActivityLoadout,
-  onApplyActivityLoadout,
 }: {
   isOpen: boolean;
   hero: HeroBuildState;
@@ -1261,16 +1260,6 @@ export function ColosseumTournamentModal({
             </div>
           </div>
 
-          {onSaveActivityLoadout && onApplyActivityLoadout && (
-            <ActivityLoadoutQuickBar
-              hero={hero}
-              onSaveLoadout={onSaveActivityLoadout}
-              onApplyLoadout={onApplyActivityLoadout}
-              recommendedPresetId="pvp_duel"
-              compact
-            />
-          )}
-
           {!session?.active ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -1366,8 +1355,6 @@ export function StygianRiftModal({
   isAscended = false,
   onClose,
   onEnterRiftStage,
-  onSaveActivityLoadout,
-  onApplyActivityLoadout,
 }: {
   isOpen: boolean;
   hero?: HeroBuildState;
@@ -1448,16 +1435,6 @@ export function StygianRiftModal({
               Rifts Closed: {stygianRiftsClosed} · Hades Seal Broken: {hadesDefeated ? 'Yes' : 'No'}
             </p>
           </div>
-
-          {hero && onSaveActivityLoadout && onApplyActivityLoadout && (
-            <ActivityLoadoutQuickBar
-              hero={hero}
-              onSaveLoadout={onSaveActivityLoadout}
-              onApplyLoadout={onApplyActivityLoadout}
-              recommendedPresetId="dungeon_gauntlet"
-              compact
-            />
-          )}
 
           <div className="flex justify-end gap-2">
             <button
@@ -2057,34 +2034,41 @@ export function OuterRealmSanctuaryModal({
             <p className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
               Bespoke Immortal Vault (1 Ultra-Mythic · {bundle.mythics.length} Mythics · {bundle.normalGear.length} Gear)
             </p>
-            <div className="rounded-xl border border-[#E5988E]/70 ultra-mythic-card p-3 space-y-1">
+            <div
+              title={getEquipmentTooltipText(bundle.ultra)}
+              className="rounded-xl border border-[#E5988E]/70 ultra-mythic-card p-3 space-y-1"
+            >
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-bold text-rose-gold text-xs">{bundle.ultra.name}</span>
                 <span className="px-1.5 py-0.5 rounded bg-[#E5988E]/20 border border-[#E5988E]/70 text-[9px] font-mono font-bold text-rose-gold">
-                  ULTRA-MYTHIC · {bundle.ultra.slot}
+                  ULTRA-MYTHIC · {bundle.ultra.slot === 'Weapon' || bundle.ultra.slot === 'Off-Hand' ? getWeaponSubtypeLabel(bundle.ultra) : bundle.ultra.slot}
                 </span>
               </div>
               <p className="text-[11px] text-amber-100/90">{bundle.ultra.mythicAbility?.description ?? bundle.ultra.lore}</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {bundle.mythics.map((m) => (
-                <div
-                  key={m.templateId}
-                  className={`rounded-lg border p-2.5 ${RARITY_CONFIG.Mythic.borderClass} ${RARITY_CONFIG.Mythic.bgClass}`}
-                >
-                  <p className={`font-bold text-[11px] ${RARITY_CONFIG.Mythic.textClass}`}>{m.name}</p>
-                  <p className="text-[10px] font-mono text-slate-300 mt-0.5">{m.slot} · Mythic</p>
-                  <p className="text-[10px] text-slate-300 mt-1 leading-snug">{m.mythicAbility?.description ?? m.lore}</p>
-                </div>
-              ))}
+                  <div
+                    key={m.templateId}
+                    title={getEquipmentTooltipText(m)}
+                    className={`rounded-lg border p-2.5 ${RARITY_CONFIG.Mythic.borderClass} ${RARITY_CONFIG.Mythic.bgClass}`}
+                  >
+                    <p className={`font-bold text-[11px] ${RARITY_CONFIG.Mythic.textClass}`}>{m.name}</p>
+                    <p className="text-[10px] font-mono text-slate-300 mt-0.5">
+                      {m.slot === 'Weapon' || m.slot === 'Off-Hand' ? getWeaponSubtypeLabel(m) : m.slot} · Mythic
+                    </p>
+                    <p className="text-[10px] text-slate-300 mt-1 leading-snug">{m.mythicAbility?.description ?? m.lore}</p>
+                  </div>
+                ))}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {bundle.normalGear.map((g) => (
                 <span
                   key={g.templateId}
+                  title={getEquipmentTooltipText(g)}
                   className="px-2 py-1 rounded bg-[#141926] border border-white/10 text-[10px] font-mono text-slate-300"
                 >
-                  {g.name} ({g.slot})
+                  {g.name} ({g.slot === 'Weapon' || g.slot === 'Off-Hand' ? getWeaponSubtypeLabel(g) : g.slot})
                 </span>
               ))}
             </div>

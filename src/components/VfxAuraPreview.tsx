@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type { CrownAccessoryId } from '../types/game';
-import { drawCharacterBackVfxAura, VFX_AURA_THEMES } from '../utils/sprites/vfxAuraRenderer';
+import {
+  drawCharacterBackVfxAura,
+  drawCharacterFrontVfxAura,
+  VFX_AURA_THEMES,
+} from '../utils/sprites/vfxAuraRenderer';
 import { usePerformanceSettings } from '../utils/performanceSettings';
 
 interface VfxAuraPreviewProps {
@@ -17,7 +21,7 @@ export function VfxAuraPreview({
   className = '',
 }: VfxAuraPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const { reduceAnimations } = usePerformanceSettings();
+  const { reduceAnimations, vfxQuality } = usePerformanceSettings();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -25,39 +29,46 @@ export function VfxAuraPreview({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr =
+    const nativeDpr =
       typeof window !== 'undefined'
-        ? Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)))
+        ? Math.max(1, window.devicePixelRatio || 1)
         : 1;
-    const renderSize = size * dpr;
+    const dpr = Math.min(3, Math.max(2, nativeDpr));
+    const renderSize = Math.round(size * dpr);
     if (canvas.width !== renderSize || canvas.height !== renderSize) {
       canvas.width = renderSize;
       canvas.height = renderSize;
     }
 
+    const pad = Math.round(renderSize * 0.06);
+    const auraBox = renderSize - pad * 2;
+    const shouldAnimate = unlocked && !reduceAnimations && vfxQuality !== 'minimal';
     let rafId = 0;
 
     const renderFrame = (now: number) => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, renderSize, renderSize);
 
-      drawCharacterBackVfxAura(ctx, auraId, 0, 0, renderSize, unlocked && !reduceAnimations ? now : 0);
+      const t = shouldAnimate ? now : 1200;
+      drawCharacterBackVfxAura(ctx, auraId, pad, pad, auraBox, t, vfxQuality);
 
       // Subtle dark hero silhouette core in center so the aura framing is obvious
       const theme = auraId !== 'none' ? VFX_AURA_THEMES[auraId] : undefined;
       const cx = renderSize * 0.5;
       const cy = renderSize * 0.54;
       ctx.save();
-      ctx.fillStyle = 'rgba(11, 14, 20, 0.82)';
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.86)';
       ctx.beginPath();
-      ctx.arc(cx, cy - renderSize * 0.13, renderSize * 0.095, 0, Math.PI * 2);
+      ctx.arc(cx, cy - auraBox * 0.13, auraBox * 0.095, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      const rx = cx - renderSize * 0.13;
-      const ry = cy - renderSize * 0.02;
-      const rw = renderSize * 0.26;
-      const rh = renderSize * 0.24;
-      const rr = Math.min(renderSize * 0.06, rw * 0.5, rh * 0.5);
+      const rx = cx - auraBox * 0.13;
+      const ry = cy - auraBox * 0.02;
+      const rw = auraBox * 0.26;
+      const rh = auraBox * 0.24;
+      const rr = Math.min(auraBox * 0.06, rw * 0.5, rh * 0.5);
       if (typeof (ctx as CanvasRenderingContext2D & { roundRect?: unknown }).roundRect === 'function') {
         ctx.roundRect(rx, ry, rw, rh, rr);
       } else {
@@ -75,12 +86,15 @@ export function VfxAuraPreview({
       ctx.fill();
       if (theme) {
         ctx.strokeStyle = theme.spark;
-        ctx.globalAlpha = unlocked ? 0.55 : 0.25;
-        ctx.lineWidth = Math.max(1, renderSize * 0.02);
+        ctx.globalAlpha = unlocked ? 0.62 : 0.25;
+        ctx.lineWidth = Math.max(1, auraBox * 0.02);
         ctx.stroke();
       }
       ctx.restore();
-      if (unlocked && !reduceAnimations) {
+
+      drawCharacterFrontVfxAura(ctx, auraId, pad, pad, auraBox, t, vfxQuality);
+
+      if (shouldAnimate) {
         rafId = window.requestAnimationFrame(renderFrame);
       }
     };
@@ -89,14 +103,14 @@ export function VfxAuraPreview({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [auraId, size, unlocked, reduceAnimations]);
+  }, [auraId, size, unlocked, reduceAnimations, vfxQuality]);
 
   return (
     <canvas
       ref={canvasRef}
       width={size}
       height={size}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, imageRendering: 'auto' }}
       className={`shrink-0 ${unlocked ? '' : 'grayscale opacity-45'} ${className}`}
       aria-hidden="true"
     />

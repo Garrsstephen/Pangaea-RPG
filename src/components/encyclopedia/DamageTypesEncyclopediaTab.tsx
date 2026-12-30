@@ -13,7 +13,12 @@ import {
   type VfxElementFamily,
   type VfxSpriteArchetype,
 } from '../../utils/sprites/elementalVfxAtlas';
-import { UnifiedStatusSymbol } from '../EffectSymbolIcon';
+import {
+  PHYSICAL_SUBTYPE_META,
+  PhysicalSubtypeSymbol,
+  UnifiedStatusSymbol,
+} from '../EffectSymbolIcon';
+import { SkillIconographyKeyPanel } from './SkillIconographyKeyPanel';
 
 function AnimatedVfxPreviewCanvas({
   element,
@@ -107,6 +112,7 @@ export function DamageTypesEncyclopediaTab({
   const [domainFilter, setDomainFilter] = useState<'all' | 'defense' | 'resistance'>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<DamageTypeCodexId | null>(initialFocusId ?? null);
+  const [showIconKey, setShowIconKey] = useState(true);
 
   useEffect(() => {
     if (initialFocusId) {
@@ -160,7 +166,7 @@ export function DamageTypesEncyclopediaTab({
             </p>
           </div>
           <span className="text-[11px] font-mono text-[#64748B] shrink-0">
-            10 Disciplines
+            {DAMAGE_TYPES_CODEX.length} Disciplines
           </span>
         </div>
 
@@ -213,6 +219,28 @@ export function DamageTypesEncyclopediaTab({
             })}
           </div>
         </div>
+      </div>
+
+      {/* Live Visual Iconography & Attack-Type Key */}
+      <div className="bg-[#121622] border border-white/12 rounded-xl px-4 py-3 space-y-2.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h4 className="text-xs sm:text-sm font-display font-bold text-[#F6E2B3]">
+              Skill &amp; Spell Emblem Key — Colors, Weapons, Cleave, Crush AoE, 2×/3× &amp; Chain
+            </h4>
+            <p className="text-[11px] text-[#9AA4B2]">
+              Spells scale strictly with MAG; Skills scale strictly with ATK (unless an Ascension or item overrides).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowIconKey((prev) => !prev)}
+            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-white/12 text-[11px] font-semibold text-[#BAE6FD] hover:text-white cursor-pointer shrink-0"
+          >
+            {showIconKey ? 'Hide Icon Key' : 'Show Icon Key'}
+          </button>
+        </div>
+        {showIconKey && <SkillIconographyKeyPanel />}
       </div>
 
       {/* Empty Search Guard */}
@@ -318,6 +346,43 @@ export function DamageTypesEncyclopediaTab({
             <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed break-words">
               {activeDetail.overview}
             </p>
+
+            {activeDetail.id === 'physical' && (
+              <div className="pt-3 border-t border-white/[0.08] space-y-2.5 min-w-0">
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#FDE68A]">
+                  Physical Discipline Symbols
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 min-w-0">
+                  {PHYSICAL_SUBTYPE_META.map((sub) => (
+                    <div
+                      key={sub.id}
+                      className="rounded-lg bg-[#0B0F17] border border-white/10 p-2.5 space-y-1.5 min-w-0"
+                    >
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <PhysicalSubtypeSymbol subtype={sub.id} className="w-4 h-4 shrink-0" />
+                          <span
+                            className="text-xs font-bold truncate"
+                            style={{ color: sub.accentHex }}
+                          >
+                            {sub.label}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-[#94A3B8] shrink-0">
+                          {sub.scalingTag}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-[#E2E8F0] truncate">
+                        {sub.linkedStatus}
+                      </p>
+                      <p className="text-[11px] text-[#9AA4B2] leading-snug break-words">
+                        {sub.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Hairline Two-Column Breakdown */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2 border-t border-white/[0.08] min-w-0">
@@ -450,15 +515,25 @@ export function DamageTypesEncyclopediaTab({
 
                   <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] min-w-0">
                     <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                      {entry.associatedStatuses.map((st) => (
-                        <span
-                          key={`${entry.id}-chip-${st.id}`}
-                          className="inline-flex items-center gap-1 text-[#CBD5E1] font-mono text-[10.5px]"
-                        >
-                          <UnifiedStatusSymbol statusId={st.id} className="w-3.5 h-3.5" />
-                          <span>{st.label}</span>
-                        </span>
-                      ))}
+                      {entry.id === 'physical'
+                        ? PHYSICAL_SUBTYPE_META.map((sub) => (
+                            <span
+                              key={`phys-card-${sub.id}`}
+                              className="inline-flex items-center gap-1 text-[#CBD5E1] font-mono text-[10.5px]"
+                            >
+                              <PhysicalSubtypeSymbol subtype={sub.id} className="w-3.5 h-3.5" />
+                              <span style={{ color: sub.accentHex }}>{sub.label}</span>
+                            </span>
+                          ))
+                        : entry.associatedStatuses.map((st) => (
+                            <span
+                              key={`${entry.id}-chip-${st.id}`}
+                              className="inline-flex items-center gap-1 text-[#CBD5E1] font-mono text-[10.5px]"
+                            >
+                              <UnifiedStatusSymbol statusId={st.id} className="w-3.5 h-3.5" />
+                              <span>{st.label}</span>
+                            </span>
+                          ))}
                     </div>
                     <span className="text-[10.5px] font-mono text-[#7DD3FC] shrink-0">
                       {entry.interactions.length} Synergies

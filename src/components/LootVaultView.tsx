@@ -19,15 +19,18 @@ import {
   canEquipTemplateInSlot,
   canPairOffHandWithWeapon,
   computeSlotAwareEquipmentDiff,
+  computeWeaponRuleBonuses,
   formatClassRestriction,
   getArmourPieceProfile,
   getBalancedRaidMythicPool,
   getDualWieldStatInfo,
+  getEquipmentTooltipText,
   getEquippedSlotItems,
   getItemEquipBlockReason,
   getItemWeaponStatPolicy,
   getLootRarityDisplay,
   getWeaponHandedness,
+  getWeaponPassiveSummary,
   getWeaponSubtypeLabel,
   isBowWeapon,
   isCrossbowWeapon,
@@ -57,6 +60,7 @@ import {
   getTemplateRegionalSet,
   inferItemDropBiome,
 } from '../data/forgeEndgameData';
+import { computeEquippedZoneSets, getItemZoneSet } from '../data/zoneSetsData';
 import {
   EquipmentSlot,
   HeroBuildState,
@@ -155,9 +159,14 @@ export function LootVaultView({
     () => computeEquippedRegionalSets(hero, resolveLootInstanceTemplate, dropBiomeMap),
     [hero, dropBiomeMap]
   );
+  const zoneSetsSummary = useMemo(
+    () => computeEquippedZoneSets(hero, resolveLootInstanceTemplate),
+    [hero]
+  );
 
   const equippedMap = useMemo(() => getEquippedSlotItems(hero), [hero]);
   const dualWieldInfo = useMemo(() => getDualWieldStatInfo(hero), [hero]);
+  const weaponRuleBonuses = useMemo(() => computeWeaponRuleBonuses(hero), [hero]);
   const isUnarmed = useMemo(() => isHeroUnarmed(hero), [hero]);
   const isQuarterstaffEquipped = useMemo(
     () => isQuarterstaffWeapon(equippedMap.Weapon?.template),
@@ -191,6 +200,13 @@ export function LootVaultView({
     }
     return map;
   }, [regionalSetsSummary]);
+  const zoneSetCountById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of zoneSetsSummary.sets) {
+      map.set(s.set.zoneId, s.equippedCount);
+    }
+    return map;
+  }, [zoneSetsSummary]);
 
   const effectiveAscId = getEffectiveAscensionId(hero);
   const isBerserkerAsc = effectiveAscId === 'warrior_berserker';
@@ -494,7 +510,9 @@ export function LootVaultView({
         </div>
 
         <p className="text-[11px] font-mono text-[#9AA4B2] tabular-nums">
-          {regionalSetsSummary.sets.filter((s) => s.equippedCount >= 2).length} Active Set Bonuses
+          {regionalSetsSummary.sets.filter((s) => s.equippedCount >= 2).length +
+            zoneSetsSummary.sets.filter((s) => s.has2pc).length}{' '}
+          Active Set Bonuses
         </p>
       </nav>
 
@@ -540,6 +558,35 @@ export function LootVaultView({
                         : isCrossbowEquipped
                           ? '2H Crossbow Bolt DoT Mastery (+25% Rogue)'
                           : 'Rogue bonus: Bow + Quiver or 2H Crossbow gains +25% Rogue damage.'}
+                </p>
+              )}
+              {(weaponRuleBonuses.activeSynergies.length > 0 ||
+                weaponRuleBonuses.spellCostModifierPct !== 0 ||
+                weaponRuleBonuses.singleTargetDmgPct > 0 ||
+                weaponRuleBonuses.cleaveDmgPct > 0 ||
+                weaponRuleBonuses.aoeDmgPct > 0 ||
+                weaponRuleBonuses.triHitDmgPct > 0) && (
+                <p className="text-[11px] font-mono text-[#7DD3FC]">
+                  {[
+                    ...weaponRuleBonuses.activeSynergies,
+                    weaponRuleBonuses.singleTargetDmgPct > 0
+                      ? `+${weaponRuleBonuses.singleTargetDmgPct}% Single-Target`
+                      : null,
+                    weaponRuleBonuses.cleaveDmgPct > 0
+                      ? `+${weaponRuleBonuses.cleaveDmgPct}% Cleave`
+                      : null,
+                    weaponRuleBonuses.aoeDmgPct > 0
+                      ? `+${weaponRuleBonuses.aoeDmgPct}% AoE`
+                      : null,
+                    weaponRuleBonuses.triHitDmgPct > 0
+                      ? `+${weaponRuleBonuses.triHitDmgPct}% Multi-Hit`
+                      : null,
+                    weaponRuleBonuses.spellCostModifierPct !== 0
+                      ? `${weaponRuleBonuses.spellCostModifierPct > 0 ? '+' : ''}${weaponRuleBonuses.spellCostModifierPct}% Spell Cost`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               )}
             </div>
@@ -623,6 +670,12 @@ export function LootVaultView({
                     )
                   : null;
                 const setCount = equippedSetDef ? setCountById.get(equippedSetDef.id) ?? 0 : 0;
+                const equippedZoneSetDef = equipped
+                  ? getItemZoneSet(equipped.instance, equipped.template)
+                  : null;
+                const zoneSetCount = equippedZoneSetDef
+                  ? zoneSetCountById.get(equippedZoneSetDef.zoneId) ?? 0
+                  : 0;
                 const equippedArmourProfile = equipped
                   ? getArmourPieceProfile(equipped.template)
                   : null;
@@ -630,6 +683,7 @@ export function LootVaultView({
                 return (
                   <div
                     key={slot}
+                    title={equipped ? getEquipmentTooltipText(equipped.template) : undefined}
                     onClick={() => setSelectedEquippedSlot(slot)}
                     className={`cursor-pointer rounded-xl p-2.5 border flex flex-col justify-between gap-1.5 transition-colors ${
                       isSelectedSlot
@@ -644,7 +698,7 @@ export function LootVaultView({
                     <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono">
                       <span className="uppercase tracking-wider text-[#9AA4B2] font-semibold truncate">
                         {slot}
-                        {equipped && equipped.template.slot === 'Weapon'
+                        {equipped && (equipped.template.slot === 'Weapon' || equipped.template.slot === 'Off-Hand')
                           ? ` · ${getWeaponSubtypeLabel(equipped.template)}`
                           : equippedArmourProfile
                             ? ` · ${equippedArmourProfile.sizeLabel}`
@@ -722,6 +776,7 @@ export function LootVaultView({
                                 style={{ color: equippedSetDef.accentHex }}
                               >
                                 {equippedSetDef.name} ({setCount}/4)
+                                {equippedZoneSetDef ? ` · ${equippedZoneSetDef.setName} (${zoneSetCount}/3)` : ''}
                               </p>
                             )}
                           </div>
@@ -856,6 +911,7 @@ export function LootVaultView({
                     return (
                       <div
                         key={inst.instanceId}
+                        title={getEquipmentTooltipText(tpl)}
                         onClick={() =>
                           setInspectedTarget({
                             inst,
@@ -900,11 +956,12 @@ export function LootVaultView({
                 </div>
               )}
 
-              {/* Active Regional Set Bonuses Summary */}
-              {regionalSetsSummary.sets.some((s) => s.equippedCount >= 2) && (
+              {/* Active Regional & Zone Set Bonuses Summary */}
+              {(regionalSetsSummary.sets.some((s) => s.equippedCount >= 2) ||
+                zoneSetsSummary.sets.some((s) => s.has2pc)) && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
                   <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">
-                    Active Regional Set Bonuses
+                    Active Set Bonuses
                   </p>
                   {regionalSetsSummary.sets
                     .filter((s) => s.equippedCount >= 2)
@@ -918,6 +975,22 @@ export function LootVaultView({
                         </p>
                         <p className="text-[#CBD5E1] font-mono text-[10px]">
                           {s.has4pc ? s.set.bonus4pcLabel : s.set.bonus2pcLabel}
+                        </p>
+                      </div>
+                    ))}
+                  {zoneSetsSummary.sets
+                    .filter((s) => s.has2pc)
+                    .map((s) => (
+                      <div
+                        key={s.set.id}
+                        className="rounded bg-[#0B0E14] border border-amber-400/30 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <p className="font-bold" style={{ color: s.set.accentHex }}>
+                          {s.set.setName} ({s.equippedCount}/3 · {s.set.zoneName})
+                        </p>
+                        <p className="text-[#CBD5E1] font-mono text-[10px]">
+                          {s.set.bonus2pcLabel}
+                          {s.has3pc ? ` · 3pc: ${s.set.bonus3pcLabel}` : ''}
                         </p>
                       </div>
                     ))}
@@ -1050,6 +1123,8 @@ export function LootVaultView({
                   const itemBiome = dropBiomeMap?.[inst.instanceId] ?? inst.dropBiome ?? inferItemDropBiome(tpl);
                   const setDef = getTemplateRegionalSet(tpl, itemBiome);
                   const setEquippedCount = setCountById.get(setDef.id) ?? 0;
+                  const zoneSetDef = getItemZoneSet(inst, tpl);
+                  const zoneEquippedCount = zoneSetCountById.get(zoneSetDef.zoneId) ?? 0;
                   const salvageYield = computeSalvageYield(tpl, tpl.rarity, itemBiome);
                   const isRareOrHigher =
                     tpl.rarity === 'Advanced' ||
@@ -1134,7 +1209,7 @@ export function LootVaultView({
                   const weaponStatPolicy = getItemWeaponStatPolicy(tpl);
                   const descriptorParts = [
                     `${style.label} (${scaled.rollPct}%)`,
-                    isWeapon
+                    isWeapon || tpl.slot === 'Off-Hand'
                       ? getWeaponSubtypeLabel(tpl)
                       : armourProfile
                         ? `${armourProfile.slotLabel} · ${armourProfile.sizeLabel}`
@@ -1149,6 +1224,7 @@ export function LootVaultView({
                   return (
                     <div
                       key={inst.instanceId}
+                      title={getEquipmentTooltipText(tpl)}
                       onClick={() =>
                         setInspectedTarget({
                           inst,
@@ -1178,7 +1254,7 @@ export function LootVaultView({
                             {descriptorParts.join(' · ')}
                           </p>
                           <p className="text-[10px] font-mono truncate mt-0.5" style={{ color: setDef.accentHex }}>
-                            {setDef.name} ({setEquippedCount}/4) · {classLabel}
+                            {setDef.name} ({setEquippedCount}/4) · {zoneSetDef.setName} ({zoneEquippedCount}/3) · {classLabel}
                           </p>
                         </div>
                       </div>
@@ -1621,6 +1697,7 @@ export function LootVaultView({
                   key={item.templateId}
                   role="button"
                   tabIndex={0}
+                  title={getEquipmentTooltipText(item)}
                   onClick={() =>
                     setInspectedCardModal({
                       card: buildWeaponCardData(item),
@@ -1655,7 +1732,7 @@ export function LootVaultView({
                         {item.name}
                       </h4>
                       <p className="text-[10.5px] font-mono text-[#9AA4B2] truncate mt-0.5">
-                        {style.label} · {item.slot} · {formatClassRestriction(item)}
+                        {style.label} · {item.slot === 'Weapon' || item.slot === 'Off-Hand' ? getWeaponSubtypeLabel(item) : item.slot} · {formatClassRestriction(item)}
                       </p>
                     </div>
                   </div>
@@ -1868,6 +1945,17 @@ export function LootVaultView({
                       : `${modalWeaponPolicy.subtypeLabel} Stat Isolation: ${modalWeaponPolicy.ruleSummary}`}
                   </p>
                 )}
+                {(() => {
+                  const passiveSummary = getWeaponPassiveSummary(tpl);
+                  if (!passiveSummary) return null;
+                  return (
+                    <div className="pt-1.5 border-t border-white/10 space-y-0.5 text-[11px] font-mono text-emerald-300 leading-relaxed">
+                      {passiveSummary.mainRule && <p>{passiveSummary.mainRule}</p>}
+                      {passiveSummary.offRule && <p className="text-sky-300">{passiveSummary.offRule}</p>}
+                      {passiveSummary.synergyRule && <p className="text-amber-300">{passiveSummary.synergyRule}</p>}
+                    </div>
+                  );
+                })()}
                 {socketedRune && (
                   <p className="text-xs font-mono text-[#7DD3FC] pt-1 border-t border-white/10">
                     Socketed Rune: {socketedRune.name} ({socketedRune.effectSummary})

@@ -60,50 +60,26 @@ const FILTER_OPTIONS: Array<{ id: 'all' | CombatLogSourceTag; label: string }> =
 
 export function inferCombatLogSourceTag(entry: CombatLogEntry): CombatLogSourceTag {
   if (entry.sourceTag) return entry.sourceTag;
+  if (entry.kind === 'system') return 'system';
   const txt = `${entry.action} ${entry.detail}`.toLowerCase();
-  if (txt.includes('reave') || txt.includes('hemorrhage') || txt.includes('scythe')) {
+  if (/\b(reave|hemorrhage|scythe)\b/.test(txt)) {
     return 'reave';
   }
-  if (
-    txt.includes('parry') ||
-    txt.includes('reflect') ||
-    txt.includes('riposte') ||
-    txt.includes('counter') ||
-    txt.includes('thorns')
-  ) {
+  if (/\b(parry|reflect|riposte|counter|thorns)\b/.test(txt)) {
     return 'parry';
   }
-  if (
-    txt.includes('echo') ||
-    txt.includes('resonance') ||
-    txt.includes('synergy') ||
-    txt.includes('convergence') ||
-    txt.includes('volley')
-  ) {
+  if (/\b(echo|resonance|synergy|convergence|volley)\b/.test(txt)) {
     return 'echo';
   }
-  if (
-    txt.includes('ward') ||
-    txt.includes('aegis') ||
-    txt.includes('shield') ||
-    txt.includes('absorb') ||
-    txt.includes('bastion')
-  ) {
+  if (/\b(ward|aegis|shield|absorb|bastion)\b/.test(txt)) {
     return 'ward';
   }
   if (
     entry.kind === 'status' ||
-    txt.includes('bleed') ||
-    txt.includes('burn') ||
-    txt.includes('poison') ||
-    txt.includes('venom') ||
-    txt.includes('curse') ||
-    txt.includes('dot') ||
-    txt.includes('tick')
+    /\b(bleed|burn|poison|venom|curse|dot|tick)\b/.test(txt)
   ) {
     return 'dot';
   }
-  if (entry.kind === 'system') return 'system';
   return 'direct';
 }
 
@@ -159,16 +135,21 @@ export function FloatingCombatLog({
 }: FloatingCombatLogProps) {
   const [activeFilter, setActiveFilter] = useState<'all' | CombatLogSourceTag>('all');
 
-  const latestEntry = entries[0] ?? null;
-  const latestMeta = getKindMeta(latestEntry?.kind ?? 'system');
+  const actionEntries = useMemo(
+    () => entries.filter((entry) => entry.kind !== 'system'),
+    [entries]
+  );
+
+  const latestEntry = actionEntries[0] ?? null;
+  const latestMeta = getKindMeta(latestEntry?.kind ?? 'hero');
   const latestTag = latestEntry ? inferCombatLogSourceTag(latestEntry) : null;
   const latestTagMeta = latestTag ? SOURCE_TAG_META[latestTag] : null;
-  const latestSummary = latestEntry ? latestEntry.detail || latestEntry.action : 'Battle awaiting action.';
+  const latestSummary = latestEntry ? latestEntry.detail || latestEntry.action : 'Battle awaiting combat action.';
 
   const filteredEntries = useMemo(() => {
-    if (activeFilter === 'all') return entries;
-    return entries.filter((entry) => inferCombatLogSourceTag(entry) === activeFilter);
-  }, [entries, activeFilter]);
+    if (activeFilter === 'all') return actionEntries;
+    return actionEntries.filter((entry) => inferCombatLogSourceTag(entry) === activeFilter);
+  }, [actionEntries, activeFilter]);
 
   return (
     <>
@@ -218,7 +199,7 @@ export function FloatingCombatLog({
           </div>
 
           <span className="shrink-0 flex items-center gap-1 text-[9.5px] font-mono font-semibold tabular-nums text-[#94A3B8]">
-            <span>{entries.length}</span>
+            <span>{actionEntries.length}</span>
             {isExpanded ? (
               <ChevronUp className="w-3 h-3 text-[#F6E2B3]" />
             ) : (
@@ -238,7 +219,7 @@ export function FloatingCombatLog({
                 <div className="flex items-center gap-2 min-w-0">
                   <PixelChronicleLogIcon className="w-4 h-4 shrink-0" />
                   <span className="text-[11px] font-display font-bold uppercase tracking-wider text-[#F6E2B3] truncate">
-                    Battle Log ({filteredEntries.length}/{entries.length})
+                    Battle Log ({filteredEntries.length}/{actionEntries.length})
                   </span>
                 </div>
 

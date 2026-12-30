@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PeerDataConnection, PeerInstance } from '../types/peerjs';
 import type {
+  CoopPlayerRole,
   MultiplayerMode,
   MultiplayerStatus,
   PeerWireMessage,
 } from '../types/multiplayer';
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const MAX_COOP_PLAYERS = 3;
+export const MAX_REMOTE_PEERS = MAX_COOP_PLAYERS - 1;
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -23,6 +26,19 @@ const VOLATILE_WIRE_TYPES = new Set<PeerWireMessage['type']>([
   'pong',
 ]);
 
+const HOST_FORWARD_TYPES = new Set<PeerWireMessage['type']>([
+  'hello',
+  'player_pos',
+  'guest_pos',
+  'summon_sync',
+  'chest_open',
+  'chest_claimed',
+  'combat_lock',
+  'combat_invite',
+  'combat_invite_reply',
+  'combat_player_left',
+]);
+
 // PeerJS 1.5.4 JSON serializer enforces a hard 16,300-byte chunkedMTU and drops/errors anything larger.
 // Split any outbound JSON payload above 8,000 bytes into 4,000-char chunks so MessageToBig can NEVER occur.
 const WEBRTC_MAX_SINGLE_BYTES = 8000;
@@ -36,7 +52,20 @@ interface WireChunkEnvelope {
   data: string;
 }
 
+type OutboxWireMessage = PeerWireMessage & { __toPeerId?: string };
+
 export type MultiplayerTransport = 'peerjs' | 'relay';
+
+export interface ConnectedPeerInfo {
+  peerId: string;
+  role: CoopPlayerRole;
+}
+
+export interface PeerDisconnectInfo {
+  peerId?: string;
+  role?: CoopPlayerRole;
+  remainingCount: number;
+}
 
 export function generateShortRoomId(): string {
   let code = '';
@@ -60,9 +89,13 @@ export function normalizeRoomIdInput(raw: string): string {
 }
 
 interface UseMultiplayerPeerOptions {
-  onMessage?: (msg: PeerWireMessage) => void;
-  onConnected?: (mode: 'host' | 'guest') => void;
-  onPeerDisconnected?: (reason: string, prevMode: MultiplayerMode) => void;
+  onMessage?: (msg: PeerWireMessage, fromPeerId?: string) => void;
+  onConnected?: (mode: 'host' | 'guest', peerId?: string, assignedRole?: CoopPlayerRole) => void;
+  onPeerDisconnected?: (
+    reason: string,
+    prevMode: MultiplayerMode,
+    info?: PeerDisconnectInfo
+  ) => void;
 }
 
 export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
@@ -73,8 +106,11 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   const [roomId, setRoomId] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
-  const [connectedPeerId, setConnectedPeerId] = useState<string | null>(null);
-  const [localPeerId, setLocalPeerId] = useState<string>(() => `local-${Math.random().toString(36).slice(2, 8)}`);
+  const [connectedPeers, setConnectedPeers] = useState<ConnectedPeerInfo[]>([]);
+  const [localRole, setLocalRole] = useState<CoopPlayerRole>('p1');
+  const [localPeerId, setLocalPeerId] = useState<string>(
+    () => `local-${Math.random().toString(36).slice(2, 8)}`
+  );
 
   const modeRef = useRef<MultiplayerMode>('solo');
   modeRef.current = mode;
@@ -84,20 +120,25 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   roomIdRef.current = roomId;
   const transportRef = useRef<MultiplayerTransport>('peerjs');
   transportRef.current = transport;
+  const localRoleRef = useRef<CoopPlayerRole>('p1');
+  localRoleRef.current = localRole;
+  const localPeerIdRef = useRef<string>(localPeerId);
+  localPeerIdRef.current = localPeerId;
 
   const peerRef = useRef<PeerInstance | null>(null);
-  const connRef = useRef<PeerDataConnection | null>(null);
+  const connsRef = useRef<Map<string, PeerDataConnection>>(new Map());
+  const peerRolesRef = useRef<Map<string, CoopPlayerRole>>(new Map());
   const connectTimerRef = useRef<number | null>(null);
   const iceFallbackTimerRef = useRef<number | null>(null);
   const keepaliveTimerRef = useRef<number | null>(null);
-  const hostDisconnectGraceTimerRef = useRef<number | null>(null);
+  const hostGraceTimersRef = useRef<Map<string, number>>(new Map());
   const lastPeerDataAtRef = useRef<number>(0);
   const guestFailoverInProgressRef = useRef<boolean>(false);
 
-  // Wire chunking state for WebRTC PeerJS JSON channel
+  // Wire chunking state for WebRTC PeerJS JSON channel (keyed by senderPeerId:chunkId)
   const nextChunkIdRef = useRef<number>(1);
   const chunkBuffersRef = useRef<
-    Map<number, { total: number; parts: Array<string | undefined>; received: number; createdAt: number }>
+    Map<string, { total: number; parts: Array<string | undefined>; received: number; createdAt: number }>
   >(new Map());
   const textEncoderRef = useRef<TextEncoder | null>(null);
 
@@ -106,10 +147,12 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   const relayRoleRef = useRef<'host' | 'guest' | null>(null);
   const relayRoomRef = useRef<string>('');
   const relaySinceSeqRef = useRef<number>(0);
-  const relayOutboxRef = useRef<PeerWireMessage[]>([]);
+  const relayOutboxRef = useRef<OutboxWireMessage[]>([]);
   const relayPollTimerRef = useRef<number | null>(null);
   const relayInFlightRef = useRef<boolean>(false);
   const relayActiveConnRef = useRef<boolean>(false);
+  const relayGuestsRef = useRef<Map<string, 'p2' | 'p3'>>(new Map());
+  const relayGuestHostPeerIdRef = useRef<string | null>(null);
 
   const onMessageRef = useRef(options.onMessage);
   onMessageRef.current = options.onMessage;
@@ -118,6 +161,68 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   const onPeerDisconnectedRef = useRef(options.onPeerDisconnected);
   onPeerDisconnectedRef.current = options.onPeerDisconnected;
   const intentionalCloseRef = useRef(false);
+
+  const syncConnectedPeersState = useCallback(() => {
+    const entries = new Map<string, CoopPlayerRole>();
+    for (const [pid, conn] of connsRef.current.entries()) {
+      if (conn.open) {
+        entries.set(pid, peerRolesRef.current.get(pid) ?? (modeRef.current === 'host' ? 'p2' : 'p1'));
+      }
+    }
+    if (modeRef.current === 'host') {
+      for (const [pid, r] of relayGuestsRef.current.entries()) {
+        if (!entries.has(pid)) {
+          entries.set(pid, r);
+        }
+      }
+    } else if (relayActiveConnRef.current && relayGuestHostPeerIdRef.current) {
+      entries.set(relayGuestHostPeerIdRef.current, 'p1');
+    }
+    const list: ConnectedPeerInfo[] = Array.from(entries.entries()).map(([peerId, role]) => ({
+      peerId,
+      role,
+    }));
+    setConnectedPeers(list);
+    return list;
+  }, []);
+
+  const assignHostRoleForPeer = useCallback((peerId: string): 'p2' | 'p3' | null => {
+    const existing = peerRolesRef.current.get(peerId);
+    if (existing === 'p2' || existing === 'p3') return existing;
+    const used = new Set<'p2' | 'p3'>();
+    for (const [pid, conn] of connsRef.current.entries()) {
+      if (conn.open || pid === peerId) {
+        const r = peerRolesRef.current.get(pid);
+        if (r === 'p2' || r === 'p3') used.add(r);
+      }
+    }
+    for (const [, r] of relayGuestsRef.current.entries()) {
+      used.add(r);
+    }
+    if (!used.has('p2')) {
+      peerRolesRef.current.set(peerId, 'p2');
+      return 'p2';
+    }
+    if (!used.has('p3')) {
+      peerRolesRef.current.set(peerId, 'p3');
+      return 'p3';
+    }
+    return null;
+  }, []);
+
+  const getPrimaryWebRtcConn = useCallback((): PeerDataConnection | null => {
+    for (const conn of connsRef.current.values()) {
+      if (conn.open) return conn;
+    }
+    return connsRef.current.values().next().value ?? null;
+  }, []);
+
+  const hasAnyOpenWebRtcConn = useCallback((): boolean => {
+    for (const conn of connsRef.current.values()) {
+      if (conn.open) return true;
+    }
+    return false;
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (connectTimerRef.current !== null) {
@@ -137,11 +242,19 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     }
   }, []);
 
-  const clearHostGraceTimer = useCallback(() => {
-    if (hostDisconnectGraceTimerRef.current !== null) {
-      window.clearTimeout(hostDisconnectGraceTimerRef.current);
-      hostDisconnectGraceTimerRef.current = null;
+  const clearHostGraceTimer = useCallback((peerId?: string) => {
+    if (peerId) {
+      const t = hostGraceTimersRef.current.get(peerId);
+      if (t !== undefined) {
+        window.clearTimeout(t);
+        hostGraceTimersRef.current.delete(peerId);
+      }
+      return;
     }
+    for (const t of hostGraceTimersRef.current.values()) {
+      window.clearTimeout(t);
+    }
+    hostGraceTimersRef.current.clear();
   }, []);
 
   const stopRelayLoop = useCallback((notifyServer: boolean) => {
@@ -159,6 +272,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     relayOutboxRef.current = [];
     relayInFlightRef.current = false;
     relayActiveConnRef.current = false;
+    relayGuestsRef.current.clear();
+    relayGuestHostPeerIdRef.current = null;
 
     if (notifyServer && prevRoom && prevRole && prevToken) {
       void fetch('/api/coop/leave', {
@@ -177,14 +292,15 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     stopKeepalive();
     clearHostGraceTimer();
     stopRelayLoop(true);
-    if (connRef.current) {
+    for (const conn of connsRef.current.values()) {
       try {
-        connRef.current.close();
+        conn.close();
       } catch {
         // Ignore close errors
       }
-      connRef.current = null;
     }
+    connsRef.current.clear();
+    peerRolesRef.current.clear();
     if (peerRef.current) {
       try {
         peerRef.current.destroy();
@@ -193,7 +309,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       }
       peerRef.current = null;
     }
-    setConnectedPeerId(null);
+    setConnectedPeers([]);
   }, [clearHostGraceTimer, clearTimers, stopKeepalive, stopRelayLoop]);
 
   useEffect(() => {
@@ -295,8 +411,86 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     []
   );
 
+  const enqueueRelayMessage = useCallback(
+    (msg: PeerWireMessage, targetPeerId?: string) => {
+      const outMsg: OutboxWireMessage = targetPeerId
+        ? { ...msg, __toPeerId: targetPeerId }
+        : msg;
+      if (
+        msg.type === 'world_snap' ||
+        msg.type === 'player_pos' ||
+        msg.type === 'guest_pos'
+      ) {
+        const senderPeer =
+          'presence' in msg && msg.presence?.peerId ? msg.presence.peerId : '';
+        const idx = relayOutboxRef.current.findIndex((m) => {
+          if (m.type !== msg.type) return false;
+          const mSender =
+            'presence' in m && m.presence?.peerId ? m.presence.peerId : '';
+          return (
+            mSender === senderPeer &&
+            (m.__toPeerId ?? '') === (outMsg.__toPeerId ?? '')
+          );
+        });
+        if (idx !== -1) {
+          relayOutboxRef.current[idx] = outMsg;
+        } else {
+          relayOutboxRef.current.push(outMsg);
+        }
+        if (msg.type === 'player_pos' && !relayInFlightRef.current) {
+          scheduleRelayTick(20);
+        }
+      } else if (msg.type === 'summon_sync' && msg.payload.event === 'update') {
+        const idx = relayOutboxRef.current.findIndex(
+          (m) =>
+            m.type === 'summon_sync' &&
+            m.payload.event === 'update' &&
+            m.payload.scope === msg.payload.scope &&
+            m.payload.ownerPeerId === msg.payload.ownerPeerId &&
+            (m.__toPeerId ?? '') === (outMsg.__toPeerId ?? '')
+        );
+        if (idx !== -1) {
+          relayOutboxRef.current[idx] = outMsg;
+        } else {
+          relayOutboxRef.current.push(outMsg);
+        }
+        if (!relayInFlightRef.current) {
+          scheduleRelayTick(20);
+        }
+      } else {
+        relayOutboxRef.current.push(outMsg);
+        if (!relayInFlightRef.current) {
+          scheduleRelayTick(10);
+        }
+      }
+    },
+    [scheduleRelayTick]
+  );
+
+  const forwardFromHostToOtherGuests = useCallback(
+    (senderPeerId: string, msg: PeerWireMessage) => {
+      if (modeRef.current !== 'host') return;
+      if (!HOST_FORWARD_TYPES.has(msg.type)) return;
+      for (const [peerId, otherConn] of connsRef.current.entries()) {
+        if (peerId !== senderPeerId && otherConn.open) {
+          safeSendOverConn(otherConn, msg);
+        }
+      }
+      if (relayTokenRef.current && relayGuestsRef.current.size > 0) {
+        for (const relayPeerId of relayGuestsRef.current.keys()) {
+          if (relayPeerId === senderPeerId) continue;
+          const hasOpenWebRtc = Boolean(connsRef.current.get(relayPeerId)?.open);
+          if (!hasOpenWebRtc) {
+            enqueueRelayMessage(msg, relayPeerId);
+          }
+        }
+      }
+    },
+    [enqueueRelayMessage, safeSendOverConn]
+  );
+
   const decodeIncomingWirePayload = useCallback(
-    (raw: unknown): PeerWireMessage | null => {
+    (raw: unknown, senderKey: string): PeerWireMessage | null => {
       let parsed: unknown = raw;
       if (typeof raw === 'string') {
         try {
@@ -320,13 +514,13 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         maybeChunk.idx < maybeChunk.total
       ) {
         const now = Date.now();
-        // Prune stale incomplete chunk assemblies (>15s old)
-        if (chunkBuffersRef.current.size > 12) {
+        if (chunkBuffersRef.current.size > 24) {
           for (const [k, entry] of chunkBuffersRef.current.entries()) {
             if (now - entry.createdAt > 15000) chunkBuffersRef.current.delete(k);
           }
         }
-        let entry = chunkBuffersRef.current.get(maybeChunk.id);
+        const bufKey = `${senderKey}:${maybeChunk.id}`;
+        let entry = chunkBuffersRef.current.get(bufKey);
         if (!entry || entry.total !== maybeChunk.total) {
           entry = {
             total: maybeChunk.total,
@@ -334,7 +528,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             received: 0,
             createdAt: now,
           };
-          chunkBuffersRef.current.set(maybeChunk.id, entry);
+          chunkBuffersRef.current.set(bufKey, entry);
         }
         if (entry.parts[maybeChunk.idx] === undefined) {
           entry.parts[maybeChunk.idx] = maybeChunk.data;
@@ -343,7 +537,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         if (entry.received < entry.total) {
           return null;
         }
-        chunkBuffersRef.current.delete(maybeChunk.id);
+        chunkBuffersRef.current.delete(bufKey);
         try {
           const reassembled = JSON.parse(entry.parts.join('')) as PeerWireMessage;
           return reassembled && typeof reassembled.type === 'string' ? reassembled : null;
@@ -358,20 +552,22 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     []
   );
 
-  const startWebRtcKeepalive = useCallback(
-    (conn: PeerDataConnection) => {
-      stopKeepalive();
-      lastPeerDataAtRef.current = Date.now();
-      keepaliveTimerRef.current = window.setInterval(() => {
-        if (connRef.current !== conn || !conn.open || transportRef.current !== 'peerjs') {
-          stopKeepalive();
-          return;
+  const ensureWebRtcKeepalive = useCallback(() => {
+    if (keepaliveTimerRef.current !== null) return;
+    lastPeerDataAtRef.current = Date.now();
+    keepaliveTimerRef.current = window.setInterval(() => {
+      let anyOpen = false;
+      for (const conn of connsRef.current.values()) {
+        if (conn.open) {
+          anyOpen = true;
+          safeSendOverConn(conn, { type: 'ping', ts: Date.now() });
         }
-        safeSendOverConn(conn, { type: 'ping', ts: Date.now() });
-      }, 4000);
-    },
-    [safeSendOverConn, stopKeepalive]
-  );
+      }
+      if (!anyOpen) {
+        stopKeepalive();
+      }
+    }, 4000);
+  }, [safeSendOverConn, stopKeepalive]);
 
   runRelayTickRef.current = () => {
     const room = relayRoomRef.current;
@@ -383,10 +579,12 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       return;
     }
 
-    // While Host has an active direct PeerJS connection, keep relay registration warm slowly (3.5s)
-    const usingDirectWebRtc =
-      transportRef.current === 'peerjs' && Boolean(connRef.current?.open);
-    if (usingDirectWebRtc) {
+    const usingDirectWebRtcOnly =
+      role === 'host'
+        ? hasAnyOpenWebRtcConn() && relayGuestsRef.current.size === 0
+        : transportRef.current === 'peerjs' && hasAnyOpenWebRtcConn();
+
+    if (usingDirectWebRtcOnly) {
       relayOutboxRef.current = [];
     }
 
@@ -414,6 +612,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         return (await res.json()) as {
           ok?: boolean;
           peerAlive?: boolean;
+          activePeers?: Array<{ peerId: string; role: 'p2' | 'p3' }>;
           messages?: Array<{ seq: number; msg: unknown }>;
         };
       })
@@ -424,72 +623,163 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           if (typeof env.seq === 'number' && env.seq > relaySinceSeqRef.current) {
             relaySinceSeqRef.current = env.seq;
           }
-          const raw = env.msg as { type?: unknown } | null;
+          const raw = env.msg as {
+            type?: unknown;
+            peerId?: unknown;
+            role?: unknown;
+            presence?: { peerId?: unknown };
+          } | null;
           if (!raw || typeof raw !== 'object') continue;
+
           if (raw.type === '__relay_peer_joined' && role === 'host') {
-            clearHostGraceTimer();
-            stopKeepalive();
+            const joinedPeerId =
+              typeof raw.peerId === 'string' && raw.peerId.length > 0
+                ? raw.peerId
+                : `${room}:relay-p2`;
+            const joinedRole: 'p2' | 'p3' =
+              raw.role === 'p3' ? 'p3' : 'p2';
+            clearHostGraceTimer(joinedPeerId);
             relayActiveConnRef.current = true;
-            transportRef.current = 'relay';
-            setTransport('relay');
-            if (connRef.current) {
-              const oldConn = connRef.current;
-              connRef.current = null;
+            relayGuestsRef.current.set(joinedPeerId, joinedRole);
+            peerRolesRef.current.set(joinedPeerId, joinedRole);
+
+            const staleConn = connsRef.current.get(joinedPeerId);
+            if (staleConn) {
+              connsRef.current.delete(joinedPeerId);
               try {
-                oldConn.close();
+                staleConn.close();
               } catch {
                 // ignore
               }
             }
+            if (!hasAnyOpenWebRtcConn()) {
+              stopKeepalive();
+              transportRef.current = 'relay';
+              setTransport('relay');
+            }
+
+            const peersNow = syncConnectedPeersState();
             statusRef.current = 'connected';
             setStatus('connected');
-            setStatusDetail('Connected (HTTPS Relay)');
+            setStatusDetail(
+              peersNow.length >= 2
+                ? 'Connected (3/3 Party · HTTPS Relay)'
+                : 'Connected (2/3 Party · HTTPS Relay)'
+            );
             setErrorMsg(null);
-            setConnectedPeerId(`${room}:relay-p2`);
-            onConnectedRef.current?.('host');
-          } else if (raw.type === '__relay_peer_left' && role === 'host') {
-            if (transportRef.current === 'relay' && relayActiveConnRef.current) {
-              relayActiveConnRef.current = false;
-              setConnectedPeerId(null);
-              statusRef.current = 'disconnected';
-              setStatus('disconnected');
-              setStatusDetail('Disconnected');
-              setErrorMsg('Player 2 disconnected from the session.');
-              onPeerDisconnectedRef.current?.('Player 2 disconnected.', 'host');
+            onConnectedRef.current?.('host', joinedPeerId, joinedRole);
+          } else if (raw.type === '__relay_peer_left') {
+            const leftPeerId =
+              typeof raw.peerId === 'string' && raw.peerId.length > 0
+                ? raw.peerId
+                : undefined;
+            const leftRole: CoopPlayerRole =
+              raw.role === 'p3' ? 'p3' : raw.role === 'p1' ? 'p1' : 'p2';
+            if (role === 'host' && leftPeerId) {
+              relayGuestsRef.current.delete(leftPeerId);
+              peerRolesRef.current.delete(leftPeerId);
+              const peersNow = syncConnectedPeersState();
+              if (peersNow.length === 0) {
+                relayActiveConnRef.current = false;
+                statusRef.current = 'disconnected';
+                setStatus('disconnected');
+                setStatusDetail('Disconnected');
+                setErrorMsg(`${leftRole.toUpperCase()} disconnected from the session.`);
+              } else {
+                setStatusDetail(
+                  hasAnyOpenWebRtcConn()
+                    ? `Connected (${peersNow.length + 1}/3 Party)`
+                    : `Connected (${peersNow.length + 1}/3 Party · HTTPS Relay)`
+                );
+              }
+              onPeerDisconnectedRef.current?.(
+                `${leftRole.toUpperCase()} disconnected.`,
+                'host',
+                { peerId: leftPeerId, role: leftRole, remainingCount: peersNow.length }
+              );
+            } else if (role === 'guest' && leftPeerId) {
+              // Sibling guest left in a 3P relay session — keep connected to Host!
+              onPeerDisconnectedRef.current?.(
+                `${leftRole.toUpperCase()} disconnected.`,
+                'guest',
+                { peerId: leftPeerId, role: leftRole, remainingCount: 1 }
+              );
             }
           } else if (typeof raw.type === 'string') {
             if (raw.type === 'ping' || raw.type === 'pong') continue;
             clearHostGraceTimer();
-            if (transportRef.current !== 'relay') {
+            if (role === 'guest' && transportRef.current !== 'relay') {
               relayActiveConnRef.current = true;
               transportRef.current = 'relay';
               setTransport('relay');
               statusRef.current = 'connected';
               setStatus('connected');
               setStatusDetail('Connected (HTTPS Relay)');
+              syncConnectedPeersState();
             }
-            onMessageRef.current?.(raw as PeerWireMessage);
+            const senderPid =
+              typeof raw.presence?.peerId === 'string'
+                ? raw.presence.peerId
+                : undefined;
+            if (role === 'host' && senderPid) {
+              // Forward relay message to any pure WebRTC sibling guest too
+              for (const [peerId, otherConn] of connsRef.current.entries()) {
+                if (peerId !== senderPid && otherConn.open) {
+                  safeSendOverConn(otherConn, raw as PeerWireMessage);
+                }
+              }
+            }
+            onMessageRef.current?.(raw as PeerWireMessage, senderPid);
           }
         }
 
-        if (transportRef.current === 'relay' && relayActiveConnRef.current && data.peerAlive === false) {
-          relayActiveConnRef.current = false;
-          setConnectedPeerId(null);
-          if (role === 'host') {
-            statusRef.current = 'disconnected';
-            setStatus('disconnected');
-            setStatusDetail('Disconnected');
-            setErrorMsg('Player 2 disconnected from the session.');
-            onPeerDisconnectedRef.current?.('Player 2 disconnected.', 'host');
-          } else {
-            modeRef.current = 'solo';
-            setMode('solo');
-            statusRef.current = 'disconnected';
-            setStatus('disconnected');
-            setStatusDetail('Disconnected');
-            setErrorMsg('Host disconnected. Switched to Solo Play.');
-            onPeerDisconnectedRef.current?.('Host disconnected.', 'guest');
+        if (role === 'host' && Array.isArray(data.activePeers)) {
+          const serverIds = new Set(data.activePeers.map((p) => p.peerId));
+          let removedAny = false;
+          for (const [pid, r] of Array.from(relayGuestsRef.current.entries())) {
+            if (!serverIds.has(pid)) {
+              relayGuestsRef.current.delete(pid);
+              peerRolesRef.current.delete(pid);
+              removedAny = true;
+              const peersNow = syncConnectedPeersState();
+              onPeerDisconnectedRef.current?.(
+                `${r.toUpperCase()} disconnected.`,
+                'host',
+                { peerId: pid, role: r, remainingCount: peersNow.length }
+              );
+            }
           }
+          if (removedAny) {
+            const peersNow = syncConnectedPeersState();
+            if (peersNow.length === 0) {
+              relayActiveConnRef.current = false;
+              statusRef.current = 'disconnected';
+              setStatus('disconnected');
+              setStatusDetail('Disconnected');
+            }
+          }
+        }
+
+        if (
+          role === 'guest' &&
+          transportRef.current === 'relay' &&
+          relayActiveConnRef.current &&
+          data.peerAlive === false
+        ) {
+          relayActiveConnRef.current = false;
+          setConnectedPeers([]);
+          modeRef.current = 'solo';
+          setMode('solo');
+          localRoleRef.current = 'p1';
+          setLocalRole('p1');
+          statusRef.current = 'disconnected';
+          setStatus('disconnected');
+          setStatusDetail('Disconnected');
+          setErrorMsg('Host disconnected. Switched to Solo Play.');
+          onPeerDisconnectedRef.current?.('Host disconnected.', 'guest', {
+            role: 'p1',
+            remainingCount: 0,
+          });
           return;
         }
       })
@@ -497,26 +787,33 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         if (err instanceof Error && err.message === '__room_closed__' && !intentionalCloseRef.current) {
           const prevRole = modeRef.current;
           relayActiveConnRef.current = false;
+          setConnectedPeers([]);
           setMode(prevRole === 'host' ? 'host' : 'solo');
           statusRef.current = 'disconnected';
           setStatus('disconnected');
           setStatusDetail('Disconnected');
           setErrorMsg('Host closed the room.');
-          onPeerDisconnectedRef.current?.('Host closed the room.', prevRole);
+          onPeerDisconnectedRef.current?.('Host closed the room.', prevRole, {
+            role: 'p1',
+            remainingCount: 0,
+          });
         }
       })
       .finally(() => {
         relayInFlightRef.current = false;
         if (!intentionalCloseRef.current && relayTokenRef.current === token) {
           const hasQueued = relayOutboxRef.current.length > 0;
-          const isHostInGrace = hostDisconnectGraceTimerRef.current !== null;
+          const isHostInGrace = hostGraceTimersRef.current.size > 0;
+          const activeRelay =
+            relayGuestsRef.current.size > 0 ||
+            (transportRef.current === 'relay' && relayActiveConnRef.current);
           const nextDelay = isHostInGrace
             ? 200
-            : transportRef.current === 'relay' && relayActiveConnRef.current
+            : activeRelay
               ? hasQueued
                 ? 25
                 : 110
-              : usingDirectWebRtc
+              : usingDirectWebRtcOnly
                 ? 3500
                 : 1000;
           scheduleRelayTick(nextDelay);
@@ -530,10 +827,18 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         const res = await fetch('/api/coop/host', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomId: confirmedRoomId }),
+          body: JSON.stringify({
+            roomId: confirmedRoomId,
+            peerId: localPeerIdRef.current,
+          }),
         });
         if (!res.ok) return false;
-        const data = (await res.json()) as { ok?: boolean; roomId?: string; token?: string };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          roomId?: string;
+          token?: string;
+          peerId?: string;
+        };
         if (!data?.ok || !data.token || intentionalCloseRef.current) return false;
         relayRoomRef.current = confirmedRoomId;
         relayRoleRef.current = 'host';
@@ -568,12 +873,16 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           body: JSON.stringify({
             roomId: targetId,
             forceFailover: Boolean(opts?.forceFailover),
+            clientId: localPeerIdRef.current,
           }),
         });
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean;
           roomId?: string;
           token?: string;
+          role?: 'p2' | 'p3';
+          peerId?: string;
+          hostPeerId?: string;
           error?: string;
         } | null;
 
@@ -591,22 +900,21 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           return false;
         }
 
-        // Destroy stalled/dropped PeerJS WebRTC handle cleanly now that relay succeeded
         clearTimers();
         stopKeepalive();
         relayActiveConnRef.current = true;
         transportRef.current = 'relay';
         setTransport('relay');
 
-        if (connRef.current) {
-          const oldConn = connRef.current;
-          connRef.current = null;
+        for (const conn of connsRef.current.values()) {
           try {
-            oldConn.close();
+            conn.close();
           } catch {
             // ignore
           }
         }
+        connsRef.current.clear();
+        peerRolesRef.current.clear();
         if (peerRef.current) {
           const oldPeer = peerRef.current;
           peerRef.current = null;
@@ -617,19 +925,27 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           }
         }
 
+        const assignedRole: CoopPlayerRole = data.role === 'p3' ? 'p3' : 'p2';
+        const resolvedGuestPeerId = data.peerId || `${targetId}:relay-${assignedRole}`;
+        const resolvedHostPeerId = data.hostPeerId || `${targetId}:relay-p1`;
+
         relayRoomRef.current = targetId;
         relayRoleRef.current = 'guest';
         relayTokenRef.current = data.token;
         relaySinceSeqRef.current = 0;
+        relayGuestHostPeerIdRef.current = resolvedHostPeerId;
         roomIdRef.current = targetId;
+        localRoleRef.current = assignedRole;
+        localPeerIdRef.current = resolvedGuestPeerId;
         setRoomId(targetId);
+        setLocalRole(assignedRole);
+        setLocalPeerId(resolvedGuestPeerId);
         statusRef.current = 'connected';
         setStatus('connected');
-        setStatusDetail('Connected (HTTPS Relay)');
+        setStatusDetail(`Connected (${assignedRole.toUpperCase()} · HTTPS Relay)`);
         setErrorMsg(null);
-        setLocalPeerId(`${targetId}:relay-p2`);
-        setConnectedPeerId(`${targetId}:relay-p1`);
-        onConnectedRef.current?.('guest');
+        syncConnectedPeersState();
+        onConnectedRef.current?.('guest', resolvedHostPeerId, assignedRole);
         scheduleRelayTick(50);
         return true;
       } catch {
@@ -644,13 +960,46 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         guestFailoverInProgressRef.current = false;
       }
     },
-    [clearTimers, scheduleRelayTick, stopKeepalive]
+    [clearTimers, scheduleRelayTick, stopKeepalive, syncConnectedPeersState]
   );
 
   const attachConnection = useCallback(
     (conn: PeerDataConnection, activeRole: 'host' | 'guest') => {
-      if (connRef.current && connRef.current !== conn) {
-        if (connRef.current.open) {
+      const remotePid = conn.peer;
+      if (activeRole === 'host') {
+        const alreadyHave = connsRef.current.has(remotePid);
+        const currentOpenCount = Array.from(connsRef.current.entries()).filter(
+          ([pid, c]) => pid !== remotePid && c.open
+        ).length + Array.from(relayGuestsRef.current.keys()).filter((pid) => pid !== remotePid).length;
+
+        if (!alreadyHave && currentOpenCount >= MAX_REMOTE_PEERS) {
+          const rejectRoomFull = () => {
+            try {
+              safeSendOverConn(conn, {
+                type: 'room_full',
+                reason: `Room "${roomIdRef.current}" is full (max ${MAX_COOP_PLAYERS} players).`,
+              });
+              window.setTimeout(() => {
+                try {
+                  conn.close();
+                } catch {
+                  // ignore
+                }
+              }, 120);
+            } catch {
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            }
+          };
+          if (conn.open) rejectRoomFull();
+          else conn.on('open', rejectRoomFull);
+          return;
+        }
+        const prevConn = connsRef.current.get(remotePid);
+        if (prevConn && prevConn !== conn && prevConn.open) {
           try {
             conn.close();
           } catch {
@@ -658,26 +1007,66 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           }
           return;
         }
+      } else {
+        // Guest keeps a single connection to Host
+        for (const [pid, existingConn] of connsRef.current.entries()) {
+          if (existingConn !== conn && existingConn.open) {
+            try {
+              conn.close();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          if (pid !== remotePid && existingConn !== conn) {
+            connsRef.current.delete(pid);
+          }
+        }
       }
-      connRef.current = conn;
-      chunkBuffersRef.current.clear();
+
+      connsRef.current.set(remotePid, conn);
       let didOpen = false;
 
       const handleOpen = () => {
-        if (connRef.current !== conn || didOpen) return;
+        if (connsRef.current.get(remotePid) !== conn || didOpen) return;
         didOpen = true;
         clearTimers();
-        clearHostGraceTimer();
-        relayActiveConnRef.current = false;
-        transportRef.current = 'peerjs';
-        setTransport('peerjs');
-        statusRef.current = 'connected';
-        setStatus('connected');
-        setStatusDetail('Connected (P2P WebRTC)');
-        setErrorMsg(null);
-        setConnectedPeerId(conn.peer);
-        startWebRtcKeepalive(conn);
-        onConnectedRef.current?.(activeRole);
+        clearHostGraceTimer(remotePid);
+
+        if (activeRole === 'host') {
+          const assignedGuestRole = assignHostRoleForPeer(remotePid) ?? 'p2';
+          relayGuestsRef.current.delete(remotePid);
+          if (!relayGuestsRef.current.size) {
+            relayActiveConnRef.current = false;
+            transportRef.current = 'peerjs';
+            setTransport('peerjs');
+          }
+          const peersNow = syncConnectedPeersState();
+          statusRef.current = 'connected';
+          setStatus('connected');
+          setStatusDetail(`Connected (${peersNow.length + 1}/${MAX_COOP_PLAYERS} Party · P2P WebRTC)`);
+          setErrorMsg(null);
+          ensureWebRtcKeepalive();
+          safeSendOverConn(conn, {
+            type: 'role_assign',
+            role: assignedGuestRole,
+            targetPeerId: remotePid,
+            hostPeerId: localPeerIdRef.current,
+          });
+          onConnectedRef.current?.('host', remotePid, assignedGuestRole);
+        } else {
+          relayActiveConnRef.current = false;
+          transportRef.current = 'peerjs';
+          setTransport('peerjs');
+          peerRolesRef.current.set(remotePid, 'p1');
+          syncConnectedPeersState();
+          statusRef.current = 'connected';
+          setStatus('connected');
+          setStatusDetail('Connected (P2P WebRTC)');
+          setErrorMsg(null);
+          ensureWebRtcKeepalive();
+          onConnectedRef.current?.('guest', remotePid, localRoleRef.current);
+        }
       };
 
       if (conn.open) {
@@ -688,7 +1077,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
       conn.on('data', (raw: unknown) => {
         lastPeerDataAtRef.current = Date.now();
-        const msg = decodeIncomingWirePayload(raw);
+        const msg = decodeIncomingWirePayload(raw, remotePid);
         if (!msg) return;
         if (msg.type === 'ping') {
           safeSendOverConn(conn, { type: 'pong', ts: msg.ts });
@@ -697,20 +1086,48 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         if (msg.type === 'pong') {
           return;
         }
-        onMessageRef.current?.(msg);
+        if (msg.type === 'room_full') {
+          intentionalCloseRef.current = true;
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+          connsRef.current.clear();
+          statusRef.current = 'error';
+          setStatus('error');
+          setStatusDetail('Room Full');
+          setErrorMsg(msg.reason || 'Room is full (max 3 players).');
+          return;
+        }
+        if (msg.type === 'role_assign' && activeRole === 'guest') {
+          const prevRole = localRoleRef.current;
+          localRoleRef.current = msg.role;
+          setLocalRole(msg.role);
+          if (prevRole !== msg.role) {
+            onConnectedRef.current?.('guest', remotePid, msg.role);
+          }
+          return;
+        }
+        if (activeRole === 'host') {
+          forwardFromHostToOtherGuests(remotePid, msg);
+        }
+        onMessageRef.current?.(msg, remotePid);
       });
 
       conn.on('close', () => {
-        if (connRef.current !== conn) return;
-        connRef.current = null;
-        stopKeepalive();
-        if (transportRef.current === 'relay' && relayActiveConnRef.current) {
+        if (connsRef.current.get(remotePid) !== conn) return;
+        connsRef.current.delete(remotePid);
+        if (!hasAnyOpenWebRtcConn()) {
+          stopKeepalive();
+        }
+        if (activeRole === 'guest' && transportRef.current === 'relay' && relayActiveConnRef.current) {
           return;
         }
         if (intentionalCloseRef.current) return;
 
-        const prevRole = modeRef.current;
-        if (prevRole === 'guest') {
+        const prevMode = modeRef.current;
+        if (prevMode === 'guest') {
           const targetRoom = roomIdRef.current;
           if (targetRoom) {
             void tryGuestRelayFallback(
@@ -719,60 +1136,90 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
               { forceFailover: true, wasConnected: didOpen }
             ).then((recovered) => {
               if (recovered || intentionalCloseRef.current) return;
-              setConnectedPeerId(null);
+              setConnectedPeers([]);
               modeRef.current = 'solo';
               setMode('solo');
+              localRoleRef.current = 'p1';
+              setLocalRole('p1');
               statusRef.current = 'disconnected';
               setStatus('disconnected');
               setStatusDetail('Disconnected');
               setErrorMsg('Host disconnected. Switched to Solo Play.');
-              onPeerDisconnectedRef.current?.('Host disconnected.', prevRole);
+              onPeerDisconnectedRef.current?.('Host disconnected.', prevMode, {
+                peerId: remotePid,
+                role: 'p1',
+                remainingCount: 0,
+              });
             });
             return;
           }
-          setConnectedPeerId(null);
+          setConnectedPeers([]);
           modeRef.current = 'solo';
           setMode('solo');
+          localRoleRef.current = 'p1';
+          setLocalRole('p1');
           statusRef.current = 'disconnected';
           setStatus('disconnected');
           setStatusDetail('Disconnected');
           setErrorMsg('Host disconnected. Switched to Solo Play.');
-          onPeerDisconnectedRef.current?.('Host disconnected.', prevRole);
-        } else if (prevRole === 'host') {
+          onPeerDisconnectedRef.current?.('Host disconnected.', prevMode, {
+            peerId: remotePid,
+            role: 'p1',
+            remainingCount: 0,
+          });
+        } else if (prevMode === 'host') {
+          const leavingRole = peerRolesRef.current.get(remotePid) ?? 'p2';
           if (relayTokenRef.current && relayRoomRef.current && didOpen) {
-            setStatusDetail('Stabilizing connection (relay)...');
-            clearHostGraceTimer();
+            clearHostGraceTimer(remotePid);
             scheduleRelayTick(80);
-            hostDisconnectGraceTimerRef.current = window.setTimeout(() => {
-              hostDisconnectGraceTimerRef.current = null;
+            const timerId = window.setTimeout(() => {
+              hostGraceTimersRef.current.delete(remotePid);
               if (
                 intentionalCloseRef.current ||
-                (transportRef.current === 'relay' && relayActiveConnRef.current) ||
-                connRef.current?.open
+                relayGuestsRef.current.has(remotePid) ||
+                connsRef.current.get(remotePid)?.open
               ) {
                 return;
               }
-              setConnectedPeerId(null);
-              statusRef.current = 'disconnected';
-              setStatus('disconnected');
-              setStatusDetail('Disconnected');
-              setErrorMsg('Player 2 disconnected from the session.');
-              onPeerDisconnectedRef.current?.('Player 2 disconnected.', 'host');
+              peerRolesRef.current.delete(remotePid);
+              const peersNow = syncConnectedPeersState();
+              if (peersNow.length === 0) {
+                statusRef.current = 'disconnected';
+                setStatus('disconnected');
+                setStatusDetail('Disconnected');
+                setErrorMsg(`${leavingRole.toUpperCase()} disconnected from the session.`);
+              } else {
+                setStatusDetail(`Connected (${peersNow.length + 1}/${MAX_COOP_PLAYERS} Party)`);
+              }
+              onPeerDisconnectedRef.current?.(
+                `${leavingRole.toUpperCase()} disconnected.`,
+                'host',
+                { peerId: remotePid, role: leavingRole, remainingCount: peersNow.length }
+              );
             }, 4500);
+            hostGraceTimersRef.current.set(remotePid, timerId);
             return;
           }
-          setConnectedPeerId(null);
-          statusRef.current = 'disconnected';
-          setStatus('disconnected');
-          setStatusDetail('Disconnected');
-          setErrorMsg('Player 2 disconnected from the session.');
-          onPeerDisconnectedRef.current?.('Player 2 disconnected.', prevRole);
+          peerRolesRef.current.delete(remotePid);
+          const peersNow = syncConnectedPeersState();
+          if (peersNow.length === 0) {
+            statusRef.current = 'disconnected';
+            setStatus('disconnected');
+            setStatusDetail('Disconnected');
+            setErrorMsg(`${leavingRole.toUpperCase()} disconnected from the session.`);
+          } else {
+            setStatusDetail(`Connected (${peersNow.length + 1}/${MAX_COOP_PLAYERS} Party)`);
+          }
+          onPeerDisconnectedRef.current?.(
+            `${leavingRole.toUpperCase()} disconnected.`,
+            prevMode,
+            { peerId: remotePid, role: leavingRole, remainingCount: peersNow.length }
+          );
         }
       });
 
       conn.on('error', (err: any) => {
         if (intentionalCloseRef.current || transportRef.current === 'relay') return;
-        // Ignore non-fatal DataConnection errors if the channel is still open and healthy
         const dcOpen = !conn.dataChannel || conn.dataChannel.readyState === 'open';
         if (didOpen && conn.open && dcOpen) {
           return;
@@ -787,21 +1234,30 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           return;
         }
         if (!didOpen) {
-          setErrorMsg(text);
-          statusRef.current = 'error';
-          setStatus('error');
-          setStatusDetail('Connection Error');
+          connsRef.current.delete(remotePid);
+          peerRolesRef.current.delete(remotePid);
+          const peersNow = syncConnectedPeersState();
+          if (peersNow.length === 0) {
+            setErrorMsg(text);
+            statusRef.current = 'error';
+            setStatus('error');
+            setStatusDetail('Connection Error');
+          }
         }
       });
     },
     [
+      assignHostRoleForPeer,
       clearHostGraceTimer,
       clearTimers,
       decodeIncomingWirePayload,
+      ensureWebRtcKeepalive,
+      forwardFromHostToOtherGuests,
+      hasAnyOpenWebRtcConn,
       safeSendOverConn,
       scheduleRelayTick,
-      startWebRtcKeepalive,
       stopKeepalive,
+      syncConnectedPeersState,
       tryGuestRelayFallback,
     ]
   );
@@ -812,6 +1268,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     setErrorMsg(null);
     setTransport('peerjs');
     transportRef.current = 'peerjs';
+    localRoleRef.current = 'p1';
+    setLocalRole('p1');
 
     const hasPeerJs = typeof window.Peer === 'function';
     if (!hasPeerJs) {
@@ -819,6 +1277,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       modeRef.current = 'host';
       setMode('host');
       setRoomId('');
+      localPeerIdRef.current = `${fallbackId}:relay-p1`;
+      setLocalPeerId(`${fallbackId}:relay-p1`);
       statusRef.current = 'connecting';
       setStatus('connecting');
       setStatusDetail('Opening co-op relay room...');
@@ -831,7 +1291,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
           setRoomId(fallbackId);
           statusRef.current = 'waiting';
           setStatus('waiting');
-          setStatusDetail('Waiting for Player 2 (Relay)...');
+          setStatusDetail(`Waiting for Players (1/${MAX_COOP_PLAYERS} · Relay)...`);
         } else {
           statusRef.current = 'error';
           setStatus('error');
@@ -871,7 +1331,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
               setRoomId(candidateId);
               statusRef.current = 'waiting';
               setStatus('waiting');
-              setStatusDetail('Waiting for Player 2 (Relay)...');
+              setStatusDetail(`Waiting for Players (1/${MAX_COOP_PLAYERS} · Relay)...`);
             } else {
               statusRef.current = 'error';
               setStatus('error');
@@ -886,18 +1346,19 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         if (peerRef.current !== peer) return;
         clearTimers();
         roomIdRef.current = id;
+        localPeerIdRef.current = id;
         setRoomId(id);
         setLocalPeerId(id);
         statusRef.current = 'waiting';
         setStatus('waiting');
-        setStatusDetail('Waiting for Player 2...');
+        setStatusDetail(`Waiting for Players (1/${MAX_COOP_PLAYERS})...`);
         setErrorMsg(null);
         void registerHostOnRelay(id);
       });
 
       peer.on('connection', (incomingConn: PeerDataConnection) => {
         if (peerRef.current !== peer) return;
-        setStatusDetail('Incoming connection from Player 2...');
+        setStatusDetail('Incoming connection from teammate...');
         attachConnection(incomingConn, 'host');
       });
 
@@ -933,7 +1394,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
             setRoomId(candidateId);
             statusRef.current = 'waiting';
             setStatus('waiting');
-            setStatusDetail('Waiting for Player 2 (Relay)...');
+            setStatusDetail(`Waiting for Players (1/${MAX_COOP_PLAYERS} · Relay)...`);
             return;
           }
           statusRef.current = 'error';
@@ -966,6 +1427,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       intentionalCloseRef.current = false;
       modeRef.current = 'guest';
       setMode('guest');
+      localRoleRef.current = 'p2';
+      setLocalRole('p2');
       roomIdRef.current = targetId;
       setRoomId(targetId);
       statusRef.current = 'connecting';
@@ -992,7 +1455,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
       connectTimerRef.current = window.setTimeout(() => {
         if (
           peerRef.current === peer &&
-          (!connRef.current || !connRef.current.open) &&
+          !hasAnyOpenWebRtcConn() &&
           !intentionalCloseRef.current
         ) {
           void tryGuestRelayFallback(
@@ -1004,7 +1467,10 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
 
       peer.on('open', (id: string) => {
         if (peerRef.current !== peer || intentionalCloseRef.current) return;
-        if (id) setLocalPeerId(id);
+        if (id) {
+          localPeerIdRef.current = id;
+          setLocalPeerId(id);
+        }
         setStatusDetail(`Found broker — negotiating tunnel with ${targetId}...`);
 
         const conn = peer.connect(targetId, {
@@ -1013,7 +1479,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         });
 
         conn.on('iceStateChanged', (iceState: RTCIceConnectionState) => {
-          if (peerRef.current !== peer || connRef.current !== conn) return;
+          if (peerRef.current !== peer || connsRef.current.get(conn.peer) !== conn) return;
           if (!conn.open) {
             if (iceState === 'checking') {
               setStatusDetail(`Negotiating P2P WebRTC with ${targetId}...`);
@@ -1036,7 +1502,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         iceFallbackTimerRef.current = window.setTimeout(() => {
           if (
             peerRef.current === peer &&
-            connRef.current === conn &&
+            connsRef.current.get(conn.peer) === conn &&
             !conn.open &&
             !intentionalCloseRef.current
           ) {
@@ -1064,7 +1530,7 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
         void tryGuestRelayFallback(targetId, reason);
       });
     },
-    [attachConnection, cleanupPeerResources, clearTimers, tryGuestRelayFallback]
+    [attachConnection, cleanupPeerResources, clearTimers, hasAnyOpenWebRtcConn, tryGuestRelayFallback]
   );
 
   const retryJoin = useCallback(() => {
@@ -1077,6 +1543,8 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     cleanupPeerResources();
     modeRef.current = 'solo';
     setMode('solo');
+    localRoleRef.current = 'p1';
+    setLocalRole('p1');
     statusRef.current = 'idle';
     setStatus('idle');
     setStatusDetail('');
@@ -1089,56 +1557,54 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   }, [cleanupPeerResources]);
 
   const send = useCallback(
-    (msg: PeerWireMessage): boolean => {
-      if (
-        transportRef.current === 'relay' &&
-        relayActiveConnRef.current &&
-        relayTokenRef.current
-      ) {
+    (msg: PeerWireMessage, targetPeerId?: string): boolean => {
+      if (modeRef.current === 'guest') {
         if (
-          msg.type === 'world_snap' ||
-          msg.type === 'player_pos' ||
-          msg.type === 'guest_pos'
+          transportRef.current === 'relay' &&
+          relayActiveConnRef.current &&
+          relayTokenRef.current
         ) {
-          const idx = relayOutboxRef.current.findIndex((m) => m.type === msg.type);
-          if (idx !== -1) {
-            relayOutboxRef.current[idx] = msg;
-          } else {
-            relayOutboxRef.current.push(msg);
-          }
-          if (msg.type === 'player_pos' && !relayInFlightRef.current) {
-            scheduleRelayTick(20);
-          }
-        } else if (msg.type === 'summon_sync' && msg.payload.event === 'update') {
-          const idx = relayOutboxRef.current.findIndex(
-            (m) =>
-              m.type === 'summon_sync' &&
-              m.payload.event === 'update' &&
-              m.payload.scope === msg.payload.scope &&
-              m.payload.ownerPeerId === msg.payload.ownerPeerId
-          );
-          if (idx !== -1) {
-            relayOutboxRef.current[idx] = msg;
-          } else {
-            relayOutboxRef.current.push(msg);
-          }
-          if (!relayInFlightRef.current) {
-            scheduleRelayTick(20);
-          }
-        } else {
-          relayOutboxRef.current.push(msg);
-          if (!relayInFlightRef.current) {
-            scheduleRelayTick(10);
-          }
+          enqueueRelayMessage(msg, targetPeerId);
+          return true;
         }
-        return true;
+        const conn = getPrimaryWebRtcConn();
+        if (!conn || !conn.open) return false;
+        return safeSendOverConn(conn, msg);
       }
 
-      const conn = connRef.current;
-      if (!conn || !conn.open) return false;
-      return safeSendOverConn(conn, msg);
+      if (modeRef.current === 'host') {
+        let sentAny = false;
+        if (targetPeerId) {
+          const directConn = connsRef.current.get(targetPeerId);
+          if (directConn?.open) {
+            sentAny = safeSendOverConn(directConn, msg);
+          } else if (relayGuestsRef.current.has(targetPeerId) && relayTokenRef.current) {
+            enqueueRelayMessage(msg, targetPeerId);
+            sentAny = true;
+          }
+          return sentAny;
+        }
+
+        for (const conn of connsRef.current.values()) {
+          if (conn.open && safeSendOverConn(conn, msg)) {
+            sentAny = true;
+          }
+        }
+        if (relayTokenRef.current && relayGuestsRef.current.size > 0) {
+          for (const relayPeerId of relayGuestsRef.current.keys()) {
+            const hasOpenWebRtc = Boolean(connsRef.current.get(relayPeerId)?.open);
+            if (!hasOpenWebRtc) {
+              enqueueRelayMessage(msg, relayPeerId);
+              sentAny = true;
+            }
+          }
+        }
+        return sentAny;
+      }
+
+      return false;
     },
-    [safeSendOverConn, scheduleRelayTick]
+    [enqueueRelayMessage, getPrimaryWebRtcConn, safeSendOverConn]
   );
 
   const copyRoomId = useCallback(async () => {
@@ -1164,17 +1630,25 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
   }, [roomId]);
 
   const resumeWaitingAfterDisconnect = useCallback(() => {
-    relayActiveConnRef.current = false;
+    const remainingPeers = syncConnectedPeersState();
     if (modeRef.current === 'host') {
+      if (remainingPeers.length > 0) {
+        statusRef.current = 'connected';
+        setStatus('connected');
+        setStatusDetail(`Connected (${remainingPeers.length + 1}/${MAX_COOP_PLAYERS} Party)`);
+        setErrorMsg(null);
+        return;
+      }
+      relayActiveConnRef.current = false;
       if (peerRef.current && !peerRef.current.destroyed) {
         statusRef.current = 'waiting';
         setStatus('waiting');
-        setStatusDetail('Waiting for Player 2...');
+        setStatusDetail(`Waiting for Players (1/${MAX_COOP_PLAYERS})...`);
         setErrorMsg(null);
       } else if (relayTokenRef.current && relayRoomRef.current) {
         statusRef.current = 'waiting';
         setStatus('waiting');
-        setStatusDetail('Waiting for Player 2 (Relay)...');
+        setStatusDetail(`Waiting for Players (1/${MAX_COOP_PLAYERS} · Relay)...`);
         setErrorMsg(null);
       } else {
         playSolo();
@@ -1182,7 +1656,9 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     } else {
       playSolo();
     }
-  }, [playSolo]);
+  }, [playSolo, syncConnectedPeersState]);
+
+  const connectedPeerId = connectedPeers[0]?.peerId ?? null;
 
   return {
     mode,
@@ -1192,8 +1668,11 @@ export function useMultiplayerPeer(options: UseMultiplayerPeerOptions = {}) {
     roomId,
     errorMsg,
     copied,
+    localRole,
     localPeerId,
     connectedPeerId,
+    connectedPeers,
+    maxPlayers: MAX_COOP_PLAYERS,
     isConnected: status === 'connected',
     hostGame,
     joinGame,

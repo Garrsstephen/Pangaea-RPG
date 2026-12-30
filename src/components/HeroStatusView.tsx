@@ -153,6 +153,7 @@ export const HeroStatusView = memo(function HeroStatusView({
           'monk_1',
           'sword_dancer_1',
           'exorcist_1',
+          'blood_mage_1',
           'skald_1',
         ]
       ),
@@ -176,6 +177,7 @@ export const HeroStatusView = memo(function HeroStatusView({
         'monk_1',
         'sword_dancer_1',
         'exorcist_1',
+        'blood_mage_1',
         'skald_1',
       ]
     )
@@ -431,7 +433,7 @@ export const HeroStatusView = memo(function HeroStatusView({
                   ascensionId={effectiveAscId}
                   druidForm={hero.druidForm}
                   hpRatio={hero.hp / Math.max(1, hero.maxHp)}
-                  showAura={true}
+                  showAura={false}
                 />
               </div>
             </div>
@@ -857,9 +859,9 @@ export const HeroStatusView = memo(function HeroStatusView({
                         height={LOOM_VIEWBOX_HEIGHT}
                         fill="url(#overviewLoomSky)"
                       />
-                      <circle cx={308} cy={430} r={240} fill="#F97316" fillOpacity={0.09} />
-                      <circle cx={900} cy={430} r={250} fill="#38BDF8" fillOpacity={0.09} />
-                      <circle cx={1492} cy={430} r={240} fill="#34D399" fillOpacity={0.09} />
+                      <circle cx={Math.round(LOOM_VIEWBOX_WIDTH * 0.171)} cy={Math.round(LOOM_VIEWBOX_HEIGHT * 0.478)} r={320} fill="#F97316" fillOpacity={0.09} />
+                      <circle cx={Math.round(LOOM_VIEWBOX_WIDTH * 0.5)} cy={Math.round(LOOM_VIEWBOX_HEIGHT * 0.478)} r={335} fill="#38BDF8" fillOpacity={0.09} />
+                      <circle cx={Math.round(LOOM_VIEWBOX_WIDTH * 0.829)} cy={Math.round(LOOM_VIEWBOX_HEIGHT * 0.478)} r={320} fill="#34D399" fillOpacity={0.09} />
 
                       {/* Constellation Threads */}
                       {LOOM_EDGES.map(([aId, bId]) => {

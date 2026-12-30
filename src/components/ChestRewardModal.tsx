@@ -1,13 +1,16 @@
 import { useEffect } from 'react';
 import { X } from '@/src/components/LucideIcons';
 import { ArchetypeId, getClassManaPotionConfig } from '../data/classData';
-import { ClassAscensionId, LootItemInstance } from '../types/game';
+import { ClassAscensionId, LootItemInstance, SpellCraftPartId } from '../types/game';
 import {
   ConsumableDrops,
   formatClassRestriction,
+  getEquipmentTooltipText,
   getLootRarityDisplay,
+  getWeaponSubtypeLabel,
   resolveLootInstanceTemplate,
 } from '../data/lootData';
+import { SPELL_CRAFT_PART_BY_ID } from '../data/spellCraftingData';
 import { BiomeId, BIOMES } from '../data/worldData';
 import { PixelSprite } from './PixelSprite';
 import type { EncyclopaediaFocusTarget } from './EncyclopaediaView';
@@ -87,8 +90,13 @@ export function ChestRewardModal({
     viewDistancePotions = 0,
     bossRunes = 0,
     raidRunes = 0,
+    spellCraftParts,
   } = reward.consumables;
   const totalManaDrops = manaPotions + energyPotions;
+  const spellPartEntries = Object.entries(spellCraftParts ?? {}).filter(
+    ([, qty]) => typeof qty === 'number' && qty > 0
+  ) as Array<[SpellCraftPartId, number]>;
+  const totalSpellParts = spellPartEntries.reduce((sum, [, q]) => sum + q, 0);
 
   const totalConsumables =
     healthPotions +
@@ -97,7 +105,8 @@ export function ChestRewardModal({
     torches +
     viewDistancePotions +
     bossRunes +
-    raidRunes;
+    raidRunes +
+    totalSpellParts;
 
   return (
     <div
@@ -239,6 +248,29 @@ export function ChestRewardModal({
                   <span className="font-bold text-[#F6E2B3] shrink-0">+{raidRunes}</span>
                 </div>
               )}
+              {spellPartEntries.map(([partId, qty]) => {
+                const part = SPELL_CRAFT_PART_BY_ID[partId];
+                return (
+                  <div
+                    key={partId}
+                    style={
+                      part
+                        ? { borderColor: `${part.accentHex}70` }
+                        : undefined
+                    }
+                    className="rpg-panel-recessed rounded-lg px-3 py-2 border flex items-center justify-between gap-2 text-[#F8FAFC]"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: part?.accentHex ?? '#FDE047' }}
+                      />
+                      <span className="leading-tight break-words">{part?.name ?? partId}</span>
+                    </span>
+                    <span className="font-bold text-[#FDE68A] shrink-0">+{qty}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -278,6 +310,7 @@ export function ChestRewardModal({
                 return (
                   <div
                     key={drop.instanceId}
+                    title={getEquipmentTooltipText(tpl)}
                     className={`p-3 rounded-lg border ${
                       style.isUltraMythic
                         ? 'ultra-mythic-card border-[#E5988E]/80'
@@ -301,7 +334,7 @@ export function ChestRewardModal({
                         </span>
                       </div>
                       <p className="text-[11px] font-mono text-[#A3ACB9] mt-0.5">
-                        {tpl.slot} · {formatClassRestriction(tpl)}
+                        {tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot} · {formatClassRestriction(tpl)}
                         {tpl.isRaidGear ? ' · Raid Gear' : ''}
                       </p>
                       {statsSummary && (

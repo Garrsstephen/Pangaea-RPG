@@ -328,9 +328,9 @@ function statusForElement(el: ElementType): TcgStatusCondition | undefined {
 function statusEffectLabel(status: TcgStatusCondition): string {
   switch (status) {
     case 'burn':
-      return 'Burns the opponent Active (+20 between turns).';
+      return 'Burns the opponent Active (+20 DMG between turns).';
     case 'poison':
-      return 'Poisons the opponent Active (+10 between turns).';
+      return 'Poisons the opponent Active (+10 DMG between turns).';
     case 'paralyze':
       return 'Paralyzes the opponent Active (skips next attack).';
     case 'sleep':
@@ -482,16 +482,20 @@ function buildCreatureAttacks(params: {
       ? [element, element, 'colorless']
       : [element, 'colorless'];
 
+  const benchDmg = !st && (element === 'physical' || element === 'earth') ? (isRaid ? 20 : 10) : 0;
+  const heavyEffects: string[] = [];
+  if (st) heavyEffects.push(statusEffectLabel(st));
+  if (benchDmg > 0) heavyEffects.push(`Also deals ${benchDmg} to 1 opponent Bench card.`);
+  if (isRaid) heavyEffects.push('Discard 1 Energy.');
+
   const heavyAttack: TcgAttackDef = {
     name: baseSkillName,
     energyCost: heavyCost,
     damage: heavyDmg,
-    ...(st
-      ? { statusApply: st, effectText: statusEffectLabel(st) }
-      : element === 'physical' || element === 'earth'
-        ? { benchDamage: isRaid ? 20 : 10, effectText: `Also deals ${isRaid ? 20 : 10} to 1 opponent Bench card.` }
-        : {}),
-    ...(isRaid ? { discardSelfEnergy: 1, effectText: `${st ? statusEffectLabel(st) + ' ' : ''}Discard 1 Energy.` } : {}),
+    ...(st ? { statusApply: st } : {}),
+    ...(benchDmg > 0 ? { benchDamage: benchDmg } : {}),
+    ...(isRaid ? { discardSelfEnergy: 1 } : {}),
+    ...(heavyEffects.length > 0 ? { effectText: heavyEffects.join(' ') } : {}),
   };
 
   return [quickAttack, heavyAttack];
@@ -1172,7 +1176,7 @@ function buildPetDuelistCard(pet: PetDefinition, idx: number): DuelistCardDef {
     attacks,
     sprite: pet.sprite,
     skillName: `${PET_TYPE_META[pet.petType].label} · ${PET_ROLE_META[pet.role].label}`,
-    traitLabel: `Companion Pet · ${PET_TYPE_META[pet.petType].label} · ${PET_ROLE_META[pet.role].label}`,
+    traitLabel: `Companion Pet · ${PET_TYPE_META[pet.petType].label} · ${PET_ROLE_META[pet.role].label}${pet.rarity === 'Mythic' ? ' · Max 1/Deck' : ''}`,
     lore: pet.lore,
     cost: clamp(Math.ceil(pet.tier / 2.5), 1, 5),
     power: Math.max(2, Math.round(attacks[attacks.length - 1].damage / 15)),

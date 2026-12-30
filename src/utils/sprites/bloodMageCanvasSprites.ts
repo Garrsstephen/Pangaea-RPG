@@ -1,24 +1,38 @@
 import { enforceHardAlphaAndCrispOutline, type TaggedSpriteCanvas } from './spriteEdgeCleaner';
 
 export type BloodMageProceduralSpriteKey =
+  | 'blood_mage'
   | 'blood_mage_t1_acolyte'
   | 'blood_mage_t2_initiate'
   | 'blood_mage_t3_crimson_adept'
   | 'blood_mage_t4_sanguine_scholar'
   | 'blood_mage_t5_hematic_binder'
   | 'blood_mage_t6_vesper_mage'
+  | 'blood_mage_t7_sanguimancer'
+  | 'blood_mage_t8_hemomancer'
+  | 'blood_mage_t9_revenant_lord'
+  | 'blood_mage_t10_nosferatu_archon'
+  | 'blood_mage_t10_count'
+  | 'blood_mage_t10_nosferatu_archon_asc_base'
   | 'asc_blood_mage_elder'
   | 'asc_blood_mage_ward_mage'
   | 'blood_mage_mist_form'
   | 'blood_mage_deep_mist';
 
 export const BLOOD_MAGE_PROCEDURAL_SPRITE_KEYS = new Set<string>([
+  'blood_mage',
   'blood_mage_t1_acolyte',
   'blood_mage_t2_initiate',
   'blood_mage_t3_crimson_adept',
   'blood_mage_t4_sanguine_scholar',
   'blood_mage_t5_hematic_binder',
   'blood_mage_t6_vesper_mage',
+  'blood_mage_t7_sanguimancer',
+  'blood_mage_t8_hemomancer',
+  'blood_mage_t9_revenant_lord',
+  'blood_mage_t10_nosferatu_archon',
+  'blood_mage_t10_count',
+  'blood_mage_t10_nosferatu_archon_asc_base',
   'asc_blood_mage_elder',
   'asc_blood_mage_ward_mage',
   'blood_mage_mist_form',
@@ -124,28 +138,6 @@ function drawMistFormSprite(ctx: CanvasRenderingContext2D, isDeepMist: boolean):
     ctx.ellipse(ex, 125, isDeepMist ? 4.4 : 3.4, isDeepMist ? 2.6 : 2.1, ex < 160 ? 0.2 : -0.2, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Deep Mist (Elder Blood Mage) ember-red sparks
-  if (isDeepMist) {
-    const sparks: Array<[number, number, number]> = [
-      [98, 146, 3.6],
-      [224, 138, 3.8],
-      [92, 206, 3.2],
-      [228, 212, 3.4],
-      [134, 96, 2.8],
-      [190, 94, 3.0],
-      [160, 224, 3.4],
-    ];
-    for (const [sx, sy, sr] of sparks) {
-      ctx.fillStyle = '#FB923C';
-      ctx.strokeStyle = '#EF4444';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
 }
 
 interface BloodMageVisualConfig {
@@ -162,9 +154,24 @@ interface BloodMageVisualConfig {
 }
 
 const BLOOD_MAGE_VISUALS: Record<
-  Exclude<BloodMageProceduralSpriteKey, 'blood_mage_mist_form' | 'blood_mage_deep_mist'>,
+  Exclude<
+    BloodMageProceduralSpriteKey,
+    'blood_mage_mist_form' | 'blood_mage_deep_mist' | 'blood_mage_t10_count'
+  >,
   BloodMageVisualConfig
 > = {
+  blood_mage: {
+    tierRank: 1,
+    coatPrimary: '#27272A',
+    coatShadow: '#18181B',
+    crimsonTrim: '#7F1D1D',
+    crimsonBright: '#DC2626',
+    hatStyle: 'hood',
+    hasOrb: false,
+    hasSigils: false,
+    hasHalo: false,
+    hasMantleSpikes: false,
+  },
   blood_mage_t1_acolyte: {
     tierRank: 1,
     coatPrimary: '#27272A',
@@ -237,6 +244,66 @@ const BLOOD_MAGE_VISUALS: Record<
     hasHalo: false,
     hasMantleSpikes: true,
   },
+  blood_mage_t7_sanguimancer: {
+    tierRank: 7,
+    coatPrimary: '#1B1626',
+    coatShadow: '#0D0914',
+    crimsonTrim: '#991B1B',
+    crimsonBright: '#F87171',
+    hatStyle: 'wide_brim',
+    hasOrb: true,
+    hasSigils: true,
+    hasHalo: false,
+    hasMantleSpikes: true,
+  },
+  blood_mage_t8_hemomancer: {
+    tierRank: 8,
+    coatPrimary: '#1A1222',
+    coatShadow: '#0B0710',
+    crimsonTrim: '#B91C1C',
+    crimsonBright: '#FB7185',
+    hatStyle: 'wide_brim',
+    hasOrb: true,
+    hasSigils: true,
+    hasHalo: false,
+    hasMantleSpikes: true,
+  },
+  blood_mage_t9_revenant_lord: {
+    tierRank: 9,
+    coatPrimary: '#18101C',
+    coatShadow: '#09050B',
+    crimsonTrim: '#DC2626',
+    crimsonBright: '#FDA4AF',
+    hatStyle: 'wide_brim',
+    hasOrb: true,
+    hasSigils: true,
+    hasHalo: true,
+    hasMantleSpikes: true,
+  },
+  blood_mage_t10_nosferatu_archon: {
+    tierRank: 10,
+    coatPrimary: '#140B16',
+    coatShadow: '#070308',
+    crimsonTrim: '#E11D48',
+    crimsonBright: '#FFE4E6',
+    hatStyle: 'wide_brim',
+    hasOrb: true,
+    hasSigils: true,
+    hasHalo: true,
+    hasMantleSpikes: true,
+  },
+  blood_mage_t10_nosferatu_archon_asc_base: {
+    tierRank: 10,
+    coatPrimary: '#140B16',
+    coatShadow: '#070308',
+    crimsonTrim: '#E11D48',
+    crimsonBright: '#FFE4E6',
+    hatStyle: 'wide_brim',
+    hasOrb: true,
+    hasSigils: true,
+    hasHalo: true,
+    hasMantleSpikes: true,
+  },
   asc_blood_mage_elder: {
     tierRank: 10,
     coatPrimary: '#181824',
@@ -267,99 +334,40 @@ function drawGothicBloodMage(
   ctx: CanvasRenderingContext2D,
   cfg: BloodMageVisualConfig
 ): void {
-  // Back crimson halo (Blood Ward Mage)
-  if (cfg.hasHalo) {
-    const haloGrad = ctx.createRadialGradient(160, 128, 30, 160, 128, 108);
-    haloGrad.addColorStop(0, 'rgba(220, 38, 38, 0.36)');
-    haloGrad.addColorStop(0.55, 'rgba(153, 27, 27, 0.24)');
-    haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = haloGrad;
-    ctx.beginPath();
-    ctx.arc(160, 128, 108, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = '#EF4444';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(160, 124, 72, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#FCA5A5';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(160, 124, 65, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
   // Soft floor crimson shadow
   ctx.fillStyle = 'rgba(12, 10, 16, 0.52)';
   ctx.beginPath();
-  ctx.ellipse(160, 282, 58, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(160, 282, 52, 11, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Flowing dark gothic cloak / longcoat hem
-  const cloakGrad = ctx.createLinearGradient(160, 106, 160, 278);
-  cloakGrad.addColorStop(0, cfg.coatPrimary);
-  cloakGrad.addColorStop(1, cfg.coatShadow);
-  ctx.fillStyle = cloakGrad;
+  // Fitted gothic lower coat / robe skirt (no trailing back cape)
+  const coatGrad = ctx.createLinearGradient(160, 124, 160, 260);
+  coatGrad.addColorStop(0, cfg.coatPrimary);
+  coatGrad.addColorStop(1, cfg.coatShadow);
+  ctx.fillStyle = coatGrad;
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3.6;
   ctx.beginPath();
-  ctx.moveTo(128, 114);
-  ctx.lineTo(192, 114);
-  ctx.lineTo(222, 266);
-  ctx.quadraticCurveTo(194, 276, 164, 262);
-  ctx.quadraticCurveTo(132, 278, 98, 264);
+  ctx.moveTo(136, 178);
+  ctx.lineTo(184, 178);
+  ctx.lineTo(194, 256);
+  ctx.lineTo(160, 246);
+  ctx.lineTo(126, 256);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Inner crimson cloak lining
-  ctx.fillStyle = cfg.crimsonTrim;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(140, 126);
-  ctx.lineTo(180, 126);
-  ctx.lineTo(196, 262);
-  ctx.lineTo(160, 248);
-  ctx.lineTo(124, 262);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Jagged dark-crimson shoulder mantle (T6 & Elder Blood Mage) or layered slate/crimson mantle
-  if (cfg.hasMantleSpikes) {
-    ctx.fillStyle = cfg.crimsonTrim;
+  // Fitted shoulder pauldrons (no cape flaps)
+  if (cfg.hasMantleSpikes || cfg.tierRank >= 2) {
+    ctx.fillStyle = cfg.hasMantleSpikes ? cfg.crimsonTrim : cfg.tierRank === 11 ? '#334155' : cfg.coatPrimary;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(86, 134);
-    ctx.lineTo(116, 106);
-    ctx.lineTo(142, 120);
-    ctx.lineTo(178, 120);
-    ctx.lineTo(204, 106);
-    ctx.lineTo(234, 134);
-    ctx.lineTo(212, 154);
-    ctx.lineTo(188, 146);
-    ctx.lineTo(160, 160);
-    ctx.lineTo(132, 146);
-    ctx.lineTo(108, 154);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (cfg.tierRank >= 2) {
-    ctx.fillStyle = cfg.tierRank === 11 ? '#334155' : cfg.coatPrimary;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.4;
-    ctx.beginPath();
-    ctx.moveTo(102, 132);
-    ctx.quadraticCurveTo(160, 112, 218, 132);
-    ctx.lineTo(208, 156);
-    ctx.quadraticCurveTo(160, 146, 112, 156);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    ctx.lineWidth = 3.2;
+    for (const sx of [126, 194]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, 134, 15, 11, sx < 160 ? -0.25 : 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // High Van Helsing / Gothic upturned collar
@@ -540,29 +548,6 @@ function drawGothicBloodMage(
     ctx.fill();
     ctx.stroke();
   }
-
-  // Floating orbiting blood sigils for T5+ & Ascensions
-  if (cfg.hasSigils) {
-    const sigils: Array<[number, number]> = [
-      [82, 128],
-      [238, 112],
-      [88, 212],
-      [234, 214],
-    ];
-    for (const [sx, sy] of sigils) {
-      ctx.fillStyle = cfg.crimsonBright;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - 9);
-      ctx.lineTo(sx + 7, sy);
-      ctx.lineTo(sx, sy + 9);
-      ctx.lineTo(sx - 7, sy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
 }
 
 export function renderBloodMageSpriteCanvas(
@@ -584,7 +569,12 @@ export function renderBloodMageSpriteCanvas(
   if (key === 'blood_mage_mist_form' || key === 'blood_mage_deep_mist') {
     drawMistFormSprite(ctx, key === 'blood_mage_deep_mist');
   } else {
-    drawGothicBloodMage(ctx, BLOOD_MAGE_VISUALS[key]);
+    const resolvedKey =
+      key === 'blood_mage_t10_count' ? 'blood_mage_t10_nosferatu_archon' : key;
+    drawGothicBloodMage(
+      ctx,
+      BLOOD_MAGE_VISUALS[resolvedKey] ?? BLOOD_MAGE_VISUALS.blood_mage_t1_acolyte
+    );
   }
 
   ctx.restore();

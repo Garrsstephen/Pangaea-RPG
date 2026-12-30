@@ -386,6 +386,7 @@ const MONUMENT_CENTER_TILES = new Set<TileType>([
   'pale_bastion',
   'gates_tartarus',
   'colosseum',
+  'summoning_pad',
 ]);
 
 function getWindProfile(weatherId: CombatWeatherId): WindProfile {
@@ -786,6 +787,20 @@ export function CombatArenaDynamicBackdrop({
     !isWhisperingBarrows &&
     !realmKey &&
     (dungeonBackdrop === 'glacial_vault' || dungeonBackdrop === 'royal_barrow');
+  const isDungeonSanctum =
+    !isWhisperingBarrows &&
+    !realmKey &&
+    (dungeonBackdrop === 'catacombs_ossuary' ||
+      dungeonBackdrop === 'ring_fortress' ||
+      dungeonBackdrop === 'mountain_keep' ||
+      dungeonBackdrop === 'marble_pantheon' ||
+      dungeonBackdrop === 'step_pyramid' ||
+      dungeonBackdrop === 'minoan_labyrinth' ||
+      dungeonBackdrop === 'stepwell_labyrinth' ||
+      dungeonBackdrop === 'torii_cedar' ||
+      dungeonBackdrop === 'stone_circle' ||
+      dungeonBackdrop === 'granite_quarry' ||
+      dungeonBackdrop === 'brine_works');
   const barrowCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -863,7 +878,9 @@ export function CombatArenaDynamicBackdrop({
                   ? `radial-gradient(ellipse 90% 54% at 50% 42%, rgba(234, 88, 12, 0.24) 0%, rgba(69, 10, 10, 0.22) 55%, transparent 100%)`
                   : isDungeonFrost
                     ? `radial-gradient(ellipse 86% 48% at 50% 18%, rgba(125, 211, 252, 0.22) 0%, rgba(15, 23, 42, 0.12) 58%, transparent 100%)`
-                    : `radial-gradient(ellipse 85% 52% at 50% 34%, ${dungeonAccentHex ?? '#FBBF24'}1E 0%, transparent 72%)`,
+                    : isDungeonSanctum
+                      ? `radial-gradient(ellipse 88% 54% at 50% 30%, ${dungeonAccentHex ?? '#FBBF24'}28 0%, rgba(9, 13, 22, 0.24) 60%, transparent 100%)`
+                      : `radial-gradient(ellipse 85% 52% at 50% 34%, ${dungeonAccentHex ?? '#FBBF24'}1E 0%, transparent 72%)`,
           }}
         />
       )}

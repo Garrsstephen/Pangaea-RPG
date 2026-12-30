@@ -174,7 +174,7 @@ export const CLASS_ASCENSIONS: ClassAscensionDef[] = [
     secondaryHex: '#F97316',
     lore: 'Shattering shields and discipline alike, the Berserker hefts colossal greatswords in each scarred fist, guaranteeing lethal Critical Strikes against Bleeding, Maimed, Slowed, or Suspended foes while enduring heavy hits through Blood-Grit DR.',
     bonusesSummary: [
-      'Dual-wields Two-Handed melee weapons in Main & Off-Hand plus +26% ATK & +8% CRIT',
+      "Titan's Grip: Dual-wields Two-Handed melee weapons in Main & Off-Hand (+50% Spell Cost, -5% SPD) plus +26% ATK & +8% CRIT",
       'Grants guaranteed Critical Strikes against Bleeding, Maimed, Slowed, or Suspended targets across strikes & skills',
       'Frenzy stacks, Blood-Grit Mitigation (up to +28% DR at low HP), +20% vs Bleeding/Maimed foes, & up to +20% Life-on-Hit',
     ],

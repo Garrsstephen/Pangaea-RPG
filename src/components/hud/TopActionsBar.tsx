@@ -3,15 +3,13 @@ import { X } from '@/src/components/LucideIcons';
 import { WeatherDefinition } from '../../data/combatData';
 import { ELEMENT_VISUALS } from '../../utils/elementVisuals';
 import { ElementType } from '../../data/classData';
-import { BiomeDefinition, BIOMES, WorldPort } from '../../data/worldData';
+import { BiomeDefinition, BIOMES } from '../../data/worldData';
 import { WORLD_EVENT_CURRENCY_NAME } from '../../data/worldEventData';
 import { HeroBuildState, RoamingEntity } from '../../types/game';
 import {
   PixelAtlasMapIcon,
   PixelBuffAuraIcon,
   PixelElementIcon,
-  PixelGalleonShipIcon,
-  PixelPortAnchorIcon,
   PixelShrineWayfarerIcon,
   PixelTimerHourglassIcon,
   PixelWeatherIcon,
@@ -23,7 +21,6 @@ interface TopActionsBarProps {
   hero: HeroBuildState;
   currentBiome: BiomeDefinition;
   exploredPct: number;
-  currentPort: WorldPort | undefined;
   activeWeather: WeatherDefinition;
   weatherCycleSecLeft?: number;
   entities?: RoamingEntity[];
@@ -38,14 +35,12 @@ interface TopActionsBarProps {
   onOpenVanHelsingConversation?: () => void;
   onToggleTrackQuest?: (questId: string) => void;
   onOpenAtlas: () => void;
-  onPortAction: () => void;
 }
 
 export function TopActionsBar({
   hero,
   currentBiome,
   exploredPct,
-  currentPort,
   activeWeather,
   weatherCycleSecLeft,
   entities = [],
@@ -60,7 +55,6 @@ export function TopActionsBar({
   onOpenVanHelsingConversation,
   onToggleTrackQuest,
   onOpenAtlas,
-  onPortAction,
 }: TopActionsBarProps) {
   const [isWeatherPopoutOpen, setIsWeatherPopoutOpen] = useState(false);
 
@@ -285,19 +279,19 @@ export function TopActionsBar({
             </div>
           )}
 
-          {/* Integrated World Atlas & Fast Travel Navigation */}
+          {/* Integrated World Atlas Navigation */}
           <div className="rpg-panel-recessed rounded-lg p-2.5 space-y-2 border-[#2FB573]/35">
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
               <span className="text-[#2FB573] font-bold flex items-center gap-1.5">
                 <PixelBuffAuraIcon className="w-4 h-4 shrink-0" />
-                <span>World Atlas &amp; Voyages</span>
+                <span>World Atlas</span>
               </span>
               <span className="tabular-nums text-[#F6E2B3] font-semibold">
                 {exploredPct}% Charted
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -308,22 +302,6 @@ export function TopActionsBar({
               >
                 <PixelAtlasMapIcon className="w-4 h-4 shrink-0" />
                 <span>World Atlas</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsWeatherPopoutOpen(false);
-                  onPortAction();
-                }}
-                className="min-h-[44px] px-3 py-2 rounded-lg rpg-btn-stone text-xs font-bold text-[#7DD3FC] flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-95"
-              >
-                {currentPort ? (
-                  <PixelGalleonShipIcon className="w-4 h-4 shrink-0" />
-                ) : (
-                  <PixelPortAnchorIcon className="w-4 h-4 shrink-0" />
-                )}
-                <span>{currentPort ? 'Set Sail' : 'Ports'}</span>
               </button>
             </div>
           </div>

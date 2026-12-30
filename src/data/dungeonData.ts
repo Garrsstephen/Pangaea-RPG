@@ -14,6 +14,8 @@ import {
   RoamingEntity,
 } from '../types/game';
 import { SpriteKey } from '../utils/pixelSprites';
+import { rollRarityRollPct } from './forgeEndgameData';
+import { rollCascadeDropRarity, toPangaeaLootRarity } from './unifiedLootSystem';
 
 export const DUNGEON_TOTAL_WAVES = 20;
 
@@ -402,7 +404,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 1,
     allowedClasses: ['warrior'],
-    icon: 'item_orn_crimson_labrys',
+    icon: 'item_greece_kopis',
     lore: 'Forged from Salisbury meteorite-iron quenched in Stonehenge solstice dew; strikes heavier than overland warlord blades.',
     baseStats: { atk: 36, mag: 6, def: 10, spd: 7, crit: 10, hpBonus: 58, wardBonus: 20 },
     isDungeonGear: true,
@@ -513,7 +515,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 1,
     allowedClasses: ['warrior', 'mage', 'rogue', 'warden', 'shadowmancer'],
-    icon: 'item_orn_crimson_bell_cauldrons',
+    icon: 'item_talos_ankle_seal',
     lore: 'Twisted sovereign gold neck-torc amplifying elemental and blood-pact conduits.',
     baseStats: { atk: 14, mag: 25, def: 12, spd: 11, crit: 11, hpBonus: 56, wardBonus: 24, resBonus: 6 },
     isDungeonGear: true,
@@ -553,7 +555,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 4,
     allowedClasses: ['mage', 'warden'],
-    icon: 'item_orn_oracle_pythia_censer',
+    icon: 'item_apep_mirror_ra_barge',
     lore: 'Suspended bluestone armillary charting eclipses across the British Isles.',
     baseStats: { atk: 8, mag: 42, def: 18, spd: 13, crit: 12, hpBonus: 82, wardBonus: 54, resBonus: 9 },
     isDungeonGear: true,
@@ -718,7 +720,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 7,
     allowedClasses: ['warrior', 'warden'],
-    icon: 'item_orn_crimson_labrys',
+    icon: 'item_raid_leek_lance',
     lore: 'Massive sarsen-steel poleaxe capable of splitting elder runestones.',
     baseStats: { atk: 64, mag: 14, def: 22, spd: 12, crit: 17, hpBonus: 168, wardBonus: 54, resBonus: 10 },
     isDungeonGear: true,
@@ -860,7 +862,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 7,
     allowedClasses: ['warrior', 'mage', 'rogue', 'warden', 'blood_mage', 'shadowmancer'],
-    icon: 'item_orn_crimson_bell_cauldrons',
+    icon: 'item_orn_obsidian_heart_vessel',
     lore: 'Sealed alabaster and crimson-gold vessel brimming with Ward and lifeforce from the Pyramid Crypts.',
     baseStats: { atk: 24, mag: 34, def: 28, spd: 18, crit: 17, hpBonus: 215, wardBonus: 92, resBonus: 13 },
     isDungeonGear: true,
@@ -1121,7 +1123,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 9,
     allowedClasses: ['blood_mage', 'warrior', 'rogue'],
-    icon: 'item_apep_fangs_unlit_duat',
+    icon: 'item_basic_copper_khopesh',
     lore: 'Ornate curved obsidian-and-ruby blade forged inside the deepest Pyramid Vaults.',
     baseStats: { atk: 88, mag: 62, def: 26, spd: 28, crit: 28, hpBonus: 340, wardBonus: 105, resBonus: 14 },
     isDungeonGear: true,
@@ -1232,7 +1234,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 5,
     allowedClasses: ['warrior', 'rogue'],
-    icon: 'item_leg_marduk_cleaver',
+    icon: 'item_greece_kopis',
     lore: 'Gilded consular broadblade retrieved from Europe’s subterranean Pantheon Labyrinth.',
     baseStats: { atk: 56, mag: 18, def: 18, spd: 17, crit: 18, hpBonus: 132, wardBonus: 48, resBonus: 9 },
     isDungeonGear: true,
@@ -1346,7 +1348,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 8,
     allowedClasses: ['warrior', 'warden', 'blood_mage'],
-    icon: 'bronze_ding_nine_cauldrons',
+    icon: 'item_weapon_firepike',
     lore: 'Jade-inlaid Zhou bronze polearm guarded atop Haojing’s ninth pagoda roof.',
     baseStats: { atk: 76, mag: 32, def: 28, spd: 20, crit: 20, hpBonus: 265, wardBonus: 88, resBonus: 13 },
     isDungeonGear: true,
@@ -1420,7 +1422,7 @@ export const STONEHENGE_DUNGEON_LOOT_POOL: LootItemTemplate[] = [
     rarity: 'Ornate',
     minTier: 9,
     allowedClasses: ['warrior', 'warden', 'mage', 'shadowmancer'],
-    icon: 'item_orn_brahmanda_scepter',
+    icon: 'item_raid_leek_lance',
     lore: 'Quartz-tipped Outback monolith lance humming with Tier 10 Dreamtime storms.',
     baseStats: { atk: 84, mag: 84, def: 28, spd: 26, crit: 24, hpBonus: 390, wardBonus: 130, resBonus: 16 },
     isDungeonGear: true,
@@ -3111,6 +3113,30 @@ export function rollDungeonLootDrops(
   const isMilestone = wave === 5 || wave === 10 || wave === 15;
   const pickedIds = new Set<string>();
 
+  const buildDungeonDropInstance = (
+    tpl: LootItemTemplate,
+    instId: string,
+    acquiredAt: number
+  ): LootItemInstance => {
+    if (tpl.rarity === 'Mythic') {
+      return {
+        instanceId: instId,
+        templateId: tpl.templateId,
+        rarity: 'Mythic',
+        rarityRollPct: 800,
+        acquiredAtTurnOrTime: acquiredAt,
+      };
+    }
+    const { rarity } = toPangaeaLootRarity(rollCascadeDropRarity('red', 'white', rng));
+    return {
+      instanceId: instId,
+      templateId: tpl.templateId,
+      rarity,
+      rarityRollPct: rollRarityRollPct(rarity),
+      acquiredAtTurnOrTime: acquiredAt,
+    };
+  };
+
   if (isFinalBoss) {
     // Wave 20 Themed Boss: 1 Guaranteed Class-Preferred Sanctum/Pyramid Gear + 60% Bonus 2nd Dungeon Piece
     const primary = pickStonehengeDungeonLootTemplate(
@@ -3121,11 +3147,13 @@ export function rollDungeonLootDrops(
       preferredTheme
     );
     pickedIds.add(primary.templateId);
-    drops.push({
-      instanceId: `dungeon-boss-${now}-1-${rng().toString(36).slice(2, 7)}`,
-      templateId: primary.templateId,
-      acquiredAtTurnOrTime: now,
-    });
+    drops.push(
+      buildDungeonDropInstance(
+        primary,
+        `dungeon-boss-${now}-1-${rng().toString(36).slice(2, 7)}`,
+        now
+      )
+    );
 
     if (rng() < 0.6) {
       const secondary = pickStonehengeDungeonLootTemplate(
@@ -3135,11 +3163,13 @@ export function rollDungeonLootDrops(
         rng,
         preferredTheme
       );
-      drops.push({
-        instanceId: `dungeon-boss-${now}-2-${rng().toString(36).slice(2, 7)}`,
-        templateId: secondary.templateId,
-        acquiredAtTurnOrTime: now + 1,
-      });
+      drops.push(
+        buildDungeonDropInstance(
+          secondary,
+          `dungeon-boss-${now}-2-${rng().toString(36).slice(2, 7)}`,
+          now + 1
+        )
+      );
     }
     return drops;
   }
@@ -3154,11 +3184,13 @@ export function rollDungeonLootDrops(
       rng,
       preferredTheme
     );
-    drops.push({
-      instanceId: `dungeon-w${wave}-${now}-${rng().toString(36).slice(2, 7)}`,
-      templateId: piece.templateId,
-      acquiredAtTurnOrTime: now,
-    });
+    drops.push(
+      buildDungeonDropInstance(
+        piece,
+        `dungeon-w${wave}-${now}-${rng().toString(36).slice(2, 7)}`,
+        now
+      )
+    );
   }
 
   return drops;

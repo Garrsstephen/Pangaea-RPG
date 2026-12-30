@@ -7,6 +7,7 @@ import type {
   SummonCompanionSpec,
 } from './classData';
 import type { ClassAscensionId, HeroBuildState } from '../types/game';
+import { getSkillRankSpec } from './soulSkillLeveling';
 
 export const LINEAGE_MAX_ACTIVE_SUMMONS = 3;
 
@@ -473,16 +474,16 @@ export function rollWardenStartSummonCount(
 }
 
 const TIER_RESOURCE_COST_ANCHORS: Record<number, number> = {
-  1: 15,
-  2: 24,
-  3: 34,
-  4: 45,
-  5: 58,
-  6: 72,
-  7: 88,
-  8: 104,
-  9: 122,
-  10: 142,
+  1: 38,
+  2: 65,
+  3: 98,
+  4: 138,
+  5: 185,
+  6: 235,
+  7: 290,
+  8: 355,
+  9: 430,
+  10: 520,
 };
 
 function getSkillTierRelativeWeight(skill: SkillDefinition): number {
@@ -532,7 +533,9 @@ export function getAdaptedSkillCost(
   skill: SkillDefinition,
   activeArchetype: ArchetypeId,
   hasCostReduction: boolean | number = false,
-  ascId?: ClassAscensionId | null
+  ascId?: ClassAscensionId | null,
+  weaponSpellCostPct = 0,
+  options?: { heroTier?: number; skillRank?: number }
 ): number {
   const isWardMage = activeArchetype === 'blood_mage' && isBloodWardMageAscension(ascId);
   if (!isWardMage && typeof skill.hpCostPct === 'number' && skill.hpCostPct > 0) {
@@ -545,9 +548,15 @@ export function getAdaptedSkillCost(
     return 0;
   }
 
-  const tier = Math.max(1, Math.min(10, Math.round(skill.tierUnlock || 1)));
+  const rawSkillTier = Math.max(1, Math.min(10, Math.round(skill.tierUnlock || 1)));
+  // Exclusive lineage skills share tierUnlock: 1 and scale with hero progression
+  const tier =
+    rawSkillTier === 1 && skill.archetype !== 'universal' && options?.heroTier
+      ? Math.max(1, Math.min(10, Math.round(options.heroTier)))
+      : rawSkillTier;
   const reductionFrac =
     typeof hasCostReduction === 'number' ? hasCostReduction : hasCostReduction ? 0.15 : 0;
+  const weaponCostMult = Math.max(0.25, 1 + weaponSpellCostPct / 100);
 
   if (activeArchetype === 'rogue') {
     let chargeCost: number;
@@ -563,24 +572,35 @@ export function getAdaptedSkillCost(
     if (reductionFrac > 0 && chargeCost >= 3) {
       chargeCost = Math.max(2, Math.floor(chargeCost * (1 - reductionFrac)));
     }
+    if (weaponSpellCostPct !== 0) {
+      chargeCost = Math.max(1, Math.round(chargeCost * weaponCostMult));
+    }
     return chargeCost;
   }
 
-  const anchor = TIER_RESOURCE_COST_ANCHORS[tier] ?? 15;
+  const anchor = TIER_RESOURCE_COST_ANCHORS[tier] ?? 38;
   const effectiveRawCost =
     skill.resourceCost > 0
       ? skill.resourceCost
       : isWardMage && skill.hpCostPct
         ? Math.max(10, Math.round(skill.hpCostPct * 260))
         : skill.resourceCost;
-  const expectedRaw = 16 + (tier - 1) * 3.8;
+  const expectedRaw = 16 + (rawSkillTier - 1) * 3.8;
   const rel = effectiveRawCost > 0 ? Math.max(0.72, Math.min(1.45, effectiveRawCost / expectedRaw)) : 0.72;
   const classPoolScale =
     activeArchetype === 'monk' ? 0.84 : activeArchetype === 'warrior' ? 0.9 : 1.0;
+  const spellWeight = skill.skillKind === 'spell' ? 1.15 : 1.0;
+  const rankMult =
+    options?.skillRank && options.skillRank > 1
+      ? getSkillRankSpec(options.skillRank).resourceCostMultiplier
+      : 1.0;
 
-  let baseCost = Math.max(6, Math.round(anchor * rel * classPoolScale));
+  let baseCost = Math.max(8, Math.round(anchor * rel * classPoolScale * spellWeight * rankMult));
   if (reductionFrac > 0) {
-    baseCost = Math.max(4, Math.floor(baseCost * (1 - reductionFrac)));
+    baseCost = Math.max(6, Math.floor(baseCost * (1 - reductionFrac)));
+  }
+  if (weaponSpellCostPct !== 0) {
+    baseCost = Math.max(6, Math.round(baseCost * weaponCostMult));
   }
   return baseCost;
 }

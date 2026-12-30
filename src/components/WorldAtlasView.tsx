@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PixelCompassMapIcon,
   PixelEyeSightIcon,
-  PixelGalleonShipIcon,
   PixelLockPadlockIcon,
   PixelMapPinIcon,
   PixelPortAnchorIcon,
@@ -55,7 +54,6 @@ import {
   countDefeatedStandardRealms,
   hasDefeatedAllStandardRealms,
   STANDARD_THRONE_REALM_IDS,
-  ALL_THRONE_REALM_IDS,
 } from '../data/realmShrinesData';
 import { formatNumber } from '../utils/formatNumber';
 
@@ -123,11 +121,10 @@ interface WorldAtlasViewProps {
   isDevRealmsUnlocked?: boolean;
   onEnterOuterRealm?: (realmId: OuterRealmId, source: 'anchor' | 'overview') => void;
   onEnterIcelandRealm?: () => void;
-  onOpenRealmShrines?: () => void;
   onChallengeImmortal?: (immortalId: ImmortalId) => void;
 }
 
-type AtlasFilterLayer = 'all' | 'towns' | 'ports' | 'quests' | 'monuments' | 'bosses';
+type AtlasFilterLayer = 'all' | 'towns' | 'quests' | 'monuments' | 'bosses';
 type AtlasSideTab = 'regions' | 'fast_travel';
 
 interface AtlasPin {
@@ -210,7 +207,6 @@ const TILE_COLORS: Record<TileType, string> = {
 const FILTER_OPTIONS: { id: AtlasFilterLayer; label: string }[] = [
   { id: 'all', label: 'All Pins' },
   { id: 'towns', label: 'Towns' },
-  { id: 'ports', label: 'Ports' },
   { id: 'quests', label: 'Quests & Shops' },
   { id: 'monuments', label: 'Obelisks & Shrines' },
   { id: 'bosses', label: 'Bosses & Events' },
@@ -304,7 +300,6 @@ export function WorldAtlasView({
   isDevRealmsUnlocked = false,
   onEnterOuterRealm,
   onEnterIcelandRealm,
-  onOpenRealmShrines,
   onChallengeImmortal,
 }: WorldAtlasViewProps) {
   const [viewedMap, setViewedMap] = useState<ActiveWorldMapId>(activeMapId);
@@ -370,7 +365,7 @@ export function WorldAtlasView({
   const [isDragging, setIsDragging] = useState(false);
 
   const attunedRealmsSet = useMemo(
-    () => new Set<OuterRealmId>(outerRealmProgress?.attunedRealmIds ?? []),
+    () => new Set<OuterRealmId | 'atlantis'>(outerRealmProgress?.attunedRealmIds ?? []),
     [outerRealmProgress]
   );
   const brokenSealsSet = useMemo(
@@ -395,23 +390,6 @@ export function WorldAtlasView({
 
   const biome = BIOMES[selectedBiome];
   const selectedPort = getBiomePort(selectedBiome);
-  const localPort = getBiomePort(currentTileBiome);
-  const maritimeGate = checkMaritimeTierGate(heroTier, selectedBiome);
-  const campaignGate = hero
-    ? checkTierTravelGate(hero, { targetBiomeId: selectedBiome, devModeActive: isDevRealmsUnlocked })
-    : null;
-  const selectedGate = campaignGate
-    ? {
-        ...maritimeGate,
-        allowed: maritimeGate.allowed && campaignGate.allowed,
-        requiredMinTier: Math.max(maritimeGate.requiredMinTier, campaignGate.requiredTier),
-        requiredHeroTierToUnlock: Math.max(
-          maritimeGate.requiredHeroTierToUnlock,
-          campaignGate.requiredTier
-        ),
-      }
-    : maritimeGate;
-
   const clampPan = (cx: number, cy: number, z: number) => {
     if (z <= 1.001) {
       const maxOffset = z < 1 ? Math.min(0.14, (1 / z - 1) * 0.12) : 0;
@@ -539,12 +517,10 @@ export function WorldAtlasView({
             ? OUTER_REALM_MAP[node.outerRealmId as OuterRealmId]
             : OUTER_REALM_DEFS.find((r) => r.portalNodeId === node.id);
         if (matchedRealm) {
-          const isAttuned =
-            isDevRealmsUnlocked ||
-            attunedRealmsSet.has(matchedRealm.id) ||
-            defeatedStandardRealms.includes(matchedRealm.id);
-          const sealBroken = brokenSealsSet.has(matchedRealm.immortalId);
+          const hasVisitedPortal = attunedRealmsSet.has(matchedRealm.id);
           const standardBested = defeatedStandardRealms.includes(matchedRealm.id);
+          const canTeleport = isDevRealmsUnlocked || (hasVisitedPortal && standardBested);
+          const sealBroken = brokenSealsSet.has(matchedRealm.immortalId);
           list.push({
             id: `node:${node.id}`,
             kind: 'portal',
@@ -552,13 +528,13 @@ export function WorldAtlasView({
             y: node.y,
             biome: node.biome,
             title: `${matchedRealm.name} Portal`,
-            subtitle: !isAttuned
-              ? 'Portal Unattuned · Enter this portal in the world to unlock Atlas travel'
-              : standardBested
-                ? `Realm Leader Bested · Throne Room Open${sealBroken ? ' · Seal Shattered' : ''}`
-                : 'Portal Attuned · Throne Room Open (Damage-Push at Tier 10)',
+            subtitle: !hasVisitedPortal
+              ? 'Portal Locked · Interact with this portal in the open world and best its first encounter to unlock teleportation'
+              : !standardBested
+                ? 'First Encounter Incomplete · Best the Realm Leader through the open-world portal to unlock teleportation'
+                : `Teleport Unlocked · Realm Leader Bested${sealBroken ? ' · Seal Shattered' : ''}`,
             realmId: matchedRealm.id,
-            isLocked: !isAttuned,
+            isLocked: !canTeleport,
           });
         } else {
           list.push({
@@ -690,7 +666,6 @@ export function WorldAtlasView({
   const filteredPins = useMemo(() => {
     if (filterLayer === 'all') return allPins;
     if (filterLayer === 'towns') return allPins.filter((p) => p.kind === 'town');
-    if (filterLayer === 'ports') return allPins.filter((p) => p.kind === 'port' || p.kind === 'portal');
     if (filterLayer === 'quests') return allPins.filter((p) => p.kind === 'npc' || p.kind === 'shop');
     if (filterLayer === 'monuments')
       return allPins.filter((p) => p.kind === 'obelisk' || p.kind === 'shrine');
@@ -1082,7 +1057,7 @@ export function WorldAtlasView({
     }
 
     // Persistent Branching Realm Ink Arms from the 16 Portal Anchors
-    if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports')) {
+    if (!isViewingGreece && filterLayer === 'all') {
       ctx.save();
       for (const realm of OUTER_REALM_DEFS) {
         const ax = tileToCanvasX(realm.anchorX + 0.5);
@@ -1133,7 +1108,7 @@ export function WorldAtlasView({
     }
 
     // Travel Paths: Delicate dashed pale-gold / bone-white ink lines curving smoothly between hubs & harbors
-    if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'ports' || filterLayer === 'towns')) {
+    if (!isViewingGreece && (filterLayer === 'all' || filterLayer === 'towns')) {
       const seaRoutes: [BiomeId, BiomeId][] = [
         ['uk', 'greenland'],
         ['uk', 'iceland'],
@@ -2166,14 +2141,9 @@ export function WorldAtlasView({
     [worldFogGrid, fogGrid, normalizedDiscoveredTownSet]
   );
 
-  const canSailFromHere = Boolean(currentPort);
-  const isAtSelectedDestination = currentPort
-    ? selectedBiome === currentPort.biome
-    : selectedBiome === currentTileBiome;
-
   return (
     <div className="space-y-4 sm:space-y-5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
-      {/* Section Header & Primary Harbor Sail Action */}
+      {/* Section Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#8C7042]/45 pb-3.5">
         <div className="max-w-2xl space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -2195,39 +2165,6 @@ export function WorldAtlasView({
             World Cartography Atlas
           </h2>
         </div>
-
-        {canSailFromHere ? (
-          <button
-            type="button"
-            disabled={isAtSelectedDestination}
-            onClick={() => onSailToBiomePort(selectedBiome)}
-            className={`min-h-[42px] px-4 py-2 rounded-md text-xs sm:text-sm font-semibold text-center leading-tight flex items-center gap-2 transition-colors border whitespace-nowrap cursor-pointer ${
-              isAtSelectedDestination
-                ? 'bg-[#171A21] border-[#8C7042]/30 text-[#7E7668] cursor-not-allowed'
-                : !selectedGate.allowed
-                  ? 'bg-[#171920] border-[#8C7042]/45 text-[#9C9282] hover:border-[#C5A059]/70 hover:text-[#E6D1A5]'
-                  : 'bg-[#1B2A30] hover:bg-[#233942] border-[#6BA6B8]/70 text-[#DDF3F8]'
-            }`}
-          >
-            {!selectedGate.allowed && !isAtSelectedDestination ? (
-              <PixelLockPadlockIcon className="w-4 h-4 shrink-0" />
-            ) : (
-              <PixelGalleonShipIcon className="w-4 h-4 shrink-0" />
-            )}
-            {isAtSelectedDestination
-              ? `Docked at ${currentPort?.name ?? selectedPort.name}`
-              : !selectedGate.allowed
-                ? `Helm Locked · Waters T${selectedGate.requiredMinTier}+`
-                : `Set Sail to ${selectedPort.countryLabel}`}
-          </button>
-        ) : (
-          <div className="px-3 py-2 rounded-md bg-[#12151B] border border-[#8C7042]/45 text-xs text-[#A39988] flex items-center gap-2">
-            <PixelPortAnchorIcon className="w-4 h-4 shrink-0" />
-            <span>
-              Nearest Harbor: <strong className="text-[#E6D1A5]">{localPort.name}</strong> ({localPort.x}, {localPort.y})
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Live Celestial Events Banner (only when active) */}
@@ -2399,16 +2336,6 @@ export function WorldAtlasView({
                 </button>
               )}
 
-              {onOpenRealmShrines && (
-                <button
-                  type="button"
-                  onClick={onOpenRealmShrines}
-                  className="px-2.5 py-1 rounded-md border border-[#5B7A62]/65 bg-[#141D18] hover:bg-[#1B2821] text-[#C5DBC9] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                >
-                  Realm Shrines ({claimedRealmBlessings.length}/{ALL_THRONE_REALM_IDS.length})
-                </button>
-              )}
-
               {onEnterIcelandRealm && (() => {
                 const standardCount = countDefeatedStandardRealms(defeatedStandardRealms);
                 const icelandReady =
@@ -2440,15 +2367,35 @@ export function WorldAtlasView({
                 );
               })()}
 
-              {isViewingGreece && onChallengeImmortal && (
-                <button
-                  type="button"
-                  onClick={() => onChallengeImmortal('immortal_poseidon')}
-                  className="px-2.5 py-1 rounded-md border border-[#5B8E94]/70 bg-[#142224] hover:bg-[#1C3033] text-[#CBE6E8] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                >
-                  Atlantis Throne (Poseidon)
-                </button>
-              )}
+              {isViewingGreece && onChallengeImmortal && (() => {
+                const atlantisVisited = attunedRealmsSet.has('atlantis');
+                const atlantisBested = defeatedStandardRealms.includes('atlantis');
+                const atlantisTeleportUnlocked =
+                  isDevRealmsUnlocked || (atlantisVisited && atlantisBested);
+                return (
+                  <button
+                    type="button"
+                    disabled={!atlantisTeleportUnlocked}
+                    onClick={() => {
+                      if (atlantisTeleportUnlocked) onChallengeImmortal('immortal_poseidon');
+                    }}
+                    title={
+                      atlantisTeleportUnlocked
+                        ? 'Teleport to Atlantis Throne (Poseidon)'
+                        : 'Interact with the Atlantis portal in the open world and best Poseidon in his first encounter to unlock Realm teleportation'
+                    }
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      atlantisTeleportUnlocked
+                        ? 'border-[#5B8E94]/70 bg-[#142224] hover:bg-[#1C3033] text-[#CBE6E8] cursor-pointer'
+                        : 'border-white/10 bg-[#14161B] text-[#7D7568] opacity-75 cursor-not-allowed'
+                    }`}
+                  >
+                    {atlantisTeleportUnlocked
+                      ? 'Atlantis Throne (Poseidon)'
+                      : '🔒 Atlantis Throne (Best Poseidon First)'}
+                  </button>
+                );
+              })()}
 
               {viewedMap === activeMapId && (
                 <button
@@ -2553,13 +2500,11 @@ export function WorldAtlasView({
                     const cy = tileToCanvasY(ry);
                     const leftPct = (cx / CANVAS_W) * 100;
                     const topPct = (cy / CANVAS_H) * 100;
-                    const isAttuned =
-                      isDevRealmsUnlocked ||
-                      attunedRealmsSet.has(realm.id) ||
-                      defeatedStandardRealms.includes(realm.id);
-                    const sealBroken = brokenSealsSet.has(realm.immortalId);
+                    const hasVisitedPortal = attunedRealmsSet.has(realm.id);
                     const standardBested = defeatedStandardRealms.includes(realm.id);
-                    const isLocked = !isAttuned;
+                    const canTeleport = isDevRealmsUnlocked || (hasVisitedPortal && standardBested);
+                    const sealBroken = brokenSealsSet.has(realm.immortalId);
+                    const isLocked = !canTeleport;
                     const isSelected = selectedOuterRealmId === realm.id;
                     const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
                     const localPb = getLocalRealmPersonalBest(realm.id);
@@ -2568,11 +2513,11 @@ export function WorldAtlasView({
                       localPb?.maxDamage ?? 0
                     );
                     const tooltipText = `${realm.name} · ${imm.name} (${imm.title})${
-                      !isAttuned
-                        ? ' · Unattuned (Visit World Portal to Unlock)'
-                        : standardBested
-                          ? ' · Standard Bested ✓'
-                          : ' · Attuned (Ready)'
+                      !hasVisitedPortal
+                        ? ' · Visit World Portal First'
+                        : !standardBested
+                          ? ' · Best First Encounter at World Portal to Unlock Teleport'
+                          : ' · Teleport Unlocked ✓'
                     }${bestPushDmg > 0 ? ` · Push PB: ${formatNumber(bestPushDmg)}` : ''}`;
 
                     return (
@@ -2584,7 +2529,7 @@ export function WorldAtlasView({
                           setSelectedOuterRealmId(realm.id);
                           setSelectedPinId(null);
                           setTooltipDismissed(false);
-                          if (isAttuned && onEnterOuterRealm) {
+                          if (canTeleport && onEnterOuterRealm) {
                             onEnterOuterRealm(realm.id, 'overview');
                           } else {
                             focusMapCoord(realm.anchorX, realm.anchorY, 2.2);
@@ -2621,7 +2566,7 @@ export function WorldAtlasView({
                           className={`mt-0.5 px-1.5 py-[1px] rounded-sm bg-[#0A0C10]/95 border text-[8px] sm:text-[8.5px] font-mono font-semibold whitespace-nowrap leading-tight ${
                             sealBroken
                               ? 'border-[#C5A059]/80 text-[#E6D1A5]'
-                              : isAttuned
+                              : canTeleport
                                 ? 'border-[#8C7042]/55 text-[#D8CEBE]'
                                 : 'border-white/15 text-[#9B9283]'
                           }`}
@@ -2719,12 +2664,10 @@ export function WorldAtlasView({
             {selectedOuterRealmId ? (() => {
               const realm = OUTER_REALM_MAP[selectedOuterRealmId];
               const imm = IMMORTAL_ENCOUNTERS[realm.immortalId];
-              const isAttuned =
-                isDevRealmsUnlocked ||
-                attunedRealmsSet.has(realm.id) ||
-                defeatedStandardRealms.includes(realm.id);
-              const sealBroken = brokenSealsSet.has(realm.immortalId);
+              const hasVisitedPortal = attunedRealmsSet.has(realm.id);
               const standardBested = defeatedStandardRealms.includes(realm.id);
+              const canTeleport = isDevRealmsUnlocked || (hasVisitedPortal && standardBested);
+              const sealBroken = brokenSealsSet.has(realm.immortalId);
               const shrineClaimed = claimedRealmBlessings.includes(realm.id);
               const localPb = getLocalRealmPersonalBest(realm.id);
               const bestPushDmg = Math.max(
@@ -2755,11 +2698,11 @@ export function WorldAtlasView({
                           </>
                         ) : null}
                         {' · '}
-                        {!isAttuned
-                          ? 'Portal Locked on Atlas · Step into its world portal to unlock'
-                          : standardBested
-                            ? `Standard Bested ✓${shrineClaimed ? ' · +5% Shrine Active' : ' · Shrine Ready to Claim'}${sealBroken ? ' · Seal Shattered' : ''}`
-                            : 'Portal Attuned · Throne Room Open'}
+                        {!hasVisitedPortal
+                          ? 'Teleport Locked · Interact with its portal in the open world and best its first encounter first'
+                          : !standardBested
+                            ? 'First Encounter Required · Best the Realm Leader through the open-world portal to unlock teleportation'
+                            : `Teleport Unlocked ✓${shrineClaimed ? ' · +5% Shrine Active' : ' · Shrine Ready to Claim'}${sealBroken ? ' · Seal Shattered' : ''}`}
                       </p>
                     </div>
                   </div>
@@ -2767,17 +2710,21 @@ export function WorldAtlasView({
                     {onEnterOuterRealm && (
                       <button
                         type="button"
-                        disabled={!isAttuned}
+                        disabled={!canTeleport}
                         onClick={() => {
-                          if (isAttuned) onEnterOuterRealm(realm.id, 'overview');
+                          if (canTeleport) onEnterOuterRealm(realm.id, 'overview');
                         }}
                         className={`min-h-[42px] px-3.5 py-1.5 rounded-sm border text-xs font-semibold ${
-                          isAttuned
+                          canTeleport
                             ? 'bg-[#292016] hover:bg-[#362A1C] border-[#C5A059]/75 text-[#F1DFBA] cursor-pointer'
                             : 'bg-[#14161B] border-white/10 text-[#7D7568] cursor-not-allowed'
                         }`}
                       >
-                        {isAttuned ? 'Enter Throne Room' : 'Locked (Find in World)'}
+                        {canTeleport
+                          ? 'Enter Throne Room'
+                          : !hasVisitedPortal
+                            ? 'Locked (Find Portal in World)'
+                            : 'Locked (Best 1st Encounter)'}
                       </button>
                     )}
                     <button
@@ -2829,16 +2776,6 @@ export function WorldAtlasView({
                     >
                       <PixelXpSparkleIcon className="w-3.5 h-3.5 shrink-0" />
                       Teleport to Town
-                    </button>
-                  )}
-                  {selectedPin.port && canSailFromHere && currentPort?.biome !== selectedPin.port.biome && (
-                    <button
-                      type="button"
-                      onClick={() => onSailToBiomePort(selectedPin.port!.biome)}
-                      className="px-3 py-1.5 rounded-sm bg-[#16252B] hover:bg-[#1E333B] border border-[#6BA6B8]/70 text-xs font-semibold text-[#D6EEF5] flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <PixelGalleonShipIcon className="w-3.5 h-3.5 shrink-0" />
-                      Sail Here
                     </button>
                   )}
                   <button

@@ -7,6 +7,7 @@ import {
 } from '../data/artSpecData';
 import { ArchetypeId } from '../data/classData';
 import { drawPixelSprite, SpriteKey } from '../utils/pixelSprites';
+import { getHdEnvCanvas } from '../utils/sprites/hdEnvironmentSprites';
 import { shouldFlipSpriteForCombatSide } from '../utils/sprites/spriteFacing';
 import { TileAssetId, drawTileAsset16 } from '../utils/tileArtRenderer';
 import { PixelSprite } from './PixelSprite';
@@ -137,7 +138,18 @@ export function ArtSpecView() {
       // Props above character
       drawTileAsset16(ctx, 'rock', tileTick, 1 * tilePx, 1 * tilePx, scale);
       drawTileAsset16(ctx, 'campfire', tileTick, 3 * tilePx, 1 * tilePx, scale);
-      drawTileAsset16(ctx, 'chest', tileTick, 6 * tilePx, 1 * tilePx, scale);
+      const hdChest = getHdEnvCanvas('prop_chest_closed');
+      if (hdChest) {
+        ctx.drawImage(
+          hdChest,
+          6 * tilePx - tilePx * 0.2,
+          1 * tilePx - tilePx * 0.25,
+          tilePx * 1.4,
+          tilePx * 1.4
+        );
+      } else {
+        drawTileAsset16(ctx, 'chest', tileTick, 6 * tilePx, 1 * tilePx, scale);
+      }
 
       // Tree trunk base at (2, 2)
       ctx.fillStyle = '#5C3A21';
@@ -270,7 +282,7 @@ export function ArtSpecView() {
                 <PixelSprite
                   sprite={archetype as SpriteKey}
                   size={108}
-                  showAura
+                  showAura={false}
                   flipX={shouldFlipSpriteForCombatSide(archetype, facingSide)}
                 />
               </div>

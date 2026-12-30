@@ -19,8 +19,50 @@ export type MitigationDomain = 'defense' | 'resistance';
  * - DEFENSE (DEF): Physical, Bleed, and Poison
  * - RESISTANCE (RES): Magic, Elemental (Fire, Water, Storm, Earth, Wind), Astral, and Curse / Hex
  */
+const ELEMENT_KEY_ALIASES: Record<string, ElementType> = {
+  physical: 'physical',
+  phys: 'physical',
+  fire: 'fire',
+  flame: 'fire',
+  burn: 'fire',
+  water: 'water',
+  ice: 'water',
+  frost: 'water',
+  storm: 'storm',
+  lightning: 'storm',
+  thunder: 'storm',
+  wind: 'wind',
+  air: 'wind',
+  gale: 'wind',
+  earth: 'earth',
+  stone: 'earth',
+  nature: 'earth',
+  blood: 'blood',
+  crimson: 'blood',
+  bleed: 'blood',
+  hemorrhage: 'blood',
+  curse: 'curse',
+  hex: 'curse',
+  shadow: 'curse',
+  void: 'curse',
+  dark: 'curse',
+  astral: 'astral',
+  spectral: 'astral',
+  arcane: 'astral',
+  aether: 'astral',
+  holy: 'astral',
+  starlight: 'astral',
+};
+
+export function normalizeElementKey(raw: unknown): ElementType {
+  if (typeof raw !== 'string') return 'physical';
+  const cleaned = raw.trim().toLowerCase();
+  return ELEMENT_KEY_ALIASES[cleaned] ?? 'physical';
+}
+
 export function getElementMitigationDomain(element?: ElementType | null): MitigationDomain {
-  return element === 'physical' || !element ? 'defense' : 'resistance';
+  const el = element ? normalizeElementKey(element) : 'physical';
+  return el === 'physical' ? 'defense' : 'resistance';
 }
 
 export function getStatusMitigationDomain(statusId: StatusEffectId): MitigationDomain {
@@ -5165,6 +5207,7 @@ export function scaleEnemyForHeroTier(
     isEliteChampion?: boolean;
     dungeonWavePowerMult?: number;
     forceAscendedTier12?: boolean;
+    campaignComplete?: boolean;
   }
 ): ScaledEnemyTemplate {
   const clampedHeroTier = Math.max(1, Math.min(10, Math.round(heroTier)));
@@ -5176,29 +5219,17 @@ export function scaleEnemyForHeroTier(
   const isBossRuneSpawn = Boolean(spawnOverride?.isBossRuneSpawn);
   const isDungeonEncounter = Boolean(spawnOverride?.isDungeonEncounter);
   const dungeonWavePowerMult = spawnOverride?.dungeonWavePowerMult ?? 1;
+  const campaignComplete = Boolean(spawnOverride?.campaignComplete);
   const forceAscendedTier12 =
     Boolean(spawnOverride?.forceAscendedTier12) ||
     spawnOverride?.tier === 12 ||
     template.tier >= 12;
 
-  // Preserve ambient mobs' player-relative level spread, Boss Rune tiers, and Dungeon Wave scaling;
-  // only trigger catch-up when hero far out-tiers a low-tier zone and the mob wasn't already rolled near hero level.
-  const heroMinTierFloor = getTierLevelBounds(clampedHeroTier).minLevel;
-  const heroOutTiersZone =
-    !isDungeonEncounter &&
-    !template.isBoss &&
-    zoneMaxTier >= 2 &&
-    clampedHeroTier > zoneMaxTier &&
-    spawnLevel < heroMinTierFloor - 12;
-  const isRegionalCoastalBoss = template.id === 'hippocampus_boss';
-  const bossCatchup =
-    !forceAscendedTier12 &&
-    !isDungeonEncounter &&
-    template.isBoss &&
-    !isBossRuneSpawn &&
-    !isRegionalCoastalBoss &&
-    clampedHeroTier > template.tier;
-  const tierGap = heroOutTiersZone || bossCatchup ? Math.max(0, clampedHeroTier - spawnTier) : 0;
+  // During Acts 1–16 campaign, keep mobs tied strictly to their Act / Zone tiers (except Dungeon waves,
+  // Boss Runes, or Ascended T12 encounters). Once campaign (Acts 1–16) is complete, scale all non-dungeon
+  // mobs to Hero Tier + 1 (so Tier 10 heroes fight Tier 11 mobs).
+  const isCampaignScaleActive = campaignComplete && !isDungeonEncounter && !forceAscendedTier12;
+  const postCampaignTargetTier = Math.min(12, Math.max(2, clampedHeroTier + 1));
 
   let effectiveTier = spawnTier;
   let scaledLevel = spawnLevel;
@@ -5212,18 +5243,23 @@ export function scaleEnemyForHeroTier(
       spawnOverride.level < 300
         ? spawnOverride.level
         : Math.max(300, spawnOverride?.level ?? 300);
-  } else if (bossCatchup) {
-    effectiveTier = clampedHeroTier;
-    const tierFloorLevel = getTierLevelBounds(clampedHeroTier).minLevel + 3;
-    scaledLevel = Math.max(spawnLevel, Math.min(250, tierFloorLevel + (spawnLevel % 18)));
-  } else if (heroOutTiersZone && tierGap > 0) {
-    effectiveTier = Math.min(clampedHeroTier, zoneMaxTier + 2);
-    const { minLevel } = getTierLevelBounds(effectiveTier);
-    scaledLevel = Math.max(spawnLevel, Math.min(250, minLevel + (spawnLevel % 25)));
+  } else if (isCampaignScaleActive) {
+    effectiveTier = postCampaignTargetTier;
+    const { minLevel, maxLevel } = getTierLevelBounds(effectiveTier);
+    const span = Math.max(1, maxLevel - minLevel);
+    const baseOffset = spawnLevel % (span + 1);
+    const elevatedOffset = template.isBoss
+      ? Math.max(baseOffset, Math.round(span * 0.65))
+      : spawnOverride?.isEliteChampion
+        ? Math.max(baseOffset, Math.round(span * 0.45))
+        : baseOffset;
+    scaledLevel = Math.max(minLevel, Math.min(maxLevel, minLevel + elevatedOffset));
   }
 
+  const tierGap = isCampaignScaleActive ? Math.max(0, effectiveTier - spawnTier) : 0;
+
   // Normalize out the mild legacy slope baked into ENEMY_BESTIARY raw templates
-  // so every creature sits on one consistent Level 1 -> 250 (+ Ascension T12 Lv.300) power curve.
+  // so every creature sits on one consistent Level 1 -> 250 (+ Tier 11 Lv.250-275 & Ascension T12 Lv.300) power curve.
   const baseT = Math.max(0, Math.min(9, template.tier - 1));
   const baseHp = template.hp / (1 + baseT * 0.23);
   const baseAtk = template.atk / (1 + baseT * 0.14);
@@ -5236,7 +5272,7 @@ export function scaleEnemyForHeroTier(
     const T = Math.max(0, tier - 1);
     const isChampion = Boolean(spawnOverride?.isEliteChampion && !template.isBoss);
     // Warm up Tier 1–2 enemy multipliers for low-gear, pre-specialisation heroes,
-    // converging smoothly onto the full T3–T10 curve once players unlock fuller builds.
+    // converging smoothly onto the full T3–T11 curve once players unlock fuller builds.
     const tierWarmupHp = T === 0 ? 0.62 : T === 1 ? 0.82 : 1.0;
     const tierWarmupOff = T === 0 ? 0.58 : T === 1 ? 0.8 : 1.0;
     const tierWarmupDef = T === 0 ? 0.72 : T === 1 ? 0.88 : 1.0;
@@ -5259,7 +5295,7 @@ export function scaleEnemyForHeroTier(
   };
 
   const nativeCurve = computeCurveFor(template.level, template.tier, 1);
-  const zoneEdge = tierGap > 0 ? 0.96 : 1.0;
+  const zoneEdge = isCampaignScaleActive ? 1.0 : tierGap > 0 ? 0.96 : 1.0;
   const activeCurve = computeCurveFor(scaledLevel, effectiveTier, zoneEdge);
 
   const waveMult = isDungeonEncounter ? Math.max(0.7, dungeonWavePowerMult) : 1;
@@ -5277,12 +5313,16 @@ export function scaleEnemyForHeroTier(
 
   const nativeHp = Math.max(1, Math.round(baseHp * nativeCurve.hp));
   const nativeAtk = Math.max(1, Math.round(baseAtk * nativeCurve.off));
-  const anomalyTierBonus = Math.max(0, spawnTier - template.tier) * 0.4;
-  const rewardMult = (1 + tHero * 0.35 + tierGap * 0.14 + anomalyTierBonus) * t12RewardMult;
+  const anomalyTierBonus = isCampaignScaleActive
+    ? 0
+    : Math.max(0, spawnTier - template.tier) * 0.4;
+  const rewardMult =
+    (1 + tHero * 0.35 + (isCampaignScaleActive ? 0.15 : tierGap * 0.14) + anomalyTierBonus) *
+    t12RewardMult;
   // Restructured XP economy:
   // - T1–T2: Measured starter pacing (~1.0x -> ~1.45x).
   // - T3–T7: Regular mob XP tapers cleanly (~1.32x/tier), while World Bosses gain Boss XP surges.
-  // - T7–T12: End-game scaling rewards Ascension T12 clears proportionally.
+  // - T7–T12: End-game scaling rewards Tier 11 post-campaign & Ascension T12 clears proportionally.
   const mobTierCurve =
     effectiveTier <= 1
       ? 1
@@ -5315,6 +5355,8 @@ export function scaleEnemyForHeroTier(
       (1 + anomalyTierBonus)
   );
 
+  void zoneMaxTier;
+
   return {
     ...template,
     tier: effectiveTier,
@@ -5328,7 +5370,12 @@ export function scaleEnemyForHeroTier(
     goldReward: Math.round(template.goldReward * rewardMult * dungeonRewardMult),
     baseTier: spawnTier,
     baseLevel: spawnLevel,
-    isScaled: forceAscendedTier12 || tierGap > 0 || scaledLevel !== template.level || isDungeonEncounter,
+    isScaled:
+      forceAscendedTier12 ||
+      isCampaignScaleActive ||
+      effectiveTier !== spawnTier ||
+      scaledLevel !== template.level ||
+      isDungeonEncounter,
     hpScaleMultiplier: scaledHp / nativeHp,
     dmgScaleMultiplier: scaledAtk / nativeAtk,
   };
@@ -5347,7 +5394,7 @@ export function scaleRoamingEntity(
     dungeonWavePowerMult?: number;
   },
   heroTier: number,
-  options?: { isAscended?: boolean }
+  options?: { isAscended?: boolean; campaignComplete?: boolean }
 ): ScaledEnemyTemplate | null {
   const baseTpl = ENEMY_BESTIARY[entity.enemyId];
   if (!baseTpl) return null;
@@ -5360,11 +5407,13 @@ export function scaleRoamingEntity(
     !entity.isDungeonEncounter &&
     entity.enemyId !== 'hippocampus_boss'
   ) {
-    return scaleEnemyForHeroTier(
-      baseTpl,
-      heroTier,
-      forceAscendedTier12 ? { forceAscendedTier12: true } : undefined
-    );
+    return scaleEnemyForHeroTier(baseTpl, heroTier, {
+      ...(typeof entity.tier === 'number' ? { tier: entity.tier } : {}),
+      ...(typeof entity.level === 'number' ? { level: entity.level } : {}),
+      ...(entity.biome ? { biome: entity.biome } : {}),
+      campaignComplete: options?.campaignComplete,
+      ...(forceAscendedTier12 ? { forceAscendedTier12: true } : {}),
+    });
   }
   return scaleEnemyForHeroTier(baseTpl, heroTier, {
     level: entity.level ?? baseTpl.level,
@@ -5375,6 +5424,7 @@ export function scaleRoamingEntity(
     isEliteChampion: Boolean(entity.isRoamingChampion),
     dungeonWavePowerMult: entity.dungeonWavePowerMult,
     forceAscendedTier12,
+    campaignComplete: options?.campaignComplete,
   });
 }
 
@@ -5546,9 +5596,10 @@ export function checkSynergyReaction(
   activeStatuses: StatusEffectId[],
   element: ElementType
 ): SynergyReaction | null {
+  const normalizedElement = normalizeElementKey(element);
   let best: SynergyReaction | null = null;
   for (const reaction of ELEMENTAL_MYTHOS_SYNERGIES) {
-    if (reaction.triggerElement === element && activeStatuses.includes(reaction.requiredStatus)) {
+    if (normalizeElementKey(reaction.triggerElement) === normalizedElement && activeStatuses.includes(reaction.requiredStatus)) {
       if (!best || reaction.bonusMultiplier > best.bonusMultiplier) {
         best = reaction;
       }
@@ -5564,8 +5615,9 @@ export interface StatusElementModifierResult {
 
 export function computeStatusElementDamageModifier(
   targetStatuses: StatusEffectId[],
-  attackElement: ElementType
+  rawAttackElement: ElementType
 ): StatusElementModifierResult {
+  const attackElement = normalizeElementKey(rawAttackElement);
   let bonusPct = 0;
   const notes: string[] = [];
 
@@ -5718,6 +5770,10 @@ export interface ActiveStatusEffect {
   stacks?: number;
   /** Marks Blood Mage Hemorrhage/Self-Bleed stacks for stat-scaled DoT calculation. */
   isBloodMageBleed?: boolean;
+  /** Remaining per-turn converted HP-cost damage ticks from The Phlebotomist's Ledger (up to 3 turns). */
+  ledgerConvertedTicks?: number[];
+  /** Number of Bloodletting self-bleed stacks separate from Ledger HP-cost conversions. */
+  bloodlettingStacks?: number;
 }
 
 export interface StatusEffectMeta {
@@ -6155,21 +6211,34 @@ export function upsertActiveStatus(
   list: ActiveStatusEffect[],
   id: StatusEffectId,
   potencyLevel: number,
-  durationOverride?: number
+  durationOverride?: number,
+  options?: { maxStacksOverride?: number; isBloodMageBleed?: boolean; stacksToAdd?: number }
 ): ActiveStatusEffect[] {
   const duration = durationOverride ?? STATUS_EFFECT_CATALOG[id].defaultDuration;
-  const maxStacks = STATUS_MAX_STACKS[id] ?? 1;
+  const maxStacks = options?.maxStacksOverride ?? STATUS_MAX_STACKS[id] ?? 1;
+  const addCount = Math.max(1, options?.stacksToAdd ?? 1);
   const idx = list.findIndex((s) => s.id === id);
   if (idx === -1) {
-    return [...list, { id, turnsLeft: duration, potencyLevel, stacks: 1 }];
+    return [
+      ...list,
+      {
+        id,
+        turnsLeft: duration,
+        potencyLevel,
+        stacks: Math.min(maxStacks, addCount),
+        ...(options?.isBloodMageBleed ? { isBloodMageBleed: true } : {}),
+      },
+    ];
   }
   const next = [...list];
   const prevStacks = Math.max(1, next[idx].stacks ?? 1);
   next[idx] = {
+    ...next[idx],
     id,
     turnsLeft: Math.max(next[idx].turnsLeft, duration),
     potencyLevel: Math.max(next[idx].potencyLevel, potencyLevel),
-    stacks: Math.min(maxStacks, prevStacks + 1),
+    stacks: Math.min(maxStacks, prevStacks + addCount),
+    ...(options?.isBloodMageBleed || next[idx].isBloodMageBleed ? { isBloodMageBleed: true } : {}),
   };
   return next;
 }
@@ -6185,9 +6254,17 @@ export function decrementActiveStatuses(
       next.push(item);
       continue;
     }
+    const nextLedgerTicks =
+      Array.isArray(item.ledgerConvertedTicks) && item.ledgerConvertedTicks.length > 1
+        ? item.ledgerConvertedTicks.slice(1)
+        : undefined;
     const remaining = item.turnsLeft - 1;
-    if (remaining > 0) {
-      next.push({ ...item, turnsLeft: remaining });
+    if (remaining > 0 || (nextLedgerTicks && nextLedgerTicks.length > 0)) {
+      next.push({
+        ...item,
+        turnsLeft: Math.max(remaining, nextLedgerTicks?.length ?? 0),
+        ledgerConvertedTicks: nextLedgerTicks,
+      });
     } else {
       expired.push(item.id);
     }
@@ -6544,7 +6621,8 @@ export function applyWeatherElementMultiplier(
   element: ElementType,
   weather: WeatherDefinition
 ): number {
-  const mult = weather.elementMultipliers[element] ?? 1.0;
+  const normalizedElement = normalizeElementKey(element);
+  const mult = weather.elementMultipliers[normalizedElement] ?? 1.0;
   return Math.max(1, Math.round(damage * mult));
 }
 
@@ -8060,13 +8138,19 @@ const VENOMOUS_AFFINITY_RE = /adder|viper|cobra|taipan|venom|basilisk|manticore|
 export function getEnemyAffinities(
   enemy: Partial<EnemyTemplate> | null | undefined
 ): EnemyAffinityProfile {
-  const weakness: ElementType = enemy?.weakness ?? 'fire';
-  const resistantSet = new Set<ElementType>(enemy?.resistantElements ?? []);
-  const immuneSet = new Set<ElementType>(enemy?.immuneElements ?? []);
+  const weakness: ElementType = enemy?.weakness ? normalizeElementKey(enemy.weakness) : 'fire';
+  const resistantSet = new Set<ElementType>(
+    (enemy?.resistantElements ?? []).map((el) => normalizeElementKey(el))
+  );
+  const immuneSet = new Set<ElementType>(
+    (enemy?.immuneElements ?? []).map((el) => normalizeElementKey(el))
+  );
   const statusImmunitySet = new Set<StatusEffectId>(enemy?.statusImmunities ?? []);
 
   const tag = `${enemy?.id ?? ''} ${enemy?.name ?? ''}`;
-  const sigEl = enemy?.signatureSkill?.element;
+  const sigEl = enemy?.signatureSkill?.element
+    ? normalizeElementKey(enemy.signatureSkill.element)
+    : undefined;
 
   // Aquatic & Kelpie monsters resist Flame and cannot catch Burning (unless Fire is their weakness)
   if (AQUATIC_AFFINITY_RE.test(tag) || (sigEl === 'water' && weakness !== 'fire')) {
@@ -8135,25 +8219,24 @@ export function resolveEnemyElementMultiplier(
   pierceHalfResistances = false
 ): EnemyElementHitResult {
   const affinities = getEnemyAffinities(enemy);
-  const elList: ElementType[] = elements.length > 0 ? elements : ['physical'];
-  const candidates: EnemyElementHitResult[] = elList.map(
-    (el) => {
-      if (affinities.immuneElements.includes(el)) {
-        return pierceHalfResistances
-          ? { multiplier: 0.5, outcome: 'resisted', matchedElement: el }
-          : { multiplier: 0, outcome: 'immune', matchedElement: el };
-      }
-      if (affinities.weakness === el) {
-        return { multiplier: weaknessBonusMultiplier, outcome: 'weakness', matchedElement: el };
-      }
-      if (affinities.resistantElements.includes(el)) {
-        return pierceHalfResistances
-          ? { multiplier: 0.75, outcome: 'resisted', matchedElement: el }
-          : { multiplier: 0.5, outcome: 'resisted', matchedElement: el };
-      }
-      return { multiplier: 1, outcome: 'normal', matchedElement: el };
+  const normalizedList: ElementType[] =
+    elements.length > 0 ? elements.map((el) => normalizeElementKey(el)) : ['physical'];
+  const candidates: EnemyElementHitResult[] = normalizedList.map((el) => {
+    if (affinities.immuneElements.includes(el)) {
+      return pierceHalfResistances
+        ? { multiplier: 0.5, outcome: 'resisted', matchedElement: el }
+        : { multiplier: 0, outcome: 'immune', matchedElement: el };
     }
-  );
+    if (affinities.weakness === el) {
+      return { multiplier: weaknessBonusMultiplier, outcome: 'weakness', matchedElement: el };
+    }
+    if (affinities.resistantElements.includes(el)) {
+      return pierceHalfResistances
+        ? { multiplier: 0.75, outcome: 'resisted', matchedElement: el }
+        : { multiplier: 0.5, outcome: 'resisted', matchedElement: el };
+    }
+    return { multiplier: 1, outcome: 'normal', matchedElement: el };
+  });
   return candidates.reduce((best, cur) => (cur.multiplier > best.multiplier ? cur : best));
 }
 

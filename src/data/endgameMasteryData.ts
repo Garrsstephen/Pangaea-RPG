@@ -742,84 +742,84 @@ export const STYGIAN_MASTERY_NODES_BY_ASCENSION: Record<ClassAscensionId, [
     node(
       'exorcist_grace',
       1,
-      'cl_ichor_overflow',
-      'Ichor Overflow',
-      '+6% Max HP and +3% Lifesteal across all Crimson rites per rank.',
-      'Crimson Lifesteal',
-      3,
-      { hpPct: 6, lifestealPct: 3 }
+      'eg_sanctified_vessel',
+      'Sanctified Vessel',
+      '+8% Max HP and +10% Max Sanctified Ward per rank with strictly 0 HP cost.',
+      'Sanctified Ward Scaling',
+      10,
+      { hpPct: 8, wardPct: 10 }
     ),
     node(
       'exorcist_grace',
       2,
-      'cl_sanguine_dome',
-      'Sanguine Dome',
-      '+15% Blood-Ward Bleed Charge rate, +12% MAG, and +8% Ward per rank.',
-      'Blood-Ward Charge',
-      15,
-      { magPct: 12, wardPct: 8 }
+      'eg_absolution_chorus',
+      'Chorus of Absolution',
+      '+12% MAG & Ward and +10% Ward Pierce per rank against Anathema and Cursed targets.',
+      'Absolution Ward Pierce',
+      10,
+      { magPct: 12, wardPct: 8, wardPiercePct: 10 }
     ),
     node(
       'exorcist_grace',
       3,
-      'cl_crimson_frenzy',
-      'Crimson Frenzy',
-      '+18% Low-HP Spell Power & Crit Damage scaling per rank.',
-      'Low-HP Amplification',
-      18,
-      { critBonus: 6, wardPiercePct: 10 }
+      'eg_choir_aegis',
+      'Pale Choir Aegis',
+      '+6% Crit Chance, +8% DEF, and +4% incoming damage mitigation per rank.',
+      'Sanctified Mitigation',
+      4,
+      { critBonus: 6, defPct: 8, incomingDmgReducePct: 4 }
     ),
     node(
       'exorcist_grace',
       4,
-      'cl_immortal_sovereign',
-      'Immortal Sovereign',
-      '+20% Boss Damage and +5% Bleed-to-Blood-Ward Over-Extension potency per rank.',
-      'Over-Extension Potency',
-      5,
-      { bossDmgBonusPct: 20 }
+      'eg_seraphic_decree',
+      'Seraphic Decree',
+      '+20% Boss Damage and +15% Decree of Absolution & Sigil potency per rank.',
+      'Decree Potency',
+      15,
+      { bossDmgBonusPct: 20, manaPct: 10 }
     ),
   ],
   exorcist_damnation: [
     node(
       'exorcist_damnation',
       1,
-      'cl_ichor_overflow',
-      'Ichor Overflow',
-      '+6% Max HP and +3% Lifesteal across all Crimson rites per rank.',
-      'Crimson Lifesteal',
-      3,
-      { hpPct: 6, lifestealPct: 3 }
+      'ed_hellbrand_covenant',
+      'Hellbrand Covenant',
+      '+10% MAG and +10% Binding Mana pool per rank to fuel relentless Hex & Fire rotations.',
+      'Infernal Pact Potency',
+      10,
+      { magPct: 10, manaPct: 10 }
     ),
     node(
       'exorcist_damnation',
       2,
-      'cl_sanguine_dome',
-      'Sanguine Dome',
-      '+15% Blood-Ward Bleed Charge rate, +12% MAG, and +8% Ward per rank.',
-      'Blood-Ward Charge',
-      15,
-      { magPct: 12, wardPct: 8 }
+      'ed_brimstone_sigils',
+      'Brimstone Sigilcraft',
+      '+12% MAG & ATK and +12% Ward Pierce per rank across Fire and Curse executions.',
+      'Infernal Ward Pierce',
+      12,
+      { magPct: 12, atkPct: 8, wardPiercePct: 12 }
     ),
     node(
       'exorcist_damnation',
       3,
-      'cl_crimson_frenzy',
-      'Crimson Frenzy',
-      '+18% Low-HP Spell Power & Crit Damage scaling per rank.',
-      'Low-HP Amplification',
-      18,
-      { critBonus: 6, wardPiercePct: 10 }
+      'ed_condemnation_crit',
+      'Verdict of Embers',
+      '+8% Crit Chance and +15% Condemnation Engine Crit scaling per rank.',
+      'Condemnation Crit',
+      15,
+      { critBonus: 8, wardPiercePct: 10 }
     ),
     node(
       'exorcist_damnation',
       4,
-      'cl_immortal_sovereign',
-      'Immortal Sovereign',
-      '+20% Boss Damage and +5% Bleed-to-Blood-Ward Over-Extension potency per rank.',
-      'Over-Extension Potency',
-      5,
-      { bossDmgBonusPct: 20 }
+      'ed_sovereign_hellfire',
+      'Sovereign Hellbrand',
+      '+22% Boss Damage and +16% Infernal Sigil detonation damage per rank.',
+      'Infernal Execution',
+      16,
+      { bossDmgBonusPct: 22, magPct: 8 }
     ),
   ],
   blood_mage_ward_mage: [

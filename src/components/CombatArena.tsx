@@ -11,8 +11,14 @@ import {
 } from '../utils/proximityCombat';
 import {
   getPerHitDamageScalar,
+  getSkillAttackTypeDisplay,
   resolveSkillTargetingProfile,
 } from '../utils/skillTargeting';
+import {
+  computeSalvageVellumBonus,
+  computeVictoryVellumReward,
+  getHeroCraftedSkills,
+} from '../data/spellCraftingData';
 import {
   CombatEnemyFormation,
   CombatPackBanner,
@@ -74,7 +80,7 @@ import {
   classifySkillVfx,
 } from '../utils/combatVfxTypes';
 import { resolveSummonDamageSplit } from '../utils/summonCombatMath';
-import { getAnathemaMultiplier } from '../utils/exorcistCombat';
+import { getAnathemaMultiplier, getExorcistSigilCap } from '../utils/exorcistCombat';
 import { BiomeId, TileType } from '../data/worldData';
 import {
   getHdEnvCanvas,
@@ -131,8 +137,18 @@ import {
   formatRomanNote,
   getAvailableSongsForSkald,
   getNoteFromSkillId,
+  getRequiredCrescendoResonance,
   getSkaldBufferCapacity,
 } from '../utils/skaldCombat';
+import { getEquippedMythicUniqueFlags } from '../data/mythicUniquesData';
+import {
+  computePhlebotomistBleedTickMultiplier,
+  computeWeepingMartyrHealMultiplier,
+  extractPersistedBloodMageSelfBleed,
+  hasActiveBloodMageSelfBleed,
+  mergeBloodMageLedgerSelfBleed,
+  restoreBloodMageSelfBleedStatus,
+} from '../utils/bloodMageMythicHooks';
 import { SHOP_SKILLS } from '../data/shopSkillsData';
 import {
   getRankedSkillDefinition,
@@ -148,6 +164,7 @@ import {
 import {
   ELEMENT_VISUALS,
   ElementIcon,
+  SkillAttackTypeBadge,
   SkillTypeGlyph,
   getSkillClassification,
 } from '../utils/elementVisuals';
@@ -191,6 +208,7 @@ import {
   getModifierTierDefinition,
   getSkillStatusMasteryBonus,
   getStatusMitigationDomain,
+  normalizeElementKey,
   resolveEnemyElementMultiplier,
   rollBasicAttackStatuses,
   rollWeatherAccuracyHit,
@@ -208,6 +226,7 @@ import {
   computeEquippedRegionalSets,
   computeSocketedRuneBonuses,
 } from '../data/forgeEndgameData';
+import { computeEquippedZoneSets } from '../data/zoneSetsData';
 import {
   computeObeliskPassiveBonuses,
   getActiveShrineRemainingSec,
@@ -229,6 +248,11 @@ import {
 } from '../data/supportRuneData';
 import { computeAstralLoomBonuses } from '../data/zodiacAstralLoomData';
 import { computeAscensionMasteryBonuses } from '../data/endgameMasteryData';
+import { isCampaignCompleted } from '../data/campaignZonesData';
+import {
+  computeEncounterAetherMarks,
+  isDynamicOverworldEventEntity,
+} from '../data/unifiedLootSystem';
 import {
   BASE_CRIT_MULTIPLIER_PCT,
   ConsumableDrops,
@@ -236,6 +260,7 @@ import {
   computeBaseClassLevelCritMultBonusPct,
   computeHeroStatBreakdown,
   computeHeroTotalStats,
+  computeWeaponRuleBonuses,
   formatClassRestriction,
   getDualWieldStatInfo,
   getEquippedSlotItems,
@@ -333,6 +358,7 @@ import {
   PetDefinition,
   RaidIntensity,
   RoamingEntity,
+  SpellCraftPartId,
 } from '../types/game';
 import { SpriteManager } from '../utils/SpriteManager';
 import { SpriteKey } from '../utils/pixelSprites';
@@ -365,6 +391,7 @@ import type {
   CoopCombatStateSyncPayload,
   CoopCombatUnitSnapshot,
   CoopEnemyAggroState,
+  CoopPlayerRole,
   CoopSummonSyncPayload,
   PlayerDeathAggroResetPayload,
   SyncedPeerSummon,
@@ -383,10 +410,12 @@ import {
 export interface CombatArenaCoopConfig {
   battleId: string;
   mode: 'solo' | 'host' | 'guest';
-  localRole: 'p1' | 'p2';
+  localRole: CoopPlayerRole;
   localPeerId?: string;
   remotePeerId?: string | null;
   partnerHero: HeroBuildState | null;
+  partner2PeerId?: string | null;
+  partner2Hero?: HeroBuildState | null;
   enemyMaxHpOverride?: number;
   initialEnemyHp?: number;
   incomingSync?: CoopCombatStateSyncPayload | null;
@@ -394,6 +423,7 @@ export interface CombatArenaCoopConfig {
   incomingSummonSync?: CoopSummonSyncPayload | null;
   incomingAggroReset?: PlayerDeathAggroResetPayload | null;
   partnerDisconnected?: boolean;
+  partner2Disconnected?: boolean;
   onHostSyncState?: (payload: CoopCombatStateSyncPayload) => void;
   onGuestSendAction?: (battleId: string, action: CoopCombatPlayerAction) => void;
   onSendSummonSync?: (payload: CoopSummonSyncPayload) => void;
@@ -462,7 +492,7 @@ interface CombatArenaProps {
 
 interface FloatingPopup {
   id: number;
-  target: 'hero' | 'partner' | 'enemy';
+  target: 'hero' | 'partner' | 'partner2' | 'enemy';
   text: string;
   color: string;
   kind?: 'damage' | 'crit' | 'synergy' | 'status' | 'heal' | 'ward' | 'info';
@@ -504,7 +534,7 @@ interface CombatUnitAnimState {
 
 interface CombatFxOverlay {
   id: number;
-  target: 'hero' | 'partner' | 'enemy';
+  target: 'hero' | 'partner' | 'partner2' | 'enemy';
   kind: 'physical' | 'magic' | 'status' | 'synergy' | 'wave' | 'kelp';
   color: string;
   element?: ElementType;
@@ -565,6 +595,7 @@ interface ActiveCompanion {
   auraStat?: { stat: CombatStatKey; pct: number };
   summonCritBonusPct?: number;
   aiToolkit?: SummonAiSkillSpec[];
+  customScalingStat?: 'atk' | 'mag';
 }
 
 interface ActiveEnemySummon {
@@ -2284,6 +2315,7 @@ export function CombatArena({
     [entity.biome, entity.enemyId, entity.isBoss, entity.level, entity.name, entity.tier]
   );
   const baseEnemyTemplate = customEnemyTemplate ?? bestiaryEntry ?? fallbackEnemyTemplate;
+  const isCampaignCompleteHero = isCampaignCompleted(hero);
   const enemyTemplate = useMemo(() => {
     if (customEnemyTemplate) {
       return customEnemyTemplate;
@@ -2297,14 +2329,18 @@ export function CombatArena({
       return initialRaidState ? { ...scaled, hp: initialRaidState.maxHp } : scaled;
     }
     return (
-      scaleRoamingEntity(entity, hero.tier, { isAscended: isAscendedHero }) ??
+      scaleRoamingEntity(entity, hero.tier, {
+        isAscended: isAscendedHero,
+        campaignComplete: isCampaignCompleteHero,
+      }) ??
       scaleEnemyForHeroTier(baseEnemyTemplate, hero.tier, {
         biome: entity.biome,
         isEliteChampion: Boolean(entity.isRoamingChampion),
         forceAscendedTier12: isAscendedHero && (Boolean(entity.isBoss) || Boolean(entity.isDungeonEncounter)),
+        campaignComplete: isCampaignCompleteHero,
       })
     );
-  }, [customEnemyTemplate, entity, baseEnemyTemplate, hero.tier, initialRaidState, activeRaidIntensity, isAscendedHero, effectiveEntityRaidTier]);
+  }, [customEnemyTemplate, entity, baseEnemyTemplate, hero.tier, initialRaidState, activeRaidIntensity, isAscendedHero, isCampaignCompleteHero, effectiveEntityRaidTier]);
   const archetypeInfo = ARCHETYPE_TREES[hero.archetype];
   const regionInfo = BIOMES[entity.biome];
   const [rolledWeather] = useState<WeatherDefinition>(() => rollWeatherForBiome(entity.biome));
@@ -2321,10 +2357,13 @@ export function CombatArena({
   const [coopMode, setCoopMode] = useState<'solo' | 'host' | 'guest'>(() => coopConfig?.mode ?? 'solo');
   const coopModeRef = useRef(coopMode);
   coopModeRef.current = coopMode;
-  const localPeerIdResolved =
-    coopConfig?.localPeerId || (coopConfig?.localRole === 'p2' ? 'peer-p2' : 'peer-p1');
+  const localRoleResolved: CoopPlayerRole =
+    coopConfig?.localRole ?? (coopConfig?.mode === 'guest' ? 'p2' : 'p1');
+  const localPeerIdResolved = coopConfig?.localPeerId || `peer-${localRoleResolved}`;
   const remotePeerIdResolved =
-    coopConfig?.remotePeerId || (coopConfig?.localRole === 'p2' ? 'peer-p1' : 'peer-p2');
+    coopConfig?.remotePeerId || (localRoleResolved === 'p1' ? 'peer-p2' : 'peer-p1');
+  const remotePeer2IdResolved =
+    coopConfig?.partner2PeerId || (localRoleResolved === 'p3' ? 'peer-p2' : 'peer-p3');
   const [coopPartnerUnit, setCoopPartnerUnit] = useState<CoopCombatUnitSnapshot | null>(() => {
     if (!coopConfig?.partnerHero || coopConfig.partnerDisconnected) return null;
     return buildCoopUnitSnapshot(
@@ -2335,6 +2374,16 @@ export function CombatArena({
   });
   const coopPartnerUnitRef = useRef(coopPartnerUnit);
   coopPartnerUnitRef.current = coopPartnerUnit;
+  const [coopPartnerUnit2, setCoopPartnerUnit2] = useState<CoopCombatUnitSnapshot | null>(() => {
+    if (!coopConfig?.partner2Hero || coopConfig.partner2Disconnected) return null;
+    return buildCoopUnitSnapshot(
+      coopConfig.partner2Hero,
+      { peerId: remotePeer2IdResolved },
+      forgeEndgame
+    );
+  });
+  const coopPartnerUnit2Ref = useRef(coopPartnerUnit2);
+  coopPartnerUnit2Ref.current = coopPartnerUnit2;
   const [remotePeerSummons, setRemotePeerSummons] = useState<SyncedPeerSummon[]>([]);
   const remotePeerSummonsMapRef = useRef<Map<string, SyncedPeerSummon>>(new Map());
   const localSummonSyncSeqRef = useRef(0);
@@ -2345,7 +2394,11 @@ export function CombatArena({
   const [coopEnemyAggro, setCoopEnemyAggro] = useState<CoopEnemyAggroState>(() => ({
     targetRole: 'p1',
     targetPeerId: coopConfig?.localRole === 'p1' ? localPeerIdResolved : remotePeerIdResolved,
-    threatByRole: { p1: 100, p2: 100 },
+    threatByRole: {
+      p1: 100,
+      p2: coopConfig?.partnerHero && !coopConfig.partnerDisconnected ? 100 : 0,
+      ...(coopConfig?.partner2Hero && !coopConfig.partner2Disconnected ? { p3: 100 } : {}),
+    },
     leashed: false,
   }));
   const coopEnemyAggroRef = useRef<CoopEnemyAggroState>(coopEnemyAggro);
@@ -2355,11 +2408,19 @@ export function CombatArena({
     if (coopConfig?.enemyMaxHpOverride && coopConfig.enemyMaxHpOverride > 0) {
       return coopConfig.enemyMaxHpOverride;
     }
-    if (coopMode !== 'solo' && coopPartnerUnit) {
-      return computeCoopScaledEnemyHp(enemyTemplate.hp, isInfiniteHpBoss);
+    if (coopMode !== 'solo' && (coopPartnerUnit || coopPartnerUnit2)) {
+      const playerCount = 1 + (coopPartnerUnit ? 1 : 0) + (coopPartnerUnit2 ? 1 : 0);
+      return computeCoopScaledEnemyHp(enemyTemplate.hp, isInfiniteHpBoss, playerCount);
     }
     return enemyTemplate.hp;
-  }, [isInfiniteHpBoss, enemyTemplate.hp, coopConfig?.enemyMaxHpOverride, coopMode, coopPartnerUnit]);
+  }, [
+    isInfiniteHpBoss,
+    enemyTemplate.hp,
+    coopConfig?.enemyMaxHpOverride,
+    coopMode,
+    coopPartnerUnit,
+    coopPartnerUnit2,
+  ]);
   const isStandardRealmGodBattle = Boolean(immortalDef && !isInfiniteHpBoss);
   const standardRealmYieldFloorHp = isStandardRealmGodBattle
     ? Math.max(1, Math.ceil(effectiveEnemyMaxHp * 0.01))
@@ -2513,6 +2574,10 @@ export function CombatArena({
     () => computeEquippedRegionalSets(hero, resolveLootInstanceTemplate, forgeEndgame?.itemDropBiomes),
     [hero, forgeEndgame?.itemDropBiomes]
   );
+  const zoneSetBonuses = useMemo(
+    () => computeEquippedZoneSets(hero, resolveLootInstanceTemplate),
+    [hero]
+  );
   const obeliskBonuses = useMemo(() => computeObeliskPassiveBonuses(hero), [hero]);
   const realmShrineBonuses = useMemo(
     () => computeActiveRealmShrineBonuses(hero.claimedRealmBlessings),
@@ -2534,6 +2599,9 @@ export function CombatArena({
           : 0),
     };
   }, [hero, realmShrineBonuses]);
+
+  const mythicFlags = useMemo(() => getEquippedMythicUniqueFlags(hero), [hero]);
+  const requiredCrescendoResonance = getRequiredCrescendoResonance(mythicFlags.hasBrokenReed);
 
   const computeConditionalAffixBonusPct = (
     targetHp: number,
@@ -2611,6 +2679,10 @@ export function CombatArena({
     Boolean(entity.isRiftAdd);
   const dualWieldInfo = useMemo(
     () => getDualWieldStatInfo(hero),
+    [hero]
+  );
+  const weaponRuleBonuses = useMemo(
+    () => computeWeaponRuleBonuses(hero),
     [hero]
   );
   const monkIsUnarmed = useMemo(
@@ -3019,12 +3091,20 @@ export function CombatArena({
     }
     const activeIds = hero.equippedActiveSkillIds ?? [];
     const purchasedSet = new Set(hero.purchasedSkillIds ?? []);
+    const craftedSet = new Set(hero.craftedSpellIds ?? []);
     const lookup = new Map<string, SkillDefinition>();
     for (const s of SKILL_CATALOG) {
       lookup.set(s.id, getRankedSkillDefinition(s, getSkillSoulRank(hero.skillRanks, s.id)));
     }
     for (const s of SHOP_SKILLS) {
-      if (purchasedSet.has(s.id)) lookup.set(s.id, s);
+      if (purchasedSet.has(s.id)) {
+        lookup.set(s.id, getRankedSkillDefinition(s, getSkillSoulRank(hero.skillRanks, s.id)));
+      }
+    }
+    for (const s of getHeroCraftedSkills(hero)) {
+      if (craftedSet.has(s.id) || s.craftedComponents) {
+        lookup.set(s.id, getRankedSkillDefinition(s, getSkillSoulRank(hero.skillRanks, s.id)));
+      }
     }
     for (const s of activeSpecSkills) lookup.set(s.id, s);
     const barSkills: SkillDefinition[] = [];
@@ -3038,17 +3118,25 @@ export function CombatArena({
       }
     }
     return barSkills;
-  }, [activeDruidMorphSkills, hero.equippedActiveSkillIds, hero.purchasedSkillIds, hero.skillRanks, activeSpecSkills, ascensionId]);
+  }, [activeDruidMorphSkills, hero.equippedActiveSkillIds, hero.purchasedSkillIds, hero.craftedSpellIds, hero.customCraftedSpells, hero.skillRanks, activeSpecSkills, ascensionId]);
 
   const skillMemoryLookup = useMemo(() => {
     const purchasedSet = new Set(hero.purchasedSkillIds ?? []);
+    const craftedSet = new Set(hero.craftedSpellIds ?? []);
     const map = new Map<string, SkillDefinition>();
     for (const s of SKILL_CATALOG) {
       const ranked = getRankedSkillDefinition(s, getSkillSoulRank(hero.skillRanks, s.id));
       if (isBattleAllowedSkill(ranked)) map.set(ranked.id, ranked);
     }
     for (const s of SHOP_SKILLS) {
-      if (purchasedSet.has(s.id) && isBattleAllowedSkill(s)) map.set(s.id, s);
+      if (purchasedSet.has(s.id) && isBattleAllowedSkill(s)) {
+        map.set(s.id, getRankedSkillDefinition(s, getSkillSoulRank(hero.skillRanks, s.id)));
+      }
+    }
+    for (const s of getHeroCraftedSkills(hero)) {
+      if ((craftedSet.has(s.id) || s.craftedComponents) && isBattleAllowedSkill(s)) {
+        map.set(s.id, getRankedSkillDefinition(s, getSkillSoulRank(hero.skillRanks, s.id)));
+      }
     }
     for (const s of activeSpecSkills) {
       if (isBattleAllowedSkill(s)) map.set(s.id, s);
@@ -3061,18 +3149,24 @@ export function CombatArena({
       }
     }
     return map;
-  }, [hero.purchasedSkillIds, hero.archetype, hero.skillRanks, activeSpecSkills, ascensionId]);
+  }, [hero.purchasedSkillIds, hero.craftedSpellIds, hero.customCraftedSpells, hero.archetype, hero.skillRanks, activeSpecSkills, ascensionId]);
 
   const [recentCastIds, setRecentCastIds] = useState<string[]>(() => {
     const activeSpecSkillSet = new Set(
       getActiveSpecialisationSkills(hero).filter(isBattleAllowedSkill).map((s) => s.id)
     );
+    const craftedSet = new Set(hero.craftedSpellIds ?? []);
+    const allCraftedHeroSkills = getHeroCraftedSkills(hero);
     return (hero.recentCastSkillIds ?? [])
       .filter((id) => {
         const cls = SKILL_CATALOG.find((s) => s.id === id);
         if (cls) return isBattleAllowedSkill(cls);
         const shop = SHOP_SKILLS.find((s) => s.id === id);
         if (shop) return isBattleAllowedSkill(shop);
+        if (craftedSet.has(id) || allCraftedHeroSkills.some((c) => c.id === id)) {
+          const crafted = allCraftedHeroSkills.find((s) => s.id === id);
+          if (crafted) return isBattleAllowedSkill(crafted);
+        }
         return activeSpecSkillSet.has(id);
       })
       .slice(0, 3);
@@ -3205,8 +3299,13 @@ export function CombatArena({
       ? computeBossHealWardSuppressionPct(turnNumberRef.current)
       : 0;
     const suppMult = Math.max(0.25, 1 - bossSuppPct / 100);
+    const weepingMartyrHealMult = computeWeepingMartyrHealMultiplier(
+      mythicFlags.hasWeepingMartyr,
+      heroStatusListRef.current,
+      isBloodMageHero
+    );
     const statusPenalizedHeal = applyStatusHealingPenalty(
-      Math.max(0, Math.round(Math.max(0, healAmt) * suppMult)),
+      Math.max(0, Math.round(Math.max(0, healAmt) * suppMult * weepingMartyrHealMult)),
       heroStatusListRef.current.map((s) => s.id)
     );
     const effectiveHealAmt = Math.max(0, statusPenalizedHeal);
@@ -3215,7 +3314,28 @@ export function CombatArena({
     // Sanguine Bastion: overhealing never directly converts into non-bleed Ward on Blood Mage
     return { nextHp, nextWard: isWardForbidden ? 0 : currentWard, overheal: 0 };
   };
-  const [soulResonance, setSoulResonance] = useState<number>(0);
+  const [soulResonance, setSoulResonance] = useState<number>(() => {
+    if (
+      entity.isDungeonEncounter &&
+      carryover &&
+      typeof carryover.soulResonance === 'number' &&
+      Number.isFinite(carryover.soulResonance)
+    ) {
+      return Math.max(0, Math.min(ECHO_SURGE_MAX_RESONANCE, Math.round(carryover.soulResonance)));
+    }
+    return 0;
+  });
+  const soulResonanceRef = useRef<number>(soulResonance);
+  soulResonanceRef.current = soulResonance;
+  const syncSoulResonance = (nextOrUpdater: number | ((prev: number) => number)) => {
+    const raw =
+      typeof nextOrUpdater === 'function'
+        ? nextOrUpdater(soulResonanceRef.current)
+        : nextOrUpdater;
+    const clamped = Math.max(0, Math.min(ECHO_SURGE_MAX_RESONANCE, Math.round(raw)));
+    soulResonanceRef.current = clamped;
+    setSoulResonance(clamped);
+  };
   const [heroWard, setHeroWard] = useState<number>(() => {
     if (isWardForbidden || maxHeroWard <= 0) return 0;
     if (carryover && typeof carryover.ward === 'number') {
@@ -3400,7 +3520,7 @@ export function CombatArena({
     if (equippedEchoes.length === 0) return;
     const gain = getResonanceChargeGain(opts, equippedEchoes.length);
     if (gain <= 0) return;
-    setSoulResonance((prev) => Math.min(ECHO_SURGE_MAX_RESONANCE, prev + gain));
+    syncSoulResonance((prev) => Math.min(ECHO_SURGE_MAX_RESONANCE, prev + gain));
   };
 
   const [initialWardenSpawn] = useState<{
@@ -3521,6 +3641,7 @@ export function CombatArena({
           auraStat: spec.auraStat,
           summonCritBonusPct: spec.summonCritBonusPct,
           aiToolkit: spec.aiToolkit,
+          customScalingStat: spec.customScalingStat,
         });
         spawnedNames.push(name);
       }
@@ -3574,8 +3695,16 @@ export function CombatArena({
             id: s.id as StatusEffectId,
             turnsLeft: s.turnsLeft,
             potencyLevel: s.potencyLevel,
+            ...(s.stacks ? { stacks: s.stacks } : {}),
+            ...(s.isBloodMageBleed ? { isBloodMageBleed: s.isBloodMageBleed } : {}),
+            ...(s.bloodlettingStacks !== undefined
+              ? { bloodlettingStacks: s.bloodlettingStacks }
+              : {}),
+            ...(s.ledgerConvertedTicks ? { ledgerConvertedTicks: [...s.ledgerConvertedTicks] } : {}),
           }))
-      : []
+      : hero.archetype === 'blood_mage' && hero.bloodMageSelfBleed
+        ? restoreBloodMageSelfBleedStatus(hero.bloodMageSelfBleed)
+        : []
   );
   const [heroStatMods, setHeroStatMods] = useState<ActiveStatModifier[]>(() =>
     carryover
@@ -3700,6 +3829,20 @@ export function CombatArena({
     setShadowComboStacks(clamped);
     return clamped;
   };
+  const exorcistSigilCap = hero.archetype === 'exorcist' ? getExorcistSigilCap(ascensionId) : 0;
+  const [bindingSigils, setBindingSigils] = useState(() =>
+    carryover && typeof carryover.bindingSigils === 'number' && hero.archetype === 'exorcist'
+      ? Math.max(0, Math.min(getExorcistSigilCap(ascensionId), Math.round(carryover.bindingSigils)))
+      : 0
+  );
+  const bindingSigilsRef = useRef(bindingSigils);
+  const syncBindingSigils = (val: number) => {
+    const cap = hero.archetype === 'exorcist' ? getExorcistSigilCap(ascensionId) : 3;
+    const clamped = Math.max(0, Math.min(cap, Math.round(val)));
+    bindingSigilsRef.current = clamped;
+    setBindingSigils(clamped);
+    return clamped;
+  };
 
   const [monkStance, setMonkStance] = useState<MonkStanceId>(() => carryover?.monkStance ?? 'tiger');
   const [activeMonkStances, setActiveMonkStances] = useState<MonkStanceId[]>(() => [
@@ -3800,6 +3943,14 @@ export function CombatArena({
   const astralTriadElementsRef = useRef<ElementType[]>([]);
   const [astralTriadChargedDisplay, setAstralTriadChargedDisplay] = useState<ElementType[] | null>(null);
   const astralTriadFlashTimerRef = useRef<number | null>(null);
+  const [mageManaBurnStacks, setMageManaBurnStacks] = useState<number>(0);
+  const mageManaBurnStacksRef = useRef<number>(0);
+  const syncMageManaBurnStacks = (val: number) => {
+    const clamped = Math.max(0, val);
+    mageManaBurnStacksRef.current = clamped;
+    setMageManaBurnStacks(clamped);
+    return clamped;
+  };
   const initialShadowDecoys = ascensionId === 'rogue_nightblade' ? 2 : 0;
   const [shadowDecoys, setShadowDecoys] = useState<number>(initialShadowDecoys);
   const shadowDecoysRef = useRef<number>(initialShadowDecoys);
@@ -3938,7 +4089,14 @@ export function CombatArena({
     (hero.manaPotions ?? 2) + (hero.energyPotions ?? 0)
   );
   const [cleansingPotionsLeft, setCleansingPotionsLeft] = useState(hero.cleansingPotions ?? 0);
-  const [lastUsedItem, setLastUsedItem] = useState<'health' | 'mana' | 'cleansing' | null>(null);
+  const [lastUsedItem, setLastUsedItem] = useState<'health' | 'mana' | 'cleansing' | null>(
+    () => hero.lastUsedBattleConsumable ?? null
+  );
+  useEffect(() => {
+    if (hero.lastUsedBattleConsumable) {
+      setLastUsedItem(hero.lastUsedBattleConsumable);
+    }
+  }, [hero.lastUsedBattleConsumable]);
   const [activeOverlay, setActiveOverlay] = useState<'skills' | 'summons' | 'items' | null>(null);
   const [unitDetailModal, setUnitDetailModal] = useState<'hero' | 'enemy' | null>(null);
   const [isCombatLogExpanded, setIsCombatLogExpanded] = useState(false);
@@ -4071,6 +4229,10 @@ export function CombatArena({
       id: s.id,
       turnsLeft: s.turnsLeft,
       potencyLevel: s.potencyLevel,
+      ...(s.stacks ? { stacks: s.stacks } : {}),
+      ...(s.isBloodMageBleed ? { isBloodMageBleed: s.isBloodMageBleed } : {}),
+      ...(s.bloodlettingStacks !== undefined ? { bloodlettingStacks: s.bloodlettingStacks } : {}),
+      ...(s.ledgerConvertedTicks ? { ledgerConvertedTicks: [...s.ledgerConvertedTicks] } : {}),
     })),
     statMods: heroStatModsRef.current
       .filter((m) => m.durationType === 'temp' && m.turnsLeft > 0)
@@ -4089,8 +4251,14 @@ export function CombatArena({
     temperedEdge: hero.archetype === 'warrior' ? temperedEdgeRef.current : undefined,
     packHarmony: hero.archetype === 'warden' ? packHarmonyRef.current : undefined,
     shadowComboStacks: hero.archetype === 'shadowmancer' ? shadowComboStacksRef.current : undefined,
+    bindingSigils: hero.archetype === 'exorcist' ? bindingSigilsRef.current : undefined,
     bloodTitheStacks: hero.archetype === 'blood_mage' ? bloodTitheStacksRef.current : undefined,
+    bloodMageSelfBleed:
+      hero.archetype === 'blood_mage'
+        ? extractPersistedBloodMageSelfBleed(heroStatusListRef.current, true)
+        : undefined,
     skaldState: hero.archetype === 'skald' ? skaldStateRef.current : undefined,
+    soulResonance: equippedEchoes.length > 0 ? soulResonanceRef.current : undefined,
   });
 
   const [turnNumber, setTurnNumber] = useState(1);
@@ -4676,7 +4844,9 @@ export function CombatArena({
     }
     return { nextWard, added, overflow, chargeGained, capReached };
   };
-  const [turnActor, setTurnActor] = useState<'hero' | 'partner' | 'pet' | 'summons' | 'enemy'>('hero');
+  const [turnActor, setTurnActor] = useState<
+    'hero' | 'partner' | 'partner2' | 'pet' | 'summons' | 'enemy'
+  >('hero');
   const turnActorRef = useRef(turnActor);
   turnActorRef.current = turnActor;
   const [isBusy, setIsBusy] = useState(false);
@@ -4758,10 +4928,12 @@ export function CombatArena({
   const popupLaneTrackerRef = useRef<{
     hero: { lanes: number[]; lastSpawnAt: number; burstCount: number };
     partner: { lanes: number[]; lastSpawnAt: number; burstCount: number };
+    partner2: { lanes: number[]; lastSpawnAt: number; burstCount: number };
     enemy: { lanes: number[]; lastSpawnAt: number; burstCount: number };
   }>({
     hero: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
     partner: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
+    partner2: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
     enemy: { lanes: [], lastSpawnAt: 0, burstCount: 0 },
   });
   const [damageDealt, setDamageDealt] = useState(0);
@@ -5274,8 +5446,7 @@ export function CombatArena({
     }, 520);
   };
 
-  const hasStartAutoSummonNote =
-    initialWardenSpawn.companions.length > 0 || initialWardenSpawn.noSummonsOnBar;
+  const hasStartAutoSummonNote = initialWardenSpawn.companions.length > 0;
   const logIdRef = useRef(hasStartAutoSummonNote ? 2 : 1);
   const [combatLog, setCombatLog] = useState<CombatLogEntry[]>(() => {
     const entries: CombatLogEntry[] = [];
@@ -5295,14 +5466,6 @@ export function CombatArena({
             ? `Necro-Sovereign raises ${initialWardenSpawn.spawnedNames.join(', ')} (${initialWardenSpawn.companions.length}/${maxSummons} active · inherits 100% Max HP, ATK+MAG, & DEF)!`
             : `Primal Pact calls ${initialWardenSpawn.spawnedNames.join(', ')} off your skill bar (${initialWardenSpawn.companions.length}/${maxSummons} active · +${lineageProf.summonStrengthBonusPct}% Strength · 69% Block · -33% Ward)!`,
       });
-    } else if (initialWardenSpawn.noSummonsOnBar) {
-      entries.push({
-        id: 1,
-        turn: 1,
-        kind: 'system',
-        action: 'Warden Lineage',
-        detail: 'No summon skills equipped on your combat bar — equip a summon skill in Skills to auto-summon at battle start.',
-      });
     }
     if (combatInitiative === 'first_strike') {
       entries.push({
@@ -5321,23 +5484,6 @@ export function CombatArena({
         detail: `${enemyTemplate.name} seizes the initiative and lunges first!`,
       });
     }
-    entries.push({
-      id: 0,
-      turn: 1,
-      kind: 'system',
-      action: isRaidEncounter ? 'Global Pantheon Raid Initiated' : 'Encounter Initiated',
-      detail: isRaidEncounter && initialRaidState
-        ? `${enemyTemplate.name}${raidDef ? ` · ${raidDef.pantheon}` : ''} engaged (Attempt #${initialRaidState.attempts} · Persistent HP ${initialRaidState.currentHp.toLocaleString()}/${initialRaidState.maxHp.toLocaleString()})! Weather in ${regionInfo.countryLabel}: ${activeWeather.name}.${
-            isRaidWeatherResonant && raidDef
-              ? ` ${raidDef.weatherSynergy.blessingTitle}: ${raidDef.weatherSynergy.blessingEffect}`
-              : ''
-          }`
-        : `${enemyTemplate.name} (Lv. ${enemyTemplate.level} · Tier ${enemyTemplate.tier}${'isScaled' in enemyTemplate && enemyTemplate.isScaled ? ` · Scaled to Hero T${hero.tier}` : ''}) blocks the path! Weather in ${regionInfo.countryLabel}: ${activeWeather.name} (${activeWeather.effectSummary}).${
-            activeHazardCombatBonusPct > 0 && activeWorldHazard
-              ? ` Active Hazard — ${activeWorldHazard.name}: ${activeWorldHazard.combatModifierLabel}.`
-              : ''
-          }`,
-    });
     return entries;
   });
 
@@ -5544,7 +5690,7 @@ export function CombatArena({
   };
 
   const spawnPopup = (
-    target: 'hero' | 'partner' | 'enemy',
+    target: 'hero' | 'partner' | 'partner2' | 'enemy',
     text: string,
     color: string,
     options?: {
@@ -5704,7 +5850,8 @@ export function CombatArena({
     animOverrides?: Record<string, SyncedSummonAnimState>
   ): SyncedPeerSummon[] => {
     const now = Date.now();
-    const ownerRole: 'p1' | 'p2' = coopConfig?.localRole ?? (coopModeRef.current === 'guest' ? 'p2' : 'p1');
+    const ownerRole: CoopPlayerRole =
+      coopConfig?.localRole ?? (coopModeRef.current === 'guest' ? 'p2' : 'p1');
     const targetId = enemyHpRef.current > 0 ? entity.id : null;
     return summonsList
       .filter((c) => c.hp > 0)
@@ -5769,7 +5916,8 @@ export function CombatArena({
     }
     lastLocalSummonBroadcastAtRef.current = now;
     const list = summonsOverride ?? activeSummonsRef.current;
-    const ownerRole: 'p1' | 'p2' = coopConfig.localRole ?? (coopModeRef.current === 'guest' ? 'p2' : 'p1');
+    const ownerRole: CoopPlayerRole =
+      coopConfig.localRole ?? (coopModeRef.current === 'guest' ? 'p2' : 'p1');
     const serialized = serializeLocalSummonsToWire(list, options?.animOverrides);
     coopConfig.onSendSummonSync({
       seq: ++localSummonSyncSeqRef.current,
@@ -5783,18 +5931,55 @@ export function CombatArena({
     });
   };
 
-  const recordCoopThreat = (role: 'p1' | 'p2', delta: number) => {
+  const getRemoteSummonsForRole = (role: 'p2' | 'p3'): SyncedPeerSummon[] => {
+    const targetPeerId = role === 'p2' ? remotePeerIdResolved : remotePeer2IdResolved;
+    return Array.from(remotePeerSummonsMapRef.current.values()).filter(
+      (s) => s.hp > 0 && (s.ownerRole === role || (targetPeerId && s.ownerPeerId === targetPeerId))
+    );
+  };
+
+  const replaceRemoteSummonsForRole = (role: 'p2' | 'p3', nextList: SyncedPeerSummon[]) => {
+    const targetPeerId = role === 'p2' ? remotePeerIdResolved : remotePeer2IdResolved;
+    const map = remotePeerSummonsMapRef.current;
+    for (const [k, existing] of map.entries()) {
+      if (existing.ownerRole === role || (targetPeerId && existing.ownerPeerId === targetPeerId)) {
+        map.delete(k);
+      }
+    }
+    for (const s of nextList) {
+      if (s.hp > 0 && s.animState !== 'despawn') {
+        map.set(`${s.ownerPeerId}:${s.summonId}`, s);
+      }
+    }
+    setRemotePeerSummons(Array.from(map.values()));
+  };
+
+  const areAllCoopUnitsDead = (p1Hp = heroHpRef.current): boolean =>
+    p1Hp <= 0 &&
+    !isCoopUnitAlive(coopPartnerUnitRef.current) &&
+    !isCoopUnitAlive(coopPartnerUnit2Ref.current);
+
+  const recordCoopThreat = (role: CoopPlayerRole, delta: number) => {
     if (coopModeRef.current !== 'host' || delta <= 0) return;
     const p1Alive = heroHpRef.current > 0;
     const p2Alive = isCoopUnitAlive(coopPartnerUnitRef.current);
+    const p3Alive = isCoopUnitAlive(coopPartnerUnit2Ref.current);
     const prev = coopEnemyAggroRef.current;
-    const nextThreat = {
+    const nextThreat: { p1: number; p2: number; p3?: number } = {
       p1: p1Alive ? Math.max(0, prev.threatByRole.p1 + (role === 'p1' ? Math.round(delta) : 0)) : 0,
       p2: p2Alive ? Math.max(0, prev.threatByRole.p2 + (role === 'p2' ? Math.round(delta) : 0)) : 0,
+      ...(coopPartnerUnit2Ref.current
+        ? {
+            p3: p3Alive
+              ? Math.max(0, (prev.threatByRole.p3 ?? 0) + (role === 'p3' ? Math.round(delta) : 0))
+              : 0,
+          }
+        : {}),
     };
     const nextAggro = selectAuthoritativeCoopEnemyTarget({
       p1: { hp: heroHpRef.current, isDead: heroHpRef.current <= 0, peerId: localPeerIdResolved },
       p2: coopPartnerUnitRef.current,
+      p3: coopPartnerUnit2Ref.current,
       threatByRole: nextThreat,
       preferVariance: false,
     });
@@ -5802,7 +5987,7 @@ export function CombatArena({
     setCoopEnemyAggro(nextAggro);
   };
 
-  const purgeDeadPlayerAggroOnHost = (deadRole: 'p1' | 'p2') => {
+  const purgeDeadPlayerAggroOnHost = (deadRole: CoopPlayerRole) => {
     if (coopModeRef.current !== 'host') return coopEnemyAggroRef.current;
     const p1Snap = buildHostHeroSnapshot(
       deadRole === 'p1' ? { hp: 0, isDead: true } : undefined
@@ -5812,24 +5997,42 @@ export function CombatArena({
         ? { ...coopPartnerUnitRef.current, hp: 0, isDead: true }
         : coopPartnerUnitRef.current
       : null;
+    const p3Snap = coopPartnerUnit2Ref.current
+      ? deadRole === 'p3'
+        ? { ...coopPartnerUnit2Ref.current, hp: 0, isDead: true }
+        : coopPartnerUnit2Ref.current
+      : null;
 
     const nextAggro = purgeDeadPlayerFromAggroTable({
       deadRole,
       p1: p1Snap,
       p2: p2Snap,
+      p3: p3Snap,
       threatByRole: coopEnemyAggroRef.current.threatByRole,
     });
     coopEnemyAggroRef.current = nextAggro;
     setCoopEnemyAggro(nextAggro);
 
-    const deadName = deadRole === 'p1' ? hero.name : (p2Snap?.name ?? 'Player 2');
-    const deadPeerId = deadRole === 'p1' ? localPeerIdResolved : (p2Snap?.peerId ?? remotePeerIdResolved);
+    const deadName =
+      deadRole === 'p1'
+        ? hero.name
+        : deadRole === 'p2'
+          ? (p2Snap?.name ?? 'Player 2')
+          : (p3Snap?.name ?? 'Player 3');
+    const deadPeerId =
+      deadRole === 'p1'
+        ? localPeerIdResolved
+        : deadRole === 'p2'
+          ? (p2Snap?.peerId ?? remotePeerIdResolved)
+          : (p3Snap?.peerId ?? remotePeer2IdResolved);
     const livingName =
       nextAggro.targetRole === 'p1'
         ? hero.name
         : nextAggro.targetRole === 'p2'
           ? (p2Snap?.name ?? 'Player 2')
-          : null;
+          : nextAggro.targetRole === 'p3'
+            ? (p3Snap?.name ?? 'Player 3')
+            : null;
 
     coopConfig?.onBroadcastDeathAggroReset?.({
       battleId: coopConfig.battleId,
@@ -5861,7 +6064,8 @@ export function CombatArena({
 
     emitHostCoopSync({
       p1: p1Snap,
-      p2: p2Snap ?? undefined,
+      p2: p2Snap,
+      p3: p3Snap,
       enemyAggro: nextAggro,
     });
     return nextAggro;
@@ -5873,13 +6077,16 @@ export function CombatArena({
       fx?: CoopCombatFxEvent[];
     }
   ) => {
-    if (coopModeRef.current !== 'host' || !coopConfig?.onHostSyncState || !coopPartnerUnitRef.current) {
+    if (
+      coopModeRef.current !== 'host' ||
+      !coopConfig?.onHostSyncState ||
+      (!coopPartnerUnitRef.current && !coopPartnerUnit2Ref.current)
+    ) {
       return;
     }
     const p1SummonsWire = overrides?.p1Summons ?? serializeLocalSummonsToWire(activeSummonsRef.current);
-    const p2SummonsWire =
-      overrides?.p2Summons ??
-      Array.from(remotePeerSummonsMapRef.current.values()).filter((s) => s.hp > 0);
+    const p2SummonsWire = overrides?.p2Summons ?? getRemoteSummonsForRole('p2');
+    const p3SummonsWire = overrides?.p3Summons ?? getRemoteSummonsForRole('p3');
     coopConfig.onHostSyncState({
       battleId: coopConfig.battleId,
       entity,
@@ -5893,9 +6100,11 @@ export function CombatArena({
       turnActor: overrides?.turnActor ?? turnActorRef.current,
       isBusy: overrides?.isBusy ?? false,
       p1: overrides?.p1 ?? buildHostHeroSnapshot(),
-      p2: overrides?.p2 ?? coopPartnerUnitRef.current,
+      p2: overrides?.p2 !== undefined ? overrides.p2 : coopPartnerUnitRef.current,
+      p3: overrides?.p3 !== undefined ? overrides.p3 : coopPartnerUnit2Ref.current,
       p1Summons: p1SummonsWire,
       p2Summons: p2SummonsWire,
+      p3Summons: p3SummonsWire,
       enemyAggro: overrides?.enemyAggro ?? coopEnemyAggroRef.current,
       combatLog: (overrides?.combatLog ?? combatLogRef.current).slice(0, 20),
       popups: overrides?.popups ?? [],
@@ -5908,7 +6117,11 @@ export function CombatArena({
   const sendGuestCombatAction = (action: CoopCombatPlayerAction) => {
     if (coopModeRef.current !== 'guest' || !coopConfig?.onGuestSendAction) return;
     setGuestActionPending(true);
-    coopConfig.onGuestSendAction(coopConfig.battleId, action);
+    coopConfig.onGuestSendAction(coopConfig.battleId, {
+      ...action,
+      senderRole: localRoleResolved === 'p3' ? 'p3' : 'p2',
+      senderPeerId: localPeerIdResolved,
+    });
   };
 
   const isLocalCoopTurn =
@@ -5916,7 +6129,9 @@ export function CombatArena({
       ? true
       : coopMode === 'host'
         ? turnActor === 'hero' && heroHp > 0
-        : turnActor === 'partner' && heroHp > 0 && !guestActionPending;
+        : (localRoleResolved === 'p3' ? turnActor === 'partner2' : turnActor === 'partner') &&
+          heroHp > 0 &&
+          !guestActionPending;
   const uiCommandLocked =
     coopMode === 'guest'
       ? Boolean(combatEnded) || !isLocalCoopTurn
@@ -6005,6 +6220,9 @@ export function CombatArena({
       threatByRole: {
         p1: reset.deadRole === 'p1' ? 0 : prev.threatByRole.p1,
         p2: reset.deadRole === 'p2' ? 0 : prev.threatByRole.p2,
+        ...(typeof prev.threatByRole.p3 === 'number'
+          ? { p3: reset.deadRole === 'p3' ? 0 : prev.threatByRole.p3 }
+          : {}),
       },
       leashed: reset.leashed,
     };
@@ -6019,7 +6237,8 @@ export function CombatArena({
   }, [coopMode, coopConfig?.incomingAggroReset, coopConfig?.battleId]);
 
   const syncedPartnerJoinRef = useRef(false);
-  // Host: initialize/sync Partner when partnerHero arrives or joins mid-battle
+  const syncedPartner2JoinRef = useRef(false);
+  // Host: initialize/sync Partner (P2) when partnerHero arrives or joins mid-battle
   useEffect(() => {
     if (coopMode !== 'host') return;
     if (!coopConfig?.partnerHero || coopConfig.partnerDisconnected) return;
@@ -6044,9 +6263,10 @@ export function CombatArena({
       });
     } else if (!syncedPartnerJoinRef.current) {
       syncedPartnerJoinRef.current = true;
+      const partyCount = 1 + (coopPartnerUnitRef.current ? 1 : 0) + (coopPartnerUnit2Ref.current ? 1 : 0);
       appendLog({
         kind: 'system',
-        action: `2P Co-op Engaged!`,
+        action: `${partyCount}P Co-op Engaged!`,
         detail: `${coopPartnerUnitRef.current.name} and ${hero.name} face ${enemyTemplate.name} together!`,
       });
       broadcastLocalCombatSummons('snapshot', activeSummonsRef.current, { force: true });
@@ -6056,6 +6276,51 @@ export function CombatArena({
       });
     }
   }, [coopMode, coopConfig?.partnerHero, coopConfig?.partnerDisconnected, effectiveEnemyMaxHp]);
+
+  // Host: initialize/sync Partner 2 (P3) when partner2Hero arrives or joins mid-battle
+  useEffect(() => {
+    if (coopMode !== 'host') return;
+    if (!coopConfig?.partner2Hero || coopConfig.partner2Disconnected) return;
+    if (!coopPartnerUnit2Ref.current) {
+      const snap = buildCoopUnitSnapshot(
+        coopConfig.partner2Hero,
+        { peerId: remotePeer2IdResolved },
+        forgeEndgame
+      );
+      coopPartnerUnit2Ref.current = snap;
+      setCoopPartnerUnit2(snap);
+      syncedPartner2JoinRef.current = true;
+      const prevAggro = coopEnemyAggroRef.current;
+      const updatedAggro: CoopEnemyAggroState = {
+        ...prevAggro,
+        threatByRole: {
+          ...prevAggro.threatByRole,
+          p3: Math.max(100, prevAggro.threatByRole.p3 ?? 100),
+        },
+      };
+      coopEnemyAggroRef.current = updatedAggro;
+      setCoopEnemyAggro(updatedAggro);
+      appendLog({
+        kind: 'system',
+        action: `${snap.name} (P3) Joined Co-op!`,
+        detail: `${snap.name} enters the 3-player battle alongside ${hero.name}! Enemy Max HP is now ${effectiveEnemyMaxHp.toLocaleString()}.`,
+      });
+      broadcastLocalCombatSummons('snapshot', activeSummonsRef.current, { force: true });
+      emitHostCoopSync({
+        enemyMaxHp: effectiveEnemyMaxHp,
+        turnActor: turnActorRef.current,
+        p3: snap,
+        enemyAggro: updatedAggro,
+      });
+    } else if (!syncedPartner2JoinRef.current) {
+      syncedPartner2JoinRef.current = true;
+      broadcastLocalCombatSummons('snapshot', activeSummonsRef.current, { force: true });
+      emitHostCoopSync({
+        enemyMaxHp: effectiveEnemyMaxHp,
+        turnActor: turnActorRef.current,
+      });
+    }
+  }, [coopMode, coopConfig?.partner2Hero, coopConfig?.partner2Disconnected, effectiveEnemyMaxHp]);
 
   // Guest: immediately broadcast initial auto-summons snapshot upon entering co-op battle
   const guestSentInitialSummonsRef = useRef(false);
@@ -6067,38 +6332,79 @@ export function CombatArena({
     }
   }, [coopMode]);
 
-  // Partner disconnect fallback (safe continuation solo without crashing)
+  // Partner 1 / Host disconnect fallback (safe continuation solo or 2P without crashing)
   useEffect(() => {
     if (!coopConfig?.partnerDisconnected) return;
-    remotePeerSummonsMapRef.current.clear();
-    setRemotePeerSummons([]);
     if (coopModeRef.current === 'host') {
       const leaverName = coopPartnerUnitRef.current?.name ?? 'Player 2';
+      replaceRemoteSummonsForRole('p2', []);
       coopPartnerUnitRef.current = null;
       setCoopPartnerUnit(null);
-      pendingPartnerTurnCtxRef.current = null;
-      const soloAggro = selectAuthoritativeCoopEnemyTarget({
+      const nextAggro = selectAuthoritativeCoopEnemyTarget({
         p1: { hp: heroHpRef.current, isDead: heroHpRef.current <= 0, peerId: localPeerIdResolved },
         p2: null,
-        threatByRole: { p1: coopEnemyAggroRef.current.threatByRole.p1, p2: 0 },
+        p3: coopPartnerUnit2Ref.current,
+        threatByRole: {
+          p1: coopEnemyAggroRef.current.threatByRole.p1,
+          p2: 0,
+          ...(coopPartnerUnit2Ref.current
+            ? { p3: coopEnemyAggroRef.current.threatByRole.p3 ?? 100 }
+            : {}),
+        },
         preferVariance: false,
       });
-      coopEnemyAggroRef.current = soloAggro;
-      setCoopEnemyAggro(soloAggro);
+      coopEnemyAggroRef.current = nextAggro;
+      setCoopEnemyAggro(nextAggro);
+      const p3StillActive = isCoopUnitAlive(coopPartnerUnit2Ref.current);
       appendLog({
         kind: 'system',
         action: `${leaverName} Left Battle`,
-        detail: `${leaverName} disconnected — continuing encounter solo!`,
+        detail: p3StillActive
+          ? `${leaverName} disconnected — continuing encounter with ${coopPartnerUnit2Ref.current?.name}!`
+          : `${leaverName} disconnected — continuing encounter solo!`,
       });
       if (turnActorRef.current === 'partner') {
-        setTurnActor('hero');
-        setIsBusy(false);
+        if (p3StillActive) {
+          turnActorRef.current = 'partner2';
+          setTurnActor('partner2');
+          setIsBusy(true);
+          emitHostCoopSync({ turnActor: 'partner2', isBusy: true, p2: null, enemyAggro: nextAggro });
+        } else {
+          const ctx = pendingPartnerTurnCtxRef.current;
+          pendingPartnerTurnCtxRef.current = null;
+          if (ctx && resolveEnemyTurnRef.current) {
+            resolveEnemyTurnRef.current(
+              ctx.currentHeroHp,
+              enemyHpRef.current,
+              enemyStatusListRef.current,
+              ctx.currentHeroStatusList,
+              ctx.currentGuard,
+              ctx.currentEvade,
+              ctx.killDelayMs,
+              ctx.currentHeroStatMods,
+              ctx.currentEnemyStatMods,
+              ctx.currentSummons,
+              ctx.extraCompanionVolley,
+              { ...(ctx.turnOverrides ?? {}), fromPartnerPhase: true }
+            );
+          } else {
+            turnActorRef.current = 'hero';
+            setTurnActor('hero');
+            setIsBusy(false);
+          }
+        }
+      } else {
+        emitHostCoopSync({ p2: null, enemyAggro: nextAggro });
       }
     } else if (coopModeRef.current === 'guest') {
+      remotePeerSummonsMapRef.current.clear();
+      setRemotePeerSummons([]);
       coopModeRef.current = 'solo';
       setCoopMode('solo');
       coopPartnerUnitRef.current = null;
       setCoopPartnerUnit(null);
+      coopPartnerUnit2Ref.current = null;
+      setCoopPartnerUnit2(null);
       setGuestActionPending(false);
       setIsBusy(false);
       setTurnActor('hero');
@@ -6110,17 +6416,86 @@ export function CombatArena({
     }
   }, [coopConfig?.partnerDisconnected]);
 
-  // Guest: apply authoritative state sync from Host
+  // Partner 2 (P3) disconnect fallback on Host (or sibling notice on Guest)
+  useEffect(() => {
+    if (!coopConfig?.partner2Disconnected) return;
+    if (coopModeRef.current === 'host') {
+      const leaverName = coopPartnerUnit2Ref.current?.name ?? 'Player 3';
+      replaceRemoteSummonsForRole('p3', []);
+      coopPartnerUnit2Ref.current = null;
+      setCoopPartnerUnit2(null);
+      const nextAggro = selectAuthoritativeCoopEnemyTarget({
+        p1: { hp: heroHpRef.current, isDead: heroHpRef.current <= 0, peerId: localPeerIdResolved },
+        p2: coopPartnerUnitRef.current,
+        p3: null,
+        threatByRole: {
+          p1: coopEnemyAggroRef.current.threatByRole.p1,
+          p2: coopEnemyAggroRef.current.threatByRole.p2,
+          p3: 0,
+        },
+        preferVariance: false,
+      });
+      coopEnemyAggroRef.current = nextAggro;
+      setCoopEnemyAggro(nextAggro);
+      const p2StillActive = isCoopUnitAlive(coopPartnerUnitRef.current);
+      appendLog({
+        kind: 'system',
+        action: `${leaverName} Left Battle`,
+        detail: p2StillActive
+          ? `${leaverName} disconnected — continuing encounter in 2P co-op!`
+          : `${leaverName} disconnected — continuing encounter solo!`,
+      });
+      if (turnActorRef.current === 'partner2') {
+        const ctx = pendingPartnerTurnCtxRef.current;
+        pendingPartnerTurnCtxRef.current = null;
+        if (ctx && resolveEnemyTurnRef.current) {
+          resolveEnemyTurnRef.current(
+            ctx.currentHeroHp,
+            enemyHpRef.current,
+            enemyStatusListRef.current,
+            ctx.currentHeroStatusList,
+            ctx.currentGuard,
+            ctx.currentEvade,
+            ctx.killDelayMs,
+            ctx.currentHeroStatMods,
+            ctx.currentEnemyStatMods,
+            ctx.currentSummons,
+            ctx.extraCompanionVolley,
+            { ...(ctx.turnOverrides ?? {}), fromPartnerPhase: true }
+          );
+        } else {
+          turnActorRef.current = 'hero';
+          setTurnActor('hero');
+          setIsBusy(false);
+        }
+      } else {
+        emitHostCoopSync({ p3: null, enemyAggro: nextAggro });
+      }
+    } else if (coopModeRef.current === 'guest') {
+      const siblingRole = localRoleResolved === 'p3' ? 'p2' : 'p3';
+      replaceRemoteSummonsForRole(siblingRole, []);
+      coopPartnerUnit2Ref.current = null;
+      setCoopPartnerUnit2(null);
+    }
+  }, [coopConfig?.partner2Disconnected]);
+
+  // Guest: apply authoritative state sync from Host (supports both P2 and P3 Guests)
   useEffect(() => {
     if (coopMode !== 'guest' || !coopConfig?.incomingSync) return;
     const sync = coopConfig.incomingSync;
     if (sync.battleId !== coopConfig.battleId) return;
     const p1SumSig = (sync.p1Summons ?? []).map((s) => `${s.summonId}:${s.hp}:${s.animState}`).join(',');
     const p2SumSig = (sync.p2Summons ?? []).map((s) => `${s.summonId}:${s.hp}`).join(',');
+    const p3SumSig = (sync.p3Summons ?? []).map((s) => `${s.summonId}:${s.hp}`).join(',');
     const aggroSig = sync.enemyAggro ? `${sync.enemyAggro.targetRole}:${sync.enemyAggro.leashed}` : '';
-    const syncKey = `${sync.turnNumber}:${sync.turnActor}:${sync.enemyHp}:${sync.p1.hp}:${sync.p2.hp}:${sync.combatLog[0]?.id ?? 0}:${sync.combatEnded ?? 'open'}:${p1SumSig}:${p2SumSig}:${aggroSig}`;
+    const syncKey = `${sync.turnNumber}:${sync.turnActor}:${sync.enemyHp}:${sync.p1.hp}:${sync.p2?.hp ?? -1}:${sync.p3?.hp ?? -1}:${sync.combatLog[0]?.id ?? 0}:${sync.combatEnded ?? 'open'}:${p1SumSig}:${p2SumSig}:${p3SumSig}:${aggroSig}`;
     if (lastAppliedSyncKeyRef.current === syncKey) return;
     lastAppliedSyncKeyRef.current = syncKey;
+
+    const isLocalP3 = localRoleResolved === 'p3';
+    const myUnitSnap = isLocalP3 ? sync.p3 ?? null : sync.p2 ?? null;
+    const ally2Snap = isLocalP3 ? sync.p2 ?? null : sync.p3 ?? null;
+    const myExpectedTurnActor = isLocalP3 ? 'partner2' : 'partner';
 
     enemyHpRef.current = sanitizeEnemyHpValue(sync.enemyHp, effectiveEnemyMaxHp);
     setEnemyHp(enemyHpRef.current);
@@ -6134,27 +6509,32 @@ export function CombatArena({
     turnNumberRef.current = sync.turnNumber;
     turnActorRef.current = sync.turnActor;
     setTurnActor(sync.turnActor);
-    setIsBusy(sync.turnActor !== 'partner');
-    if (sync.turnActor === 'partner' || sync.combatEnded) {
+    setIsBusy(sync.turnActor !== myExpectedTurnActor);
+    if (sync.turnActor === myExpectedTurnActor || sync.combatEnded) {
       setGuestActionPending(false);
     }
-    heroHpRef.current = sync.p2.hp;
-    setHeroHp(sync.p2.hp);
-    heroResourceRef.current = sync.p2.resource;
-    setHeroResource(sync.p2.resource);
-    heroWardRef.current = sync.p2.ward;
-    setHeroWard(sync.p2.ward);
-    heroStatusListRef.current = sync.p2.statuses;
-    setHeroStatusList(sync.p2.statuses);
-    heroStatModsRef.current = sync.p2.statMods;
-    setHeroStatMods(sync.p2.statMods);
-    heroGuardTurnsRef.current = sync.p2.guardTurns;
-    setHeroGuardTurns(sync.p2.guardTurns);
-    heroEvadeTurnsRef.current = sync.p2.evadeTurns;
-    setHeroEvadeTurns(sync.p2.evadeTurns);
+
+    if (myUnitSnap) {
+      heroHpRef.current = myUnitSnap.hp;
+      setHeroHp(myUnitSnap.hp);
+      heroResourceRef.current = myUnitSnap.resource;
+      setHeroResource(myUnitSnap.resource);
+      heroWardRef.current = myUnitSnap.ward;
+      setHeroWard(myUnitSnap.ward);
+      heroStatusListRef.current = myUnitSnap.statuses;
+      setHeroStatusList(myUnitSnap.statuses);
+      heroStatModsRef.current = myUnitSnap.statMods;
+      setHeroStatMods(myUnitSnap.statMods);
+      heroGuardTurnsRef.current = myUnitSnap.guardTurns;
+      setHeroGuardTurns(myUnitSnap.guardTurns);
+      heroEvadeTurnsRef.current = myUnitSnap.evadeTurns;
+      setHeroEvadeTurns(myUnitSnap.evadeTurns);
+    }
 
     coopPartnerUnitRef.current = sync.p1;
     setCoopPartnerUnit(sync.p1);
+    coopPartnerUnit2Ref.current = ally2Snap;
+    setCoopPartnerUnit2(ally2Snap);
     setDamageDealt(sync.damageDealt);
 
     if (sync.enemyAggro) {
@@ -6162,18 +6542,31 @@ export function CombatArena({
       setCoopEnemyAggro(sync.enemyAggro);
     }
 
-    // Reconcile Host's summons into remotePeerSummonsMapRef keyed by ownerPeerId:summonId
-    if (Array.isArray(sync.p1Summons)) {
+    // Reconcile Host & sibling peer summons into remotePeerSummonsMapRef keyed by ownerPeerId:summonId
+    const siblingRole: 'p2' | 'p3' = isLocalP3 ? 'p2' : 'p3';
+    const siblingSummons = isLocalP3 ? sync.p2Summons : sync.p3Summons;
+    const mySyncedSummons = isLocalP3 ? sync.p3Summons : sync.p2Summons;
+
+    if (Array.isArray(sync.p1Summons) || Array.isArray(siblingSummons)) {
       const map = remotePeerSummonsMapRef.current;
-      const incomingKeys = new Set<string>();
-      for (const s of sync.p1Summons) {
+      const incomingP1Keys = new Set<string>();
+      for (const s of sync.p1Summons ?? []) {
         if (s.hp <= 0 || s.animState === 'despawn') continue;
         const k = `${s.ownerPeerId}:${s.summonId}`;
-        incomingKeys.add(k);
+        incomingP1Keys.add(k);
+        map.set(k, s);
+      }
+      const incomingSibKeys = new Set<string>();
+      for (const s of siblingSummons ?? []) {
+        if (s.hp <= 0 || s.animState === 'despawn') continue;
+        const k = `${s.ownerPeerId}:${s.summonId}`;
+        incomingSibKeys.add(k);
         map.set(k, s);
       }
       for (const [k, existing] of map.entries()) {
-        if (existing.ownerRole === 'p1' && !incomingKeys.has(k)) {
+        if (existing.ownerRole === 'p1' && !incomingP1Keys.has(k)) {
+          map.delete(k);
+        } else if (existing.ownerRole === siblingRole && !incomingSibKeys.has(k)) {
           map.delete(k);
         }
       }
@@ -6181,8 +6574,8 @@ export function CombatArena({
     }
 
     // Reconcile enemy-inflicted HP damage on Guest's own summons without deleting freshly spawned local ones
-    if (Array.isArray(sync.p2Summons) && activeSummonsRef.current.length > 0) {
-      const syncedById = new Map(sync.p2Summons.map((s) => [s.summonId, s]));
+    if (Array.isArray(mySyncedSummons) && activeSummonsRef.current.length > 0) {
+      const syncedById = new Map(mySyncedSummons.map((s) => [s.summonId, s]));
       let changed = false;
       const reconciled = activeSummonsRef.current
         .map((localComp) => {
@@ -6206,10 +6599,16 @@ export function CombatArena({
       setCombatLog(sync.combatLog);
     }
     for (const pp of sync.popups) {
-      // On Guest: Host ('hero' in host terms) is rendered in coopPartnerUnit ('partner'),
-      // and Guest ('partner' in host terms) is rendered as local 'hero'.
-      const localTarget =
-        pp.target === 'enemy' ? 'enemy' : pp.target === 'partner' ? 'hero' : 'partner';
+      let localTarget: 'hero' | 'partner' | 'partner2' | 'enemy';
+      if (pp.target === 'enemy') {
+        localTarget = 'enemy';
+      } else if (isLocalP3) {
+        localTarget =
+          pp.target === 'partner2' ? 'hero' : pp.target === 'hero' ? 'partner' : 'partner2';
+      } else {
+        localTarget =
+          pp.target === 'partner' ? 'hero' : pp.target === 'hero' ? 'partner' : 'partner2';
+      }
       spawnPopup(localTarget, pp.text, pp.color, { kind: pp.kind });
     }
     if (sync.combatEnded === 'victory' && !victoryResolvedRef.current) {
@@ -6217,26 +6616,42 @@ export function CombatArena({
     } else if (sync.combatEnded === 'defeat' && !defeatResolvedRef.current) {
       triggerDefeatWithTransition('Party Defeated', 'Your party fell in co-op combat.');
     }
-  }, [coopMode, coopConfig?.incomingSync]);
+  }, [coopMode, coopConfig?.incomingSync, localRoleResolved]);
 
-  // Host: execute Guest action when Guest takes their turn
+  // Host: execute Guest (P2 or P3) action when it is their turn
   useEffect(() => {
-    if (coopMode !== 'host' || !coopConfig?.incomingGuestAction || !coopPartnerUnitRef.current) return;
-    if (turnActorRef.current !== 'partner') return;
+    if (coopMode !== 'host' || !coopConfig?.incomingGuestAction) return;
+    if (turnActorRef.current !== 'partner' && turnActorRef.current !== 'partner2') return;
     const action = coopConfig.incomingGuestAction;
+    const expectedRole: 'p2' | 'p3' = turnActorRef.current === 'partner2' ? 'p3' : 'p2';
+    const actionRole: 'p2' | 'p3' = action.senderRole === 'p3' || action.senderRole === 'p2' ? action.senderRole : expectedRole;
+    if (actionRole !== expectedRole) return;
+    const targetSnap = actionRole === 'p3' ? coopPartnerUnit2Ref.current : coopPartnerUnitRef.current;
+    if (!targetSnap) return;
+
     if (lastHandledGuestActionIdRef.current === action.actionId) return;
     lastHandledGuestActionIdRef.current = action.actionId;
     coopConfig.onClearGuestAction?.();
 
-    // Dead partner cannot act or generate aggro; skip cleanly to enemy/host phase
-    if (!isCoopUnitAlive(coopPartnerUnitRef.current)) {
+    const finishOrAdvanceToP3 = (overridesSync?: Partial<CoopCombatStateSyncPayload> & { popups?: CoopCombatPopup[]; fx?: CoopCombatFxEvent[] }) => {
+      if (actionRole === 'p2' && isCoopUnitAlive(coopPartnerUnit2Ref.current)) {
+        turnActorRef.current = 'partner2';
+        setTurnActor('partner2');
+        setIsBusy(true);
+        emitHostCoopSync({
+          ...overridesSync,
+          turnActor: 'partner2',
+          isBusy: true,
+        });
+        return;
+      }
       const ctx = pendingPartnerTurnCtxRef.current;
       pendingPartnerTurnCtxRef.current = null;
       if (ctx && resolveEnemyTurnRef.current) {
         resolveEnemyTurnRef.current(
           ctx.currentHeroHp,
-          enemyHpRef.current,
-          enemyStatusListRef.current,
+          overridesSync?.enemyHp ?? enemyHpRef.current,
+          overridesSync?.enemyStatuses ?? enemyStatusListRef.current,
           ctx.currentHeroStatusList,
           ctx.currentGuard,
           ctx.currentEvade,
@@ -6248,17 +6663,24 @@ export function CombatArena({
           { ...(ctx.turnOverrides ?? {}), fromPartnerPhase: true }
         );
       } else {
+        turnActorRef.current = 'hero';
         setTurnActor('hero');
         setIsBusy(false);
-        emitHostCoopSync({ turnActor: 'hero', isBusy: false });
+        emitHostCoopSync({ ...overridesSync, turnActor: 'hero', isBusy: false });
       }
+    };
+
+    // Dead partner cannot act or generate aggro; skip cleanly to P3 or enemy/host phase
+    if (!isCoopUnitAlive(targetSnap)) {
+      finishOrAdvanceToP3();
       return;
     }
 
-    const partnerHeroObj = coopConfig.partnerHero ?? hero;
+    const partnerHeroObj =
+      actionRole === 'p3' ? (coopConfig.partner2Hero ?? hero) : (coopConfig.partnerHero ?? hero);
     const res = executePartnerActionOnHost({
       partnerHero: partnerHeroObj,
-      partnerSnap: coopPartnerUnitRef.current,
+      partnerSnap: targetSnap,
       action,
       enemyTemplate,
       enemyHp: enemyHpRef.current,
@@ -6270,40 +6692,35 @@ export function CombatArena({
     });
 
     if (res.fled) {
-      coopPartnerUnitRef.current = null;
-      setCoopPartnerUnit(null);
-      remotePeerSummonsMapRef.current.clear();
-      setRemotePeerSummons([]);
-      res.logs.forEach((l) => appendLog({ kind: l.kind, action: l.action, detail: l.detail }));
-      const ctx = pendingPartnerTurnCtxRef.current;
-      pendingPartnerTurnCtxRef.current = null;
-      if (ctx && resolveEnemyTurnRef.current) {
-        resolveEnemyTurnRef.current(
-          ctx.currentHeroHp,
-          enemyHpRef.current,
-          enemyStatusListRef.current,
-          ctx.currentHeroStatusList,
-          ctx.currentGuard,
-          ctx.currentEvade,
-          ctx.killDelayMs,
-          ctx.currentHeroStatMods,
-          ctx.currentEnemyStatMods,
-          ctx.currentSummons,
-          ctx.extraCompanionVolley,
-          { ...(ctx.turnOverrides ?? {}), fromPartnerPhase: true }
-        );
+      replaceRemoteSummonsForRole(actionRole, []);
+      if (actionRole === 'p3') {
+        coopPartnerUnit2Ref.current = null;
+        setCoopPartnerUnit2(null);
       } else {
-        setTurnActor('hero');
-        setIsBusy(false);
+        coopPartnerUnitRef.current = null;
+        setCoopPartnerUnit(null);
       }
+      res.logs.forEach((l) => appendLog({ kind: l.kind, action: l.action, detail: l.detail }));
+      finishOrAdvanceToP3();
       return;
     }
+
+    // Remap popups/fx from 'partner' -> 'partner2' when executing P3's turn
+    const popupTargetRole = actionRole === 'p3' ? 'partner2' : 'partner';
+    res.popups = res.popups.map((pp) => ({
+      ...pp,
+      target: pp.target === 'partner' ? popupTargetRole : pp.target,
+    }));
+    res.fx = res.fx.map((fxItem) => ({
+      ...fxItem,
+      target: fxItem.target === 'partner' ? popupTargetRole : fxItem.target,
+    }));
 
     // Apply Partner's synced summons offensive volley against enemy on Host
     let enemyHpAfterPartner = res.nextEnemyHp;
     let enemyWardAfterPartner = res.nextEnemyWard;
     let partnerTotalDmg = res.damageToEnemy;
-    const partnerSummons = Array.from(remotePeerSummonsMapRef.current.values()).filter((s) => s.hp > 0);
+    const partnerSummons = getRemoteSummonsForRole(actionRole);
     if (enemyHpAfterPartner > 0 && partnerSummons.length > 0 && isCoopUnitAlive(res.nextPartner)) {
       const partnerStats = computeHeroTotalStats(partnerHeroObj, forgeEndgame);
       const baseOff = Math.max(partnerStats.atk, partnerStats.mag);
@@ -6339,8 +6756,13 @@ export function CombatArena({
       }
     }
 
-    coopPartnerUnitRef.current = res.nextPartner;
-    setCoopPartnerUnit(res.nextPartner);
+    if (actionRole === 'p3') {
+      coopPartnerUnit2Ref.current = res.nextPartner;
+      setCoopPartnerUnit2(res.nextPartner);
+    } else {
+      coopPartnerUnitRef.current = res.nextPartner;
+      setCoopPartnerUnit(res.nextPartner);
+    }
     enemyHpRef.current = sanitizeEnemyHpValue(enemyHpAfterPartner, effectiveEnemyMaxHp);
     setEnemyHp(enemyHpRef.current);
     syncEnemyWard(enemyWardAfterPartner);
@@ -6350,9 +6772,9 @@ export function CombatArena({
       setDamageDealt((d) => d + partnerTotalDmg);
     }
     if (isCoopUnitAlive(res.nextPartner)) {
-      recordCoopThreat('p2', res.threatGenerated + Math.round(partnerTotalDmg * 0.35));
+      recordCoopThreat(actionRole, res.threatGenerated + Math.round(partnerTotalDmg * 0.35));
     } else {
-      purgeDeadPlayerAggroOnHost('p2');
+      purgeDeadPlayerAggroOnHost(actionRole);
     }
     res.popups.forEach((pp) => {
       spawnPopup(pp.target, pp.text, pp.color, { kind: pp.kind });
@@ -6369,26 +6791,53 @@ export function CombatArena({
       });
     });
 
-    const ctx = pendingPartnerTurnCtxRef.current;
-    pendingPartnerTurnCtxRef.current = null;
-    emitHostCoopSync({
-      enemyHp: enemyHpAfterPartner,
-      enemyWard: enemyWardAfterPartner,
-      enemyStatuses: res.nextEnemyStatuses,
-      p2: res.nextPartner,
-      popups: res.popups,
-      fx: res.fx,
-      turnActor: 'enemy',
-      isBusy: true,
-    });
-
     if (enemyHpAfterPartner <= 0) {
+      emitHostCoopSync({
+        enemyHp: enemyHpAfterPartner,
+        enemyWard: enemyWardAfterPartner,
+        enemyStatuses: res.nextEnemyStatuses,
+        ...(actionRole === 'p3' ? { p3: res.nextPartner } : { p2: res.nextPartner }),
+        popups: res.popups,
+        fx: res.fx,
+        turnActor: 'enemy',
+        isBusy: true,
+      });
       scheduleVictoryAfterAnimation(
         `${enemyTemplate.name} felled by ${res.nextPartner.name}!`,
         720
       );
       return;
     }
+
+    if (actionRole === 'p2' && isCoopUnitAlive(coopPartnerUnit2Ref.current)) {
+      emitHostCoopSync({
+        enemyHp: enemyHpAfterPartner,
+        enemyWard: enemyWardAfterPartner,
+        enemyStatuses: res.nextEnemyStatuses,
+        p2: res.nextPartner,
+        popups: res.popups,
+        fx: res.fx,
+        turnActor: 'partner2',
+        isBusy: true,
+      });
+      turnActorRef.current = 'partner2';
+      setTurnActor('partner2');
+      setIsBusy(true);
+      return;
+    }
+
+    const ctx = pendingPartnerTurnCtxRef.current;
+    pendingPartnerTurnCtxRef.current = null;
+    emitHostCoopSync({
+      enemyHp: enemyHpAfterPartner,
+      enemyWard: enemyWardAfterPartner,
+      enemyStatuses: res.nextEnemyStatuses,
+      ...(actionRole === 'p3' ? { p3: res.nextPartner } : { p2: res.nextPartner }),
+      popups: res.popups,
+      fx: res.fx,
+      turnActor: 'enemy',
+      isBusy: true,
+    });
 
     scheduleTurnStep(() => {
       if (ctx && resolveEnemyTurnRef.current) {
@@ -6565,8 +7014,9 @@ export function CombatArena({
 
   const hasShadowComboSetup = useMemo(
     () =>
-      hero.archetype === 'shadowmancer' ||
-      availableSkills.some((s) => Boolean(s.comboBuilder || s.comboFinisher)),
+      hero.archetype !== 'exorcist' &&
+      (hero.archetype === 'shadowmancer' ||
+        availableSkills.some((s) => Boolean(s.comboBuilder || s.comboFinisher))),
     [hero.archetype, availableSkills]
   );
 
@@ -8352,7 +8802,15 @@ export function CombatArena({
       Math.random() < (opts.statusChance ?? 0)
     ) {
       appliedStatusId = opts.statusId;
-      nextStatuses = upsertActiveStatus(nextStatuses, opts.statusId, hero.level, STATUS_EFFECT_CATALOG[opts.statusId]?.defaultDuration ?? 2);
+      nextStatuses = upsertActiveStatus(
+        nextStatuses,
+        opts.statusId,
+        hero.level,
+        STATUS_EFFECT_CATALOG[opts.statusId]?.defaultDuration ?? 2,
+        opts.statusId === 'bleeding' && mythicFlags.hasPhlebotomistsLedger && isBloodMageHero
+          ? { maxStacksOverride: 999 }
+          : undefined
+      );
     }
     if (
       !killed &&
@@ -8366,7 +8824,10 @@ export function CombatArena({
         nextStatuses,
         opts.secondaryStatusId,
         hero.level,
-        STATUS_EFFECT_CATALOG[opts.secondaryStatusId]?.defaultDuration ?? 2
+        STATUS_EFFECT_CATALOG[opts.secondaryStatusId]?.defaultDuration ?? 2,
+        opts.secondaryStatusId === 'bleeding' && mythicFlags.hasPhlebotomistsLedger && isBloodMageHero
+          ? { maxStacksOverride: 999 }
+          : undefined
       );
     }
 
@@ -8949,10 +9410,33 @@ export function CombatArena({
       for (const st of add.statuses) {
         if (STATUS_EFFECT_CATALOG[st.id]?.isDot) {
           dotAccentColor = STATUS_EFFECT_CATALOG[st.id]?.colorHex ?? dotAccentColor;
-          dotTotal += Math.max(
+          let addTick = Math.max(
             2,
-            computeStatusDotDamage(st.id, st.potencyLevel, add.maxHp, add.statuses.length, false)
+            computeStatusDotDamage(st.id, st.potencyLevel, add.maxHp, add.statuses.length, false, {
+              atk: combatHeroStats.atk,
+              mag: combatHeroStats.mag,
+              spd: combatHeroStats.spd,
+              stacks: st.stacks ?? 1,
+              isBloodMageBleed: isBloodMageHero,
+            })
           );
+          const weaponDotMult =
+            1 +
+            (weaponRuleBonuses.statusPotencyPct +
+              zoneSetBonuses.statusPotencyPct +
+              (st.id === 'bleeding' ? weaponRuleBonuses.bleedDmgPct : 0)) /
+              100;
+          addTick = Math.max(
+            2,
+            Math.round(
+              addTick *
+                (st.id === 'bleeding' && mythicFlags.hasPhlebotomistsLedger && isBloodMageHero
+                  ? computePhlebotomistBleedTickMultiplier(st.stacks ?? 1)
+                  : 1) *
+                weaponDotMult
+            )
+          );
+          dotTotal += addTick;
         }
         if (st.turnsLeft > 1) {
           nextStatuses.push({ ...st, turnsLeft: st.turnsLeft - 1 });
@@ -9193,8 +9677,8 @@ export function CombatArena({
         if (regionalMythicBonuses.incomingReducePct > 0) {
           passiveDrSum += regionalMythicBonuses.incomingReducePct / 100;
         }
-        if (setBonuses.damageReductionPct > 0) {
-          passiveDrSum += Math.min(0.35, setBonuses.damageReductionPct / 100);
+        if (setBonuses.damageReductionPct + zoneSetBonuses.damageReductionPct > 0) {
+          passiveDrSum += Math.min(0.35, (setBonuses.damageReductionPct + zoneSetBonuses.damageReductionPct) / 100);
         }
         const passiveDrCap = Math.max(
           0.25,
@@ -9252,7 +9736,7 @@ export function CombatArena({
           wardSkillAbsorbPct: activeWardSkillAbsorb,
           currentWard: heroWardRef.current,
           wardPotencyMultiplier: lineageProf.wardPotencyMultiplier,
-          wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct,
+          wardRetentionPct: runeBonuses.wardRetentionPct + setBonuses.wardRetentionPct + zoneSetBonuses.wardRetentionPct,
           minPostMitigationFloor: addPostMitFloor,
         });
 
@@ -9367,6 +9851,43 @@ export function CombatArena({
           detail: `${attacker.template.name} (Lv.${attacker.level}) uses ${useSigSkill && addSig ? addSig.name : 'Strike'}${isAddCrit ? ' (CRIT!)' : ''} on ${hero.name} for ${hpDmg} HP dmg${wardAbs > 0 ? ` (${wardAbs} Ward absorbed)` : ''}!`,
         });
 
+        // Heart of the Weeping Martyr (Shared Vein): melee hit retaliation while self-Bleed active
+        const addHitImpact = hpDmg + wardAbs;
+        if (
+          !isMagicAdd &&
+          nextHp > 0 &&
+          addHitImpact > 0 &&
+          mythicFlags.hasWeepingMartyr &&
+          hasActiveBloodMageSelfBleed(heroStatusListRef.current, isBloodMageHero)
+        ) {
+          const martyrBurst = Math.max(2, Math.round(addHitImpact * 0.2));
+          const latestAdds = packAddsRef.current.map((a) => {
+            if (a.id !== attacker.id || a.defeated || a.hp <= 0) return a;
+            const postHp = Math.max(0, a.hp - martyrBurst);
+            const nextAddSt = upsertActiveStatus(
+              a.statuses,
+              'bleeding',
+              hero.level,
+              STATUS_EFFECT_CATALOG.bleeding.defaultDuration,
+              {
+                stacksToAdd: 2,
+                maxStacksOverride: mythicFlags.hasPhlebotomistsLedger ? 999 : undefined,
+              }
+            );
+            return {
+              ...a,
+              hp: postHp,
+              defeated: postHp <= 0,
+              statuses: postHp <= 0 ? [] : nextAddSt,
+            };
+          });
+          syncPackAdds(latestAdds);
+          setDamageDealt((d) => d + martyrBurst);
+          spawnTargetPopup(attacker.id, `SHARED VEIN -${martyrBurst} (+2 BLEED)`, '#FB7185', {
+            kind: 'damage',
+          });
+        }
+
         if (nextHp <= 0) {
           setActiveActingAddId(null);
           setTargetAttackAnims({});
@@ -9415,9 +9936,20 @@ export function CombatArena({
         setHeroResource(nextRes);
       }
       if (activeHpCost > 0) {
-        const nextHp = Math.max(1, heroHpRef.current - activeHpCost);
-        heroHpRef.current = nextHp;
-        setHeroHp(nextHp);
+        if (mythicFlags.hasPhlebotomistsLedger && isBloodMageHero) {
+          const nextLedgerSt = mergeBloodMageLedgerSelfBleed(
+            heroStatusListRef.current,
+            Math.min(activeHpCost, Math.max(1, heroHpRef.current)),
+            hero.level
+          );
+          heroStatusListRef.current = nextLedgerSt;
+          setHeroStatusList(nextLedgerSt);
+          spawnPopup('hero', `LEDGER SELF-BLEED (${activeHpCost} / 3T)`, '#FB7185');
+        } else {
+          const nextHp = Math.max(1, heroHpRef.current - activeHpCost);
+          heroHpRef.current = nextHp;
+          setHeroHp(nextHp);
+        }
       }
     }
 
@@ -9448,10 +9980,49 @@ export function CombatArena({
       ? Math.max(effectiveHeroStats.mag, effectiveHeroStats.atk * 0.85)
       : effectiveHeroStats.atk;
     const powerMult = skill ? Math.max(0.85, skill.powerMultiplier) : 1.0;
-    const baseHitRaw = Math.max(
-      6,
-      Math.round(offenseStat * powerMult * (0.94 + Math.random() * 0.12))
+    const tuningPegAddMeleeMult =
+      !skill &&
+      hero.archetype === 'skald' &&
+      mythicFlags.hasTuningPeg &&
+      (skaldStateRef.current.slot1AnchorTurns ?? 0) > 0
+        ? 0.85
+        : 1;
+    const addSkillElements: ElementType[] = skill
+      ? skill.secondaryElement
+        ? [skill.element, skill.secondaryElement]
+        : [skill.element]
+      : ['physical'];
+    const addElAff = resolveEnemyElementMultiplier(
+      add.template,
+      addSkillElements,
+      1.25,
+      ascensionId === 'monk_astral'
     );
+    const addWeaponModePct = skill
+      ? profile.mode === 'cleave'
+        ? weaponRuleBonuses.cleaveDmgPct
+        : profile.mode === 'aoe' || profile.mode === 'chain'
+          ? weaponRuleBonuses.aoeDmgPct + zoneSetBonuses.aoeDmgPct
+          : profile.mode === 'multi_hit'
+            ? weaponRuleBonuses.triHitDmgPct + zoneSetBonuses.multiHitDmgPct
+            : weaponRuleBonuses.singleTargetDmgPct + zoneSetBonuses.singleTargetDmgPct
+      : weaponRuleBonuses.singleTargetDmgPct + zoneSetBonuses.singleTargetDmgPct;
+    const addWeaponModeMult = 1 + addWeaponModePct / 100;
+    const addElMult = addElAff.outcome === 'immune' ? 0 : addElAff.multiplier;
+    const baseHitRaw =
+      addElMult <= 0
+        ? 0
+        : Math.max(
+            6,
+            Math.round(
+              offenseStat *
+                powerMult *
+                tuningPegAddMeleeMult *
+                addWeaponModeMult *
+                addElMult *
+                (0.94 + Math.random() * 0.12)
+            )
+          );
 
     const isSwordDancerHero = hero.archetype === 'sword_dancer';
     const actionVfxProfile = skill
@@ -9492,12 +10063,36 @@ export function CombatArena({
     let maxScheduledVfxDelayMs = primaryImpactDelay;
 
     // 1. Resolve primary hit(s) — multi-hit rolls crit, dodge, on-hit, VFX, and death-redirect cleanly per hit
+    const addSpellCritBonus =
+      skill?.skillKind === 'spell' ? weaponRuleBonuses.spellCritChancePct + zoneSetBonuses.spellCritPct : 0;
     for (let h = 0; h < hitCount; h++) {
-      const isCritRoll = Math.random() * 100 < effectiveHeroStats.crit + (skill?.critChanceBonus ?? 0);
-      const hitDmg = Math.max(
-        1,
-        Math.round(baseHitRaw * perHitScale * (isCritRoll ? 1.55 : 1))
-      );
+      const isCritRoll =
+        Math.random() * 100 <
+        effectiveHeroStats.crit + (skill?.critChanceBonus ?? 0) + addSpellCritBonus;
+      if (
+        !skill &&
+        hero.archetype === 'skald' &&
+        mythicFlags.hasMuteJarlBanner &&
+        isCritRoll &&
+        elem === 'physical'
+      ) {
+        const frozenNote =
+          skaldStateRef.current.buffer[skaldStateRef.current.buffer.length - 1] ??
+          skaldStateRef.current.lastNotePlayed ??
+          1;
+        syncSkaldState({
+          ...skaldStateRef.current,
+          replayNoteNextTurn: frozenNote,
+        });
+        spawnPopup('hero', `BORROWED RHYTHM (${formatRomanNote(frozenNote)})`, '#F59E0B');
+      }
+      const hitDmg =
+        addElMult <= 0
+          ? 0
+          : Math.max(
+              1,
+              Math.round(baseHitRaw * perHitScale * (isCritRoll ? 1.55 : 1))
+            );
 
       // Pick target for this strike (redirect cleanly if primary add died mid-barrage!)
       let chosenTargetId: string | 'lead' | null = targetAddId;
@@ -9787,6 +10382,22 @@ export function CombatArena({
       summonReinforcementsForTurn(turnNumberRef.current, true);
     }
 
+    if (skill && (skill.skillKind === 'spell' || addSkillElements.some((el) => el !== 'physical'))) {
+      const triadAddRes = advanceAstralTriad(addSkillElements, enemyHpRef.current, primaryImpactDelay + 120);
+      if (triadAddRes.triadTriggered) {
+        enemyHpRef.current = triadAddRes.nextEnemyHp;
+        setEnemyHp(triadAddRes.nextEnemyHp);
+        const postTriadAllDead = enemyHpRef.current <= 0 && !hasLivingOrPendingAdds(packAddsRef.current);
+        if (postTriadAllDead) {
+          scheduleVictoryAfterAnimation(
+            `${hero.name} vanquished ${enemyTemplate.name} and the entire pack!`,
+            Math.max(760, maxScheduledVfxDelayMs + 520)
+          );
+          return;
+        }
+      }
+    }
+
     ensureValidSelectedTarget(packAddsRef.current, enemyHpRef.current);
 
     resolveEnemyTurn(
@@ -10069,12 +10680,14 @@ export function CombatArena({
     defendedThisTurnRef.current = false;
     if (
       coopModeRef.current === 'host' &&
-      coopPartnerUnitRef.current &&
-      coopPartnerUnitRef.current.hp > 0 &&
       heroHpRef.current <= 0 &&
+      (isCoopUnitAlive(coopPartnerUnitRef.current) || isCoopUnitAlive(coopPartnerUnit2Ref.current)) &&
       !defeatResolvedRef.current &&
       !victoryResolvedRef.current
     ) {
+      const nextPartnerActor: 'partner' | 'partner2' = isCoopUnitAlive(coopPartnerUnitRef.current)
+        ? 'partner'
+        : 'partner2';
       pendingPartnerTurnCtxRef.current = {
         currentHeroHp: 0,
         currentEnemyHp: enemyHpRef.current,
@@ -10089,12 +10702,80 @@ export function CombatArena({
         extraCompanionVolley: false,
         turnOverrides: { ward: heroWardRef.current },
       };
-      turnActorRef.current = 'partner';
-      setTurnActor('partner');
+      turnActorRef.current = nextPartnerActor;
+      setTurnActor(nextPartnerActor);
       setIsBusy(true);
-      emitHostCoopSync({ turnActor: 'partner', isBusy: true });
+      emitHostCoopSync({ turnActor: nextPartnerActor, isBusy: true });
       return;
     }
+    // Banner of the Mute Jarl (Borrowed Rhythm): free note replay at turn start with low-brass drone
+    if (
+      hero.archetype === 'skald' &&
+      mythicFlags.hasMuteJarlBanner &&
+      skaldStateRef.current.replayNoteNextTurn &&
+      !defeatResolvedRef.current &&
+      !victoryResolvedRef.current &&
+      heroHpRef.current > 0 &&
+      (enemyHpRef.current > 0 || hasLivingOrPendingAdds(packAddsRef.current))
+    ) {
+      const replayNote = skaldStateRef.current.replayNoteNextTurn;
+      skaldAudioEngine.playBorrowedRhythmDrone();
+      skaldAudioEngine.playNote(replayNote, { dualVoiceHarmony: ascensionId === 'skald_harmonic' });
+      const clearedQueueState: SkaldCombatState = {
+        ...skaldStateRef.current,
+        replayNoteNextTurn: null,
+      };
+      const replayEval = appendSkaldNoteAndResolve(clearedQueueState, replayNote, ascensionId, {
+        hasBrokenReed: mythicFlags.hasBrokenReed,
+        hasMuteJarlBanner: mythicFlags.hasMuteJarlBanner,
+        hasTuningPeg: mythicFlags.hasTuningPeg,
+        preserveResonance: true,
+      });
+      syncSkaldState(replayEval.nextState);
+      spawnPopup('hero', `BORROWED RHYTHM · REPLAY ${formatRomanNote(replayNote)}!`, '#F59E0B');
+      appendLog({
+        kind: 'synergy',
+        action: 'Banner of the Mute Jarl · Borrowed Rhythm',
+        detail: `Replays frozen Note ${formatRomanNote(replayNote)} for free at turn start over a low-brass drone!`,
+      });
+      if (replayEval.shatteredVerseTriggered) {
+        triggerShatteredVersePayoff(replayEval.shatteredVerseNote ?? replayNote);
+      } else if (replayEval.triggeredSongs.length > 0) {
+        const replayBossMult =
+          (enemyTemplate.isBoss || isRaidEncounter) &&
+          (hasCrownHorizon || regionalMythicBonuses.bossDmgBonusPct > 0 || ascensionMasteryBonuses.bossDmgBonusPct > 0)
+            ? 1 + ((hasCrownHorizon ? 25 : 0) + regionalMythicBonuses.bossDmgBonusPct + ascensionMasteryBonuses.bossDmgBonusPct) / 100
+            : 1;
+        const replayCtx: SkaldSongExecutionContext = {
+          heroHp: heroHpRef.current,
+          heroWard: heroWardRef.current,
+          enemyHp: enemyHpRef.current,
+          enemyStatuses: enemyStatusListRef.current,
+          heroStatuses: heroStatusListRef.current,
+          heroMods: heroStatModsRef.current,
+          enemyMods: enemyStatModsRef.current,
+          summons: activeSummonsRef.current,
+          timelineSkipTurns: 0,
+          isTargetingLead: true,
+          primaryVfxTargetId: 'lead',
+          bossBonusMult: replayBossMult,
+        };
+        for (const trigSong of replayEval.triggeredSongs) {
+          triggerSkaldSongPayoff(trigSong, replayCtx, { borrowedRhythmCrescendoPotency: true });
+        }
+        if (replayCtx.timelineSkipTurns > 0) {
+          setEnemyTimelineSkipTurns((t) => t + replayCtx.timelineSkipTurns);
+        }
+        if (enemyHpRef.current <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
+          scheduleVictoryAfterAnimation(
+            `${enemyTemplate.name} felled by Borrowed Rhythm (${replayEval.triggeredSongs.map((s) => s.name).join(' + ')})!`,
+            680
+          );
+          return;
+        }
+      }
+    }
+
     // Check for delayed proximity reinforcements arriving at the start of this turn
     if (applyTurnWardRegen && !defeatResolvedRef.current && !victoryResolvedRef.current) {
       summonReinforcementsForTurn(turnNumberRef.current);
@@ -10159,7 +10840,22 @@ export function CombatArena({
 
   const getSkillCostInHeroResource = (skill: SkillDefinition) => {
     const runeMult = getSkillSupportResourceMultiplier(hero, skill.id);
-    return Math.round(getAdaptedSkillCost(skill, hero.archetype, specCostReductionFrac, ascensionId) * runeMult);
+    const soulRank = getSkillSoulRank(hero.skillRanks, skill.id);
+    const baseAdapted = getAdaptedSkillCost(
+      skill,
+      hero.archetype,
+      specCostReductionFrac,
+      ascensionId,
+      weaponRuleBonuses.spellCostModifierPct,
+      { heroTier: hero.tier, skillRank: soulRank }
+    );
+    const manaBurnMult =
+      hero.archetype === 'mage' &&
+      ascensionId === 'mage_astral_omnimancer' &&
+      mageManaBurnStacksRef.current > 0
+        ? 1 + mageManaBurnStacksRef.current * (hasUltraMageAstralOmni ? 2.25 : 3.0)
+        : 1;
+    return Math.round(baseAdapted * runeMult * manaBurnMult);
   };
 
   const getSkillHpCostAmount = (skill: SkillDefinition) => {
@@ -10202,7 +10898,11 @@ export function CombatArena({
     ) {
       return false;
     }
-    if (skill.id === 'skald_crescendo' && hero.archetype === 'skald' && skaldState.resonance < 3) {
+    if (
+      skill.id === 'skald_crescendo' &&
+      hero.archetype === 'skald' &&
+      skaldState.resonance < requiredCrescendoResonance
+    ) {
       return false;
     }
     // Anti-Suicide Floor: Blood Mage HP-costing spells can always be cast down to 1 HP
@@ -10291,7 +10991,7 @@ export function CombatArena({
     list: ActiveStatusEffect[],
     id: StatusEffectId,
     baseDuration?: number,
-    options?: { ignoresStunResistance?: boolean; silentIfBlocked?: boolean }
+    options?: { ignoresStunResistance?: boolean; silentIfBlocked?: boolean; stacksToAdd?: number }
   ): ActiveStatusEffect[] => {
     const check = canEnemyReceiveStatus(id, options);
     if (!check.allowed) {
@@ -10361,7 +11061,12 @@ export function CombatArena({
       isMythicRaid && !(id === 'stunned' && options?.ignoresStunResistance)
         ? Math.max(1, Math.min(2, rawDuration ?? STATUS_EFFECT_CATALOG[id].defaultDuration))
         : rawDuration;
-    return upsertActiveStatus(list, id, hero.level, resolvedDuration);
+    return upsertActiveStatus(list, id, hero.level, resolvedDuration, {
+      ...(id === 'bleeding' && mythicFlags.hasPhlebotomistsLedger && isBloodMageHero
+        ? { maxStacksOverride: 999 }
+        : {}),
+      ...(options?.stacksToAdd ? { stacksToAdd: options.stacksToAdd } : {}),
+    });
   };
 
   const grantHemorrhagicBloodWard = (
@@ -10556,6 +11261,7 @@ export function CombatArena({
         auraStat: spec.auraStat,
         summonCritBonusPct: spec.summonCritBonusPct,
         aiToolkit: spec.aiToolkit,
+        customScalingStat: spec.customScalingStat,
       });
     } else {
       const suffixes = ['α', 'β'];
@@ -10578,6 +11284,7 @@ export function CombatArena({
           auraStat: spec.auraStat,
           summonCritBonusPct: spec.summonCritBonusPct,
           aiToolkit: spec.aiToolkit,
+          customScalingStat: spec.customScalingStat,
         });
       }
     }
@@ -10623,19 +11330,29 @@ export function CombatArena({
     const ownedTemplateIds = new Set<string>(
       (hero.lootInventory ?? []).map((it) => it.templateId)
     );
+    const isDynamicEvent = isDynamicOverworldEventEntity({
+      entityId: entity.id,
+      packId: entity.packId,
+      worldEventId: entity.worldEventId,
+      seasonalEventId: entity.seasonalEventId,
+      isRimeTouched: entity.isRimeTouched,
+    });
     const lootRes = resolveEncounterLoot({
       enemyId: enemyTemplate.id,
+      entityId: entity.id,
+      packId: entity.packId,
+      worldEventId: entity.worldEventId,
       enemyTier: enemyTemplate.tier,
       isBoss: enemyTemplate.isBoss,
       isRaid: isRaidEncounter,
       isRealmBoss: Boolean(immortalDef),
-      isWorldEvent: Boolean(entity.isWorldEvent),
+      isWorldEvent: !isDynamicEvent && Boolean(entity.isWorldEvent),
       isSeasonalEncounter:
-        Boolean(entity.seasonalEventId) || entity.id.startsWith('seasonal-'),
+        Boolean(entity.seasonalEventId) || entity.id.startsWith('seasonal-') || entity.id.startsWith('midwinter-'),
       seasonalEventId: entity.seasonalEventId,
       isRimeTouched: Boolean(entity.isRimeTouched),
       seasonalRelicDropPool: entity.seasonalRelicDropPool,
-      worldEventCurrencyReward: entity.worldEventCurrencyReward,
+      worldEventCurrencyReward: isDynamicEvent ? undefined : entity.worldEventCurrencyReward,
       seasonalCurrencyReward: entity.seasonalCurrencyReward,
       isBossRuneSpawn: isBossRuneEncounter,
       isDungeonEncounter: Boolean(entity.isDungeonEncounter),
@@ -10652,6 +11369,9 @@ export function CombatArena({
     const consumableDrops: ConsumableDrops = {
       ...lootRes.consumables,
       craftingMaterials: { ...(lootRes.consumables.craftingMaterials ?? {}) },
+      ...(lootRes.consumables.spellCraftParts
+        ? { spellCraftParts: { ...lootRes.consumables.spellCraftParts } }
+        : {}),
     };
     // Roll bonus loot & provisions for every defeated proximity add
     for (const defeatedAdd of packAddsRef.current.filter((a) => a.defeated)) {
@@ -10684,6 +11404,16 @@ export function CombatArena({
           }
         }
         consumableDrops.craftingMaterials = mergedMats;
+      }
+      if (addLoot.consumables.spellCraftParts) {
+        const mergedParts = { ...(consumableDrops.spellCraftParts ?? {}) };
+        for (const [pId, qty] of Object.entries(addLoot.consumables.spellCraftParts)) {
+          if (typeof qty === 'number' && qty > 0) {
+            mergedParts[pId as SpellCraftPartId] =
+              (mergedParts[pId as SpellCraftPartId] ?? 0) + qty;
+          }
+        }
+        consumableDrops.spellCraftParts = mergedParts;
       }
     }
     const canTameEncounterPet = Boolean(enemyPet && !enemyPetOwnedAlready);
@@ -10886,18 +11616,21 @@ export function CombatArena({
   ) => {
     if (
       coopModeRef.current === 'host' &&
-      coopPartnerUnitRef.current &&
-      isCoopUnitAlive(coopPartnerUnitRef.current)
+      (isCoopUnitAlive(coopPartnerUnitRef.current) || isCoopUnitAlive(coopPartnerUnit2Ref.current))
     ) {
       heroHpRef.current = 0;
       setHeroHp(0);
       heroStatusListRef.current = [];
       setHeroStatusList([]);
       spawnPopup('hero', 'FALLEN!', '#F87171', { kind: 'info' });
+      const livingAllyName =
+        (isCoopUnitAlive(coopPartnerUnitRef.current)
+          ? coopPartnerUnitRef.current?.name
+          : coopPartnerUnit2Ref.current?.name) ?? 'Allies';
       appendLog({
         kind: 'system',
         action: `${hero.name} Fallen`,
-        detail: `${hero.name} fell in battle — ${coopPartnerUnitRef.current.name} fights on!`,
+        detail: `${hero.name} fell in battle — ${livingAllyName} fights on!`,
       });
       // Immediately purge fallen Host from enemy threat/aggro table and broadcast retarget to peers
       purgeDeadPlayerAggroOnHost('p1');
@@ -11050,23 +11783,66 @@ export function CombatArena({
     if (statusImmuneTurnsRef.current <= 0) {
       for (const st of currentHeroStatusList) {
         if (STATUS_EFFECT_CATALOG[st.id].isDot) {
-          let dmg = computeStatusDotDamage(
-            st.id,
-            st.potencyLevel,
-            hero.maxHp,
-            currentHeroStatusList.length,
-            true,
-            {
-              atk: combatHeroStats.atk,
-              mag: combatHeroStats.mag,
-              spd: combatHeroStats.spd,
-              stacks: st.stacks ?? 1,
-              isBloodMageBleed: isBloodMageHero,
-            }
-          );
-          const dotMod = computeStatusDotModifier(st.id, heroStatusIds, activeWeather);
-          dmg = Math.max(2, Math.round(dmg * dotMod.multiplier));
           const isSelfBleedOnBloodMage = isBloodMageHero && st.id === 'bleeding';
+          let dmg = 0;
+          if (isSelfBleedOnBloodMage && (st.isBloodMageBleed || st.ledgerConvertedTicks?.length)) {
+            const blStacks = st.bloodlettingStacks ?? 0;
+            if (blStacks > 0) {
+              dmg += computeStatusDotDamage(
+                st.id,
+                st.potencyLevel,
+                hero.maxHp,
+                currentHeroStatusList.length,
+                true,
+                {
+                  atk: combatHeroStats.atk,
+                  mag: combatHeroStats.mag,
+                  spd: combatHeroStats.spd,
+                  stacks: blStacks,
+                  isBloodMageBleed: true,
+                }
+              );
+            }
+            if (st.ledgerConvertedTicks && st.ledgerConvertedTicks.length > 0) {
+              dmg += Math.max(0, st.ledgerConvertedTicks[0] ?? 0);
+            }
+            if (blStacks === 0 && !st.ledgerConvertedTicks?.length) {
+              dmg = computeStatusDotDamage(
+                st.id,
+                st.potencyLevel,
+                hero.maxHp,
+                currentHeroStatusList.length,
+                true,
+                {
+                  atk: combatHeroStats.atk,
+                  mag: combatHeroStats.mag,
+                  spd: combatHeroStats.spd,
+                  stacks: st.stacks ?? 1,
+                  isBloodMageBleed: true,
+                }
+              );
+            }
+          } else {
+            dmg = computeStatusDotDamage(
+              st.id,
+              st.potencyLevel,
+              hero.maxHp,
+              currentHeroStatusList.length,
+              true,
+              {
+                atk: combatHeroStats.atk,
+                mag: combatHeroStats.mag,
+                spd: combatHeroStats.spd,
+                stacks: st.stacks ?? 1,
+                isBloodMageBleed: isBloodMageHero,
+              }
+            );
+          }
+          const dotMod = computeStatusDotModifier(st.id, heroStatusIds, activeWeather);
+          dmg =
+            isSelfBleedOnBloodMage && st.ledgerConvertedTicks?.length && (st.bloodlettingStacks ?? 0) === 0
+              ? Math.max(1, Math.round(dmg))
+              : Math.max(2, Math.round(dmg * dotMod.multiplier));
           if (!isSelfBleedOnBloodMage) {
             const dotMitDomain = getStatusMitigationDomain(st.id);
             let dotMitFrac = 0;
@@ -11224,15 +12000,67 @@ export function CombatArena({
     bossBonusMult: number;
   }
 
+  const triggerShatteredVersePayoff = (note: 1 | 2 | 3 | 4) => {
+    skaldAudioEngine.playShatteredVerseChord();
+    soundFx.playSynergy();
+    triggerSynergyRecoil();
+    triggerHeroAnim('martial-skill', '#F97316', 560);
+    const skOff = Math.max(effectiveHeroStats.atk, Math.round(effectiveHeroStats.mag * 0.9));
+    const svDmg = Math.max(
+      levelGapMods.minChipFloor,
+      Math.round((skOff * 2.35 - effectiveEnemyStats.def * 0.2) * levelGapMods.heroOutgoingMult)
+    );
+    const svRes = applyIncomingDamageToEnemy(svDmg, enemyHpRef.current, false, { extraWardPiercePct: 45 });
+    enemyHpRef.current = svRes.nextEnemyHp;
+    setEnemyHp(svRes.nextEnemyHp);
+    setDamageDealt((d) => d + svDmg);
+
+    // Strip 1 random buff from enemy
+    const upMods = enemyStatModsRef.current.filter((m) => m.direction === 'up');
+    let strippedLabel = '';
+    if (upMods.length > 0) {
+      const pick = upMods[Math.floor(Math.random() * upMods.length)];
+      const nextMods = enemyStatModsRef.current.filter((m) => m !== pick);
+      enemyStatModsRef.current = nextMods;
+      setEnemyStatMods(nextMods);
+      strippedLabel = ` · Stripped ${pick.label ?? pick.stat.toUpperCase()}`;
+    } else if (enemyWardRef.current > 0) {
+      syncEnemyWard(0);
+      strippedLabel = ' · Stripped Ward';
+    }
+
+    const nextEnemySt = applyEnemyStatus(enemyStatusListRef.current, 'stunned', 1);
+    enemyStatusListRef.current = nextEnemySt;
+    setEnemyStatusList(nextEnemySt);
+    spawnCombatFx('enemy', 'synergy', '#F97316', 'storm', {
+      text: `SHATTERED VERSE (3×${formatRomanNote(note)}) -${svDmg} STAGGER!`,
+      color: '#FDBA74',
+      popupKind: 'synergy',
+    });
+    appendLog({
+      kind: 'synergy',
+      action: `Gjallar's Broken Reed · Shattered Verse (3×${formatRomanNote(note)})`,
+      damage: svDmg,
+      damageType: 'storm',
+      detail: `Three identical Notes (${formatRomanNote(note)}) trigger Shattered Verse for ${svDmg} heavy Stagger damage + Stun${strippedLabel}!`,
+    });
+  };
+
   const triggerSkaldSongPayoff = (
     song: SkaldSongDefinition,
     ctx: SkaldSongExecutionContext,
-    options?: { skipAudio?: boolean }
+    options?: { skipAudio?: boolean; borrowedRhythmCrescendoPotency?: boolean }
   ) => {
     const isHarmonic = ascensionId === 'skald_harmonic';
     const isIronHorn = ascensionId === 'skald_iron_horn';
     const skOff = Math.max(effectiveHeroStats.atk, Math.round(effectiveHeroStats.mag * 0.9));
     const skCrit = Math.random() * 100 < Math.min(95, effectiveHeroStats.crit + 12);
+    // Gjallar's Broken Reed: Standard Songs deal -25% damage/healing; Borrowed Rhythm upgrades completed Songs to full Crescendo potency
+    const songScaleFactor = options?.borrowedRhythmCrescendoPotency
+      ? 1.5
+      : mythicFlags.hasBrokenReed && song.id !== 'crescendo'
+        ? 0.75
+        : 1.0;
 
     const dealSongDamageToLeadOrPrimary = (
       mult: number,
@@ -11245,7 +12073,7 @@ export function CombatArena({
       const effDef = effectiveEnemyStats.def * Math.max(0, 1 - (opts?.ignoreDefFrac ?? 0.25)) * 0.35;
       let raw = Math.max(
         levelGapMods.minChipFloor,
-        Math.round((skOff * mult - effDef) * (skCrit ? 1.5 : 1) * ctx.bossBonusMult * levelGapMods.heroOutgoingMult)
+        Math.round((skOff * mult * songScaleFactor - effDef) * (skCrit ? 1.5 : 1) * ctx.bossBonusMult * levelGapMods.heroOutgoingMult)
       );
       if (skaldStateRef.current.dissonanceTurns > 0) {
         raw = Math.round(raw * 1.25);
@@ -11430,7 +12258,9 @@ export function CombatArena({
         detail: `${hero.name} sings War-Hymn for ${dmg} physical burst and grants +${warHymnMod.pct}% ATK (2T)${stacks > 0 ? ` (boosted by ${stacks} Dirge stacks!)` : ''}.`,
       });
     } else if (song.id === 'shield_wall_saga') {
-      const wardGain = isWardForbidden ? 0 : Math.max(16, Math.round(Math.max(100, maxHeroWard) * 0.28));
+      const wardGain = isWardForbidden
+        ? 0
+        : Math.max(12, Math.round(Math.max(100, maxHeroWard) * 0.28 * songScaleFactor));
       if (wardGain > 0) {
         const wRes = applyBloodMageSafeWardGain(ctx.heroWard, wardGain, 'standard');
         ctx.heroWard = clampHeroWardForCap(wRes.nextWard);
@@ -11447,7 +12277,7 @@ export function CombatArena({
       if (ctx.summons.length > 0) {
         ctx.summons = ctx.summons.map((c) => ({
           ...c,
-          hp: Math.min(c.maxHp, c.hp + Math.max(8, Math.round(c.maxHp * 0.22))),
+          hp: Math.min(c.maxHp, c.hp + Math.max(8, Math.round(c.maxHp * 0.22 * songScaleFactor))),
         }));
         activeSummonsRef.current = ctx.summons;
         setActiveSummons(ctx.summons);
@@ -11498,7 +12328,10 @@ export function CombatArena({
       });
     } else if (song.id === 'blood_oath_chant') {
       const dmg = dealSongDamageToLeadOrPrimary(2.2, 'blood', '#FB7185', 'BLOOD-OATH');
-      const healAmt = Math.max(18, Math.round(Math.max(dmg * 0.45, effectiveHeroMaxHp * 0.14)));
+      const healAmt = Math.max(
+        14,
+        Math.round(Math.max(dmg * 0.45, effectiveHeroMaxHp * 0.14 * songScaleFactor))
+      );
       const hRes = applyHeroHealWithCrimson(ctx.heroHp, healAmt, ctx.heroWard);
       ctx.heroHp = hRes.nextHp;
       ctx.heroWard = clampHeroWardForCap(hRes.nextWard);
@@ -11686,12 +12519,19 @@ export function CombatArena({
     skaldAudioEngine.playEnemyEchoBrass(nextBar);
 
     if (nextBar >= 2) {
+      const replayNote = mythicFlags.hasMuteJarlBanner
+        ? (cur.buffer[cur.buffer.length - 1] ?? cur.lastNotePlayed ?? 1)
+        : cur.replayNoteNextTurn;
       syncSkaldState({
         ...cur,
         enemyEchoBar: 0,
         accumulatedEnemyEchoes: nextAccum,
         warHymnBoostStacks: nextWarBoost,
+        replayNoteNextTurn: replayNote ?? null,
       });
+      if (mythicFlags.hasMuteJarlBanner && replayNote) {
+        spawnPopup('hero', `BORROWED RHYTHM READY (${formatRomanNote(replayNote)})`, '#F59E0B');
+      }
       skaldAudioEngine.playCounterChantBlast();
       const baseCounter = Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag);
       const rawCounter = Math.max(
@@ -11789,10 +12629,12 @@ export function CombatArena({
 
     if (
       coopModeRef.current === 'host' &&
-      coopPartnerUnitRef.current &&
-      isCoopUnitAlive(coopPartnerUnitRef.current) &&
+      (isCoopUnitAlive(coopPartnerUnitRef.current) || isCoopUnitAlive(coopPartnerUnit2Ref.current)) &&
       !turnOverrides?.fromPartnerPhase
     ) {
+      const nextPartnerActor: 'partner' | 'partner2' = isCoopUnitAlive(coopPartnerUnitRef.current)
+        ? 'partner'
+        : 'partner2';
       pendingPartnerTurnCtxRef.current = {
         currentHeroHp,
         currentEnemyHp,
@@ -11807,14 +12649,14 @@ export function CombatArena({
         extraCompanionVolley,
         turnOverrides,
       };
-      turnActorRef.current = 'partner';
-      setTurnActor('partner');
+      turnActorRef.current = nextPartnerActor;
+      setTurnActor(nextPartnerActor);
       setIsBusy(true);
       emitHostCoopSync({
         enemyHp: currentEnemyHp,
         enemyStatuses: currentEnemyStatusList,
         enemyStatMods: currentEnemyStatMods,
-        turnActor: 'partner',
+        turnActor: nextPartnerActor,
         isBusy: true,
         p1: buildHostHeroSnapshot({
           hp: currentHeroHp,
@@ -12105,11 +12947,17 @@ export function CombatArena({
           }
           const specDotMult = hasDotDetonation ? 1.35 : 1.0;
           const affixConstDotBonusPct =
-            affixBonuses.bleedDotPct + (st.id === 'bleeding' ? astralBonuses.bleedTruePct : 0);
+            affixBonuses.bleedDotPct +
+            weaponRuleBonuses.statusPotencyPct +
+            (st.id === 'bleeding' ? astralBonuses.bleedTruePct + weaponRuleBonuses.bleedDmgPct : 0);
           const affixConstDotMult = affixConstDotBonusPct > 0 ? 1 + affixConstDotBonusPct / 100 : 1;
           const swDotPenaltyMult =
             shadowWeaverWieldsStaff && (st.id === 'bleeding' || st.id === 'maimed' || st.id === 'venom')
               ? 0.85
+              : 1;
+          const phlebotomistBleedMult =
+            st.id === 'bleeding' && mythicFlags.hasPhlebotomistsLedger && isBloodMageHero
+              ? computePhlebotomistBleedTickMultiplier(st.stacks ?? 1)
               : 1;
           tick = Math.max(
             1,
@@ -12120,6 +12968,7 @@ export function CombatArena({
                 specDotMult *
                 affixConstDotMult *
                 swDotPenaltyMult *
+                phlebotomistBleedMult *
                 levelGapMods.heroOutgoingMult
             )
           );
@@ -12665,7 +13514,11 @@ export function CombatArena({
           ascensionId === 'shadowmancer_necro_sovereign' && comp.specId === 'abyssal_abomination';
         const effectiveCompBaseStat = isNecroAbomination
           ? Math.max(baseSummonStat, turnHeroStats.atk + turnHeroStats.mag)
-          : baseSummonStat;
+          : comp.customScalingStat === 'atk'
+            ? turnHeroStats.atk
+            : comp.customScalingStat === 'mag'
+              ? turnHeroStats.mag
+              : baseSummonStat;
         const wardenCompanionScalar =
           hero.archetype === 'warden' ? (ascensionId === 'warden_spirit' ? 1.4 : 1.25) : 1.0;
         let cDmg =
@@ -13641,7 +14494,7 @@ export function CombatArena({
             });
           } else {
             const dispelLoss = 40;
-            setSoulResonance((r) => Math.max(0, r - dispelLoss));
+            syncSoulResonance((r) => Math.max(0, r - dispelLoss));
             setHeldPeakResonanceTurns(0);
             spawnPopup('hero', `DISPELLED -${dispelLoss}% ECHO`, '#F87171');
             appendLog({
@@ -13958,10 +14811,17 @@ export function CombatArena({
             enemyHpAfterAction > 0 &&
             heroHpBefore <= 0 &&
             coopModeRef.current === 'host' &&
-            coopPartnerUnitRef.current &&
-            isCoopUnitAlive(coopPartnerUnitRef.current)
+            (isCoopUnitAlive(coopPartnerUnitRef.current) || isCoopUnitAlive(coopPartnerUnit2Ref.current))
           ) {
-            // Host is fallen: enemy summons immediately retarget living Partner instead of dead Host
+            // Host is fallen: enemy summons immediately retarget living Guest instead of dead Host
+            const targetGuestRole: 'p2' | 'p3' =
+              coopEnemyAggroRef.current.targetRole === 'p3' && isCoopUnitAlive(coopPartnerUnit2Ref.current)
+                ? 'p3'
+                : isCoopUnitAlive(coopPartnerUnitRef.current)
+                  ? 'p2'
+                  : 'p3';
+            const targetGuestSnap =
+              targetGuestRole === 'p3' ? coopPartnerUnit2Ref.current! : coopPartnerUnitRef.current!;
             const enemyOffense = Math.max(turnEnemyStats.atk, turnEnemyStats.mag);
             const combinedRaw = currentESummons.reduce(
               (acc, es) =>
@@ -13969,23 +14829,28 @@ export function CombatArena({
               0
             );
             const sumPartnerHit = resolveEnemyHitAgainstPartner({
-              partnerSnap: coopPartnerUnitRef.current,
-              partnerSummons: Array.from(remotePeerSummonsMapRef.current.values()),
+              partnerSnap: targetGuestSnap,
+              partnerSummons: getRemoteSummonsForRole(targetGuestRole),
               enemyTemplate,
               rawIncomingDmg: combinedRaw,
               attackName: `${enemyTemplate.name}'s Summons`,
               attackElement: currentESummons[0].element,
               turnNumber,
             });
-            coopPartnerUnitRef.current = sumPartnerHit.nextPartner;
-            setCoopPartnerUnit(sumPartnerHit.nextPartner);
-            const nextMap = new Map<string, SyncedPeerSummon>();
-            for (const s of sumPartnerHit.nextPartnerSummons) {
-              nextMap.set(`${s.ownerPeerId}:${s.summonId}`, s);
+            if (targetGuestRole === 'p3') {
+              coopPartnerUnit2Ref.current = sumPartnerHit.nextPartner;
+              setCoopPartnerUnit2(sumPartnerHit.nextPartner);
+            } else {
+              coopPartnerUnitRef.current = sumPartnerHit.nextPartner;
+              setCoopPartnerUnit(sumPartnerHit.nextPartner);
             }
-            remotePeerSummonsMapRef.current = nextMap;
-            setRemotePeerSummons(sumPartnerHit.nextPartnerSummons);
-            sumPartnerHit.popups.forEach((pp) => spawnPopup(pp.target, pp.text, pp.color, { kind: pp.kind }));
+            replaceRemoteSummonsForRole(targetGuestRole, sumPartnerHit.nextPartnerSummons);
+            const mappedPopupTarget = targetGuestRole === 'p3' ? 'partner2' : 'partner';
+            sumPartnerHit.popups.forEach((pp) =>
+              spawnPopup(pp.target === 'partner' ? mappedPopupTarget : pp.target, pp.text, pp.color, {
+                kind: pp.kind,
+              })
+            );
             appendLog({
               kind: sumPartnerHit.logEntry.kind,
               action: sumPartnerHit.logEntry.action,
@@ -13993,9 +14858,11 @@ export function CombatArena({
               detail: sumPartnerHit.logEntry.detail,
             });
             if (sumPartnerHit.partnerDied) {
-              purgeDeadPlayerAggroOnHost('p2');
-              triggerDefeatWithTransition('Party Defeated', `Both ${hero.name} and ${sumPartnerHit.nextPartner.name} have fallen.`);
-              return;
+              purgeDeadPlayerAggroOnHost(targetGuestRole);
+              if (areAllCoopUnitsDead(heroHpBefore)) {
+                triggerDefeatWithTransition('Party Defeated', `The entire party has fallen.`);
+                return;
+              }
             }
           }
           runEnemyPetStep(heroHpBefore, heroWardBefore, enemyHpAfterAction);
@@ -14989,7 +15856,9 @@ export function CombatArena({
         setBonuses.dodgePct / 100 +
         obeliskBonuses.dodgePct / 100 +
         (gauntletBlessings?.dodgePct ?? 0) / 100 +
-        affixBonuses.dodgeParryPct / 100;
+        affixBonuses.dodgeParryPct / 100 +
+        weaponRuleBonuses.evasionPct / 100 +
+        zoneSetBonuses.evasionPct / 100;
       const dodgeChance = astralBonuses.hasIroncladBastion
         ? 0
         : Math.min(
@@ -15392,8 +16261,8 @@ export function CombatArena({
       if (hasUnyieldingBastion) {
         passiveDrSum += 0.12;
       }
-      if (setBonuses.damageReductionPct > 0) {
-        passiveDrSum += Math.min(0.35, setBonuses.damageReductionPct / 100);
+      if (setBonuses.damageReductionPct + zoneSetBonuses.damageReductionPct > 0) {
+        passiveDrSum += Math.min(0.35, (setBonuses.damageReductionPct + zoneSetBonuses.damageReductionPct) / 100);
       }
       if (ascensionId === 'warrior_berserker' && effectiveHeroMaxHp > 0) {
         const missingHpRatio = Math.max(0, Math.min(1, (effectiveHeroMaxHp - currentHeroHp) / effectiveHeroMaxHp));
@@ -15415,7 +16284,8 @@ export function CombatArena({
       const wardReductionFraction = guardDefScaling.guardFraction;
       let activeGuardDrFrac = 0;
       if (effectiveGuardForHit > 0) {
-        activeGuardDrFrac += wardReductionFraction;
+        activeGuardDrFrac +=
+          wardReductionFraction + weaponRuleBonuses.blockGuardMitigationPct / 100;
       }
       if (isBloodMageHero && mistFormActiveRef.current) {
         activeGuardDrFrac += getMistFormDrFraction();
@@ -15572,6 +16442,7 @@ export function CombatArena({
             peerId: localPeerIdResolved,
           },
           p2: coopPartnerUnitRef.current,
+          p3: coopPartnerUnit2Ref.current,
           threatByRole: coopEnemyAggroRef.current.threatByRole,
           preferVariance: true,
         });
@@ -15600,14 +16471,19 @@ export function CombatArena({
           return;
         }
 
-        if (
-          aggroDecision.targetRole === 'p2' &&
-          coopPartnerUnitRef.current &&
-          isCoopUnitAlive(coopPartnerUnitRef.current)
-        ) {
+        const targetedGuestRole: 'p2' | 'p3' | null =
+          aggroDecision.targetRole === 'p2' && isCoopUnitAlive(coopPartnerUnitRef.current)
+            ? 'p2'
+            : aggroDecision.targetRole === 'p3' && isCoopUnitAlive(coopPartnerUnit2Ref.current)
+              ? 'p3'
+              : null;
+
+        if (targetedGuestRole) {
+          const targetPartnerSnap =
+            targetedGuestRole === 'p3' ? coopPartnerUnit2Ref.current! : coopPartnerUnitRef.current!;
           const hitPartnerRes = resolveEnemyHitAgainstPartner({
-            partnerSnap: coopPartnerUnitRef.current,
-            partnerSummons: Array.from(remotePeerSummonsMapRef.current.values()),
+            partnerSnap: targetPartnerSnap,
+            partnerSummons: getRemoteSummonsForRole(targetedGuestRole),
             enemyTemplate,
             rawIncomingDmg: rawFinalDmg,
             attackName: isSpecial ? activeSigSkill.name : 'Attack',
@@ -15615,17 +16491,20 @@ export function CombatArena({
             appliesStatus: isSpecial ? activeSigSkill.appliesStatus : undefined,
             turnNumber,
           });
-          coopPartnerUnitRef.current = hitPartnerRes.nextPartner;
-          setCoopPartnerUnit(hitPartnerRes.nextPartner);
-          const nextPeerSumMap = new Map<string, SyncedPeerSummon>();
-          for (const s of hitPartnerRes.nextPartnerSummons) {
-            nextPeerSumMap.set(`${s.ownerPeerId}:${s.summonId}`, s);
+          if (targetedGuestRole === 'p3') {
+            coopPartnerUnit2Ref.current = hitPartnerRes.nextPartner;
+            setCoopPartnerUnit2(hitPartnerRes.nextPartner);
+          } else {
+            coopPartnerUnitRef.current = hitPartnerRes.nextPartner;
+            setCoopPartnerUnit(hitPartnerRes.nextPartner);
           }
-          remotePeerSummonsMapRef.current = nextPeerSumMap;
-          setRemotePeerSummons(hitPartnerRes.nextPartnerSummons);
+          replaceRemoteSummonsForRole(targetedGuestRole, hitPartnerRes.nextPartnerSummons);
 
+          const mappedPopupTarget = targetedGuestRole === 'p3' ? 'partner2' : 'partner';
           hitPartnerRes.popups.forEach((pp) => {
-            spawnPopup(pp.target, pp.text, pp.color, { kind: pp.kind });
+            spawnPopup(pp.target === 'partner' ? mappedPopupTarget : pp.target, pp.text, pp.color, {
+              kind: pp.kind,
+            });
           });
           appendLog({
             kind: hitPartnerRes.logEntry.kind,
@@ -15635,14 +16514,14 @@ export function CombatArena({
           });
 
           if (hitPartnerRes.partnerDied) {
-            purgeDeadPlayerAggroOnHost('p2');
+            purgeDeadPlayerAggroOnHost(targetedGuestRole);
           }
 
-          if (runningHeroHpForTurn <= 0 && !isCoopUnitAlive(hitPartnerRes.nextPartner)) {
+          if (areAllCoopUnitsDead(runningHeroHpForTurn)) {
             finalizeTurnEndMods(appliedSilenceThisTurn);
             triggerDefeatWithTransition(
               'Party Defeated',
-              `Both ${hero.name} and ${hitPartnerRes.nextPartner.name} have fallen.`
+              `The entire party has fallen to ${enemyTemplate.name}.`
             );
             return;
           }
@@ -16054,6 +16933,7 @@ export function CombatArena({
       const totalParryBlockPct =
         astralBonuses.parryBlockAdd +
         Math.round(affixBonuses.dodgeParryPct * 0.5) +
+        Math.round(weaponRuleBonuses.blockGuardMitigationPct * 0.5) +
         ironcladConvertedParryPct +
         (vanguardRetaliationTurnsRef.current > 0 ? 20 : 0);
       if (finalDmg > 0 && totalParryBlockPct > 0 && Math.random() * 100 < Math.min(75, totalParryBlockPct)) {
@@ -16668,6 +17548,36 @@ export function CombatArena({
         const echoRes = triggerIronHornEnemyEcho('enemy_hit', currentEnemyStatMods);
         currentEnemyStatMods = echoRes.nextEnemyMods;
         nextEnemyHp = enemyHpRef.current;
+      }
+      // Heart of the Weeping Martyr (Shared Vein): melee hit retaliation while self-Bleed is active
+      if (
+        !isMagicEnemyAttack &&
+        totalIncomingImpact > 0 &&
+        updatedHeroHp > 0 &&
+        nextEnemyHp > 0 &&
+        mythicFlags.hasWeepingMartyr &&
+        hasActiveBloodMageSelfBleed(heroStatusListRef.current, isBloodMageHero)
+      ) {
+        const bleedBurstDmg = Math.max(2, Math.round(totalIncomingImpact * 0.2));
+        runningEnemyStatuses = applyEnemyStatus(runningEnemyStatuses, 'bleeding', undefined, {
+          stacksToAdd: 2,
+        });
+        enemyStatusListRef.current = runningEnemyStatuses;
+        setEnemyStatusList(runningEnemyStatuses);
+        const burstRes = applyIncomingDamageToEnemy(bleedBurstDmg, nextEnemyHp, false);
+        nextEnemyHp = burstRes.nextEnemyHp;
+        setEnemyHp(nextEnemyHp);
+        setDamageDealt((d) => d + bleedBurstDmg);
+        spawnPopup('enemy', `SHARED VEIN -${bleedBurstDmg} (+2 BLEED)`, '#FB7185', {
+          kind: 'damage',
+        });
+        appendLog({
+          kind: 'synergy',
+          action: 'Heart of the Weeping Martyr · Shared Vein',
+          damage: bleedBurstDmg,
+          damageType: 'blood',
+          detail: `Retaliates against ${enemyTemplate.name}'s melee blow with 2 stacks of Bleed and ${bleedBurstDmg} Bleed burst damage!`,
+        });
       }
       spawnPopup(
         'hero',
@@ -17760,16 +18670,21 @@ export function CombatArena({
   const advanceAstralTriad = (
     elements: ElementType[],
     currentEnemyHp: number,
-    _fxDelayMs = 0
+    fxDelayMs = 0
   ): { nextEnemyHp: number; triadTriggered: boolean; triadDmg: number } => {
-    if (hero.archetype !== 'mage' || currentEnemyHp <= 0) {
+    const livingAddsForTriad = packAddsRef.current.filter(
+      (a) => a.arrived && !a.defeated && a.hp > 0
+    );
+    const leadAliveForTriad = currentEnemyHp > 0;
+    const hasAnyLivingTarget = leadAliveForTriad || livingAddsForTriad.length > 0;
+    if (hero.archetype !== 'mage' || !hasAnyLivingTarget) {
       return { nextEnemyHp: currentEnemyHp, triadTriggered: false, triadDmg: 0 };
     }
     const TRIAD_MAX_SLOTS = 3;
     const normalizedIncoming: ElementType[] = [];
     for (const rawEl of elements) {
       if (!rawEl) continue;
-      const key = String(rawEl).trim().toLowerCase() as ElementType;
+      const key = normalizeElementKey(rawEl);
       if (key === 'physical' || !(key in ELEMENT_VISUALS)) continue;
       if (!normalizedIncoming.includes(key)) {
         normalizedIncoming.push(key);
@@ -17801,16 +18716,172 @@ export function CombatArena({
       if (runningTriad.length >= TRIAD_MAX_SLOTS) {
         combatAudio.playTriadCharge(3);
         soundFx.playFlowReady();
-        spawnPopup('hero', 'TRIAD SURGE 3/3 PRIMED!', '#FDE047');
-        if (ascensionId === 'mage_astral_omnimancer' && wardSpellTurnsRef.current <= 0) {
-          syncHeroExposedTurns(Math.max(heroExposedTurnsRef.current, 1));
-          spawnPopup('hero', 'ARCANE OVERHEAT +20% DMG TAKEN (1T)', '#FB923C');
-          appendLog({
-            kind: 'status',
-            action: 'Arcane Overheat',
-            detail: `${hero.name} completes the 3rd Triad cast without an active Ward Spell — inflicted with 1T Arcane Overheat (+20% damage taken)!`,
+
+        if (ascensionId === 'mage_astral_omnimancer') {
+          const completedTriad = [...runningTriad].slice(0, TRIAD_MAX_SLOTS);
+          astralTriadElementsRef.current = [];
+          setAstralTriadElements([]);
+          setAstralTriadChargedDisplay(completedTriad);
+          astralTriadFlashTimerRef.current = window.setTimeout(() => {
+            setAstralTriadChargedDisplay(null);
+            astralTriadFlashTimerRef.current = null;
+          }, 850);
+
+          const triadRatio = 2.5;
+          const payoffCritChance = Math.min(
+            95,
+            effectiveHeroStats.crit + regionalMythicBonuses.critBonus + ascensionMasteryBonuses.critBonus
+          );
+          const bossBonusMult =
+            (enemyTemplate.isBoss || isRaidEncounter) &&
+            (hasCrownHorizon ||
+              regionalMythicBonuses.bossDmgBonusPct > 0 ||
+              ascensionMasteryBonuses.bossDmgBonusPct > 0)
+              ? 1 +
+                ((hasCrownHorizon ? 25 : 0) +
+                  regionalMythicBonuses.bossDmgBonusPct +
+                  ascensionMasteryBonuses.bossDmgBonusPct) /
+                  100
+              : 1;
+          const isCrit = Math.random() * 100 < payoffCritChance;
+          const elementalDetonateIds = ['burning', 'frozen', 'drenched', 'cursed', 'slowed'];
+          const primaryAddForTriad = !leadAliveForTriad
+            ? (livingAddsForTriad.find((a) => a.id === selectedTargetId) ?? livingAddsForTriad[0])
+            : null;
+          const targetStatusSource = leadAliveForTriad
+            ? enemyStatusListRef.current
+            : (primaryAddForTriad?.statuses ?? []);
+          const statusElDetonateBonus = targetStatusSource.reduce((acc, st) => {
+            if (elementalDetonateIds.includes(st.id)) {
+              return acc + Math.max(12, Math.round(effectiveHeroStats.mag * 0.85 * Math.max(1, st.turnsLeft)));
+            }
+            return acc;
+          }, 0);
+
+          if (leadAliveForTriad && statusElDetonateBonus > 0) {
+            const cleansedLeadSt = enemyStatusListRef.current.filter(
+              (st) => !['burning', 'frozen', 'drenched', 'slowed'].includes(st.id)
+            );
+            enemyStatusListRef.current = cleansedLeadSt;
+            setEnemyStatusList(cleansedLeadSt);
+          }
+
+          const targetTplForTriad = leadAliveForTriad
+            ? enemyTemplate
+            : (primaryAddForTriad?.template ?? enemyTemplate);
+          const triadDebuffBonusMult = targetStatusSource.length > 0 ? 1.2 : 1;
+          const basePower = Math.max(
+            effectiveHeroStats.mag * 5.2,
+            Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag) * 2.4 * triadRatio
+          );
+          const triadElAff = resolveEnemyElementMultiplier(targetTplForTriad, ['astral'], 1.25, false);
+          let autoTriadDmg =
+            triadElAff.outcome === 'immune'
+              ? 0
+              : Math.max(
+                  levelGapMods.minChipFloor,
+                  Math.round(
+                    (basePower + statusElDetonateBonus) *
+                      triadDebuffBonusMult *
+                      triadElAff.multiplier *
+                      (isCrit ? 1.55 : 1) *
+                      bossBonusMult *
+                      levelGapMods.heroOutgoingMult
+                  )
+                );
+          autoTriadDmg = autoTriadDmg > 0 ? applyWeatherElementMultiplier(autoTriadDmg, 'astral', activeWeather) : 0;
+
+          lastHeroAttackElementRef.current = 'astral';
+          lastHeroAttackNameRef.current = 'Astral Triad Echo Surge';
+
+          let nextLeadHp = currentEnemyHp;
+          if (leadAliveForTriad && autoTriadDmg > 0) {
+            nextLeadHp = applyIncomingDamageToEnemy(autoTriadDmg, currentEnemyHp, false, {
+              extraWardPiercePct: ascensionMasteryBonuses.wardPiercePct,
+            }).nextEnemyHp;
+            enemyHpRef.current = nextLeadHp;
+            setEnemyHp(nextLeadHp);
+          }
+
+          if (autoTriadDmg > 0 && livingAddsForTriad.length > 0) {
+            const splashDmg = Math.max(1, Math.round(autoTriadDmg * 0.75));
+            livingAddsForTriad.forEach((add, idx) => {
+              const hitRaw = primaryAddForTriad && add.id === primaryAddForTriad.id ? autoTriadDmg : splashDmg;
+              const res = applyHitToPackAdd(add.id, hitRaw, {
+                element: 'astral',
+                isCrit: isCrit && Boolean(primaryAddForTriad && add.id === primaryAddForTriad.id),
+                alreadyMitigated: true,
+                label: 'TRIAD ECHO',
+                calloutDelayMs: fxDelayMs + idx * 40,
+                suppressDefaultCallout: true,
+              });
+              dispatchTargetSpellHitVfx({
+                targetId: add.id,
+                element: 'astral',
+                color: '#A855F7',
+                kind: 'synergy',
+                mode: 'aoe',
+                delayMs: fxDelayMs + idx * 40,
+                variant: 'convergence_ult',
+                secondaryElement: completedTriad[0] ?? 'fire',
+                isCrit: isCrit && Boolean(primaryAddForTriad && add.id === primaryAddForTriad.id),
+                dodged: res.dodged,
+                popupText: res.dodged ? 'DODGED' : `TRIAD 250% -${res.dealt}${isCrit ? ' CRIT!' : ''}`,
+                popupColor: '#FDE047',
+                popupKind: 'synergy',
+                killed: res.killed,
+              });
+            });
+          }
+
+          setDamageDealt((d) => d + autoTriadDmg);
+          const nextBurnStacks = syncMageManaBurnStacks(mageManaBurnStacksRef.current + 1);
+          const burnPct = nextBurnStacks * (hasUltraMageAstralOmni ? 225 : 300);
+
+          if (hasUltraMageAstralOmni) {
+            const refund = Math.max(8, Math.round(maxHeroResource * 0.15));
+            const nextRes = Math.min(maxHeroResource, heroResourceRef.current + refund);
+            heroResourceRef.current = nextRes;
+            setHeroResource(nextRes);
+            spawnPopup('hero', `ASTROLABE +${refund} MP`, '#C084FC');
+          }
+
+          soundFx.playSynergy();
+          triggerSynergyRecoil();
+          triggerHeroAnim('ritual-cast', '#A855F7', 580);
+          spawnProjectileFx('to-enemy', 'astral', '#A855F7', {
+            variant: 'convergence_ult',
+            secondaryElement: completedTriad[0] ?? 'fire',
           });
+          if (leadAliveForTriad) {
+            spawnCombatFx(
+              'enemy',
+              'synergy',
+              '#A855F7',
+              'astral',
+              {
+                text: `ECHO SURGE 250% -${autoTriadDmg}${isCrit ? ' CRIT!' : ''}`,
+                color: '#FDE047',
+                popupKind: 'synergy',
+              },
+              Math.max(140, fxDelayMs),
+              { variant: 'convergence_ult', secondaryElement: completedTriad[0] ?? 'fire' }
+            );
+          }
+          spawnPopup('hero', `MANA BURN ×${nextBurnStacks} (+${burnPct}% COST)`, '#FB923C');
+          const elSummary = completedTriad.map((el) => ELEMENT_VISUALS[el].shortLabel.toUpperCase()).join('+');
+          appendLog({
+            kind: 'synergy',
+            action: 'Astral Triad Auto-Surge (250%)',
+            damage: autoTriadDmg,
+            damageType: 'astral',
+            isCrit,
+            detail: `${hero.name}'s Elemental Triad (${elSummary}) auto-casts a 250% Elemental Echo Surge for ${autoTriadDmg} Astral damage! Mana Burn stacks to ×${nextBurnStacks} (+${burnPct}% skill/spell Mana cost).`,
+          });
+          return { nextEnemyHp: nextLeadHp, triadTriggered: true, triadDmg: autoTriadDmg };
         }
+
+        spawnPopup('hero', 'TRIAD SURGE 3/3 PRIMED!', '#FDE047');
       } else {
         combatAudio.playTriadCharge(runningTriad.length as 1 | 2);
       }
@@ -17862,7 +18933,7 @@ export function CombatArena({
       const stagRatio = stagSynergyActive ? 2.15 : 1.65;
       const singleStagDmg = Math.max(
         6,
-        Math.round(effectiveHeroStats.mag * stagRatio * stagSwarmBoost * levelGapMods.heroOutgoingMult)
+        Math.round(effectiveHeroStats.atk * stagRatio * stagSwarmBoost * levelGapMods.heroOutgoingMult)
       );
       const stagTotalDmg = singleStagDmg * stagStrikes;
       const stagRes = applyIncomingDamageToEnemy(stagTotalDmg, nextEnemyHp);
@@ -18201,7 +19272,8 @@ export function CombatArena({
           (regionalMythicBonuses.wardPiercePct +
             (boltSynergy?.defPiercePct ?? 0) +
             astralBonuses.armorPiercePct +
-            affixBonuses.armorResPiercePct) /
+            affixBonuses.armorResPiercePct +
+            weaponRuleBonuses.defIgnorePct) /
             100
       );
     const baseClassLevelCritFrac = Math.min(
@@ -18255,7 +19327,10 @@ export function CombatArena({
     }
 
     // Step 6: Debuff Statuses & Conditional Damage Pool
-    let strikeBonusPct = 0;
+    let strikeBonusPct =
+      weaponRuleBonuses.singleTargetDmgPct +
+      zoneSetBonuses.singleTargetDmgPct +
+      (isMonkTigerMultiHit ? weaponRuleBonuses.triHitDmgPct + zoneSetBonuses.multiHitDmgPct : 0);
     if (isMonkTigerMultiHit) strikeBonusPct += 25;
     if (isSwordDancer) {
       if (starEdgeTurnsRef.current > 0) strikeBonusPct += 20;
@@ -18311,7 +19386,8 @@ export function CombatArena({
       ascensionMasteryBonuses.bossDmgBonusPct +
       (astralBonuses.hasSovereignHeart ? 15 : 0) +
       (hasBossBane ? 18 : 0) +
-      runeBonuses.bossDmgPct;
+      runeBonuses.bossDmgPct +
+      zoneSetBonuses.bossDmgPct;
     if (totalBossBonusPct > 0 && (enemyTemplate.isBoss || isRaidEncounter)) {
       strikeBonusPct += totalBossBonusPct;
     }
@@ -18418,10 +19494,17 @@ export function CombatArena({
       ],
       statuses: enemyStatuses,
     });
+    const tuningPegMeleeMult =
+      hero.archetype === 'skald' &&
+      mythicFlags.hasTuningPeg &&
+      (skaldStateRef.current.slot1AnchorTurns ?? 0) > 0
+        ? 0.85
+        : 1;
     const basicExtraFinalMult =
       levelGapMods.heroOutgoingMult *
       (astralBonuses.hasAvatarOfTheSwarm ? 0.5 : 1) *
       (shadowWeaverWieldsStaff ? 0.85 : 1) *
+      tuningPegMeleeMult *
       basicAnathemaMult;
 
     const strikePipeline = computeAuthoritativeOutgoingDamage({
@@ -18515,12 +19598,20 @@ export function CombatArena({
     for (const mSt of regionalMythicBonuses.statusOnHit) {
       if (
         Math.random() <
-          Math.min(1, mSt.chance + lineageProf.statusChanceBonusPct / 100) *
+          Math.min(1, mSt.chance + (lineageProf.statusChanceBonusPct + weaponRuleBonuses.statusChancePct) / 100) *
             (1 - levelGapMods.statusResistPenalty) &&
         !inflictedIds.includes(mSt.id)
       ) {
         inflictedIds.push(mSt.id);
       }
+    }
+    if (
+      weaponRuleBonuses.bleedChancePct > 0 &&
+      !inflictedIds.includes('bleeding') &&
+      Math.random() <
+        (weaponRuleBonuses.bleedChancePct / 100) * (1 - levelGapMods.statusResistPenalty)
+    ) {
+      inflictedIds.push('bleeding');
     }
     const baseStrikeDmg = dmg;
     let strikeProcTotal = 0;
@@ -18596,11 +19687,18 @@ export function CombatArena({
         }
         const specDotMult = hasDotDetonation ? 1.35 : 1.0;
         const affixConstDotBonusPct =
-          affixBonuses.bleedDotPct + (st.id === 'bleeding' ? astralBonuses.bleedTruePct : 0);
+          affixBonuses.bleedDotPct +
+          weaponRuleBonuses.statusPotencyPct +
+          zoneSetBonuses.statusPotencyPct +
+          (st.id === 'bleeding' ? astralBonuses.bleedTruePct + weaponRuleBonuses.bleedDmgPct : 0);
         const affixConstDotMult = affixConstDotBonusPct > 0 ? 1 + affixConstDotBonusPct / 100 : 1;
         const swExplodePenaltyMult =
           shadowWeaverWieldsStaff && (st.id === 'bleeding' || st.id === 'maimed' || st.id === 'venom')
             ? 0.85
+            : 1;
+        const phlebExplodeMult =
+          st.id === 'bleeding' && mythicFlags.hasPhlebotomistsLedger && isBloodMageHero
+            ? computePhlebotomistBleedTickMultiplier(st.stacks ?? 1)
             : 1;
         tick = Math.max(
           1,
@@ -18611,6 +19709,7 @@ export function CombatArena({
               specDotMult *
               affixConstDotMult *
               swExplodePenaltyMult *
+              phlebExplodeMult *
               levelGapMods.heroOutgoingMult
           )
         );
@@ -18754,6 +19853,9 @@ export function CombatArena({
       setHeroResource((r) => Math.min(maxHeroResource, r + baseGain + fangBonus + boltResourceBonus + quiverSustainRes));
       const strikeComboGain = isCrit ? 2 : 1;
       syncShadowComboStacks(shadowComboStacksRef.current + strikeComboGain);
+    } else if (hero.archetype === 'exorcist') {
+      const baseGain = Math.max(16, Math.round(maxHeroResource * 0.16));
+      setHeroResource((r) => Math.min(maxHeroResource, r + baseGain + fangBonus + boltResourceBonus + quiverSustainRes));
     } else {
       const rogueBoltCharge = hasCrossbowEquipped && boltSynergy?.isActive ? 1 : 0;
       setHeroResource((r) =>
@@ -18766,6 +19868,21 @@ export function CombatArena({
         const markGain = isCrit ? 2 : 1;
         const nextMarks = syncVitalMarks(vitalMarksRef.current + markGain);
         spawnPopup('hero', `VITAL MARK ${nextMarks}/3`, '#A3E635');
+      } else if (
+        hero.archetype === 'skald' &&
+        mythicFlags.hasMuteJarlBanner &&
+        isCrit &&
+        basicElement === 'physical'
+      ) {
+        const frozenNote =
+          skaldStateRef.current.buffer[skaldStateRef.current.buffer.length - 1] ??
+          skaldStateRef.current.lastNotePlayed ??
+          1;
+        syncSkaldState({
+          ...skaldStateRef.current,
+          replayNoteNextTurn: frozenNote,
+        });
+        spawnPopup('hero', `BORROWED RHYTHM (${formatRomanNote(frozenNote)})`, '#F59E0B');
       }
     }
 
@@ -19238,7 +20355,7 @@ export function CombatArena({
       }
     }
 
-    if (nextEnemyHp > 0) {
+    if (nextEnemyHp > 0 || packAddsRef.current.some((a) => a.arrived && !a.defeated && a.hp > 0)) {
       const triadRes = advanceAstralTriad([basicElement], nextEnemyHp, 360);
       nextEnemyHp = triadRes.nextEnemyHp;
     }
@@ -19326,7 +20443,13 @@ export function CombatArena({
     }
     if (skill.minFlowRequired && hero.archetype === 'monk' && monkFlow < skill.minFlowRequired) return;
     if (skill.minSpiritBladesRequired && hero.archetype === 'sword_dancer' && spiritBladesRef.current < skill.minSpiritBladesRequired) return;
-    if (skill.id === 'skald_crescendo' && hero.archetype === 'skald' && skaldStateRef.current.resonance < 3) return;
+    if (
+      skill.id === 'skald_crescendo' &&
+      hero.archetype === 'skald' &&
+      skaldStateRef.current.resonance < requiredCrescendoResonance
+    ) {
+      return;
+    }
     const cost = getSkillCostInHeroResource(skill);
     const hpCost = getSkillHpCostAmount(skill);
     if (
@@ -19457,27 +20580,50 @@ export function CombatArena({
 
     const effectiveHpCost =
       hpCost > 0 && !isFreeCast ? Math.min(hpCost, Math.max(0, heroHp - 1)) : 0;
+    const ledgerHandlesHpCost =
+      mythicFlags.hasPhlebotomistsLedger &&
+      isBloodMageHero &&
+      effectiveHpCost > 0 &&
+      !isFreeCast;
+    const immediateHpCost = ledgerHandlesHpCost ? 0 : effectiveHpCost;
     const sanguineHpSacrifice =
-      hasSanguineOverloadRune && !isFreeCast && heroHp - effectiveHpCost > 1
-        ? Math.min(Math.max(0, heroHp - effectiveHpCost - 1), Math.max(1, Math.round((heroHp - effectiveHpCost) * 0.08)))
+      hasSanguineOverloadRune && !isFreeCast && heroHp - immediateHpCost > 1
+        ? Math.min(
+            Math.max(0, heroHp - immediateHpCost - 1),
+            Math.max(1, Math.round((heroHp - immediateHpCost) * 0.08))
+          )
         : 0;
     const voidChannelerRecoilHp =
       ascensionId === 'shadowmancer_void_channeler' &&
       (skill.skillKind === 'spell' || skill.powerMultiplier > 0) &&
-      heroHp - effectiveHpCost - sanguineHpSacrifice > 1
+      heroHp - immediateHpCost - sanguineHpSacrifice > 1
         ? Math.min(
-            Math.max(0, heroHp - effectiveHpCost - sanguineHpSacrifice - 1),
+            Math.max(0, heroHp - immediateHpCost - sanguineHpSacrifice - 1),
             Math.max(1, Math.round(effectiveHeroMaxHp * 0.04))
           )
         : 0;
     const hpAfterCost =
-      (effectiveHpCost > 0 || sanguineHpSacrifice > 0) && !isFreeCast
-        ? Math.max(1, heroHp - effectiveHpCost - sanguineHpSacrifice - voidChannelerRecoilHp)
+      (immediateHpCost > 0 || sanguineHpSacrifice > 0) && !isFreeCast
+        ? Math.max(1, heroHp - immediateHpCost - sanguineHpSacrifice - voidChannelerRecoilHp)
         : Math.max(1, heroHp - voidChannelerRecoilHp);
     heroHpRef.current = hpAfterCost;
-    if (effectiveHpCost > 0 && !isFreeCast) {
+    if (ledgerHandlesHpCost) {
+      const convertedHeroList = mergeBloodMageLedgerSelfBleed(
+        heroStatusListRef.current,
+        effectiveHpCost,
+        hero.level
+      );
+      heroStatusListRef.current = convertedHeroList;
+      setHeroStatusList(convertedHeroList);
+      spawnPopup('hero', `LEDGER SELF-BLEED (${effectiveHpCost} / 3T)`, '#FB7185');
+      appendLog({
+        kind: 'status',
+        action: "The Phlebotomist's Ledger · HP Cost Converted",
+        detail: `${skill.name}'s ${effectiveHpCost} HP cost was converted into a 3-turn self-Bleed.`,
+      });
+    } else if (immediateHpCost > 0 && !isFreeCast) {
       setHeroHp(hpAfterCost);
-      spawnPopup('hero', `-${effectiveHpCost} HP PACT`, '#FB7185');
+      spawnPopup('hero', `-${immediateHpCost} HP PACT`, '#FB7185');
     }
     if (voidChannelerRecoilHp > 0) {
       setHeroHp(hpAfterCost);
@@ -19560,6 +20706,8 @@ export function CombatArena({
       travelArchetype: getSkillTravelArchetype(skill),
     };
 
+    const skillTaxonomy = resolveSkillTaxonomy(skill, ascensionId);
+
     const isDruidPrimalAspectCast =
       ascensionId === 'warden_druid' &&
       (Boolean(skill.summon) ||
@@ -19641,14 +20789,16 @@ export function CombatArena({
         skill.healPct ??
         (skill.selfBuff === 'ironwall' ? 0.14 : skill.selfBuff === 'eclipse_ward' ? 0.12 : 0);
       const isWardSkill = skill.selfBuff === 'ironwall' || skill.selfBuff === 'eclipse_ward';
-      // Explicit non-double-counted Heal scaling: MAG adds direct restorative output, RES applies bounded potency multiplier
+      // Explicit non-double-counted Heal scaling: Spells use MAG + RES; Physical Skills never scale with MAG
+      const allowMagHealScaling =
+        skillTaxonomy.scalingStat === 'mag' || skillTaxonomy.scalingStat === 'mag_res';
       const healScaled =
         pct > 0
           ? computeHealScalingAmount(
               hero.maxHp,
               pct,
-              effectiveHeroStats.mag,
-              effectiveHeroStats.res,
+              allowMagHealScaling ? effectiveHeroStats.mag : 0,
+              allowMagHealScaling ? effectiveHeroStats.res : 0,
               bloodEffectMult
             )
           : { totalHeal: 0, baseHpPortion: 0, magOutputBonus: 0, resPotencyBonusPct: 0 };
@@ -19694,10 +20844,14 @@ export function CombatArena({
             ...otherHeroStatuses,
             {
               id: 'bleeding',
-              turnsLeft: 4,
+              turnsLeft: Math.max(existingSelfBleed?.turnsLeft ?? 0, 4),
               potencyLevel: hero.level,
               stacks: nextSelfStacks,
               isBloodMageBleed: true,
+              bloodlettingStacks: nextSelfStacks,
+              ...(existingSelfBleed?.ledgerConvertedTicks
+                ? { ledgerConvertedTicks: [...existingSelfBleed.ledgerConvertedTicks] }
+                : {}),
             },
           ];
           heroStatusListRef.current = resolvedHeroStatusList;
@@ -19841,6 +20995,10 @@ export function CombatArena({
         workingResource = nextRes;
         heroResourceRef.current = nextRes;
         setHeroResource(nextRes);
+        if (ascensionId === 'mage_astral_omnimancer' && mageManaBurnStacksRef.current > 0) {
+          syncMageManaBurnStacks(mageManaBurnStacksRef.current - 1);
+          spawnPopup('hero', 'MANA BURN -1 STACK', '#38BDF8');
+        }
       }
 
       // Apply stat modifiers (Hero buffs & Enemy debuffs; Rogue Hex Potency boosts enemy debuffs)
@@ -19875,9 +21033,20 @@ export function CombatArena({
           utilityCleansePurgedCount++;
           syncHeroExposedTurns(0);
         }
+        if (mageManaBurnStacksRef.current > 0) {
+          utilityCleansePurgedCount += mageManaBurnStacksRef.current;
+          syncMageManaBurnStacks(0);
+          spawnPopup('hero', 'MANA BURN PURGED!', '#2DD4BF');
+        }
         selfModNotes.push('All Debuffs, Doom Hex & Fracture Cleansed');
       } else if (typeof skill.cleanseDebuffs === 'number' && skill.cleanseDebuffs > 0) {
         let remainingCleanse = skill.cleanseDebuffs;
+        if (mageManaBurnStacksRef.current > 0 && remainingCleanse > 0) {
+          syncMageManaBurnStacks(0);
+          remainingCleanse--;
+          utilityCleansePurgedCount++;
+          spawnPopup('hero', 'MANA BURN CLEANSED!', '#2DD4BF');
+        }
         if (heroDoomHexTurnsRef.current > 0 && remainingCleanse > 0) {
           syncHeroDoomHexTurns(0);
           remainingCleanse--;
@@ -20238,6 +21407,58 @@ export function CombatArena({
           syncShadowComboStacks(shadowComboStacksRef.current + totalUtilSoulGain);
           selfModNotes.push(`+${totalUtilSoulGain} Soul`);
         }
+      } else if (hero.archetype === 'exorcist' && skill.comboBuilder) {
+        const sigilGain =
+          ascensionId === 'exorcist_damnation' && skill.id === 'exorcist_covenant_bargain'
+            ? 3
+            : skill.comboBuilder.stacks;
+        const nextSigils = syncBindingSigils(bindingSigilsRef.current + sigilGain);
+        const sigilWord =
+          ascensionId === 'exorcist_grace'
+            ? 'Grace Sigil'
+            : ascensionId === 'exorcist_damnation'
+              ? 'Infernal Sigil'
+              : 'Binding Sigil';
+        selfModNotes.push(`+${sigilGain} ${sigilWord}${sigilGain > 1 ? 's' : ''} (${nextSigils}/${exorcistSigilCap})`);
+        spawnPopup('hero', `+${sigilGain} SIGIL (${nextSigils}/${exorcistSigilCap})`, '#EAB308');
+        if (skill.id === 'exorcist_covenant_bargain' && ascensionId === 'exorcist_grace') {
+          if (resolvedHeroStatusList.length > 0) {
+            resolvedHeroStatusList = resolvedHeroStatusList.slice(1);
+            setHeroStatusList(resolvedHeroStatusList);
+            selfModNotes.push('Cleansed 1 Debuff');
+          }
+          if (!isWardForbidden && maxHeroWard > 0) {
+            const vowWard = scaleHeroWardGainBySuppression(Math.round(maxHeroWard * 0.2 * wardResScale));
+            if (vowWard > 0) {
+              nextWard = clampHeroWardForCap(nextWard + vowWard);
+              heroWardRef.current = nextWard;
+              setHeroWard(nextWard);
+              selfModNotes.push(`+${vowWard} Sanctified Ward`);
+            }
+          }
+        } else if (skill.id === 'exorcist_covenant_bargain' && ascensionId === 'exorcist_damnation') {
+          let extendedAny = false;
+          const extendedEnemyStatuses = nextEnemyStatuses.map((st) => {
+            if (st.id === 'cursed' || st.id === 'burning') {
+              extendedAny = true;
+              return { ...st, turnsLeft: Math.min(8, st.turnsLeft + 1) };
+            }
+            return st;
+          });
+          if (extendedAny) {
+            nextEnemyStatuses = extendedEnemyStatuses;
+            if (isTargetingLead) {
+              setEnemyStatusList(nextEnemyStatuses);
+            } else if (primaryAddTarget) {
+              syncPackAdds(
+                packAddsRef.current.map((a) =>
+                  a.id === primaryAddTarget.id ? { ...a, statuses: nextEnemyStatuses } : a
+                )
+              );
+            }
+            enemyModNotes.push('Cursed/Burning +1T');
+          }
+        }
       }
       const wardPctDisplay = Math.round(
         Math.min(MAX_DAMAGE_MITIGATION_PCT / 100, 0.45 * lineageProf.wardPotencyMultiplier) * 100
@@ -20273,7 +21494,10 @@ export function CombatArena({
       utilEnemyHp = stagUtil.nextEnemyHp;
       nextHp = stagUtil.nextHeroHp;
       nextWard = stagUtil.nextHeroWard;
-      if (utilEnemyHp > 0 && (skill.skillKind === 'spell' || skillTriadElements.some((el) => el !== 'physical'))) {
+      if (
+        (utilEnemyHp > 0 || packAddsRef.current.some((a) => a.arrived && !a.defeated && a.hp > 0)) &&
+        (skill.skillKind === 'spell' || skillTriadElements.some((el) => el !== 'physical'))
+      ) {
         const utilTriad = advanceAstralTriad(skillTriadElements, utilEnemyHp, 220);
         utilEnemyHp = utilTriad.nextEnemyHp;
       }
@@ -20303,7 +21527,6 @@ export function CombatArena({
       return;
     }
 
-    const skillTaxonomy = resolveSkillTaxonomy(skill, ascensionId);
     // Type Classification (Magic Spell vs Physical Skill) is decoupled from Stat Scaling (e.g. Shadow-Weaver converts Physical/Earth to MAG)
     const isMagicSkill = skillTaxonomy.category === 'magic_spell';
     const isShadowWeaverMeleeSkill = ascensionId === 'mage_shadow_weaver' && !isMagicSkill;
@@ -20405,13 +21628,16 @@ export function CombatArena({
     }
 
     // Authoritative Stat Scaling Rule:
-    // - Magic Damage (MAG): Fire, Storm, Hex, Astral (+ Water/Wind/Blood spells)
-    // - Physical Damage (ATK): Earth (Magic Spell!), Stab, Crush, Slash, Poison
+    // - Magic Spells (skillKind: 'spell') strictly scale with MAG (unless explicitly overridden by Class/Ascension or Item)
+    // - Physical Skills (skillKind: 'skill') strictly scale with ATK (unless explicitly overridden by Class/Ascension or Item)
     const usesMagicStat =
       skillTaxonomy.scalingStat === 'mag' || skillTaxonomy.scalingStat === 'mag_res';
-    const isEarthPhysicalScaledSpell = skillTaxonomy.subtype === 'Earth';
     const isAstralMonk = ascensionId === 'monk_astral';
     const isAstralSd = ascensionId === 'sword_dancer_astral';
+    const isSpiritWardenSpellOverride =
+      ascensionId === 'warden_spirit' &&
+      skillTaxonomy.scalingStat === 'atk' &&
+      skill.skillKind === 'spell';
     // Authoritative Outgoing Skill Damage Pipeline:
     // Step 1 (Base Stat) + Step 2 (Flat Damage) use unbuffed combat stats so Step 4 Player Buffs apply cleanly once.
     const skillWarriorArmorAtkFlat =
@@ -20439,50 +21665,27 @@ export function CombatArena({
     const isShadowWeaver = ascensionId === 'mage_shadow_weaver';
     const swSkillSpdRatio =
       0.65 + (isShadowWeaver ? (ascensionMasteryBonuses.mechanicPctByOrder[1] ?? 0) / 100 : 0);
-    const skillOffensiveStatKey: 'atk' | 'mag' =
-      isShadowWeaver ||
-      skill.id === 'sd_starfall_flourish' ||
-      (!isEarthPhysicalScaledSpell &&
-        (isAstralMonk ||
-          isAstralSd ||
-          skill.scalesOffDexPlusInt ||
-          skill.scalesOffDexPlusHalfInt ||
-          skill.scalesOffIntRanged ||
-          Boolean(skill.triggersSpiritBladeSlashCount) ||
-          (hero.archetype === 'sword_dancer' && sdIsUnarmed) ||
-          usesMagicStat))
-        ? 'mag'
-        : 'atk';
+    const skillOffensiveStatKey: 'atk' | 'mag' = usesMagicStat ? 'mag' : 'atk';
     const offensiveStat =
       skill.id === 'druid_bear_tectonic_slam' || skill.id === 'warrior_bone_crusher_slam'
         ? skillUnbuffedAtk + Math.round(combatHeroStats.def * 0.65)
         : skill.id === 'druid_wolf_crimson_rend'
           ? skillUnbuffedAtk + Math.round(skillUnbuffedSpd * 0.55)
-          : skill.id === 'druid_eagle_tempest_talon'
-            ? skillUnbuffedMag + Math.round(skillUnbuffedSpd * 0.55)
-            : skill.id === 'sd_starfall_flourish'
-              ? Math.round(skillUnbuffedMag * 1.35 + maxHeroResource * 0.5)
+          : skill.id === 'monk_cyclone_palm' && !isAstralMonk && !isShadowWeaver
+            ? skillUnbuffedAtk + Math.round(skillUnbuffedSpd * 0.55)
+            : skill.id === 'druid_eagle_tempest_talon'
+              ? (skillOffensiveStatKey === 'mag' ? skillUnbuffedMag : skillUnbuffedAtk) +
+                Math.round(skillUnbuffedSpd * 0.55)
               : isShadowWeaver
                 ? skillUnbuffedMag + Math.round(skillUnbuffedSpd * swSkillSpdRatio)
-                : isEarthPhysicalScaledSpell
-                  ? skillUnbuffedAtk
-                  : isAstralMonk
-                    ? skillUnbuffedMag
-                    : isAstralSd
-                      ? Math.round(skillUnbuffedMag * 1.35 + maxHeroResource * 0.5)
-                      : skill.scalesOffDexPlusInt
-                        ? skillUnbuffedSpd + skillUnbuffedMag
-                        : skill.scalesOffDexPlusHalfInt
-                          ? sdIsUnarmed
-                            ? skillUnbuffedSpd + skillUnbuffedMag
-                            : skillUnbuffedSpd + Math.round(skillUnbuffedMag * 0.5)
-                          : skill.scalesOffIntRanged || skill.triggersSpiritBladeSlashCount
-                            ? skillUnbuffedMag
-                            : hero.archetype === 'sword_dancer' && sdIsUnarmed
-                              ? skillUnbuffedMag + skillUnbuffedSpd
-                              : usesMagicStat
-                                ? skillUnbuffedMag
-                                : skillUnbuffedAtk;
+                : isAstralSd || skill.id === 'sd_starfall_flourish'
+                  ? Math.round(skillUnbuffedMag * 1.35 + maxHeroResource * 0.5)
+                  : isSpiritWardenSpellOverride
+                    ? skillUnbuffedAtk +
+                      Math.round(combatHeroStats.def * 0.45 + skillUnbuffedSpd * 0.35)
+                    : skillOffensiveStatKey === 'mag'
+                      ? skillUnbuffedMag
+                      : skillUnbuffedAtk;
     const skillBaseStat =
       skillOffensiveStatKey === 'mag'
         ? heroStatBreakdown.rows.mag.base
@@ -20551,7 +21754,7 @@ export function CombatArena({
         '#FDE047'
       );
     }
-    const combosUsed = shadowComboStacks;
+    const combosUsed = hero.archetype === 'exorcist' ? bindingSigils : shadowComboStacks;
     const enemyIsDebuffed =
       targetStatuses.includes('cursed') || (isTargetingLead && enemyStatMods.some((m) => m.direction === 'down'));
 
@@ -20580,6 +21783,7 @@ export function CombatArena({
     const baseHits = skill.triggersSpiritBladeSlashCount
       ? Math.max(1, activeBladesForSlashSkill * skill.triggersSpiritBladeSlashCount)
       : Math.max(1, skill.hitCount ?? 1);
+    const skillTargetProfile = resolveSkillTargetingProfile(skill);
     const totalHits = tigerBonusClawHit ? baseHits + 1 : baseHits;
     const isTempestMultiHit =
       hero.archetype === 'monk' &&
@@ -20609,7 +21813,7 @@ export function CombatArena({
     const comboCritBonus = skill.comboFinisher
       ? combosUsed * skill.comboFinisher.critChancePerStack +
         (hero.archetype === 'shadowmancer' ? combosUsed * 4 : 0)
-      : skill.comboBuilder || hero.archetype === 'shadowmancer'
+      : hero.archetype === 'shadowmancer'
         ? combosUsed * 6
         : 0;
     const warriorSkillPoiseCrit =
@@ -20667,7 +21871,15 @@ export function CombatArena({
     }
 
     // Step 6: Debuff Statuses & Conditional Skill Bonus Pool
-    let skillBonusPct = 0;
+    const skillWeaponModePct =
+      skillTargetProfile.mode === 'cleave'
+        ? weaponRuleBonuses.cleaveDmgPct
+        : skillTargetProfile.mode === 'aoe' || skillTargetProfile.mode === 'chain'
+          ? weaponRuleBonuses.aoeDmgPct + zoneSetBonuses.aoeDmgPct
+          : skillTargetProfile.mode === 'multi_hit'
+            ? weaponRuleBonuses.triHitDmgPct + zoneSetBonuses.multiHitDmgPct
+            : weaponRuleBonuses.singleTargetDmgPct + zoneSetBonuses.singleTargetDmgPct;
+    let skillBonusPct = skillWeaponModePct;
     let skillBurstCapOverride = false;
     if (skillLineageElMod.multiplier < 1) {
       skillBonusPct += Math.round((skillLineageElMod.multiplier - 1) * 100);
@@ -20728,22 +21940,39 @@ export function CombatArena({
     }
     if (skill.comboFinisher && combosUsed > 0) {
       skillBonusPct += combosUsed * skill.comboFinisher.damageBonusPctPerStack;
-      if (hero.archetype === 'shadowmancer' && hero.tier >= 7 && equippedPet) {
-        skillBonusPct += equippedPet.petType === 'ghost' ? 24 : 16;
+      if (hero.archetype === 'exorcist') {
+        const graceRetain =
+          ascensionId === 'exorcist_grace' && targetStatuses.includes('cursed') ? 1 : 0;
+        syncBindingSigils(graceRetain);
+        const banishTag =
+          ascensionId === 'exorcist_grace'
+            ? 'ABSOLUTION'
+            : ascensionId === 'exorcist_damnation'
+              ? 'CONDEMN'
+              : 'BANISH';
+        spawnPopup(
+          'hero',
+          graceRetain > 0 ? `${banishTag} ×${combosUsed} (+1 REFUND)` : `${banishTag} ×${combosUsed}!`,
+          '#EAB308'
+        );
+      } else {
+        if (hero.archetype === 'shadowmancer' && hero.tier >= 7 && equippedPet) {
+          skillBonusPct += equippedPet.petType === 'ghost' ? 24 : 16;
+        }
+        const tierRefund =
+          combosUsed >= 5 && hero.archetype === 'shadowmancer' && hero.tier >= 9 ? 2 : 0;
+        const mythicRetain =
+          hero.archetype === 'shadowmancer'
+            ? Math.min(combosUsed, regionalMythicBonuses.shadowmancerFinisherRetainStacks)
+            : 0;
+        const refundStacks = Math.max(tierRefund, mythicRetain);
+        syncShadowComboStacks(refundStacks);
+        spawnPopup(
+          'hero',
+          refundStacks > 0 ? `FINISHER ×${combosUsed} (${refundStacks} RETAINED)` : `FINISHER ×${combosUsed}!`,
+          '#A78BFA'
+        );
       }
-      const tierRefund =
-        combosUsed >= 5 && hero.archetype === 'shadowmancer' && hero.tier >= 9 ? 2 : 0;
-      const mythicRetain =
-        hero.archetype === 'shadowmancer'
-          ? Math.min(combosUsed, regionalMythicBonuses.shadowmancerFinisherRetainStacks)
-          : 0;
-      const refundStacks = Math.max(tierRefund, mythicRetain);
-      syncShadowComboStacks(refundStacks);
-      spawnPopup(
-        'hero',
-        refundStacks > 0 ? `FINISHER ×${combosUsed} (${refundStacks} RETAINED)` : `FINISHER ×${combosUsed}!`,
-        '#A78BFA'
-      );
     }
 
     if (
@@ -20826,7 +22055,8 @@ export function CombatArena({
       ascensionMasteryBonuses.bossDmgBonusPct +
       (astralBonuses.hasSovereignHeart ? 15 : 0) +
       (hasBossBane ? 18 : 0) +
-      runeBonuses.bossDmgPct;
+      runeBonuses.bossDmgPct +
+      zoneSetBonuses.bossDmgPct;
     if (skillBossBonusPct > 0 && (targetTemplate.isBoss || (isTargetingLead && isRaidEncounter))) {
       skillBonusPct += skillBossBonusPct;
     }
@@ -21025,6 +22255,8 @@ export function CombatArena({
         (skillElements.includes('curse') || skill.archetype === 'shadowmancer')
           ? 20
           : 0;
+      const weaponSpellCrit =
+        skill.skillKind === 'spell' ? weaponRuleBonuses.spellCritChancePct + zoneSetBonuses.spellCritPct : 0;
       const totalHitCritChance =
         effectiveHeroStats.crit +
         ichorCritBonus +
@@ -21037,6 +22269,7 @@ export function CombatArena({
         warriorSkillPoiseCrit +
         crimsonDuelistBleedCrit +
         voidChannelerSpellCrit +
+        weaponSpellCrit +
         (hasCritPackFrenzy ? 6 : 0) +
         (skill.critChanceBonus ?? 0) +
         usedNextCritBonus +
@@ -21097,12 +22330,14 @@ export function CombatArena({
               1 -
                 (regionalMythicBonuses.wardPiercePct +
                   astralBonuses.armorPiercePct +
-                  affixBonuses.armorResPiercePct) /
+                  affixBonuses.armorResPiercePct +
+                  weaponRuleBonuses.defIgnorePct) /
                   100
             );
 
       const finisherCritBonusPct = skill.comboFinisher
         ? (combosUsed * skill.comboFinisher.critDamagePctPerStack) / 100 +
+          (hero.archetype === 'exorcist' && ascensionId === 'exorcist_damnation' ? combosUsed * 0.12 : 0) +
           (hero.archetype === 'shadowmancer' && hero.tier >= 3 && enemyIsDebuffed ? 0.25 : 0)
         : 0;
       const sdCritBonus = (skill.critDamageBonusPct ?? 0) / 100;
@@ -21177,18 +22412,26 @@ export function CombatArena({
       }
     }
 
-    // Shadowmancer combo builder stacks (uses resolved isCrit)
+    // Combo builder stacks (Exorcist Binding Sigils vs Shadowmancer Soul Stacks)
     if (!skill.comboFinisher && skill.comboBuilder) {
-      const mythicComboBonus =
-        hero.archetype === 'shadowmancer' ? regionalMythicBonuses.shadowmancerBonusComboPerSkill : 0;
-      const gainedStacks =
-        skill.comboBuilder.stacks +
-        (isCrit ? (skill.comboBuilder.bonusOnCrit ?? 0) : 0) +
-        (isCrit && hero.archetype === 'shadowmancer' && hero.tier >= 6 ? 1 : 0) +
-        mythicComboBonus;
-      if (gainedStacks > 0) {
-        const nextSouls = syncShadowComboStacks(shadowComboStacksRef.current + gainedStacks);
-        spawnPopup('hero', `+${gainedStacks} SOUL (${nextSouls}/5)`, '#8B5CF6');
+      if (hero.archetype === 'exorcist') {
+        const gainedSigils = skill.comboBuilder.stacks + (isCrit ? (skill.comboBuilder.bonusOnCrit ?? 0) : 0);
+        if (gainedSigils > 0) {
+          const nextSigils = syncBindingSigils(bindingSigilsRef.current + gainedSigils);
+          spawnPopup('hero', `+${gainedSigils} SIGIL (${nextSigils}/${exorcistSigilCap})`, '#EAB308');
+        }
+      } else {
+        const mythicComboBonus =
+          hero.archetype === 'shadowmancer' ? regionalMythicBonuses.shadowmancerBonusComboPerSkill : 0;
+        const gainedStacks =
+          skill.comboBuilder.stacks +
+          (isCrit ? (skill.comboBuilder.bonusOnCrit ?? 0) : 0) +
+          (isCrit && hero.archetype === 'shadowmancer' && hero.tier >= 6 ? 1 : 0) +
+          mythicComboBonus;
+        if (gainedStacks > 0) {
+          const nextSouls = syncShadowComboStacks(shadowComboStacksRef.current + gainedStacks);
+          spawnPopup('hero', `+${gainedStacks} SOUL (${nextSouls}/5)`, '#8B5CF6');
+        }
       }
     } else if (!skill.comboFinisher && hero.archetype === 'shadowmancer') {
       const hexSoulBonus = skill.element === 'curse' || skill.appliesStatus === 'cursed' || dmg > 0 ? 1 : 0;
@@ -21373,7 +22616,7 @@ export function CombatArena({
     // Apply skill's primary & secondary statuses (high-level foes resist low-level afflictions)
     const masteryBonus =
       getSkillStatusMasteryBonus(hero.level) +
-      lineageProf.statusChanceBonusPct / 100 +
+      (lineageProf.statusChanceBonusPct + weaponRuleBonuses.statusChancePct) / 100 +
       (hasOpeningResource ? 0.1 : 0);
     const resistFactor = 1 - levelGapMods.statusResistPenalty;
     const effectiveStatusChance =
@@ -21415,7 +22658,11 @@ export function CombatArena({
       setDruidEagleTempestTurns(surgeT);
       druidBuffJustAppliedRef.current.add('eagle_tempest');
       spawnPopup('enemy', `AETHER DIVE: STUN ${stunT}T · SURGE ${surgeT}T`, '#38BDF8', { kind: 'status' });
-    } else if (skill.appliesStatus && Math.random() < effectiveStatusChance) {
+    } else if (
+      skill.appliesStatus &&
+      !(skill.id === 'exorcist_rite_of_banishment' && combosUsed < exorcistSigilCap) &&
+      Math.random() < effectiveStatusChance
+    ) {
       let appliedPrimary = false;
       const primaryDur = soulStatusDurFor(skill.appliesStatus);
       const primaryCount = STATUS_EFFECT_CATALOG[skill.appliesStatus].isDot ? soulStatusStacks : 1;
@@ -21582,7 +22829,7 @@ export function CombatArena({
 
     // Regional Boss Mythic status-on-hit triggers for offensive skills
     for (const mSt of regionalMythicBonuses.statusOnHit) {
-      if (Math.random() < Math.min(1, mSt.chance + lineageProf.statusChanceBonusPct / 100) * resistFactor) {
+      if (Math.random() < Math.min(1, mSt.chance + (lineageProf.statusChanceBonusPct + weaponRuleBonuses.statusChancePct) / 100) * resistFactor) {
         const nextAfterMythic = applyEnemyStatus(nextEnemyStatusList, mSt.id);
         if (nextAfterMythic !== nextEnemyStatusList) {
           nextEnemyStatusList = nextAfterMythic;
@@ -21590,6 +22837,20 @@ export function CombatArena({
           if (!appliedFromSkill.includes(stLabel)) appliedFromSkill.push(stLabel);
           recordSkillStatus(mSt.id);
         }
+      }
+    }
+    if (
+      dmg > 0 &&
+      weaponRuleBonuses.bleedChancePct > 0 &&
+      !appliedSkillStatusIds.includes('bleeding') &&
+      Math.random() < (weaponRuleBonuses.bleedChancePct / 100) * resistFactor
+    ) {
+      const nextAfterScimitarBleed = applyEnemyStatus(nextEnemyStatusList, 'bleeding');
+      if (nextAfterScimitarBleed !== nextEnemyStatusList) {
+        nextEnemyStatusList = nextAfterScimitarBleed;
+        const bleedLbl = STATUS_EFFECT_CATALOG.bleeding.label.toUpperCase();
+        if (!appliedFromSkill.includes(bleedLbl)) appliedFromSkill.push(bleedLbl);
+        recordSkillStatus('bleeding');
       }
     }
     if (
@@ -21933,6 +23194,10 @@ export function CombatArena({
       heroResourceRef.current = nextRes;
       setHeroResource(nextRes);
       spawnPopup('hero', `+${sdOffensiveManaGain} ${getActiveResourceUnitLabel(hero.archetype, ascensionId).toUpperCase()}`, '#38BDF8');
+      if (ascensionId === 'mage_astral_omnimancer' && mageManaBurnStacksRef.current > 0) {
+        syncMageManaBurnStacks(mageManaBurnStacksRef.current - 1);
+        spawnPopup('hero', 'MANA BURN -1 STACK', '#38BDF8');
+      }
     }
     if (skill.combatStyle?.recoilHpPct) {
       const recoilDmg = Math.min(
@@ -21978,9 +23243,19 @@ export function CombatArena({
         offensiveCleansePurgedCount++;
         syncHeroExposedTurns(0);
       }
+      if (mageManaBurnStacksRef.current > 0) {
+        offensiveCleansePurgedCount += mageManaBurnStacksRef.current;
+        syncMageManaBurnStacks(0);
+      }
       spawnPopup('hero', 'ALL DEBUFFS CLEANSED!', '#2DD4BF');
     } else if (typeof skill.cleanseDebuffs === 'number' && skill.cleanseDebuffs > 0) {
       let rem = skill.cleanseDebuffs;
+      if (mageManaBurnStacksRef.current > 0 && rem > 0) {
+        syncMageManaBurnStacks(0);
+        rem--;
+        offensiveCleansePurgedCount++;
+        spawnPopup('hero', 'MANA BURN CLEANSED!', '#2DD4BF');
+      }
       if (heroDoomHexTurnsRef.current > 0 && rem > 0) {
         syncHeroDoomHexTurns(0);
         rem--;
@@ -23010,7 +24285,10 @@ export function CombatArena({
     nextHeroHp = stagOff.nextHeroHp;
     nextWard = stagOff.nextHeroWard;
 
-    if (nextEnemyHp > 0 && (skill.skillKind === 'spell' || skillTriadElements.some((el) => el !== 'physical'))) {
+    if (
+      (nextEnemyHp > 0 || packAddsRef.current.some((a) => a.arrived && !a.defeated && a.hp > 0)) &&
+      (skill.skillKind === 'spell' || skillTriadElements.some((el) => el !== 'physical'))
+    ) {
       const triadOff = advanceAstralTriad(skillTriadElements, nextEnemyHp, skillImpactDelay + 220);
       nextEnemyHp = triadOff.nextEnemyHp;
     }
@@ -23085,14 +24363,38 @@ export function CombatArena({
             setDamageDealt((d) => d + echoDmg);
             spawnTargetPopup(primaryVfxTargetId, `HARMONIC ECHO -${echoDmg}`, '#38BDF8');
           }
-          const evalRes = appendSkaldNoteAndResolve(skaldStateRef.current, playedNote, ascensionId);
-          syncSkaldState(evalRes.nextState);
-          if (evalRes.blockedByEchoed) {
-            spawnPopup('hero', `${evalRes.blockedByEchoed.name.toUpperCase()} ECHOED (1T)`, '#F59E0B');
+          const evalRes = appendSkaldNoteAndResolve(skaldStateRef.current, playedNote, ascensionId, {
+            hasBrokenReed: mythicFlags.hasBrokenReed,
+            hasMuteJarlBanner: mythicFlags.hasMuteJarlBanner,
+            hasTuningPeg: mythicFlags.hasTuningPeg,
+          });
+          let postSkillSkaldState = evalRes.nextState;
+          if (
+            mythicFlags.hasMuteJarlBanner &&
+            isCrit &&
+            !isMagicSkill &&
+            skill.powerMultiplier > 0
+          ) {
+            const frozenNote =
+              postSkillSkaldState.buffer[postSkillSkaldState.buffer.length - 1] ??
+              playedNote ??
+              1;
+            postSkillSkaldState = {
+              ...postSkillSkaldState,
+              replayNoteNextTurn: frozenNote,
+            };
+            spawnPopup('hero', `BORROWED RHYTHM (${formatRomanNote(frozenNote)})`, '#F59E0B');
+          }
+          syncSkaldState(postSkillSkaldState);
+          if (evalRes.shatteredVerseTriggered) {
+            triggerShatteredVersePayoff(evalRes.shatteredVerseNote ?? playedNote);
+          } else if (evalRes.blockedByEchoed) {
+            const echoT = postSkillSkaldState.echoedSongs[evalRes.blockedByEchoed.id] ?? 1;
+            spawnPopup('hero', `${evalRes.blockedByEchoed.name.toUpperCase()} ECHOED (${echoT}T)`, '#F59E0B');
             appendLog({
               kind: 'status',
               action: 'Song Echoed (Anti-Spam)',
-              detail: `${evalRes.blockedByEchoed.name} is Echoed for 1 turn — play another note or song first.`,
+              detail: `${evalRes.blockedByEchoed.name} is Echoed for ${echoT} turn(s) — play another note or song first.`,
             });
           } else if (evalRes.triggeredSongs.length > 0) {
             if (evalRes.isChordOverlap) {
@@ -23165,7 +24467,7 @@ export function CombatArena({
     defendedThisTurnRef.current = false;
     setIsBusy(true);
     onEchoTriggered?.();
-    setSoulResonance(0);
+    syncSoulResonance(0);
     setHeldPeakResonanceTurns(0);
 
     const surgeElColor = ELEMENT_VISUALS[echoSurgeSpec.element].accentHex;
@@ -23667,7 +24969,7 @@ export function CombatArena({
     const leadAliveBeforeSurge = enemyHp > 0;
     const surgeRes = dmg > 0 && leadAliveBeforeSurge ? applyIncomingDamageToEnemy(dmg, enemyHp, surgeBypassWard) : null;
     let nextEnemyHp = surgeRes ? surgeRes.nextEnemyHp : enemyHp;
-    if (nextEnemyHp > 0) {
+    if (nextEnemyHp > 0 || packAddsRef.current.some((a) => a.arrived && !a.defeated && a.hp > 0)) {
       const echoTriad = advanceAstralTriad([echoSurgeSpec.element], nextEnemyHp, 400);
       nextEnemyHp = echoTriad.nextEnemyHp;
     }
@@ -24294,7 +25596,8 @@ export function CombatArena({
     switch (hero.archetype) {
       case 'mage': {
         const count = Math.min(3, astralTriadElements.length);
-        const pct = hasUltraMageAstralOmni ? 225 : 150;
+        const pct = ascensionId === 'mage_astral_omnimancer' || hasUltraMageAstralOmni ? 250 : 150;
+        const isAstralOmni = ascensionId === 'mage_astral_omnimancer';
         return {
           title: 'ELEMENTAL TRIAD',
           buttonLabel: 'TRIAD SURGE',
@@ -24303,11 +25606,14 @@ export function CombatArena({
           primed: count >= 3,
           accentHex: '#A855F7',
           borderClass: 'border-purple-400/55 bg-[#120B1C]',
-          statusText:
-            count >= 3
+          statusText: isAstralOmni
+            ? `${3 - count} more for ${pct}% Auto-Surge`
+            : count >= 3
               ? `Primed · ${pct}% Surge + Status Detonate`
               : `${3 - count} distinct element${3 - count === 1 ? '' : 's'} left`,
-          tooltip: `Triad Surge (${count}/3): Cast 3 distinct elemental skills/strikes to prime a ${pct}% Astral Convergence Surge that detonates active elemental statuses.`,
+          tooltip: isAstralOmni
+            ? `Elemental Triad (${count}/3): 3rd distinct element auto-casts a ${pct}% Elemental Echo Surge (+300% Mana Burn/stack; cleanse/Aether Siphon reduces).`
+            : `Triad Surge (${count}/3): Cast 3 distinct elemental skills/strikes to prime a ${pct}% Astral Convergence Surge that detonates active elemental statuses.`,
         };
       }
       case 'monk': {
@@ -24413,7 +25719,7 @@ export function CombatArena({
         };
       }
       case 'skald': {
-        const count = Math.min(3, skaldState.resonance);
+        const count = Math.min(requiredCrescendoResonance, skaldState.resonance);
         const finaleLabel =
           ascensionId === 'skald_harmonic'
             ? 'SYMPHONY'
@@ -24424,8 +25730,8 @@ export function CombatArena({
           title: 'RESONANCE',
           buttonLabel: finaleLabel,
           current: count,
-          max: 3,
-          primed: count >= 3,
+          max: requiredCrescendoResonance,
+          primed: count >= requiredCrescendoResonance,
           accentHex:
             ascensionId === 'skald_harmonic'
               ? '#38BDF8'
@@ -24439,10 +25745,44 @@ export function CombatArena({
                 ? 'border-red-500/55 bg-[#1D0B0C]'
                 : 'border-amber-500/55 bg-[#1B1308]',
           statusText:
-            count >= 3
+            count >= requiredCrescendoResonance
               ? `Primed · Unleash ${finaleLabel}`
-              : `Trigger ${Math.max(0, 3 - count)} more Song${3 - count === 1 ? '' : 's'}`,
-          tooltip: `${finaleLabel} (${count}/3 Resonance): Play Notes I–IV to match 3-note melodies in your Rolling Buffer. At 3/3 Resonance, unleash ${finaleLabel}!`,
+              : `Trigger ${Math.max(0, requiredCrescendoResonance - count)} more Song${requiredCrescendoResonance - count === 1 ? '' : 's'}`,
+          tooltip: `${finaleLabel} (${count}/${requiredCrescendoResonance} Resonance): Play Notes I–IV to match melodies in your Rolling Buffer. At ${requiredCrescendoResonance}/${requiredCrescendoResonance} Resonance, unleash ${finaleLabel}!`,
+        };
+      }
+      case 'exorcist': {
+        const cap = Math.max(3, exorcistSigilCap || 3);
+        const count = Math.min(cap, bindingSigils);
+        const isGrace = ascensionId === 'exorcist_grace';
+        const isDamnation = ascensionId === 'exorcist_damnation';
+        return {
+          title: isGrace ? 'GRACE SIGILS' : isDamnation ? 'INFERNAL SIGILS' : 'BINDING SIGILS',
+          buttonLabel: isGrace
+            ? 'DECREE OF ABSOLUTION'
+            : isDamnation
+              ? 'CONDEMNATION ENGINE'
+              : 'RITE OF ANATHEMA',
+          current: count,
+          max: cap,
+          primed: count >= cap,
+          accentHex: isGrace ? '#FDE047' : isDamnation ? '#F97316' : '#EAB308',
+          borderClass: isDamnation
+            ? 'border-orange-500/55 bg-[#1C1009]'
+            : 'border-amber-400/55 bg-[#191408]',
+          statusText:
+            count >= cap
+              ? isGrace
+                ? 'Primed · Unholy RES Ignore + Ward'
+                : isDamnation
+                  ? 'Primed · Detonate Hex & Burn'
+                  : 'Primed · True Smite + Stagger'
+              : `Inscribe ${cap - count} more Sigil${cap - count === 1 ? '' : 's'} (0 HP)`,
+          tooltip: isGrace
+            ? `Decree of Absolution (${count}/${cap} Grace Sigils · 0 HP Cost): Channels MAG + RES consecrated smite ignoring Unholy/Undead RES, cleanses buffs, and fortifies Sanctified Ward.`
+            : isDamnation
+              ? `Condemnation Engine (${count}/${cap} Infernal Sigils · 0 HP Cost): Detonates Cursed & Burning debuffs with +12% Crit DMG/Sigil, 75% RES pierce, and Stagger.`
+              : `Rite of Anathema (${count}/${cap} Binding Sigils · 0 HP Cost): Consumes Binding Sigils for True/Consecrated banishment damage (+25% vs Anathema) and Staggers the target.`,
         };
       }
       case 'blood_mage':
@@ -24476,10 +25816,13 @@ export function CombatArena({
     vitalMarks,
     packHarmony,
     shadowComboStacks,
+    bindingSigils,
+    exorcistSigilCap,
     maxSpiritBlades,
     spiritBlades,
     bloodTitheStacks,
     skaldState.resonance,
+    requiredCrescendoResonance,
   ]);
 
   const executeClassPayoff = () => {
@@ -24538,37 +25881,90 @@ export function CombatArena({
         astralTriadFlashTimerRef.current = null;
       }, 850);
 
-      const triadRatio = hasUltraMageAstralOmni ? 2.25 : 1.5;
-      const statusElDetonateBonus = nextEnemyStatuses.reduce((acc, st) => {
+      const triadRatio = ascensionId === 'mage_astral_omnimancer' || hasUltraMageAstralOmni ? 2.5 : 1.5;
+      const livingAddsForPayoff = packAddsRef.current.filter((a) => a.arrived && !a.defeated && a.hp > 0);
+      const leadAlivePayoff = nextEnemyHp > 0;
+      const primaryAddPayoff = !leadAlivePayoff
+        ? (livingAddsForPayoff.find((a) => a.id === selectedTargetId) ?? livingAddsForPayoff[0])
+        : null;
+      const triadTargetTpl = leadAlivePayoff ? enemyTemplate : (primaryAddPayoff?.template ?? enemyTemplate);
+      const statusListForPayoff = leadAlivePayoff ? nextEnemyStatuses : (primaryAddPayoff?.statuses ?? []);
+      const statusElDetonateBonus = statusListForPayoff.reduce((acc, st) => {
         if (['burning', 'frozen', 'drenched', 'cursed', 'slowed'].includes(st.id)) {
           return acc + Math.max(12, Math.round(effectiveHeroStats.mag * 0.85 * Math.max(1, st.turnsLeft)));
         }
         return acc;
       }, 0);
-      nextEnemyStatuses = nextEnemyStatuses.filter(
-        (st) => !['burning', 'frozen', 'drenched', 'slowed'].includes(st.id)
-      );
+      if (leadAlivePayoff) {
+        nextEnemyStatuses = nextEnemyStatuses.filter(
+          (st) => !['burning', 'frozen', 'drenched', 'slowed'].includes(st.id)
+        );
+      }
 
       isCrit = Math.random() * 100 < payoffCritChance;
-      const triadDebuffBonusMult = nextEnemyStatuses.length > 0 ? 1.2 : 1;
+      const triadDebuffBonusMult = statusListForPayoff.length > 0 ? 1.2 : 1;
       const basePower = Math.max(
-        effectiveHeroStats.mag * (hasUltraMageAstralOmni ? 5.2 : 3.6),
+        effectiveHeroStats.mag * (triadRatio >= 2.5 ? 5.2 : 3.6),
         Math.max(effectiveHeroStats.atk, effectiveHeroStats.mag) * 2.4 * triadRatio
       );
-      dmg = Math.max(
-        levelGapMods.minChipFloor,
-        Math.round(
-          (basePower + statusElDetonateBonus) *
-            triadDebuffBonusMult *
-            (isCrit ? 1.55 : 1) *
-            bossBonusMult *
-            levelGapMods.heroOutgoingMult
-        )
+      const triadElAff = resolveEnemyElementMultiplier(
+        triadTargetTpl,
+        ['astral'],
+        1.25,
+        ascensionId === 'monk_astral'
       );
-      dmg = applyWeatherElementMultiplier(dmg, 'astral', activeWeather);
-      nextEnemyHp = applyIncomingDamageToEnemy(dmg, nextEnemyHp, false, {
-        extraWardPiercePct: ascensionMasteryBonuses.wardPiercePct,
-      }).nextEnemyHp;
+      dmg =
+        triadElAff.outcome === 'immune'
+          ? 0
+          : Math.max(
+              levelGapMods.minChipFloor,
+              Math.round(
+                (basePower + statusElDetonateBonus) *
+                  triadDebuffBonusMult *
+                  triadElAff.multiplier *
+                  (isCrit ? 1.55 : 1) *
+                  bossBonusMult *
+                  levelGapMods.heroOutgoingMult
+              )
+            );
+      dmg = dmg > 0 ? applyWeatherElementMultiplier(dmg, 'astral', activeWeather) : 0;
+      lastHeroAttackElementRef.current = 'astral';
+      lastHeroAttackNameRef.current = 'Triad Surge';
+      if (leadAlivePayoff) {
+        nextEnemyHp = applyIncomingDamageToEnemy(dmg, nextEnemyHp, false, {
+          extraWardPiercePct: ascensionMasteryBonuses.wardPiercePct,
+        }).nextEnemyHp;
+      }
+      if (dmg > 0 && livingAddsForPayoff.length > 0) {
+        const splashDmg = Math.max(1, Math.round(dmg * 0.75));
+        livingAddsForPayoff.forEach((add, idx) => {
+          const hitRaw = primaryAddPayoff && add.id === primaryAddPayoff.id ? dmg : splashDmg;
+          const res = applyHitToPackAdd(add.id, hitRaw, {
+            element: 'astral',
+            isCrit: isCrit && Boolean(primaryAddPayoff && add.id === primaryAddPayoff.id),
+            alreadyMitigated: true,
+            label: 'TRIAD SURGE',
+            calloutDelayMs: 140 + idx * 40,
+            suppressDefaultCallout: true,
+          });
+          dispatchTargetSpellHitVfx({
+            targetId: add.id,
+            element: 'astral',
+            color: '#A855F7',
+            kind: 'synergy',
+            mode: 'aoe',
+            delayMs: 140 + idx * 40,
+            variant: 'convergence_ult',
+            secondaryElement: completedTriad[0] ?? 'fire',
+            isCrit: isCrit && Boolean(primaryAddPayoff && add.id === primaryAddPayoff.id),
+            dodged: res.dodged,
+            popupText: res.dodged ? 'DODGED' : `TRIAD -${res.dealt}${isCrit ? ' CRIT!' : ''}`,
+            popupColor: '#FDE047',
+            popupKind: 'synergy',
+            killed: res.killed,
+          });
+        });
+      }
       if (hasUltraMageAstralOmni) {
         const refund = Math.max(8, Math.round(maxHeroResource * 0.15));
         const nextRes = Math.min(maxHeroResource, heroResourceRef.current + refund);
@@ -24589,11 +25985,13 @@ export function CombatArena({
         variant: 'convergence_ult',
         secondaryElement: completedTriad[0] ?? 'fire',
       });
-      spawnCombatFx('enemy', 'synergy', payoffColor, 'astral', {
-        text: `TRIAD SURGE ${Math.round(triadRatio * 100)}% -${dmg}${isCrit ? ' CRIT!' : ''}`,
-        color: '#FDE047',
-        popupKind: 'synergy',
-      }, 180, { variant: 'convergence_ult', secondaryElement: completedTriad[0] ?? 'fire' });
+      if (leadAlivePayoff) {
+        spawnCombatFx('enemy', 'synergy', payoffColor, 'astral', {
+          text: `TRIAD SURGE ${Math.round(triadRatio * 100)}% -${dmg}${isCrit ? ' CRIT!' : ''}`,
+          color: '#FDE047',
+          popupKind: 'synergy',
+        }, 180, { variant: 'convergence_ult', secondaryElement: completedTriad[0] ?? 'fire' });
+      }
     } else if (hero.archetype === 'monk') {
       syncMonkFlow(0);
       const isAstralMonk = ascensionId === 'monk_astral';
@@ -24912,6 +26310,71 @@ export function CombatArena({
         );
         return;
       }
+    } else if (hero.archetype === 'exorcist') {
+      const sigilsConsumed = Math.max(1, bindingSigilsRef.current);
+      const isGrace = ascensionId === 'exorcist_grace';
+      const isDamnation = ascensionId === 'exorcist_damnation';
+      const hadCurse = nextEnemyStatuses.some((s) => s.id === 'cursed');
+      const hadBurn = nextEnemyStatuses.some((s) => s.id === 'burning');
+      const anathemaPayoffMult = getAnathemaMultiplier(true, {
+        id: enemyTemplate.id,
+        archetype: enemyTemplate.faction,
+        category: enemyTemplate.category,
+        tags: [
+          enemyTemplate.name,
+          ...(enemyTemplate.isHellThemed ? ['hell', 'fiend'] : []),
+        ],
+        statuses: nextEnemyStatuses.map((s) => s.id),
+      });
+      isCrit = Math.random() * 100 < payoffCritChance + sigilsConsumed * 8;
+      const offense = effectiveHeroStats.mag + Math.round(effectiveHeroStats.res * (isGrace ? 0.85 : 0.45));
+      const critMult = isCrit ? 1.6 + (isDamnation ? sigilsConsumed * 0.12 : 0) : 1;
+      const detonateBonus = isDamnation && (hadCurse || hadBurn) ? Math.round(offense * 1.15) : 0;
+      dmg = Math.max(
+        levelGapMods.minChipFloor,
+        Math.round(
+          ((offense * (2.65 + sigilsConsumed * 0.28) + detonateBonus) *
+            anathemaPayoffMult -
+            (isGrace && anathemaPayoffMult > 1 ? 0 : effectiveEnemyStats.def * 0.08)) *
+            critMult *
+            bossBonusMult *
+            levelGapMods.heroOutgoingMult
+        )
+      );
+      nextEnemyHp = applyIncomingDamageToEnemy(dmg, nextEnemyHp, !isDamnation, {
+        extraWardPiercePct: isDamnation ? 75 : 50,
+      }).nextEnemyHp;
+      nextEnemyStatuses = applyEnemyStatus(
+        nextEnemyStatuses,
+        isDamnation ? 'burning' : 'cursed'
+      );
+      nextEnemyStatuses = applyEnemyStatus(nextEnemyStatuses, 'stunned');
+      const graceRefund = isGrace && (nextEnemyHp <= 0 || hadCurse) ? 1 : 0;
+      syncBindingSigils(graceRefund);
+      if (isGrace && !isWardForbidden && maxHeroWard > 0) {
+        const resWard = scaleHeroWardGainBySuppression(
+          Math.max(8, Math.round(maxHeroWard * 0.24 * computeWardResistanceMultiplier(effectiveHeroStats.res).multiplier))
+        );
+        if (resWard > 0) {
+          nextWard = clampHeroWardForCap(nextWard + resWard);
+          heroWardRef.current = nextWard;
+          setHeroWard(nextWard);
+          spawnPopup('hero', `SANCTIFIED WARD +${resWard}`, '#38BDF8');
+        }
+      }
+      payoffElement = isDamnation ? 'fire' : 'astral';
+      payoffColor = classPayoffSpec.accentHex;
+      actionLabel = classPayoffSpec.buttonLabel;
+      payoffDetail = `Consumes ${sigilsConsumed} Sigils (0 HP Cost) for ${dmg} consecrated damage, Staggers the foe${graceRefund > 0 ? ', and refunds 1 Grace Sigil' : ''}.`;
+      soundFx.playTrueDamageFinisher();
+      triggerHeroAnim('ritual-cast', payoffColor, 580);
+      const exorcistPayoffVariant = isDamnation ? 'nova_eruption' : 'sky_bombard';
+      spawnProjectileFx('to-enemy', payoffElement, payoffColor, { variant: exorcistPayoffVariant });
+      spawnCombatFx('enemy', 'synergy', payoffColor, payoffElement, {
+        text: `${actionLabel} -${dmg}${isCrit ? ' CRIT!' : ''}`,
+        color: payoffColor,
+        popupKind: isCrit ? 'crit' : 'synergy',
+      }, 160, { variant: exorcistPayoffVariant });
     } else {
       syncBloodTitheStacks(0);
       isCrit = Math.random() * 100 < payoffCritChance + 15;
@@ -24971,7 +26434,7 @@ export function CombatArena({
       detail: `${hero.name} unleashes ${actionLabel}: ${payoffDetail}`,
     });
 
-    if (nextEnemyHp <= 0) {
+    if (nextEnemyHp <= 0 && !hasLivingOrPendingAdds(packAddsRef.current)) {
       scheduleVictoryAfterAnimation(
         `${enemyTemplate.name} felled by ${hero.name}'s ${actionLabel}!`,
         740
@@ -25182,6 +26645,7 @@ export function CombatArena({
       return;
     }
     if (coopModeRef.current === 'guest') {
+      setLastUsedItem('health');
       setPotionsLeft((p) => Math.max(0, p - 1));
       onUseBattleConsumable?.('health');
       sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'potion' });
@@ -25237,6 +26701,7 @@ export function CombatArena({
   const executeCleansingPotion = () => {
     if (uiCommandLocked || cleansingPotionsLeft <= 0) return;
     if (coopModeRef.current === 'guest') {
+      setLastUsedItem('cleansing');
       setCleansingPotionsLeft((p) => Math.max(0, p - 1));
       onUseBattleConsumable?.('cleansing');
       sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'cleansing_potion' });
@@ -25309,6 +26774,7 @@ export function CombatArena({
   const executeManaPotion = () => {
     if (!manaPotionCfg.usesManaPotion || uiCommandLocked || manaPotionsLeft <= 0) return;
     if (coopModeRef.current === 'guest') {
+      setLastUsedItem('mana');
       setManaPotionsLeft((p) => Math.max(0, p - 1));
       onUseBattleConsumable?.('mana');
       sendGuestCombatAction({ actionId: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'mana_potion' });
@@ -26202,28 +27668,34 @@ export function CombatArena({
             : combatEnded === 'defeat'
               ? 'Defeated'
               : turnActor === 'partner'
-                ? coopMode === 'guest'
+                ? coopMode === 'guest' && localRoleResolved !== 'p3'
                   ? `${hero.name}'s Turn`
-                  : `${coopPartnerUnit?.name ?? 'Partner'}'s Turn`
-                : turnActor === 'hero'
-                  ? coopMode === 'guest'
-                    ? `${coopPartnerUnit?.name ?? 'Host'}'s Turn`
-                    : `${hero.name}'s Turn`
-                  : turnActor === 'pet'
-                    ? `${equippedPetName || equippedPet?.name || 'Pet'}'s Turn`
-                    : turnActor === 'summons'
-                      ? (() => {
-                          const actingIdx = activeSummonTurnUid
-                            ? activeSummons.findIndex((c) => c.uid === activeSummonTurnUid)
-                            : -1;
-                          const actingSummon =
-                            actingIdx >= 0 ? activeSummons[actingIdx] : activeSummons[0];
-                          if (!actingSummon) return "Summon's Turn";
-                          return activeSummons.length > 1 && actingIdx >= 0
-                            ? `${actingSummon.name}'s Turn (${actingIdx + 1}/${activeSummons.length})`
-                            : `${actingSummon.name}'s Turn`;
-                        })()
-                      : `${enemyTemplate.name}'s Turn`;
+                  : coopMode === 'guest'
+                    ? `${coopPartnerUnit2?.name ?? 'Player 2'}'s Turn`
+                    : `${coopPartnerUnit?.name ?? 'Partner'}'s Turn`
+                : turnActor === 'partner2'
+                  ? coopMode === 'guest' && localRoleResolved === 'p3'
+                    ? `${hero.name}'s Turn`
+                    : `${coopPartnerUnit2?.name ?? 'Player 3'}'s Turn`
+                  : turnActor === 'hero'
+                    ? coopMode === 'guest'
+                      ? `${coopPartnerUnit?.name ?? 'Host'}'s Turn`
+                      : `${hero.name}'s Turn`
+                    : turnActor === 'pet'
+                      ? `${equippedPetName || equippedPet?.name || 'Pet'}'s Turn`
+                      : turnActor === 'summons'
+                        ? (() => {
+                            const actingIdx = activeSummonTurnUid
+                              ? activeSummons.findIndex((c) => c.uid === activeSummonTurnUid)
+                              : -1;
+                            const actingSummon =
+                              actingIdx >= 0 ? activeSummons[actingIdx] : activeSummons[0];
+                            if (!actingSummon) return "Summon's Turn";
+                            return activeSummons.length > 1 && actingIdx >= 0
+                              ? `${actingSummon.name}'s Turn (${actingIdx + 1}/${activeSummons.length})`
+                              : `${actingSummon.name}'s Turn`;
+                          })()
+                        : `${enemyTemplate.name}'s Turn`;
         return (
           <header className="relative z-40 shrink-0 w-full bg-[#090C14] border-b border-slate-700/80">
             <div className="px-2 sm:px-6 py-1 sm:py-1.5 space-y-1 w-full max-w-4xl mx-auto">
@@ -26276,11 +27748,13 @@ export function CombatArena({
                               ? 'text-[#F6E2B3]'
                               : turnActor === 'partner'
                                 ? 'text-cyan-300'
-                                : turnActor === 'pet'
-                                  ? 'text-sky-300'
-                                  : turnActor === 'summons'
-                                    ? 'text-teal-300'
-                                    : 'text-[#FCA5A5]'
+                                : turnActor === 'partner2'
+                                  ? 'text-violet-300'
+                                  : turnActor === 'pet'
+                                    ? 'text-sky-300'
+                                    : turnActor === 'summons'
+                                      ? 'text-teal-300'
+                                      : 'text-[#FCA5A5]'
                       }`}
                     >
                       {activeTurnLabel}
@@ -26935,14 +28409,11 @@ export function CombatArena({
                       className="vfx-cast-aura-bloom pointer-events-none absolute -inset-7 rounded-full z-[8]"
                     />
                   ))}
-                {(heroStatusList.length > 0 || hero.archetype === 'blood_mage') && (
+                {heroStatusList.length > 0 && (
                   <div
                     aria-hidden="true"
                     style={{
-                      background:
-                        heroStatusList.length > 0
-                          ? `radial-gradient(circle, ${STATUS_EFFECT_CATALOG[heroStatusList[0].id].colorHex}30 0%, transparent 72%)`
-                          : 'radial-gradient(circle, rgba(220,38,38,0.24) 0%, transparent 72%)',
+                      background: `radial-gradient(circle, ${STATUS_EFFECT_CATALOG[heroStatusList[0].id].colorHex}30 0%, transparent 72%)`,
                     }}
                     className="pointer-events-none absolute -inset-2 rounded-full animate-unit-status-aura"
                   />
@@ -26951,12 +28422,6 @@ export function CombatArena({
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -inset-3 rounded-full border border-teal-300/60 bg-teal-400/10 animate-meditate-aura z-[9]"
-                  />
-                )}
-                {isBloodWardMage && !mistFormActive && heroHp > 0 && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -inset-3 rounded-full border border-rose-500/55 bg-rose-600/12 shadow-[0_0_18px_rgba(225,29,72,0.45)] animate-pulse z-[9]"
                   />
                 )}
                 <div
@@ -26998,15 +28463,6 @@ export function CombatArena({
                         <ellipse cx="72" cy="52" rx="26" ry="21" fill="#475569" fillOpacity="0.52" />
                         <ellipse cx="56" cy="46" rx="31" ry="24" fill="url(#mistCoreGrad)" />
                         <ellipse cx="56" cy="74" rx="36" ry="15" fill="#7F1D1D" fillOpacity="0.45" />
-                        {isElderBloodMage && (
-                          <g>
-                            <circle cx="28" cy="42" r="2.2" fill="#FB923C" />
-                            <circle cx="84" cy="38" r="2.1" fill="#F87171" />
-                            <circle cx="34" cy="72" r="1.8" fill="#EF4444" />
-                            <circle cx="78" cy="69" r="2.2" fill="#FCA5A5" />
-                            <circle cx="56" cy="24" r="2" fill="#FB7185" />
-                          </g>
-                        )}
                         <ellipse
                           cx="46"
                           cy="49"
@@ -27040,12 +28496,12 @@ export function CombatArena({
                         sprite={heroSpriteKey}
                         size={112}
                         crownAccessory={hero.equippedCrownAccessory}
-                        showAura={true}
-                        showSparkles={hero.tier >= 6 || hero.equippedSpriteSkin !== 'class_default'}
+                        showAura={false}
+                        showSparkles={false}
                         ascensionId={effectiveCombatAscId}
                         druidForm={effectiveCombatDruidForm}
                         hpRatio={heroHp / Math.max(1, hero.maxHp)}
-                        animateAscension={!perfSettings.reduceAnimations}
+                        animateAscension={false}
                         flipX={shouldFlipSpriteForCombatSide(
                           heroSpriteKey,
                           'left',
@@ -27275,7 +28731,7 @@ export function CombatArena({
               </div>
             </div>
 
-            {/* 2. Co-op Ally Sprite & Bars Beside Primary Hero */}
+            {/* 2. Co-op Ally Sprites & Bars Beside Primary Hero (supports up to 3 players) */}
             {coopPartnerUnit && (
               <div className="relative z-[11] flex flex-col items-center shrink-0 translate-y-[6px] sm:translate-y-[8px] ml-0.5 sm:ml-2">
                 {popups
@@ -27330,10 +28786,11 @@ export function CombatArena({
                     sprite={coopPartnerUnit.spriteKey as SpriteKey}
                     size={96}
                     crownAccessory={coopPartnerUnit.crownAccessory}
-                    showAura={true}
+                    showAura={false}
+                    showSparkles={false}
                     ascensionId={coopPartnerUnit.ascensionId ?? undefined}
                     hpRatio={coopPartnerUnit.hp / Math.max(1, coopPartnerUnit.maxHp)}
-                    animateAscension={!perfSettings.reduceAnimations}
+                    animateAscension={false}
                     flipX={shouldFlipSpriteForCombatSide(
                       coopPartnerUnit.spriteKey,
                       'left',
@@ -27393,8 +28850,128 @@ export function CombatArena({
               </div>
             )}
 
+            {coopPartnerUnit2 && (
+              <div className="relative z-[10] flex flex-col items-center shrink-0 translate-y-[6px] sm:translate-y-[8px] ml-0.5 sm:ml-2">
+                {popups
+                  .filter((p) => p.target === 'partner2')
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        transform: `translate(calc(-50% + ${p.xOffsetPx}px), ${p.yOffsetPx}px)`,
+                      }}
+                      className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 z-30"
+                    >
+                      <span
+                        style={{
+                          color: p.color,
+                          ...(p.kind === 'status' || p.kind === 'crit' || p.kind === 'synergy'
+                            ? { borderColor: `${p.color}88` }
+                            : {}),
+                          ...(p.staggerDelayMs > 0 ? { animationDelay: `${p.staggerDelayMs}ms` } : {}),
+                        }}
+                        className="inline-flex items-center gap-1 whitespace-nowrap font-mono font-extrabold animate-float-damage text-[11px] sm:text-xs px-1.5 py-0.5 rounded-[4px] bg-[#0B090A]/85 border border-violet-500/40 drop-shadow-[0_2px_3px_rgba(0,0,0,0.96)]"
+                      >
+                        <span>{p.text}</span>
+                      </span>
+                    </div>
+                  ))}
+                <div className="mb-0.5 px-1.5 py-0.5 rounded bg-[#140D26]/88 border border-violet-400/60 text-[8px] sm:text-[9px] font-mono font-bold text-violet-200 whitespace-nowrap shadow flex items-center gap-1">
+                  <span>
+                    {coopMode === 'guest' && localRoleResolved === 'p3' ? 'P2 · ' : 'P3 · '}
+                    {coopPartnerUnit2.name} · Lv.{coopPartnerUnit2.level}
+                  </span>
+                  {coopPartnerUnit2.hp <= 0 || coopPartnerUnit2.isDead ? (
+                    <span className="px-1 rounded bg-rose-950/90 border border-rose-500/60 text-[7px] text-rose-300">
+                      FALLEN
+                    </span>
+                  ) : (
+                    ((coopMode === 'host' && coopEnemyAggro.targetRole === 'p3') ||
+                      (coopMode === 'guest' &&
+                        coopEnemyAggro.targetRole === (localRoleResolved === 'p3' ? 'p2' : 'p3'))) &&
+                    !coopEnemyAggro.leashed && (
+                      <span className="px-1 rounded bg-amber-950/90 border border-amber-400/75 text-[7px] text-amber-200">
+                        AGGRO
+                      </span>
+                    )
+                  )}
+                </div>
+                <div
+                  className={`relative flex flex-col items-center max-sm:scale-[0.8] origin-bottom animate-float-slow transition-all duration-500 ${
+                    coopPartnerUnit2.hp <= 0 || coopPartnerUnit2.isDead ? 'opacity-35 scale-90 -rotate-6 grayscale' : ''
+                  }`}
+                >
+                  <PixelSprite
+                    sprite={coopPartnerUnit2.spriteKey as SpriteKey}
+                    size={90}
+                    crownAccessory={coopPartnerUnit2.crownAccessory}
+                    showAura={false}
+                    showSparkles={false}
+                    ascensionId={coopPartnerUnit2.ascensionId ?? undefined}
+                    hpRatio={coopPartnerUnit2.hp / Math.max(1, coopPartnerUnit2.maxHp)}
+                    animateAscension={false}
+                    flipX={shouldFlipSpriteForCombatSide(
+                      coopPartnerUnit2.spriteKey,
+                      'left',
+                      coopPartnerUnit2.ascensionId ?? null
+                    )}
+                  />
+                  <div className="relative z-0 flex items-center justify-center -mt-3">
+                    {((coopMode === 'guest' &&
+                      turnActor === (localRoleResolved === 'p3' ? 'partner' : 'partner2')) ||
+                      (coopMode === 'host' && turnActor === 'partner2')) &&
+                      !combatEnded && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute w-28 h-6 rounded-full border-2 border-violet-400/85 shadow-[0_0_16px_rgba(167,139,250,0.55)] animate-arena-turn-ring"
+                        />
+                      )}
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse at center, rgba(4,6,11,0.88) 0%, rgba(4,6,11,0.45) 60%, transparent 100%)',
+                      }}
+                      className="w-20 h-3.5 rounded-full"
+                    />
+                  </div>
+                </div>
+                <div className="mt-0.5 w-[92px] sm:w-[114px] rpg-frame-stone rounded-[5px] p-[3px] space-y-[2px]">
+                  <div className="h-2.5 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-violet-400/45 relative">
+                    <div
+                      className="h-full bg-gradient-to-r from-violet-700 via-violet-500 to-emerald-400 transition-all duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (coopPartnerUnit2.hp / Math.max(1, coopPartnerUnit2.maxHp)) * 100))}%`,
+                      }}
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center text-[7.5px] font-mono font-bold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]">
+                      {coopPartnerUnit2.hp.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="h-2 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-indigo-400/35 relative">
+                    <div
+                      className="h-full bg-gradient-to-r from-indigo-700 to-violet-400 transition-all duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (coopPartnerUnit2.resource / Math.max(1, coopPartnerUnit2.maxResource)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  {coopPartnerUnit2.maxWard > 0 && (
+                    <div className="h-2 bg-[#0B0F18] rounded-[2px] overflow-hidden border border-violet-400/55 relative">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] transition-all duration-300"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (coopPartnerUnit2.ward / Math.max(1, coopPartnerUnit2.maxWard)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* 2B. Remote Co-op Peer Summons (Authoritative Owner Sync keyed by ownerPeerId:summonId) */}
-            {coopPartnerUnit && remotePeerSummons.length > 0 && (() => {
+            {(coopPartnerUnit || coopPartnerUnit2) && remotePeerSummons.length > 0 && (() => {
               const peerBox = getSummonFormationContainerStyle(remotePeerSummons.length);
               return (
                 <div
@@ -28502,12 +30079,41 @@ export function CombatArena({
                 autoSalvagedCount={
                   partitionSalvageThresholdLoot(droppedLoot, hero.salvageBelowRarity).salvagedItems.length
                 }
-                worldEventMarks={
-                  entity.isWorldEvent
-                    ? entity.worldEventCurrencyReward ?? 25
-                    : isRaidEncounter
-                    ? computeRaidWorldEventMarks(enemyTemplate.tier, activeRaidIntensity)
-                    : undefined
+                worldEventMarks={computeEncounterAetherMarks({
+                  enemyId: enemyTemplate.id,
+                  entityId: entity.id,
+                  packId: entity.packId,
+                  worldEventId: entity.worldEventId,
+                  enemyTier: enemyTemplate.tier,
+                  isBoss: enemyTemplate.isBoss,
+                  isRaid: isRaidEncounter,
+                  isWorldEvent: Boolean(entity.isWorldEvent),
+                  isSeasonalEncounter:
+                    Boolean(entity.seasonalEventId) ||
+                    entity.id.startsWith('seasonal-') ||
+                    entity.id.startsWith('midwinter-'),
+                  seasonalEventId: entity.seasonalEventId,
+                  isRimeTouched: Boolean(entity.isRimeTouched),
+                  worldEventCurrencyReward: entity.worldEventCurrencyReward,
+                  raidIntensity: activeRaidIntensity,
+                })}
+                arcaneVellumGained={
+                  computeVictoryVellumReward({
+                    enemyTier: enemyTemplate.tier,
+                    wasBoss: enemyTemplate.isBoss,
+                    isRaid: isRaidEncounter,
+                    isDungeonEncounter: Boolean(entity.isDungeonEncounter),
+                    isGauntletEncounter: entity.id.startsWith('gauntlet-'),
+                    isStygianRiftEncounter: entity.id.startsWith('stygian-rift-'),
+                    isBossRuneSpawn: isBossRuneEncounter,
+                  }) +
+                  partitionSalvageThresholdLoot(droppedLoot, hero.salvageBelowRarity).salvagedItems.reduce(
+                    (sum, item) => {
+                      const tpl = resolveLootInstanceTemplate(item);
+                      return sum + (tpl ? computeSalvageVellumBonus(item.rarity ?? tpl.rarity) : 0);
+                    },
+                    0
+                  )
                 }
                 isPreviouslySlain={isPreviouslySlain}
                 droppedLoot={droppedLoot}
@@ -28814,6 +30420,31 @@ export function CombatArena({
                           ? 'Blood-Bound Grace reduces Mist Form Turn 1 HP drain below 30% HP and unlocks Deep Mist Turn 4+ mitigation. Crimson Ambush adds bonus Bleed stacks per turn held in Mist Form.'
                           : 'Thin Veil grants Spell Power & Crit as HP falls. Mist Form replaces Defend: hold to stack mitigation against telegraphed hits, or Leave Mist to Lash Out with Bleed, Slow, and self-buffs.'}
                     </p>
+                  </div>
+                )}
+
+                {hero.archetype === 'exorcist' && (
+                  <div className="rounded-lg border border-amber-400/35 bg-[#191408] p-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono font-bold uppercase text-[#FDE047]">
+                      {ascensionId === 'exorcist_grace'
+                        ? 'GRACE SIGILS'
+                        : ascensionId === 'exorcist_damnation'
+                          ? 'INFERNAL SIGILS'
+                          : 'BINDING SIGILS'}{' '}
+                      {bindingSigils}/{exorcistSigilCap}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: exorcistSigilCap }, (_, idx) => idx + 1).map((pip) => (
+                        <span
+                          key={pip}
+                          className={`h-2 w-4 rounded-sm border ${
+                            pip <= bindingSigils
+                              ? 'bg-[#EAB308] border-[#FEF08A]'
+                              : 'bg-[#0E131D] border-amber-400/25'
+                          }`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -29454,13 +31085,17 @@ export function CombatArena({
                         <div className="flex items-center gap-1 shrink-0" title="Rolling Note Buffer (I–IV)">
                           {Array.from({ length: getSkaldBufferCapacity(ascensionId) }, (_, idx) => {
                             const note = skaldState.buffer[idx];
+                            const isAnchoredSlot = idx === 0 && (skaldState.slot1AnchorTurns ?? 0) > 0 && Boolean(note);
                             return (
                               <span
                                 key={`skald-buf-${idx}`}
+                                title={isAnchoredSlot ? `Anchored in Slot 1 (${skaldState.slot1AnchorTurns}T)` : undefined}
                                 className={`h-4.5 min-w-[22px] px-1 rounded-[3px] border text-[9px] font-mono font-black uppercase flex items-center justify-center tabular-nums ${
-                                  note
-                                    ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_6px_rgba(251,191,36,0.35)]'
-                                    : 'bg-[#090D16] border-white/20 text-slate-500'
+                                  isAnchoredSlot
+                                    ? 'bg-emerald-500/25 border-emerald-300 text-emerald-100 shadow-[0_0_8px_rgba(16,185,129,0.55)]'
+                                    : note
+                                      ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_6px_rgba(251,191,36,0.35)]'
+                                      : 'bg-[#090D16] border-white/20 text-slate-500'
                                 }`}
                               >
                                 {note ? formatRomanNote(note) : '·'}
@@ -29468,6 +31103,30 @@ export function CombatArena({
                             );
                           })}
                         </div>
+                        {mythicFlags.hasBrokenReed && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-orange-950/70 border border-orange-400/60 text-[8px] font-mono font-bold text-orange-200 uppercase"
+                            title="Gjallar's Broken Reed: Echoed bypassed · 3× same note triggers Shattered Verse"
+                          >
+                            DISSONANT
+                          </span>
+                        )}
+                        {(skaldState.slot1AnchorTurns ?? 0) > 0 && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-400/60 text-[8px] font-mono font-bold text-emerald-200 uppercase tabular-nums"
+                            title="Skofnung's Tuning Peg: Slot 1 anchored; Echoed +1T & -15% base melee"
+                          >
+                            ANCHOR {skaldState.slot1AnchorTurns}T
+                          </span>
+                        )}
+                        {skaldState.replayNoteNextTurn && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-amber-950/70 border border-amber-300/70 text-[8px] font-mono font-bold text-amber-200 uppercase"
+                            title="Banner of the Mute Jarl: Replays this note free at turn start"
+                          >
+                            REPLAY {formatRomanNote(skaldState.replayNoteNextTurn)}
+                          </span>
+                        )}
                         {ascensionId === 'skald_iron_horn' && (
                           <div
                             className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A090B] border border-red-500/45"
@@ -29516,6 +31175,11 @@ export function CombatArena({
 
                     <span className="hidden md:inline text-[10px] font-mono font-semibold text-slate-200 truncate">
                       {classPayoffSpec.statusText}
+                      {hero.archetype === 'mage' &&
+                      ascensionId === 'mage_astral_omnimancer' &&
+                      mageManaBurnStacks > 0
+                        ? ` · Mana Burn ×${mageManaBurnStacks} (+${mageManaBurnStacks * (hasUltraMageAstralOmni ? 225 : 300)}%)`
+                        : ''}
                       {hero.archetype === 'skald' && skaldState.dirgeTauntTurns > 0
                         ? ` · Dirge ${skaldState.dirgeTauntTurns}T`
                         : ''}
@@ -29613,14 +31277,14 @@ export function CombatArena({
                   Songs
                 </span>
                 {getAvailableSongsForSkald(ascensionId).map((song) => {
-                  const echoedTurns = skaldState.echoedSongs[song.id] ?? 0;
+                  const echoedTurns = mythicFlags.hasBrokenReed ? 0 : (skaldState.echoedSongs[song.id] ?? 0);
                   const isEchoed = echoedTurns > 0;
-                  const crescLocked = song.id === 'crescendo' && skaldState.resonance < 3;
+                  const crescLocked = song.id === 'crescendo' && skaldState.resonance < requiredCrescendoResonance;
                   const seqStr = song.sequence.map((n) => formatRomanNote(n)).join('→');
                   return (
                     <span
                       key={song.id}
-                      title={`${song.name} (${seqStr}) — ${song.summary}${isEchoed ? ' [ECHOED: play another note/song first]' : ''}`}
+                      title={`${song.name} (${seqStr}) — ${song.summary}${isEchoed ? ` [ECHOED (${echoedTurns}T): play another note/song first]` : ''}`}
                       className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[8.5px] font-mono whitespace-nowrap shrink-0 tabular-nums ${
                         isEchoed
                           ? 'bg-slate-900/70 border-slate-700/70 text-slate-500 line-through opacity-65'
@@ -29635,22 +31299,32 @@ export function CombatArena({
                     >
                       <span className="font-bold">{song.name}</span>
                       <span className="opacity-80">{seqStr}</span>
-                      {isEchoed && <span className="text-[7.5px] text-amber-400 no-underline">(1T)</span>}
+                      {isEchoed && <span className="text-[7.5px] text-amber-400 no-underline">({echoedTurns}T)</span>}
                     </span>
                   );
                 })}
               </div>
             )}
 
-            {coopPartnerUnit && !isLocalCoopTurn && !combatEnded && (
-              <div className="w-full px-3 py-1 rounded-[5px] border border-cyan-400/55 bg-[#071522] text-center text-[10.5px] font-mono font-bold text-cyan-200 shadow">
-                {heroHp <= 0
-                  ? `${hero.name} has fallen — Waiting for ${coopPartnerUnit.name}...`
-                  : turnActor === 'enemy'
-                    ? `${enemyTemplate.name} is acting...`
-                    : `Waiting for ${coopPartnerUnit.name}'s turn...`}
-              </div>
-            )}
+            {(coopPartnerUnit || coopPartnerUnit2) && !isLocalCoopTurn && !combatEnded && (() => {
+              const actingAllyName =
+                turnActor === 'hero'
+                  ? (coopPartnerUnit?.name ?? 'Host')
+                  : turnActor === 'partner2'
+                    ? (coopPartnerUnit2?.name ?? 'Player 3')
+                    : coopMode === 'guest' && localRoleResolved === 'p3'
+                      ? (coopPartnerUnit2?.name ?? 'Player 2')
+                      : (coopPartnerUnit?.name ?? 'Player 2');
+              return (
+                <div className="w-full px-3 py-1 rounded-[5px] border border-cyan-400/55 bg-[#071522] text-center text-[10.5px] font-mono font-bold text-cyan-200 shadow">
+                  {heroHp <= 0
+                    ? `${hero.name} has fallen — Waiting for ${actingAllyName}...`
+                    : turnActor === 'enemy'
+                      ? `${enemyTemplate.name} is acting...`
+                      : `Waiting for ${actingAllyName}'s turn...`}
+                </div>
+              );
+            })()}
 
             {/* Quick Cast Hotbar: 3 Quick Skills + 1 Quick Consumable */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5 w-full">
@@ -29668,14 +31342,14 @@ export function CombatArena({
                 const needsSkaldResonance =
                   memSkill.id === 'skald_crescendo' &&
                   hero.archetype === 'skald' &&
-                  skaldState.resonance < 3;
+                  skaldState.resonance < requiredCrescendoResonance;
                 const qCostLabel =
                   qHpCost > 0
                     ? `${qHpCost} HP`
                     : `${qResCost} ${getActiveResourceUnitLabel(hero.archetype, ascensionId)}`;
                 const qVis = ELEMENT_VISUALS[memSkill.element];
                 const qInfo = getSkillClassification(memSkill, ascensionId);
-                const qTargetProfile = resolveSkillTargetingProfile(memSkill);
+                const qAttackDisplay = getSkillAttackTypeDisplay(memSkill);
                 const qActiveStatuses =
                   selectedTargetId !== 'lead'
                     ? (packAdds.find((a) => a.id === selectedTargetId && a.arrived && !a.defeated && a.hp > 0)?.statuses.map((s) => s.id) ?? enemyStatuses)
@@ -29704,7 +31378,7 @@ export function CombatArena({
                           ? `${memSkill.name} — Spells locked while in Mist Form (Stay in Mist or Leave Mist)`
                           : isDruidAspectQuickSkill
                             ? `Cast [${slotIndex + 1}]: ${memSkill.name} → Primal Aspect Surge (+25% DMG · RES-scaled Ward · No Summon · ${qCostLabel})`
-                            : `Cast [${slotIndex + 1}]: ${memSkill.name} [${qTargetProfile.shortTag}] (${qInfo.kindLabel} · ${qRole.replace('_', ' ')} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : needsSkaldResonance ? ' · Req 3/3 Resonance' : ''})\n${qTargetProfile.tooltipLine}`
+                            : `Cast [${slotIndex + 1}]: ${memSkill.name} [${qAttackDisplay.label}] (${qInfo.kindLabel} · ${qRole.replace('_', ' ')} · ${qVis.label} · ${qInfo.basis} · ${qCostLabel}${memSkill.minFlowRequired ? ` · Req ${memSkill.minFlowRequired} Flow` : memSkill.minSpiritBladesRequired ? ` · Req ${memSkill.minSpiritBladesRequired} Blades` : needsSkaldResonance ? ' · Req 3/3 Resonance' : ''})\n${qAttackDisplay.tooltipLine}`
                     }
                     className={`min-w-0 h-[38px] sm:h-[44px] px-1.5 sm:px-2.5 py-0.5 rounded-[5px] text-left flex items-center gap-1.5 overflow-hidden cursor-pointer transition-all disabled:cursor-not-allowed disabled:brightness-[0.72] disabled:saturate-[0.55] ${
                       isWardBlocked || isMistLocked
@@ -29746,11 +31420,12 @@ export function CombatArena({
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1">
-                          <span
-                            className={`rounded border px-1 py-0 text-[7.5px] font-black uppercase tracking-tight leading-none ${qTargetProfile.badgeClasses}`}
-                          >
-                            {qTargetProfile.shortTag}
-                          </span>
+                          <SkillAttackTypeBadge
+                            skill={memSkill}
+                            displayMode="tag"
+                            className="px-1 py-0 text-[7.5px] font-black leading-none"
+                            symbolClassName="w-3 h-2"
+                          />
                         </span>
                       )}
                     </span>
@@ -30242,7 +31917,7 @@ export function CombatArena({
                       : null);
                   const elVis = ELEMENT_VISUALS[skill.element];
                   const skillInfo = getSkillClassification(skill, ascensionId);
-                  const skillTargetProfile = resolveSkillTargetingProfile(skill);
+                  const skillAttackDisplay = getSkillAttackTypeDisplay(skill);
 
                   const isDruidAspectSkill =
                     ascensionId === 'warden_druid' &&
@@ -30275,7 +31950,7 @@ export function CombatArena({
                               ? `${skill.name} — Spells locked while in Mist Form (Stay in Mist or Leave Mist)`
                               : isDruidAspectSkill
                                 ? `${skill.name} → Primal Aspect Surge (Druid Conversion)\nGrants RES-scaled Primal Aspect Ward + direct Aspect Strike (+25% DMG) instead of summoning.\n${skillCostText} · ${skillInfo.scalingLabel}`
-                                : `${skill.name} [${skillTargetProfile.shortTag}] · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · ${skillRole.replace('_', ' ')} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}\nTarget: ${skillTargetProfile.tooltipLine}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
+                                : `${skill.name} [${skillAttackDisplay.label}] · ${skillInfo.supportGroupLabel} · ${skillInfo.subtype} · ${skillRole.replace('_', ' ')} · Scales: ${skillInfo.scalingLabel} · ${skillCostText}\nTarget: ${skillAttackDisplay.tooltipLine}${skillInfo.linkedStatusDisplay ? `\nStatus: ${skillInfo.linkedStatusDisplay}` : ''}\n${skillInfo.scalingFormulaNote}\n${skill.description}${skill.conditionalDebuffBonus ? `\n★ Synergy: +${skill.conditionalDebuffBonus.bonusPct}% DMG vs ${skill.conditionalDebuffBonus.label}` : ''}${skill.postBurstExposedTurns ? `\n⚠ Risk: Leaves Hero Exposed (+20% DMG taken) for ${skill.postBurstExposedTurns}T` : ''}`
                         }
                         className={`flex-1 min-w-0 px-2.5 py-2 text-left transition-colors flex items-center gap-2 cursor-pointer disabled:brightness-[0.7] disabled:saturate-[0.5] disabled:cursor-not-allowed ${
                           primedSynergy && !isWardBlocked && !isMistLocked ? 'hover:bg-[#382914]' : 'hover:bg-[#1E2636]'
@@ -30303,11 +31978,12 @@ export function CombatArena({
                             >
                               {skill.name}
                             </span>
-                            <span
-                              className={`shrink-0 rounded border px-1 py-0.2 text-[8.5px] font-black uppercase tracking-tight leading-tight ${skillTargetProfile.badgeClasses}`}
-                            >
-                              {skillTargetProfile.shortTag}
-                            </span>
+                            <SkillAttackTypeBadge
+                              skill={skill}
+                              displayMode="tag"
+                              className="px-1 py-0.2 text-[8.5px] font-black leading-tight"
+                              symbolClassName="w-3 h-2.5"
+                            />
                             {getSkillSoulRank(hero.skillRanks, skill.id) > 1 && (
                               <span className="shrink-0 px-1 py-0.2 rounded bg-cyan-500/20 border border-cyan-400/40 text-[8.5px] font-mono font-bold text-cyan-200 leading-tight">
                                 R{getSkillSoulRank(hero.skillRanks, skill.id)}
@@ -30326,7 +32002,7 @@ export function CombatArena({
                                         spiritBlades < skill.minSpiritBladesRequired) ||
                                       (skill.id === 'skald_crescendo' &&
                                         hero.archetype === 'skald' &&
-                                        skaldState.resonance < 3)
+                                        skaldState.resonance < requiredCrescendoResonance)
                                     ? 'text-amber-300'
                                     : hpCost > 0
                                       ? 'text-red-300'
@@ -30349,7 +32025,7 @@ export function CombatArena({
                                   : skill.minSpiritBladesRequired
                                     ? ` · Req ${skill.minSpiritBladesRequired} Blades`
                                     : skill.id === 'skald_crescendo' && hero.archetype === 'skald'
-                                      ? ` · Req 3/3 Resonance`
+                                      ? ` · Req ${requiredCrescendoResonance}/${requiredCrescendoResonance} Resonance`
                                       : skill.wardDamageAbsorbPct
                                         ? skill.channeledWardTurns
                                           ? ` · ${skill.wardDamageAbsorbPct}% Ward (${skill.channeledWardTurns}T Ch) · ${skillInfo.scalingShortTag}`

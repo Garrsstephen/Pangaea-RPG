@@ -385,11 +385,25 @@ export function drawTileAsset16(
     case 'chest': {
       const glint = animTick % 4 === 0;
       p(0, 0, 16, 16, '#285237');
-      p(3, 5, 10, 8, '#111318');
-      p(4, 6, 8, 6, '#8B5A2B');
-      p(4, 6, 8, 2, '#D4A24C');
-      p(4, 6, 5, 1, '#FEF08A');
-      p(7, 8, 2, 2, '#FDE68A');
+      // Ground shadow
+      p(2, 12, 12, 2, 'rgba(0,0,0,0.42)');
+      // Dark ink border
+      p(2, 4, 12, 9, '#090C14');
+      // Arched mahogany lid + beveled lower body
+      p(3, 5, 10, 3, '#9A5B25');
+      p(4, 5, 8, 1, '#C27D38');
+      p(3, 8, 10, 4, '#6B3B16');
+      p(3, 11, 10, 1, '#4A260D');
+      // Brushed brass corner brackets & horizontal rim
+      p(3, 7, 10, 1, '#D4A24C');
+      p(4, 5, 2, 7, '#B8832E');
+      p(10, 5, 2, 7, '#B8832E');
+      p(4, 5, 2, 1, '#FDE68A');
+      p(10, 5, 2, 1, '#FDE68A');
+      // Ornate lockplate
+      p(7, 6, 2, 4, '#F59E0B');
+      p(7, 6, 2, 1, '#FEF08A');
+      p(7.5, 8, 1, 1, '#1E1B18');
       if (glint) {
         p(11, 3, 3, 1, '#FFFFFF');
         p(12, 2, 1, 3, '#FFFFFF');

@@ -799,7 +799,7 @@ export const WORLD_NODES: WorldNode[] = [
     y: 28,
     kind: 'portal',
     biome: 'iceland',
-    label: 'The Pale Bastion Pinnacle Gate (Requires Tier 10 & 15 Outer Seals)',
+    label: 'The Pale Bastion Gate — Malakor (Standard Battle Open · T10 Trials)',
     portalTheme: 'pale_bastion',
     portalTargetRealmId: 'realm_pale_bastion',
     outerRealmId: 'pale_bastion',
@@ -866,7 +866,7 @@ export const WORLD_NODES: WorldNode[] = [
     y: 58,
     kind: 'portal',
     biome: 'japan',
-    label: 'Astral Archive Portal — Celestial Spire (Requires Tier 10)',
+    label: 'Astral Archive Portal — Aethelgard (Standard Battle Open · T10 Trials)',
     portalTheme: 'astral_spire',
     portalTargetRealmId: 'realm_astral_spire',
     outerRealmId: 'astral_archive',
@@ -888,27 +888,27 @@ export const WORLD_NODES: WorldNode[] = [
     y: sc(76),
     kind: 'portal',
     biome: 'australia',
-    label: 'Hell (The Pit of Ash & Flies) — Beelzebub (Requires Tier 10)',
+    label: 'Hell (The Pit of Ash & Flies) — Beelzebub',
     portalTheme: 'hell',
     portalRaidBossId: 'raid_beelzebub',
     outerRealmId: 'hell',
   },
-  // Remaining 15 Outer Realm Portal Anchors (Tier 10 Gate + Attunement Fast Travel)
-  { id: 'portal-realm-niflheim', x: 151, y: 28, kind: 'portal', biome: 'greenland', label: "Niflheim's Abyss Anchor — Ymir (Requires Tier 10)", portalTheme: 'aether', outerRealmId: 'niflheim' },
-  { id: 'portal-realm-valhalla', x: 245, y: 26, kind: 'portal', biome: 'scandinavia', label: 'Valhalla Portal Anchor — Odin (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'valhalla' },
-  { id: 'portal-realm-winter-dark', x: 318, y: 36, kind: 'portal', biome: 'eastern_europe', label: 'Winter-Dark Portal Anchor — Krampus (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'winter_dark' },
-  { id: 'portal-realm-the-jade', x: 372, y: 88, kind: 'portal', biome: 'asia', label: 'The Jade Portal Anchor — Sun Wukong (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'the_jade' },
-  { id: 'portal-realm-sanctum', x: 332, y: 98, kind: 'portal', biome: 'asia', label: 'The Sanctum Portal Anchor — Shiva (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'sanctum' },
-  { id: 'portal-realm-uluru', x: 374, y: 185, kind: 'portal', biome: 'australia', label: 'The Uluru Dreaming Arena — The Rainbow Serpent (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'uluru' },
-  { id: 'portal-realm-overvoid', x: 278, y: 96, kind: 'portal', biome: 'mediterranean', label: 'Overvoid Portal Anchor — Khonsu (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'overvoid' },
-  { id: 'portal-realm-caverns', x: 245, y: 144, kind: 'portal', biome: 'africa', label: 'The Crypt Portal Anchor — Nyx (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'caverns' },
-  { id: 'portal-realm-xibalba', x: 120, y: 174, kind: 'portal', biome: 'south_america', label: 'Xibalba Portal Anchor — Quetzalcoatl (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'xibalba' },
-  { id: 'portal-realm-eye-of-the-tempest', x: 102, y: 122, kind: 'portal', biome: 'north_america', label: 'The Eye of the Tempest — Huracán (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'eye_of_the_tempest' },
-  { id: 'portal-realm-solar-observatory', x: 122, y: 186, kind: 'portal', biome: 'south_america', label: 'The Solar Observatory — Inti (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'solar_observatory' },
-  { id: 'portal-realm-hunting-grounds', x: 84, y: 74, kind: 'portal', biome: 'north_america', label: 'The Hunting Grounds Anchor — The Wendigo (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'hunting_grounds' },
-  { id: 'portal-realm-stonehenge', x: 202, y: 59, kind: 'portal', biome: 'uk', label: 'Ring of Brodgar Anchor — The Dagda (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'stonehenge' },
-  { id: 'portal-realm-iron-wood', x: 244, y: 62, kind: 'portal', biome: 'europe', label: 'The Iron-Wood Anchor — Mars (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'iron_wood' },
-  { id: 'portal-realm-marble-pantheon', x: 259, y: 75, kind: 'portal', biome: 'southern_europe', label: 'The Marble Pantheon Anchor — Jupiter (Requires Tier 10)', portalTheme: 'aether', outerRealmId: 'marble_pantheon' },
+  // Remaining 15 Outer Realm Portal Anchors (Attunement Fast Travel + Damage-Push T10 Trials)
+  { id: 'portal-realm-niflheim', x: 151, y: 28, kind: 'portal', biome: 'greenland', label: "Niflheim's Abyss Anchor — Ymir", portalTheme: 'aether', outerRealmId: 'niflheim' },
+  { id: 'portal-realm-valhalla', x: 245, y: 26, kind: 'portal', biome: 'scandinavia', label: 'Valhalla Portal Anchor — Odin', portalTheme: 'aether', outerRealmId: 'valhalla' },
+  { id: 'portal-realm-winter-dark', x: 318, y: 36, kind: 'portal', biome: 'eastern_europe', label: 'Winter-Dark Portal Anchor — Krampus', portalTheme: 'aether', outerRealmId: 'winter_dark' },
+  { id: 'portal-realm-the-jade', x: 372, y: 88, kind: 'portal', biome: 'asia', label: 'The Jade Portal Anchor — Sun Wukong', portalTheme: 'aether', outerRealmId: 'the_jade' },
+  { id: 'portal-realm-sanctum', x: 332, y: 98, kind: 'portal', biome: 'asia', label: 'The Sanctum Portal Anchor — Shiva', portalTheme: 'aether', outerRealmId: 'sanctum' },
+  { id: 'portal-realm-uluru', x: 374, y: 185, kind: 'portal', biome: 'australia', label: 'The Uluru Dreaming Arena — The Rainbow Serpent', portalTheme: 'aether', outerRealmId: 'uluru' },
+  { id: 'portal-realm-overvoid', x: 278, y: 96, kind: 'portal', biome: 'mediterranean', label: 'Overvoid Portal Anchor — Khonsu', portalTheme: 'aether', outerRealmId: 'overvoid' },
+  { id: 'portal-realm-caverns', x: 245, y: 144, kind: 'portal', biome: 'africa', label: 'The Crypt Portal Anchor — Nyx', portalTheme: 'aether', outerRealmId: 'caverns' },
+  { id: 'portal-realm-xibalba', x: 120, y: 174, kind: 'portal', biome: 'south_america', label: 'Xibalba Portal Anchor — Quetzalcoatl', portalTheme: 'aether', outerRealmId: 'xibalba' },
+  { id: 'portal-realm-eye-of-the-tempest', x: 102, y: 122, kind: 'portal', biome: 'north_america', label: 'The Eye of the Tempest — Huracán', portalTheme: 'aether', outerRealmId: 'eye_of_the_tempest' },
+  { id: 'portal-realm-solar-observatory', x: 122, y: 186, kind: 'portal', biome: 'south_america', label: 'The Solar Observatory — Inti', portalTheme: 'aether', outerRealmId: 'solar_observatory' },
+  { id: 'portal-realm-hunting-grounds', x: 84, y: 74, kind: 'portal', biome: 'north_america', label: 'The Hunting Grounds Anchor — The Wendigo', portalTheme: 'aether', outerRealmId: 'hunting_grounds' },
+  { id: 'portal-realm-stonehenge', x: 202, y: 59, kind: 'portal', biome: 'uk', label: 'Ring of Brodgar Anchor — The Dagda', portalTheme: 'aether', outerRealmId: 'stonehenge' },
+  { id: 'portal-realm-iron-wood', x: 244, y: 62, kind: 'portal', biome: 'europe', label: 'The Iron-Wood Anchor — Mars', portalTheme: 'aether', outerRealmId: 'iron_wood' },
+  { id: 'portal-realm-marble-pantheon', x: 259, y: 75, kind: 'portal', biome: 'southern_europe', label: 'The Marble Pantheon Anchor — Jupiter', portalTheme: 'aether', outerRealmId: 'marble_pantheon' },
   // Regional Gear & Provision Treasure Chests (All 11 Biomes)
   { id: 'chest-uk-downs', x: sc(92), y: sc(28), kind: 'chest', biome: 'uk', label: 'Albion Barrow Supply Chest' },
   { id: 'chest-uk-ridge', x: sc(88), y: sc(24), kind: 'chest', biome: 'uk', label: 'Druidic Sarsen Reliquary' },
@@ -1187,9 +1187,9 @@ export function getTierLevelBounds(tier: number): { minLevel: number; maxLevel: 
 
 /**
  * Exponential XP curve across Tiers 1–10 tuned for the 3-era progression structure:
- * - T1–T2 (Mob Meta): ~100–360 XP/lv
- * - T3–T7 (Boss & Early-Raid Meta): ~550–105,000 XP/lv
- * - T7–T10 (Raid Farming Supremacy): ~110,000–1,250,000+ XP/lv (aligned with 750,000 XP T10 Raid clears)
+ * - T1–T2 (Mob Meta): ~960–2,040 XP/lv
+ * - T3–T7 (Boss & Early-Raid Meta): ~4,320–390,000 XP/lv
+ * - T7–T10 (Raid Farming Supremacy): ~440,000–5,000,000+ XP/lv
  */
 export function getXpRequiredForNextLevel(level: number): number {
   const clampedLevel = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level)));
@@ -1199,7 +1199,7 @@ export function getXpRequiredForNextLevel(level: number): number {
   const tierExpBase = 240 * Math.pow(2.12, tier - 1);
   const tierLateBoost = tier >= 5 ? Math.pow(1.24, tier - 4) : 1;
   const inTierRamp = 1 + levelInTier * 0.036;
-  return Math.round(tierExpBase * tierLateBoost * inTierRamp);
+  return Math.round(tierExpBase * tierLateBoost * inTierRamp * 4);
 }
 
 export interface XpGainResult {

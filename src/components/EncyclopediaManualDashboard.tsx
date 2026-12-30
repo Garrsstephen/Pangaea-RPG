@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, CheckCircle2, Circle, Compass, Search, Sparkles, X } from '@/src/components/LucideIcons';
 import {
   ENCYCLOPEDIA_GLOSSARY_BY_ID,
@@ -12,6 +12,10 @@ import {
   fuzzyScoreFields,
 } from '../data/encyclopediaManualData';
 import { ALL_SKILLS } from '../data/shopSkillsData';
+import { getCraftableSpellRecipe } from '../data/spellCraftingData';
+import { SPECIALISATIONS } from '../data/specialisationData';
+import { ZONE_SETS } from '../data/zoneSetsData';
+import { BIOMES } from '../data/worldData';
 import { ENEMY_BESTIARY, STATUS_EFFECT_CATALOG } from '../data/combatData';
 import { PET_CATALOG } from '../data/petData';
 import { ARCHETYPE_TREES, ArchetypeId } from '../data/classData';
@@ -32,8 +36,10 @@ export interface UniversalSearchHit {
     | 'Astral Loom & Horoscopes'
     | 'Live Events'
     | 'Classes'
+    | 'Sub-Classes'
     | 'Statuses'
     | 'Skills'
+    | 'Zone Sets'
     | 'Armory'
     | 'Companions'
     | 'Bestiary';
@@ -52,8 +58,10 @@ interface UniversalEncyclopediaSearchBarProps {
     templateId?: string;
     petId?: string;
     classArchetype?: ArchetypeId;
+    specId?: string;
     effectId?: string;
     damageTypeId?: DamageTypeCodexId;
+    zoneSetId?: string;
   }) => void;
 }
 
@@ -63,6 +71,21 @@ export function UniversalEncyclopediaSearchBar({
   onOpenArticle,
   onJumpToCatalog,
 }: UniversalEncyclopediaSearchBarProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<'all' | UniversalSearchHit['category']>('all');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const hits = useMemo<UniversalSearchHit[]>(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) return [];
@@ -94,7 +117,7 @@ export function UniversalEncyclopediaSearchBar({
       }
     }
 
-    // 1b. All 10 Damage Types
+    // 1b. All 10 Damage Types + Physical Subtypes (Stab, Crush, Slash, Poison, Guard)
     for (const dmg of DAMAGE_TYPES_CODEX) {
       const score = fuzzyScoreFields(trimmed, [
         dmg.name,
@@ -113,6 +136,66 @@ export function UniversalEncyclopediaSearchBar({
           score: score + 22,
           onSelect: () => {
             onJumpToCatalog({ tab: 'damage_types', damageTypeId: dmg.id });
+            onQueryChange('');
+          },
+        });
+      }
+    }
+
+    const physicalSubtypes: Array<{
+      id: string;
+      name: string;
+      subtitle: string;
+      keywords: string;
+      targetDmgId: DamageTypeCodexId;
+    }> = [
+      {
+        id: 'subtype_stab',
+        name: 'Stab (Piercing Physical Subtype)',
+        subtitle: 'Physical Subtype · Daggers, Bows, Crossbows & Spears',
+        keywords: 'stab pierce piercing dagger bow spear physical symbol',
+        targetDmgId: 'physical',
+      },
+      {
+        id: 'subtype_crush',
+        name: 'Crush (Blunt Physical Subtype)',
+        subtitle: 'Physical Subtype · Hammers, Maces, Quarterstaves & Unarmed',
+        keywords: 'crush blunt hammer mace quarterstaff unarmed stagger physical symbol',
+        targetDmgId: 'physical',
+      },
+      {
+        id: 'subtype_slash',
+        name: 'Slash (Edged Physical Subtype)',
+        subtitle: 'Physical Subtype · Swords, Axes, Scimitars & Cleaves',
+        keywords: 'slash cleave sword axe scimitar bleed physical symbol',
+        targetDmgId: 'physical',
+      },
+      {
+        id: 'subtype_guard',
+        name: 'Guard & Ward Mitigation Symbol',
+        subtitle: 'Defensive Mitigation · Shield Block, Defend & Ward Barriers',
+        keywords: 'guard defend ward shield block mitigation symbol',
+        targetDmgId: 'physical',
+      },
+      {
+        id: 'subtype_poison',
+        name: 'Poison / Venom Symbol',
+        subtitle: 'Venom Damage Type · Toxic vials & Alchemical DoTs',
+        keywords: 'poison venom toxin vial status dot symbol',
+        targetDmgId: 'venom_poison',
+      },
+    ];
+    for (const st of physicalSubtypes) {
+      const score = fuzzyScoreFields(trimmed, [st.name, st.subtitle, st.keywords]);
+      if (score > 0) {
+        results.push({
+          id: st.id,
+          title: st.name,
+          subtitle: st.subtitle,
+          category: 'Damage Types',
+          score: score + 20,
+          onSelect: () => {
+            onJumpToCatalog({ tab: 'damage_types', damageTypeId: st.targetDmgId });
             onQueryChange('');
           },
         });
@@ -233,19 +316,47 @@ export function UniversalEncyclopediaSearchBar({
       });
     }
 
-    // 3. Base Classes (incl. Omnimancer)
+    // 3. Base Classes (all 10 playable lineages)
     for (const [archId, tree] of Object.entries(ARCHETYPE_TREES)) {
-      if (archId === 'blood_mage') continue;
-      const score = fuzzyScoreFields(trimmed, [tree.title, tree.fantasy, archId === 'mage' ? 'omnimancer mage triad' : archId]);
+      const score = fuzzyScoreFields(trimmed, [
+        tree.title,
+        tree.fantasy,
+        archId === 'mage' ? 'omnimancer mage triad' : archId === 'blood_mage' ? 'blood mage sanguine mist bleed' : archId === 'skald' ? 'skald note song crescendo' : archId,
+      ]);
       if (score > 0) {
         results.push({
           id: `class:${archId}`,
           title: tree.title,
           subtitle: tree.fantasy,
           category: 'Classes',
-          score: score + 12,
+          score: score + 14,
           onSelect: () => {
             onJumpToCatalog({ tab: 'classes', classArchetype: archId as ArchetypeId });
+            onQueryChange('');
+          },
+        });
+      }
+    }
+
+    // 3b. Universal Sub-Classes (Specialisations)
+    for (const sp of SPECIALISATIONS) {
+      const score = fuzzyScoreFields(trimmed, [
+        sp.name,
+        sp.subtitle,
+        sp.flavorLabel,
+        sp.passiveName,
+        sp.passiveDescription,
+        sp.lore,
+      ]);
+      if (score >= 34) {
+        results.push({
+          id: `spec:${sp.id}`,
+          title: sp.name,
+          subtitle: `Sub-Class · T${sp.minTier}+ · ${sp.passiveName}`,
+          category: 'Sub-Classes',
+          score: score + 12,
+          onSelect: () => {
+            onJumpToCatalog({ tab: 'classes', specId: sp.id });
             onQueryChange('');
           },
         });
@@ -270,18 +381,54 @@ export function UniversalEncyclopediaSearchBar({
       }
     }
 
-    // 5. Skills & Spells (top matches)
+    // 5. Skills, Spells & Crafted Arcane Grimoire (top matches)
     for (const sk of ALL_SKILLS) {
-      const score = fuzzyScoreFields(trimmed, [sk.name, sk.element, sk.description]);
-      if (score >= 42) {
+      const craftedRecipe = sk.source === 'crafted' ? getCraftableSpellRecipe(sk.id) : undefined;
+      const score = fuzzyScoreFields(trimmed, [
+        sk.name,
+        sk.element,
+        sk.description,
+        sk.source === 'crafted' ? 'crafted spell arcane vellum crafting' : '',
+      ]);
+      if (score >= 40) {
         results.push({
           id: `skill:${sk.id}`,
           title: sk.name,
-          subtitle: `${sk.skillKind === 'spell' ? 'Magic Spell' : 'Skill'} · ${sk.element} · T${sk.tierUnlock}`,
+          subtitle: craftedRecipe
+            ? `Crafted Spell (${craftedRecipe.vellumCost} Vellum) · ${sk.element} · T${sk.tierUnlock}`
+            : `${sk.skillKind === 'spell' ? 'Magic Spell' : 'Skill'} · ${sk.element} · T${sk.tierUnlock}`,
           category: 'Skills',
-          score,
+          score: craftedRecipe ? score + 10 : score,
           onSelect: () => {
             onJumpToCatalog({ tab: 'skills', skillId: sk.id });
+            onQueryChange('');
+          },
+        });
+      }
+    }
+
+    // 5b. Zone Sets (All 83 Campaign Zone Set Bonuses)
+    for (const zs of ZONE_SETS) {
+      const biomeLabel = BIOMES[zs.biome]?.countryLabel ?? zs.biome;
+      const score = fuzzyScoreFields(trimmed, [
+        zs.setName,
+        zs.zoneName,
+        biomeLabel,
+        zs.focus,
+        zs.bonus2pcLabel,
+        zs.bonus3pcLabel,
+        `act ${zs.actNumber}`,
+        'zone set bonus 2pc 3pc',
+      ]);
+      if (score >= 38) {
+        results.push({
+          id: `zone_set:${zs.id}`,
+          title: zs.setName,
+          subtitle: `${zs.zoneName} · Act ${zs.actNumber} · 2pc: ${zs.bonus2pcLabel}`,
+          category: 'Zone Sets',
+          score: score + 8,
+          onSelect: () => {
+            onJumpToCatalog({ tab: 'zone_sets', zoneSetId: zs.id });
             onQueryChange('');
           },
         });
@@ -345,35 +492,66 @@ export function UniversalEncyclopediaSearchBar({
       }
     }
 
-    return results.sort((a, b) => b.score - a.score).slice(0, 14);
+    return results.sort((a, b) => b.score - a.score).slice(0, 28);
   }, [query, onOpenArticle, onJumpToCatalog, onQueryChange]);
+
+  const hitCategories = useMemo(() => {
+    const counts = new Map<UniversalSearchHit['category'], number>();
+    for (const hit of hits) {
+      counts.set(hit.category, (counts.get(hit.category) ?? 0) + 1);
+    }
+    return Array.from(counts.entries());
+  }, [hits]);
+
+  const visibleHits = useMemo(() => {
+    if (categoryFilter === 'all') return hits;
+    const filtered = hits.filter((h) => h.category === categoryFilter);
+    return filtered.length > 0 ? filtered : hits;
+  }, [hits, categoryFilter]);
 
   const groupedHits = useMemo(() => {
     const map = new Map<UniversalSearchHit['category'], UniversalSearchHit[]>();
-    for (const hit of hits) {
+    for (const hit of visibleHits) {
       const list = map.get(hit.category) ?? [];
       list.push(hit);
       map.set(hit.category, list);
     }
     return Array.from(map.entries());
-  }, [hits]);
+  }, [visibleHits]);
 
   return (
     <div className="relative min-w-0 max-w-full">
       <div className="relative flex items-center min-w-0">
         <Search className="w-4 h-4 text-[#8892A0] absolute left-3 pointer-events-none" />
         <input
+          ref={inputRef}
           type="search"
           value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Search all manuals, damage types, classes, skills, pets, items, or bosses..."
+          onChange={(e) => {
+            onQueryChange(e.target.value);
+            if (!e.target.value.trim()) setCategoryFilter('all');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              onQueryChange('');
+              setCategoryFilter('all');
+            } else if (e.key === 'Enter' && visibleHits.length > 0) {
+              e.preventDefault();
+              visibleHits[0].onSelect();
+              setCategoryFilter('all');
+            }
+          }}
+          placeholder="Search all manuals, damage types, classes, skills, zone sets, pets, items, or bosses... (Press /)"
           aria-label="Universal Encyclopedia Fuzzy Search"
           className="w-full min-w-0 min-h-[38px] pl-9 pr-9 py-1.5 rounded-lg bg-[#0B0F17] border border-white/15 focus:border-sky-400/70 text-xs sm:text-sm text-[#F3F4F6] placeholder:text-[#64748B] outline-none"
         />
         {query && (
           <button
             type="button"
-            onClick={() => onQueryChange('')}
+            onClick={() => {
+              onQueryChange('');
+              setCategoryFilter('all');
+            }}
             aria-label="Clear Wiki Search"
             className="absolute right-2 w-6 h-6 rounded bg-white/5 hover:bg-white/15 text-[#9AA4B2] hover:text-white flex items-center justify-center cursor-pointer"
           >
@@ -384,10 +562,40 @@ export function UniversalEncyclopediaSearchBar({
 
       {/* Live Grouped Fuzzy Search Results */}
       {query.trim().length >= 2 && (
-        <div className="mt-2 rounded-xl bg-[#0B0F17] border border-sky-400/30 p-2.5 max-h-[320px] overflow-y-auto space-y-2.5 shadow-2xl">
+        <div className="mt-2 rounded-xl bg-[#0B0F17] border border-sky-400/30 p-2.5 max-h-[360px] overflow-y-auto space-y-2.5 shadow-2xl">
+          {hitCategories.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1 pb-2 border-b border-white/10">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter('all')}
+                className={`px-2 py-0.5 rounded border text-[10px] font-mono cursor-pointer transition-colors whitespace-nowrap ${
+                  categoryFilter === 'all'
+                    ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 font-bold'
+                    : 'bg-[#131926] border-white/10 text-[#9AA4B2] hover:text-white'
+                }`}
+              >
+                All ({hits.length})
+              </button>
+              {hitCategories.map(([cat, count]) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`px-2 py-0.5 rounded border text-[10px] font-mono cursor-pointer transition-colors whitespace-nowrap ${
+                    categoryFilter === cat
+                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 font-bold'
+                      : 'bg-[#131926] border-white/10 text-[#9AA4B2] hover:text-white'
+                  }`}
+                >
+                  {cat} ({count})
+                </button>
+              ))}
+            </div>
+          )}
+
           {groupedHits.length === 0 ? (
             <p className="text-xs font-mono text-[#9AA4B2] py-2 text-center break-words">
-              No entries matched “{query.trim()}”. Try searching Astral Loom, Horoscope, Midwinter, Loadouts, or a class.
+              No entries matched “{query.trim()}”. Try searching Zone Sets, Arcane Vellum, Astral Loom, Horoscope, or a class.
             </p>
           ) : (
             groupedHits.map(([category, items]) => (
@@ -400,7 +608,10 @@ export function UniversalEncyclopediaSearchBar({
                     <button
                       key={hit.id}
                       type="button"
-                      onClick={hit.onSelect}
+                      onClick={() => {
+                        hit.onSelect();
+                        setCategoryFilter('all');
+                      }}
                       className="rounded-lg bg-[#131926] hover:bg-[#1B253A] border border-white/8 hover:border-sky-400/45 px-2.5 py-1.5 text-left transition-colors cursor-pointer min-w-0"
                     >
                       <p className="text-xs font-semibold text-[#F6E2B3] truncate">{hit.title}</p>

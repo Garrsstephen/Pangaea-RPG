@@ -1508,7 +1508,7 @@ export function ShatteredGauntletModal({
           </button>
         </div>
 
-        {onSaveActivityLoadout && onApplyActivityLoadout && (
+        {!runState?.active && onSaveActivityLoadout && onApplyActivityLoadout && (
           <ActivityLoadoutQuickBar
             hero={hero}
             onSaveLoadout={onSaveActivityLoadout}

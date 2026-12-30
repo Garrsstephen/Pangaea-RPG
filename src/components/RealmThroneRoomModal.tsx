@@ -25,7 +25,11 @@ import {
 } from '../data/realmThemes';
 import { getRealmShrineByRealmId } from '../data/realmShrinesData';
 import { getImmortalLootBundle } from '../data/immortalLootData';
-import { RARITY_CONFIG } from '../data/lootData';
+import {
+  RARITY_CONFIG,
+  getEquipmentTooltipText,
+  getWeaponSubtypeLabel,
+} from '../data/lootData';
 import { ARCHETYPE_TREES } from '../data/classData';
 import { ELEMENT_VISUALS } from '../utils/elementVisuals';
 import { formatNumber } from '../utils/formatNumber';
@@ -44,7 +48,6 @@ import {
 } from '../leaderboardService';
 import type { ActivityLoadoutId, HeroBuildState } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
-import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 
 export type RealmBattleMode = 'standard' | 'damage_push';
 
@@ -191,8 +194,6 @@ export function RealmThroneRoomModal({
   onClaimRealmShrineBlessing,
   onOpenFullLeaderboards,
   onEnterCitadelSanctuary,
-  onSaveActivityLoadout,
-  onApplyActivityLoadout,
 }: RealmThroneRoomModalProps) {
   const [dialogueIdx, setDialogueIdx] = useState(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'skills' | 'vault'>('overview');
@@ -608,11 +609,14 @@ export function RealmThroneRoomModal({
 
           {activeTab === 'vault' && (
             <div className="space-y-2.5">
-              <div className="rounded-lg border border-[#E5988E]/70 ultra-mythic-card p-3 space-y-1">
+              <div
+                title={getEquipmentTooltipText(bundle.ultra)}
+                className="rounded-lg border border-[#E5988E]/70 ultra-mythic-card p-3 space-y-1"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <span className="font-bold text-rose-gold text-xs">{bundle.ultra.name}</span>
                   <span className="px-1.5 py-0.5 rounded bg-[#E5988E]/20 border border-[#E5988E]/70 text-[9px] font-mono font-bold text-rose-gold">
-                    ULTRA-MYTHIC · {bundle.ultra.slot}
+                    ULTRA-MYTHIC · {bundle.ultra.slot === 'Weapon' || bundle.ultra.slot === 'Off-Hand' ? getWeaponSubtypeLabel(bundle.ultra) : bundle.ultra.slot}
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-100/90">
@@ -621,44 +625,35 @@ export function RealmThroneRoomModal({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {bundle.mythics.map((m) => (
-                  <div
-                    key={m.templateId}
-                    className={`rounded-lg border p-2.5 ${RARITY_CONFIG.Mythic.borderClass} ${RARITY_CONFIG.Mythic.bgClass}`}
-                  >
-                    <p className={`font-bold text-[11px] ${RARITY_CONFIG.Mythic.textClass}`}>{m.name}</p>
-                    <p className="text-[10px] font-mono text-slate-300 mt-0.5">{m.slot} · Mythic</p>
-                    <p className="text-[10px] text-slate-300 mt-1 leading-snug">
-                      {m.mythicAbility?.description ?? m.lore}
-                    </p>
-                  </div>
-                ))}
+                    <div
+                      key={m.templateId}
+                      title={getEquipmentTooltipText(m)}
+                      className={`rounded-lg border p-2.5 ${RARITY_CONFIG.Mythic.borderClass} ${RARITY_CONFIG.Mythic.bgClass}`}
+                    >
+                      <p className={`font-bold text-[11px] ${RARITY_CONFIG.Mythic.textClass}`}>{m.name}</p>
+                      <p className="text-[10px] font-mono text-slate-300 mt-0.5">
+                        {m.slot === 'Weapon' || m.slot === 'Off-Hand' ? getWeaponSubtypeLabel(m) : m.slot} · Mythic
+                      </p>
+                      <p className="text-[10px] text-slate-300 mt-1 leading-snug">
+                        {m.mythicAbility?.description ?? m.lore}
+                      </p>
+                    </div>
+                  ))}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {bundle.normalGear.map((g) => (
                   <span
                     key={g.templateId}
+                    title={getEquipmentTooltipText(g)}
                     className="px-2 py-1 rounded bg-[#141926] border border-white/10 text-[10px] font-mono text-slate-300"
                   >
-                    {g.name} ({g.slot})
+                    {g.name} ({g.slot === 'Weapon' || g.slot === 'Off-Hand' ? getWeaponSubtypeLabel(g) : g.slot})
                   </span>
                 ))}
               </div>
             </div>
           )}
         </div>
-
-        {/* Pre-Raid Activity Loadout Quick-Switcher */}
-        {hero && onSaveActivityLoadout && onApplyActivityLoadout && (
-          <div className="shrink-0 px-3 sm:px-4 pt-2.5 bg-[#080B13] border-t border-white/10">
-            <ActivityLoadoutQuickBar
-              hero={hero}
-              onSaveLoadout={onSaveActivityLoadout}
-              onApplyLoadout={onApplyActivityLoadout}
-              recommendedPresetId="world_boss_raid"
-              compact
-            />
-          </div>
-        )}
 
         {/* Bottom Battle Mode Selection Bar (>= 44px Touch Targets) */}
         <div className="shrink-0 p-3 sm:p-4 border-t border-white/12 bg-[#080B13] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">

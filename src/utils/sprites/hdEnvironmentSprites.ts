@@ -1952,6 +1952,7 @@ export function mapTileTypeToTerrainSwatch(tile: TileType): HdTerrainSwatchKey {
     case 'pagoda':
     case 'building':
     case 'colosseum':
+    case 'summoning_pad':
       return 'terrain_ruin_stone';
     case 'mountain':
     case 'plateau':
@@ -2063,7 +2064,8 @@ export function getThemedZoneTerrainSwatch(
     tile === 'ziggurat' ||
     tile === 'stepwell' ||
     tile === 'pagoda' ||
-    tile === 'spell_shop';
+    tile === 'spell_shop' ||
+    tile === 'summoning_pad';
 
   switch (biome) {
     case 'eastern_europe':
@@ -2115,6 +2117,11 @@ export function preloadThemedDungeonArt(): void {
     'prop_zone_gate_arch',
     'prop_rune_monolith',
     'prop_dungeon_shrine_altar',
+    'prop_chest_closed',
+    'prop_chest_open',
+    'struct_obelisk',
+    'struct_shrine_fountain',
+    'struct_spell_shop',
     'struct_stone_circle',
     'struct_clay_ruin',
     'struct_ziggurat',

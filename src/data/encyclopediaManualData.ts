@@ -19,6 +19,7 @@ export type EncyclopediaCatalogTabRef =
   | 'skills'
   | 'damage_types'
   | 'weapons'
+  | 'zone_sets'
   | 'constellation'
   | 'effects'
   | 'pets'
@@ -110,7 +111,7 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
     keyTakeaways: [
       'Defense (DEF) mitigates Physical, Bleed, and Poison damage and scales Guard skills. Resistance (RES) mitigates Magic, Elemental, Astral, Curse, and Hex damage and scales Heal, Ward, and Cleanse.',
       'Armor/Resistance mitigation caps at 65% reduction; active Ward absorbs incoming hits up to 100% absorption depending on the Ward skill.',
-      'Base Critical Chance is 3% for most Lineages, 5% for Monk & Sword-Dancer, and 7% for Rogue. Base Lineage + Level Crit Damage Multiplier is capped at +10% (gear/affixes can push total Crit Multiplier higher), and DoT ticks can never crit.',
+      'Base Critical Chance is 3% for Warrior, Omnimancer, Warden, and Shadowmancer; 5% for Monk, Sword-Dancer, Exorcist, and Blood Mage; 6% for Skald; and 7% for Rogue. Base Lineage + Level Crit Damage Multiplier is capped at +10% (gear and affixes can push total Crit Multiplier higher), and DoT ticks can never crit.',
       'Outgoing -> Incoming Damage Hierarchy: Base -> Flat -> Proficiency (+25%) -> Player Buffs (+15%/+30%/+50%) -> Target Debuffs (+10%/+20%/+35%) -> Status & Crit -> Defense/Resistance -> Ward.',
     ],
     featuredArticleIds: [
@@ -125,23 +126,23 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
   {
     id: 'classes_ascensions',
     order: 3,
-    title: 'Lineages, Soul Skill Leveling & 20 Ascensions',
+    title: `Lineages, Soul Skill Leveling & ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions`,
     shortTitle: 'Lineages & Ascensions',
-    subtitle: '10 Lineages, Soul Skill Leveling (Ranks 1–5), 4-Skill Ascension Showcases & 20 Ascensions',
+    subtitle: `${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} Lineages, Soul Skill Leveling (Ranks 1–5), 4-Skill Showcases & ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions`,
     accentHex: '#A78BFA',
     badgeText: 'Chapter 3',
     summary:
-      'Legacy Tier 1–10 class progression is removed. Character identity is governed by 10 Lineages, Soul Skill Leveling (Ranks 1–5), and 20 Ascensions (2 per Lineage), each with a dedicated 4-Skill Ascension Showcase.',
+      `Character identity is governed by ${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} distinct Lineages, Soul Skill Leveling (Ranks 1–5), and ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions (2 per Lineage), each with a dedicated 4-Skill Ascension Showcase.`,
     keyTakeaways: [
       CRIMSON_MOON_DLC_ENABLED
         ? '10 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), Exorcist (Occult Banisher), Blood Mage (Sanguine Caster), and Skald (Rhythm Bruiser).'
-        : '10 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), Exorcist (Occult Investigator), and Skald (Rhythm Bruiser).',
-      'Soul Skill Leveling (Ranks 1–5): Spend Souls to rank up Lineage skills/spells (150 -> 400 -> 950 -> 2,200 Souls) for +12%, +25%, +40%, and +60% Potency (+ Apex secondary effect at Rank 5), with +15% resource cast cost per rank.',
+        : '9 Lineages: Warrior (Bruiser), Omnimancer (Elementalist), Rogue (Saboteur), Warden (Shapeshifter), Monk (Physical Elementalist), Shadowmancer (Realmshifter), Sword-Dancer (Conjuration), Exorcist (Occult Investigator), and Skald (Rhythm Bruiser).',
+      'Soul Skill Leveling (Ranks 1–5): Spend Souls to rank up Lineage skills and spells (150 -> 400 -> 950 -> 2,200 Souls) for +12%, +25%, +40%, and +60% Potency (+ Apex secondary effect at Rank 5), with +15% resource cast cost per rank.',
       CRIMSON_MOON_DLC_ENABLED
-        ? 'Each of the 20 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Harmonic Skald 4-slot polyphony chords, Iron-Horn Skald Reverse Tempo Counter-Chants, Elder Blood Mage Crimson Charge overflow, and Blood Ward Mage dark-crimson Bloodward).'
-        : 'Each of the 20 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Harmonic Skald 4-slot polyphony chords, Iron-Horn Skald Reverse Tempo Counter-Chants, Vessel of Grace 4-Sigil Sanctified Ward, and Vessel of Damnation 5-Sigil Hellfire Execution).',
-      'Zodiac Astral Loom unifies the 12 real constellations across Physical, Magic, and Summon sky domains—starting with 1 Astral Point at your Lineage’s Origin Anchor Node, branching through Exclusive Doctrine Forks, 12 Keystones, Cross-Constellation Convergences, and up to 12 Horoscope Socket Slots.',
-      'At the Altar of Ascension in The Pale Bastion, awaken 1 of 20 Endgame Ascensions (2 per Lineage) and respec between siblings using Reaped Souls and Astral Dust.',
+        ? 'Each of the 20 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Harmonic Skald 4-slot polyphony chords, Iron-Horn Skald Reverse Tempo Counter-Chants, Elder Blood Mage Crimson Charge overflow, and Blood Ward Mage Bloodward).'
+        : 'Each of the 18 Ascensions unlocks a dedicated 4-Skill Ascension Showcase tailored to its mechanics (such as Harmonic Skald 4-slot polyphony chords, Iron-Horn Skald Reverse Tempo Counter-Chants, Vessel of Grace 4-Sigil Sanctified Ward, and Vessel of Damnation 5-Sigil Hellfire Execution).',
+      'Zodiac Astral Loom unifies the 12 real constellations across Physical, Magic, and Summon sky domains—starting with 1 Astral Point at your Lineage’s Origin Anchor Node and granting +1 Point per Tier reached (10 points total for now), plus Exclusive Doctrine Forks, 12 Keystones, and Horoscope Socket Slots.',
+      `At the Altar of Ascension in The Pale Bastion, awaken 1 of ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Endgame Ascensions (2 per Lineage) and respec between siblings using Reaped Souls and Astral Dust.`,
     ],
     featuredArticleIds: [
       'zodiac_astral_loom',
@@ -164,15 +165,16 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
     accentHex: '#EF4444',
     badgeText: 'Chapter 4',
     summary:
-      'Separate a skill’s Type Classification (Magic Spell vs. Physical Skill vs. Support) from its scaling stat. Prime enemies with statuses like Oiled, Wet, Burning, or Bleed to trigger devastating elemental synergies and respect Boss Ultimate telegraphs.',
+      'Separate an ability’s Classification (Magic Spell = MAG only vs. Physical Skill = ATK only vs. Support) from its emblem color and attack-type symbol. Prime enemies with statuses like Oiled, Wet, Burning, or Bleed to trigger devastating elemental synergies, and manage sustain strictly once Tier 3 disables post-combat auto-regen.',
     keyTakeaways: [
-      'Type Classification: Magic Spells cover Fire, Earth, Storm, Ice/Water, Arcane/Astral, Shadow/Hex/Curse; Physical Skills cover Slash, Pierce, Blunt, Bleed, Poison, and Oiled; Support covers Guard (scales DEF), Heal/Ward/Cleanse (scale RES), and Buffs/Stances.',
-      'Oiled is classified as a Physical (Skill) status — ignite Oiled targets with Fire to detonate Combustion!',
-      'Speed (SPD) decides turn order, while Elemental Synergies (e.g., Wet + Storm = Electrocute, Oiled + Fire = Combustion, Frozen + Blunt = Shatter) multiply burst and trigger custom Web Audio cues.',
-      'Boss Ultimates use stepped 50%–1000% Max HP telegraphs — answer heavy telegraphs with Guard, Ward, Cleanse, or Guardian summon interception.',
+      'Strict Scaling Rule: Magic Spells never use ATK (MAG only) and Physical Skills never use MAG (ATK only)—unless an Ascension or equipped item explicitly overrides that rule.',
+      'Damage-Type Icon Colors & Weapons: Physical (Yellow Sorbet — Hammer for Crush, Spear for Stab, Scimitar for Slash), Storm (Yellow), Air (Light Blue), Water (Deep Blue), Astral (Pink), Earth (Brown), Blood (Red), Hex (Purple), Poison (Lime Green), Holy (White & Gold), Fire (Orange), with split icons for multi-element or multi-physical skills.',
+      'Attack-Type Icons: Cleave is reserved exclusively for Slashing skills (swiping weapon arc), Crush ties to AoE (downward pummel + shockwave), Pierce ties to 2×/3× Multi-Hit (colored arrowheads indicating each hit), and Chain uses a dedicated ricochet arc-and-nodes symbol.',
+      'Post-Tier 2 No Auto-Regen: After Tier 2 (Tier 3+), stats no longer auto-regenerate after battles or between Gauntlet/Dungeon waves.',
     ],
     featuredArticleIds: [
       'spell_vs_skill_taxonomy',
+      'post_tier2_no_regen',
       'oiled_and_synergies',
       'turn_order_and_ultimates',
       'status_effects_matrix',
@@ -191,12 +193,13 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
       'Equip weapons aligned to your scaling stat, balance Big vs. Small armor pieces for Defense and Resistance, chase Mythological Artifacts (including Sanguine Step, Boots of the Crimson Duelist), and reforge affixes at the Runic Affix Crafting Forge.',
     keyTakeaways: [
       'Standard Weapon Stat Split: Staffs & 1-Handed Wands grant Magic (MAG) only; Bows, Swords, and Daggers grant Attack (ATK) only.',
-      'Main 1-Handed Weapons NEVER grant Ward — acquire Ward from Off-Hand Shields/Tombs/Focuses, Chest/Armor pieces, Runes, and Ward spells.',
+      'Main 1-Handed Weapons NEVER grant Ward — acquire Ward from Off-Hand Shields/Tomes/Focuses, Chest/Armor pieces, Runes, and Ward spells.',
       'Mythic & Ultra-Mythic Hybrid Cap: combined ATK + MAG hybrid damage scaling on a single Mythic/Ultra-Mythic item is capped at 80% per item.',
       'Big Armor (Chest/Legs/Shields) anchors high Defense & HP while Small Armor (Helm/Gloves/Boots/Jewelry) sharpens Resistance, Speed, and Crit.',
       'Visit the Runic Affix Crafting Forge in The Pale Bastion to lock prized affixes, reroll modifiers, and pair Support Runes with your equipped skills.',
     ],
     featuredArticleIds: [
+      'modular_spell_skill_forge',
       'weapon_stat_split',
       'one_handed_no_ward',
       'mythic_hybrid_cap',
@@ -242,7 +245,7 @@ export const ENCYCLOPEDIA_MANUAL_CHAPTERS: EncyclopediaChapterDefinition[] = [
       'Explore The Pale Bastion’s walled Throne World and its Four Horsemen wings, push through Tier 1–10 Realm Portals, claim permanent +5% Realm Shrine blessings, plan around 30-minute Boss & Raid cooldown timers, and fill your discovery-gated Bestiary.',
     keyTakeaways: [
       'The Pale Bastion houses the Four Horsemen wings: Wing of War, Wing of Conquest, Wing of Famine (Aether Reliquary), and Death · 4th Horseman on His Throne.',
-      'Bastion Facilities: Stronghold Wings Hall, Runic Affix Crafting Forge, Altar of Ascension (16 Endgame Ascensions), and Training Altar.',
+      `Bastion Facilities: Stronghold Wings Hall, Runic Affix Crafting Forge, Altar of Ascension (${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Endgame Ascensions), and Training Altar.`,
       'Realm Portals open progressively from Tier 1 to Tier 10 for Standard Realm Battles with permanent +5% Realm Shrine blessings and the Iceland Realm Room.',
       '30-Minute Boss & Raid Cooldowns govern seasonal Event Bosses and Event Raids (shared across Event Hub summons and overworld encounters, tracked live in your HUD status drawer).',
       'Bestiary entries unlock as you encounter and defeat creatures across Europe, Ancient Greece, Dungeons, Seasonal Events, and Outer Realms.',
@@ -546,15 +549,15 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     category: 'Classes & Resources',
     shortTag: 'Astral Loom',
     summary:
-      'The unified Zodiac Astral Loom weaves across 12 constellations in Physical, Magic, and Summon sky domains, pairing Exclusive Doctrine Forks and 12 Keystones with Cross-Constellation Convergences and 12 Horoscope Sockets.',
+      'The expanded 180-node Zodiac Astral Loom weaves across 12 constellations (14 stars each) in Physical, Magic, and Summon sky domains, pairing Exclusive Doctrine Forks, 3 Cross-Arch Nexus Stars, and 12 Apex Keystones with Convergences and 12 Horoscope Sockets.',
     formulaLine:
-      'Origin Anchor -> Exclusive Doctrine Forks (Trade-Offs) -> 12 Constellation Keystones -> Cross-Constellation Convergences -> 12 Horoscope Sockets',
+      'Origin Anchor -> Exclusive Doctrine Forks -> 14-Star Constellations & Cross-Arch Nexus Stars -> 12 Keystones -> Convergences -> 12 Horoscope Sockets',
     bullets: [
-      'Three Sky Domains across 12 Real Constellations: Physical Sky (Aries, Taurus, Leo, Scorpio) for martial ATK/DEF/SPD; Magic Sky (Virgo, Libra, Aquarius, Pisces) for MAG/RES/Ward; Summon Sky (Gemini, Cancer, Sagittarius, Capricorn) for Companion/Summon & Hybrid power.',
-      'Origin Anchor & Exclusive Doctrine Forks: Start with 1 Astral Point at your Lineage’s Origin Anchor (Exorcist begins in the Magic Sky). Each domain features mutually exclusive Fork Stars that lock out their rival branch in exchange for sharp specialization (e.g., +Crit vs +DoT, +Ward vs +Glass Burst).',
-      '12 Constellation Keystones & Convergence Synergies: Completing a constellation unlocks its Major Keystone AND Horoscope Socket Slot. Claiming Keystones from two paired constellations ignites a Cross-Constellation Convergence (up to 6 Astral Bonds) for multiplicative bonus power.',
-      'Horoscope Categories & Loadouts: Socket earned Horoscopes focused on Combat Stats (ATK/MAG/DEF/RES/HP/Ward/Summon), Luck (Loot Rarity, Gold, Chests, Seasonal Currency, Pet Taming), or EXP Gain—and save different Horoscope presets inside your Activity-Based Loadouts.',
-      'Free Respec: Refund outer stars or reset your Astral Loom routing anytime to pivot between Fork choices and Convergence pairings without penalty.',
+      'Three Sky Domains across 12 Constellations (180 Total Celestial Nodes): Physical Sky (Aries, Taurus, Gemini, Cancer), Magic Sky (Leo, Libra, Virgo, Scorpio), and Summon Sky (Sagittarius, Capricorn, Aquarius, Pisces) — each housing 12 Minor Stars, a Mid-Junction Major Blessing, and an Apex Keystone.',
+      'Origin Anchor & Exclusive Doctrine Forks: Start with 1 Astral Point at your class Origin Anchor and earn +1 Astral Point each time you reach a new Tier (Tier 1–10, 10 points total for now). Each domain features mutually exclusive Fork Stars trading a minor penalty for specialized power.',
+      'Cross-Arch Celestial Nexus Stars: Three high-altitude Major Stars (Twilight Vanguard, Astral Choir, and Crown of the Zenith) bridge adjacent sky arches for ambitious hybrid builds.',
+      '12 Constellation Keystones & Convergence Synergies: Completing all 14 stars of a constellation unlocks its Apex Keystone AND a Horoscope Socket Slot. Paired completed constellations ignite Cross-Constellation Convergences (up to 6 Astral Bonds).',
+      'Horoscope Categories & Free Respec: Socket earned Horoscopes focused on Combat Stats, Luck, or EXP Gain inside Activity Loadouts, and refund outer stars or reset your Astral Loom routing anytime at zero cost.',
     ],
     keywords: [
       'zodiac',
@@ -597,22 +600,27 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
   },
   {
     id: 'eight_base_classes',
-    title: 'The 8 Lineages & Exclusive Skill Rosters',
+    title: `The ${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} Lineages & Exclusive Skill Rosters`,
     letter: 'B',
     chapterId: 'classes_ascensions',
     category: 'Classes & Resources',
-    shortTag: '8 Lineages',
+    shortTag: `${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} Lineages`,
     summary:
-      'Every Lineage has an exclusive 9-skill/spell roster with zero shared filler skills, plus Warden’s 3 beast morph kits (Bear, Dire-Wolf, Storm-Eagle) and 4-skill Ascension Showcases.',
+      'Every Lineage has an exclusive 9-skill or spell roster with zero shared filler skills, plus Warden’s 3 beast morph kits (Bear, Dire-Wolf, Storm-Eagle) and 4-skill Ascension Showcases.',
     bullets: [
-      'Warrior (Bruiser — Physical Melee & Bleed): Builds Bruiser Grit & Frenzy; ascends into Dreadnought or Berserker.',
+      'Warrior (Bruiser — Physical Melee & Bleed): Builds Stance Poise & Bruiser Grit; ascends into Dreadnought or Berserker.',
       'Omnimancer (Elementalist — Magic Caster: Fire, Water, Storm, Ice): Weaves elements into Elemental Triad; ascends into Astral Elementalist (250% auto Echo + stacking +300% Mana Burn) or Shadow-Weaver.',
-      'Rogue (Saboteur — Physical, Poison, Bleed): Ascends into Nightblade (2 Rigged Shadow Decoys @ 65% mirror DMG, detonating for -50% hit DMG, 4x Venom+Bleed, Blinded & +50% DoT Pen) or Crimson Duelist (50% Parry, 165% Riposte, Crit-Overflow Double-Strike & Sanguine Step boots).',
-      'Warden (Shapeshifter — Physical Caster: Earth, Storm & Water): Uses direct spirit rush attacks and beast morphs by default; Spirit Warden uses non-summoner offensive spirit spells (0 pets) with Spirit Resonance; Druid Warden shifts into 3-skill beast kits.',
-      'Monk (Physical Elementalist — Air, Earth, Storm, Water): Rotates stances on the top bar above the combat bar; ascends into Eight-Limb Grandmaster (3 stances @ 100%, 2T Meditate Hyper-Burst) or Astral Monk (MAG + 75% pierce + Celestial Aegis).',
+      'Rogue (Saboteur — Physical, Poison, Bleed): Ascends into Nightblade (2 Rigged Shadow Decoys at 65% mirror DMG, detonating for -50% hit DMG, 4x Venom+Bleed, Blinded & +50% DoT Pen) or Crimson Duelist (50% Parry, 165% Riposte, Crit-Overflow Double-Strike & Sanguine Step boots).',
+      'Warden (Shapeshifter — Physical Skills ATK & Spirit Morphs): Uses direct spirit rush attacks and beast morphs by default; Spirit Warden uses non-summoner offensive spirit spells (0 pets, Spirit Resonance MAG/Spirit scaling); Druid Warden shifts into 3-skill beast kits.',
+      'Monk (Physical Elementalist — Air, Earth, Storm, Water): Rotates stances on the top bar above the combat bar; ascends into Eight-Limb Grandmaster (3 stances at 100%, 2-turn Meditate Hyper-Burst) or Astral Monk (MAG + 75% pierce + Celestial Aegis).',
       'Shadowmancer (Realmshifter — Magic Melee: Curses, Hexes, Astral Rush): Fires spectral rush attacks by default; ascends into Necro-Sovereign (6 summons, Soul-Link & Abomination Sacrifice) or Void-Channeler (True Damage & Hex Siphon with 1 HP recoil floor).',
-      'Sword-Dancer (Conjuration — Magic Melee: Astral Blade Swarm, Bleed): Ascends into Master Ansei (start w/ 3 blades, +3/turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split w/ 3-blade refund) or Astral Sword-Dancer.',
-      'Blood Mage (Sanguine Caster — Crimson, Hemorrhage, Bleed-to-Ward): Spends HP (stopped at 1 HP) to fuel Sanguine Bolt, Scarlet Mist & Exsanguinate; sustains Ward strictly via Bleed ticks & Siphon Pulse (Sanguine Bastion); ascends into Elder Blood Mage or Blood Ward Mage.',
+      'Sword-Dancer (Conjuration — Magic Melee: Astral Blade Swarm, Bleed): Ascends into Master Ansei (start with 3 blades, +3 per turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split with 3-blade refund) or Astral Sword-Dancer.',
+      'Exorcist (Occult Banisher — Holy, Fire, Curse): Stacks Binding Sigils via wards and hexes with zero HP drain to detonate sacred Banishment finishers; ascends into Vessel of Grace or Vessel of Damnation.',
+      ...(CRIMSON_MOON_DLC_ENABLED
+        ? [
+            'Blood Mage (Sanguine Caster — Crimson, Hemorrhage, Bleed-to-Ward): Spends HP (stopped at 1 HP) to fuel Sanguine Bolt, Scarlet Mist & Exsanguinate; sustains Ward strictly via Bleed ticks & Siphon Pulse (Sanguine Bastion); ascends into Elder Blood Mage or Blood Ward Mage.',
+          ]
+        : []),
       'Skald (Frontline Rhythm Bruiser — Rolling Note Buffer & Web Audio Notes I–IV): Chains Iron Strike (D3), Horn Call (F3), Steel Ring (A3), and Battle Cry (C4) through a 3-slot FIFO buffer (4-slot Harmonic) to auto-trigger free Songs and Crescendo; ascends into Harmonic Skald or Iron-Horn Skald.',
     ],
     keywords: ['lineage', 'lineages', 'warrior', 'omnimancer', 'mage', 'rogue', 'warden', 'shadowmancer', 'monk', 'sword dancer', 'exorcist', 'blood mage', 'mist form', 'sanguine bastion', 'skald', 'rolling note buffer', 'crescendo'],
@@ -637,7 +645,12 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Monk: Chi Mana — flows alongside top-bar Stance Rotation and Harmonic Flow / Elemental Enlightenment.',
       'Sword-Dancer: Flow & Spirit Blades — builds blade count for Master Ansei Atom Split or Astral Sword-Dancer bursts.',
       'Exorcist: Binding Sigils & Mana — builds up to 3–5 Sigils from wards and hexes with strictly 0 HP drain to detonate Banishment finishers.',
-      'Blood Mage: HP-as-Mana (Base & Elder) or Standard MP (Blood Ward Mage) — paired with Sanguine Bastion (Bleed-to-Ward only), Crimson Reservoir, Thin Veil, and Mist Form.',
+      ...(CRIMSON_MOON_DLC_ENABLED
+        ? [
+            'Blood Mage: HP-as-Mana (Base & Elder) or Standard MP (Blood Ward Mage) — paired with Sanguine Bastion (Bleed-to-Ward only), Crimson Reservoir, Thin Veil, and Mist Form.',
+          ]
+        : []),
+      'Skald: Rolling Note Buffer & Rhythm Tempo — chains Iron Strike, Horn Call, Steel Ring, and Battle Cry notes to auto-trigger Songs and Crescendo finishers.',
     ],
     keywords: ['resource', 'mana', 'astral mana', 'stance poise', 'shadow', 'spirit bond', 'chi mana', 'shadow focus', 'flow', 'binding sigils', 'sigils', 'crimson reservoir', 'sanguine bastion', 'bloodward'],
     relatedIds: ['eight_base_classes', 'soul_skill_leveling', 'elemental_triad', 'flow_spirit_blades'],
@@ -686,7 +699,7 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
     category: 'Classes & Resources',
     shortTag: 'Showcases',
     summary:
-      'Each Lineage has an exclusive 9-skill/spell roster and each of the 16 Ascensions unlocks a dedicated 4-Skill Ascension Showcase.',
+      `Each Lineage has an exclusive 9-skill or spell roster and each of the ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions unlocks a dedicated 4-Skill Ascension Showcase.`,
     bullets: [
       'Every Ascension’s 4-Skill Showcase highlights its signature mechanics—such as Necro-Sovereign’s summon/support kit (Raise Dread Legion, Summon Grave-Wight, Unholy Bolster, Sovereign’s Dark Command) and Spirit Warden’s offensive spirit spells.',
       'Apply a Showcase Preset in your Class or Skills view to see recommended synergies and rotations immediately.',
@@ -698,48 +711,74 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
   },
   {
     id: 'endgame_ascensions',
-    title: 'All 16 Endgame Ascensions & Altar of Ascension',
+    title: `All ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Endgame Ascensions & Altar of Ascension`,
     letter: 'A',
     chapterId: 'classes_ascensions',
     category: 'Classes & Resources',
-    shortTag: '16 Ascensions',
+    shortTag: `${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions`,
     summary:
-      'Each of the 8 Lineages branches into 2 specialized Endgame Ascensions (16 total) with unique rules, 4-Skill Showcases, and optional respec at the Altar of Ascension.',
+      `Each of the ${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} Lineages branches into 2 specialized Endgame Ascensions (${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} total) with unique rules, 4-Skill Showcases, and optional respec at the Altar of Ascension.`,
     bullets: [
       'Warrior: Dreadnought (Shield-locked 1H/2H, Stun-immune, DEF+RES scaling, Maimed/Stun riposte) & Berserker (Dual 2H, 0 Ward, guaranteed Crits on impaired targets).',
       'Omnimancer: Astral Elementalist (250% auto Echo & stacking +300% Mana Burn) & Shadow-Weaver (MAG + 65% SPD melee & DoTs, Dodge Ward/Mana restore).',
-      'Rogue: Nightblade (2 Rigged Decoys @ 65% mirror DMG, detonating for -50% hit DMG, 4x Venom+Bleed, Blinded & +50% DoT Pen) & Crimson Duelist (50% Parry, 165% Riposte, Crit-Overflow Double-Strike & Sanguine Step boots).',
+      'Rogue: Nightblade (2 Rigged Decoys at 65% mirror DMG, detonating for -50% hit DMG, 4x Venom+Bleed, Blinded & +50% DoT Pen) & Crimson Duelist (50% Parry, 165% Riposte, Crit-Overflow Double-Strike & Sanguine Step boots).',
       'Warden: Spirit Warden (non-summoner offensive spirit spells, 0 pets, Spirit Resonance, Grove Aura & Briar Counter) & Druid Warden (turn morphs into Bear, Dire-Wolf & Storm-Eagle with stun on shift).',
-      'Monk: Eight-Limb Grandmaster (top-bar 3-stance rotation @ 100%, +35% Martial DMG, 2T Meditate Hyper-Burst w/ 0 Exposed) & Astral Monk (MAG scaling, 75% DEF/RES pierce, +40% MAG, +65% Ward, Celestial Aegis).',
-      'Shadowmancer: Necro-Sovereign (6 summons, Soul-Link, Sacrifice -> Abomination & 4-skill summon/support showcase) & Void-Channeler (0 summons, +18–35% True DMG, Hex Siphon, 4% recoil w/ 1 HP floor).',
-      'Sword-Dancer: Master Ansei (start w/ 3 blades, +3/turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split w/ 3-blade refund) & Astral Sword-Dancer (135% MAG + 50% Max Mana, 75% RES pierce, +50% Crit DMG, Starlight Ward).',
+      'Monk: Eight-Limb Grandmaster (top-bar 3-stance rotation at 100%, +35% Martial DMG, 2-turn Meditate Hyper-Burst with 0 Exposed) & Astral Monk (MAG scaling, 75% DEF/RES pierce, +40% MAG, +65% Ward, Celestial Aegis).',
+      'Shadowmancer: Necro-Sovereign (6 summons, Soul-Link, Sacrifice -> Abomination & 4-skill summon/support showcase) & Void-Channeler (0 summons, +18–35% True DMG, Hex Siphon, 4% recoil with 1 HP floor).',
+      'Sword-Dancer: Master Ansei (start with 3 blades, +3 per turn/skill up to 8 blades, 56% DR, 55% Parry, 85% Reflect & 6.0x–11.5x Atom Split with 3-blade refund) & Astral Sword-Dancer (135% MAG + 50% Max Mana, 75% RES pierce, +50% Crit DMG, Starlight Ward).',
       'Exorcist: Vessel of Grace (4 Grace Sigils, cleanses, +20–35% Sanctified Ward conversion & Anathema RES decrees) & Vessel of Damnation (5 Infernal Sigils, +40% Fire/Curse DMG, +12% Crit DMG per Sigil & 75% RES-piercing Condemnation Engine).',
-      'Blood Mage: Elder Blood Mage (Sanguine Overflow Crimson Charge, Blood-Bound Grace, Deep Mist & Crimson Ambush, Crimson Rupture) & Blood Ward Mage (Standard MP shift, Universal Bleed on every damaging skill, regenerating dark-crimson Bloodward & Thin Veil).',
+      ...(CRIMSON_MOON_DLC_ENABLED
+        ? [
+            'Blood Mage: Elder Blood Mage (Sanguine Overflow Crimson Charge, Blood-Bound Grace, Deep Mist & Crimson Ambush, Crimson Rupture) & Blood Ward Mage (Standard MP shift, Universal Bleed on every damaging skill, regenerating dark-crimson Bloodward & Thin Veil).',
+          ]
+        : []),
       'Skald: Harmonic Skald (4-slot FIFO chord buffer, Dual-Voice 5th harmony, overlapping Chord-Triggering, Twin-Tongue Saga & Endless Chorus, Symphony of Blood & Iron) & Iron-Horn Skald (2-slot Enemy Echo bar, free Counter-Chants, Horn of Shattering, Dirge of the Fallen & sub-bass Death-Horn).',
     ],
     keywords: ['ascension', 'ascensions', 'altar of ascension', 'endgame', 'master ansei', 'crimson duelist', 'nightblade', 'exorcist', 'vessel of grace', 'vessel of damnation', 'elder blood mage', 'blood ward mage', 'sanguine overflow', 'bloodward', 'skald', 'harmonic skald', 'iron-horn skald', 'crescendo', 'death-horn'],
     relatedIds: ['eight_base_classes', 'soul_skill_leveling', 'pale_bastion_wings', 'summon_cap_rules'],
-    deepLink: { tab: 'classes', label: 'Explore All 16 Ascensions' },
+    deepLink: { tab: 'classes', label: `Explore All ${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions` },
   },
 
   // Chapter 4 — Combat, Status Effects & Elemental Synergies
   {
     id: 'spell_vs_skill_taxonomy',
-    title: 'Spell vs. Skill vs. Support Classification',
+    title: 'Spell vs. Skill Scaling, Emblem Colors & Attack Icons',
     letter: 'S',
     chapterId: 'combat_statuses',
     category: 'Combat & Status',
-    shortTag: 'Taxonomy',
+    shortTag: 'Icons & Rules',
     summary:
-      'Every ability has an archetype classification (Magic Spell, Physical Skill, or Support) separate from its scaling stat and mitigation domain.',
+      'Spells strictly scale with MAG (never ATK) and Skills strictly scale with ATK (never MAG) unless an Ascension or item overrides the rule. Every icon encodes damage color, weapon discipline, and targeting behavior.',
+    formulaLine:
+      'Spells = MAG Only · Skills = ATK Only (unless Ascension/Item overrides) · Crush=Hammer(AoE) · Stab=Spear(2×/3×) · Slash=Scimitar(Cleave) · Chain=Ricochet Arc',
     bullets: [
-      'Magic (Spell) Type: Fire, Earth, Storm, Ice/Water, Arcane/Astral, Shadow, Curse, and Hex — scaled by MAG and checked against target RES (unless a Lineage/Ascension specifies Physical scaling).',
-      'Physical (Skill) Type: Physical strikes, Bleed, Poison, and Oiled — scaled by ATK and checked against target DEF.',
-      'Support Type: Guard (scales with DEF), Heal / Ward / Cleanse (scale with RES), plus Stances, Buffs, and Summon Commands.',
+      '11 Damage Colors: Physical (Yellow Sorbet), Storm (Yellow), Air/Wind (Light Blue), Water (Deep Blue), Astral (Pink), Earth (Brown), Blood (Red), Hex (Purple), Poison (Lime Green), Holy (White & Gold), Fire (Orange). Multi-element or multi-physical skills split their icon to represent every active type.',
+      'Physical Weapon Icons & Attack Types: Crush uses a Hammer and ties to AoE (downward pummel + shockwave rings); Stab / Pierce uses a Spear and ties to 2×/3× Multi-Hit (front arrowheads tinted per hit’s damage type); Slash uses a Scimitar and is the exclusive weapon class allowed to have Cleave (swiping blade motion).',
+      'Chain Attacks: Marked with a dedicated bouncing link/ricochet arc icon in badges and emblems, jumping across up to 3 enemies.',
+      'Support Abilities: Guard scales with Defense (DEF), while Heal, Ward, and Cleanse scale with Resistance (RES).',
     ],
-    keywords: ['spell', 'skill', 'support', 'classification', 'taxonomy', 'magic', 'physical', 'fire', 'earth', 'storm', 'oiled'],
-    relatedIds: ['defense_vs_resistance', 'oiled_and_synergies', 'ward_and_guard'],
-    deepLink: { tab: 'skills', label: 'Browse All Skills & Spells' },
+    keywords: ['spell', 'skill', 'support', 'classification', 'taxonomy', 'magic', 'physical', 'mag', 'atk', 'cleave', 'chain', 'tri hit', '2x hit', '3x hit', 'hammer', 'spear', 'scimitar', 'holy', 'poison', 'yellow sorbet'],
+    relatedIds: ['post_tier2_no_regen', 'modular_spell_skill_forge', 'defense_vs_resistance', 'ward_and_guard'],
+    deepLink: { tab: 'skills', label: 'Browse All Skills & Icon Key' },
+  },
+  {
+    id: 'post_tier2_no_regen',
+    title: 'Post-Tier 2 Recovery Rule (Zero Auto-Regen at Tier 3+)',
+    letter: 'R',
+    chapterId: 'combat_statuses',
+    category: 'Combat & Status',
+    shortTag: 'Tier 3+ Survival',
+    summary:
+      'Up through Tier 2, heroes recover cleanly after encounters. Starting at Tier 3 (after Tier 2), HP, Combat Resources, and Ward no longer auto-regenerate after fights or between Gauntlet and Dungeon waves.',
+    formulaLine: 'Tier 1–2: Post-Fight Auto-Recovery Active · Tier 3+: Persistent HP, Resource & Ward Across Fights & Dungeon/Gauntlet Waves',
+    bullets: [
+      'Carry Health Potions, Mana/Resource Philtres, and Cleansing Potions whenever embarking on Tier 3+ hunts, Boss fights, Dungeons, or Gauntlet runs.',
+      'Equip at least one Healing, Ward, Siphon, or Guard skill in your 9-slot bar—persistent damage carries straight into the next wave.',
+      'Rest at Safe Towns or Astral Sanctuaries between expeditions when your sustain resources run dry.',
+    ],
+    keywords: ['regen', 'regenerate', 'auto regenerate', 'tier 2', 'tier 3', 'dungeon', 'gauntlet', 'waves', 'persistence', 'potions', 'sustain'],
+    relatedIds: ['spell_vs_skill_taxonomy', 'ward_and_guard', 'realm_portals_damage_push'],
+    deepLink: { tab: 'tiers', label: 'Open Tier Focus Guide (T1–T10)' },
   },
   {
     id: 'oiled_and_synergies',
@@ -798,19 +837,21 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
   // Chapter 5 — Gear, Weapons, Runes & Crafting
   {
     id: 'weapon_stat_split',
-    title: 'Standard Weapon Stat Split (Wands/Staffs vs. Martial)',
+    title: 'Weapon Stat Split, Class Passives & Pairing Synergies',
     letter: 'W',
     chapterId: 'gear_crafting',
     category: 'Gear & Crafting',
     shortTag: 'Weapons',
     summary:
-      'Standard weapons cleanly isolate Attack and Magic so item upgrades are always unmistakable for your Lineage.',
+      'Every weapon and off-hand grants an innate class passive and stat profile, and pairing matching weapons with off-hands unlocks extra combat synergies.',
     bullets: [
-      'Magic Weapons: Staffs and 1-Handed Wands roll Magic (MAG) only — never raw ATK.',
-      'Martial Weapons: Swords, Daggers, and Bows roll Attack (ATK) only — never raw MAG.',
-      '1-Handed Wands pair with an Off-Hand Focus, Tome, or Shield for flexible Resistance and Ward builds.',
+      'Magic vs. Martial Stat Split: Staffs and 1H Wands roll Magic (MAG) only; Swords, Axes, Scimitars, Daggers, Bows, and Crossbows roll Attack (ATK) only.',
+      'Main-Hand Weapon Passives: 1H Sword (+4% ATK, +2% DEF, +5% Single-Target), 1H Axe (+6% ATK, +4% Crit DMG, +6% Cleave), 1H Wand (+5% MAG, +3% SPD, +5% Single-Target), 1H Dagger (+5% Crit, +6% Multi-Hit), 1H Scimitar (+4% ATK, +3% Bleed, +6% Multi-Hit), 1H Bow (+5% ATK, +3% Crit, +5% Single-Target).',
+      'Two-Handed Weapon Passives: 2H Staff (+6% MAG, +4% Max Mana, +6% AoE), 2H Axe/Maul (+12% ATK, +3% Crit, +10% Cleave), 2H Sword/Polearm (+10% ATK, +5% DEF, +8% AoE), 2H Quarterstaff (+6% ATK/MAG, +5% Evasion, +8% Multi-Hit), 2H Crossbow (+10% ATK, +6% DEF Ignore, +10% Single-Target).',
+      'Off-Hand Passives: Tower Shield (+8% DEF, +4% Block/Guard, +5% Single-Target), Buckler (+4% DEF, +4% Evasion, +5% Multi-Hit), Book/Tome (+5% MAG, +5% Status, +6% AoE), Orb/Focus (+5% MAG, +4% Spell Crit, +5% Single-Target, -33% Spell Cost), Quiver (+4% ATK, +4% SPD, +6% Single-Target, -33% Spell Cost), Dual-Wield Off-Hand (+3% ATK/MAG, +4% Multi-Hit, +33% Spell Cost).',
+      'Pairing Synergies: Sword + Shield (+8% Block/Guard), Axe + Tower Shield (+6% DEF), Wand + Orb (+6% Spell Crit), Dagger + Dagger/Buckler (+5% Crit DMG), Scimitar Dual-Wield (+10% Bleed DMG), Staff + Book/Orb (+8% MAG & Status Potency), Bow + Quiver (+8% Crit DMG).',
     ],
-    keywords: ['weapon', 'weapons', 'wand', 'wands', 'staff', 'staffs', 'bow', 'bows', 'sword', 'swords', 'dagger', 'daggers', 'stat split'],
+    keywords: ['weapon', 'weapons', 'passive', 'passives', 'synergy', 'wand', 'staff', 'bow', 'sword', 'axe', 'scimitar', 'dagger', 'shield', 'orb', 'quiver', 'tome', 'stat split'],
     relatedIds: ['one_handed_no_ward', 'mythic_hybrid_cap', 'core_attributes'],
     deepLink: { tab: 'weapons', label: 'Browse Armory & Weapons' },
   },
@@ -901,7 +942,28 @@ export const ENCYCLOPEDIA_GLOSSARY_ENTRIES: EncyclopediaGlossaryEntry[] = [
       'Salvaging surplus Rare+ gear feeds Gold, Astral Dust, Frost-Iron Ore, and regional reagents directly into your crafting economy.',
     ],
     keywords: ['forge', 'crafting', 'runic', 'affix', 'affixes', 'rune', 'runes', 'support runes', 'lock', 'reroll', 'astral dust'],
-    relatedIds: ['affix_depth_guide', 'pale_bastion_wings', 'one_handed_no_ward', 'mythic_hybrid_cap'],
+    relatedIds: ['modular_spell_skill_forge', 'affix_depth_guide', 'pale_bastion_wings', 'one_handed_no_ward', 'mythic_hybrid_cap'],
+  },
+  {
+    id: 'modular_spell_skill_forge',
+    title: '5-Part Spell & Skill Crafting Forge',
+    letter: 'C',
+    chapterId: 'gear_crafting',
+    category: 'Gear & Crafting',
+    shortTag: '5-Part Forge',
+    summary:
+      'Forge completely custom Spells (MAG-scaled) or Martial Skills (ATK-scaled) from 5 rare world-dropped components: 2 Damage Cores, 1 Effect Stone, 1 Inscription, and 1 Finishing Catalyst.',
+    formulaLine:
+      '2 Damage Cores (Damage Types) + 1 Effect Stone (Single / Cleave [Slash] / AoE [Crush/Spell] / 2×–3× Hit [Pierce] / Chain) + 1 Inscription (Offensive / Defensive / Support / Summon) + 1 Catalyst',
+    bullets: [
+      'Rare World Parts: Forging components cannot be casually bought—earn them rarely from Dungeon/Gauntlet bosses, World Bosses, Chests, and high-tier expeditions.',
+      '2 Damage Cores + 1 Effect Stone lock whether your creation is a MAG Spell or an ATK Skill and determine its split icon colors and weapon/effect shape.',
+      'Cleaving Stones forge Scimitar Slashing Cleaves; Shockwave AoE Stones pair with Hammer Crushing/Spell AoEs; Multi-Hit Stones forge Piercing Spears with colored hit arrowheads; Chain Stones create ricochet links.',
+      'Inscription determines whether the ability acts as Offensive, Defensive (Ward/Guard), Support (Buff/Heal), or Summon.',
+    ],
+    keywords: ['5-part', 'spell crafting', 'skill crafting', 'damage core', 'effect stone', 'inscription', 'catalyst', 'forge', 'cleave', 'chain', 'tri hit'],
+    relatedIds: ['spell_vs_skill_taxonomy', 'runic_affix_forge', 'post_tier2_no_regen'],
+    deepLink: { tab: 'skills', label: 'Inspect Crafted Spells & Icon Key' },
   },
   {
     id: 'mythological_artifacts',
@@ -1199,8 +1261,8 @@ export const STAT_HELP_TO_GLOSSARY_ID: Record<string, string> = {
 
 export const QUICK_CROSSLINK_KEYWORDS: Array<{ label: string; articleId: string }> = [
   { label: 'Soul Skill Leveling', articleId: 'soul_skill_leveling' },
-  { label: '8 Lineages & Ascensions', articleId: 'eight_base_classes' },
-  { label: '16 Ascensions', articleId: 'endgame_ascensions' },
+  { label: `${CRIMSON_MOON_DLC_ENABLED ? 10 : 9} Lineages & Ascensions`, articleId: 'eight_base_classes' },
+  { label: `${CRIMSON_MOON_DLC_ENABLED ? 20 : 18} Ascensions`, articleId: 'endgame_ascensions' },
   { label: 'Zodiac Astral Loom', articleId: 'zodiac_astral_loom' },
   { label: 'Affixes & Pacts', articleId: 'affix_depth_guide' },
   { label: 'Midwinter Event', articleId: 'live_events_midwinter' },
@@ -1209,7 +1271,9 @@ export const QUICK_CROSSLINK_KEYWORDS: Array<{ label: string; articleId: string 
   { label: '42-Card Duels', articleId: 'card_duels_guide' },
   { label: 'Activity Loadouts', articleId: 'activity_loadouts' },
   { label: 'Quest Tracking', articleId: 'quest_markers_tracking' },
-  { label: 'Damage Hierarchy', articleId: 'damage_hierarchy' },
+  { label: 'Spell vs. Skill & Icons', articleId: 'spell_vs_skill_taxonomy' },
+  { label: 'Tier 3+ No Auto-Regen', articleId: 'post_tier2_no_regen' },
+  { label: '5-Part Spell & Skill Forge', articleId: 'modular_spell_skill_forge' },
   { label: 'Defense vs. Resistance', articleId: 'defense_vs_resistance' },
   { label: 'Ward & Guard', articleId: 'ward_and_guard' },
   { label: 'Oiled & Synergies', articleId: 'oiled_and_synergies' },
@@ -1223,7 +1287,7 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   loom: ['zodiac astral loom', 'horoscope', 'origin anchor', 'sky domain', 'keystone', 'fork', 'convergence'],
   horoscope: ['zodiac astral loom', 'socket', 'luck', 'exp gain', 'stats'],
   constellation: ['zodiac astral loom', 'stars', 'horoscope', 'sky domain'],
-  exorcist: ['sigils', 'binding sigils', 'anathema', 'vessel of grace', 'vessel of damnation'],
+  exorcist: ['sigils', 'binding sigils', 'anathema', 'vessel of grace', 'vessel of damnation', 'holy', 'white and gold'],
   skald: ['rolling note buffer', 'war-hymn', 'shield-wall saga', 'sunder dirge', 'blood-oath chant', 'storm-refrain', 'crescendo', 'harmonic skald', 'iron-horn skald', 'death-horn'],
   affix: ['prefix', 'suffix', 'pact', 'pierce', 'trigger', 'crafting', 'forge'],
   prefix: ['affix', 'suffix', 'pact', 'pierce'],
@@ -1252,8 +1316,13 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   wand: ['wands', 'staff', 'sceptre', 'magic', 'weapon'],
   ward: ['shield', 'barrier', 'resistance', '1h'],
   f1: ['shortcut', 'hotkey', 'keyboard'],
-  forge: ['runic', 'affix', 'crafting', 'rune'],
+  forge: ['runic', 'affix', 'crafting', 'rune', '5-part', 'damage core', 'effect stone', 'inscription'],
   shrine: ['blessing', '5%', 'iceland', 'realm'],
+  cleave: ['scimitar', 'slash', 'slashing', 'swipe'],
+  chain: ['ricochet', 'arc', 'bounce', 'multi-target'],
+  tri: ['tri hit', '2x hit', '3x hit', 'arrowheads', 'pierce', 'spear'],
+  regen: ['auto-regen', 'tier 2', 'tier 3', 'gauntlet', 'dungeon', 'waves', 'potions'],
+  holy: ['white and gold', 'exorcist', 'sanctum', 'consecrated'],
 };
 
 function normalizeToken(raw: string): string {

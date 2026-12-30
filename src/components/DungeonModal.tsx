@@ -9,7 +9,14 @@ import {
 } from '../data/dungeonData';
 import { CAMPAIGN_ZONES_BY_ID } from '../data/campaignZonesData';
 import { ENEMY_BESTIARY } from '../data/combatData';
-import { getLootRarityDisplay, getLootTemplate, resolveLootInstanceTemplate, scaleLootStats } from '../data/lootData';
+import {
+  getEquipmentTooltipText,
+  getLootRarityDisplay,
+  getLootTemplate,
+  getWeaponSubtypeLabel,
+  resolveLootInstanceTemplate,
+  scaleLootStats,
+} from '../data/lootData';
 import { ActivityLoadoutId, HeroBuildState } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
 import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
@@ -172,10 +179,16 @@ export function DungeonModal({
                 </p>
               </div>
               <div className="rpg-panel-recessed rounded-lg p-3 space-y-1">
-                <p className="text-[10px] font-mono uppercase text-[#8892A0]">Leyline Recovery</p>
-                <p className="font-bold text-emerald-300 tabular-nums">+15% HP / +25% Res</p>
+                <p className="text-[10px] font-mono uppercase text-[#8892A0]">
+                  {hero.tier <= 2 ? 'Leyline Recovery (Tier 1–2)' : 'Wave Carryover (Tier 3+)'}
+                </p>
+                <p className={`font-bold tabular-nums ${hero.tier <= 2 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                  {hero.tier <= 2 ? '+15% HP / +25% Res' : 'No Auto-Regen'}
+                </p>
                 <p className="text-[11px] text-[#9AA4B2]">
-                  Restored automatically after every cleared wave
+                  {hero.tier <= 2
+                    ? 'Restored automatically after every cleared wave'
+                    : 'Stats carry over between waves — sustain via skills & potions'}
                 </p>
               </div>
               <div className="rpg-panel-recessed rounded-lg p-3 space-y-1">
@@ -244,6 +257,7 @@ export function DungeonModal({
                   return (
                     <div
                       key={tpl.templateId}
+                      title={getEquipmentTooltipText(tpl)}
                       className={`p-2.5 rounded-lg border ${style.isUltraMythic ? 'ultra-mythic-card' : style.bgClass} ${style.borderClass} flex items-center gap-2.5`}
                     >
                       <div className={`w-10 h-10 rounded-lg border ${style.borderClass} bg-[#090C14] flex items-center justify-center shrink-0`}>
@@ -257,7 +271,7 @@ export function DungeonModal({
                           </span>
                         </div>
                         <p className="text-[10px] font-mono text-[#9AA4B2] tabular-nums leading-snug break-words">
-                          {tpl.slot} ·{' '}
+                          {tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot} ·{' '}
                           {scaled.atk > 0 ? `ATK +${scaled.atk} ` : ''}
                           {scaled.mag > 0 ? `MAG +${scaled.mag} ` : ''}
                           {scaled.def > 0 ? `DEF +${scaled.def} ` : ''}
@@ -393,6 +407,7 @@ export function DungeonModal({
                     return (
                       <div
                         key={inst.instanceId}
+                        title={getEquipmentTooltipText(tpl)}
                         className={`p-2.5 rounded-lg border ${
                           style.isUltraMythic
                             ? 'ultra-mythic-card border-[#E5988E]/80'
@@ -414,7 +429,7 @@ export function DungeonModal({
                             )}
                           </div>
                           <p className={`text-[10px] font-mono ${style.isUltraMythic ? 'text-rose-gold' : 'text-[#9AA4B2]'}`}>
-                            {style.label} · {tpl.slot}
+                            {style.label} · {tpl.slot === 'Weapon' || tpl.slot === 'Off-Hand' ? getWeaponSubtypeLabel(tpl) : tpl.slot}
                           </p>
                         </div>
                         {onInspectEncyclopaedia && (

@@ -23,7 +23,6 @@ import {
 import { BIOMES } from '../data/worldData';
 import { ActivityLoadoutId, HeroBuildState } from '../types/game';
 import type { ApplyActivityLoadoutResult } from '../utils/activityLoadouts';
-import { ActivityLoadoutQuickBar } from './ActivityLoadoutQuickBar';
 import { usePerformanceSettings } from '../utils/performanceSettings';
 import { soundFx } from '../utils/soundFx';
 import { PixelSprite } from './PixelSprite';
@@ -205,8 +204,6 @@ export function NpcDuelistModal({
   onSelectPreset,
   onRecordOutcome,
   onEquipUnlockedCosmetic,
-  onSaveActivityLoadout,
-  onApplyActivityLoadout,
 }: NpcDuelistModalProps) {
   const perfSettings = usePerformanceSettings();
   const duelist = duelistId ? NPC_DUELISTS_BY_ID[duelistId] ?? null : null;
@@ -1551,16 +1548,6 @@ export function NpcDuelistModal({
                     ))}
                 </div>
               </div>
-
-              {onSaveActivityLoadout && onApplyActivityLoadout && (
-                <ActivityLoadoutQuickBar
-                  hero={hero}
-                  onSaveLoadout={onSaveActivityLoadout}
-                  onApplyLoadout={onApplyActivityLoadout}
-                  recommendedPresetId="pvp_duel"
-                  compact
-                />
-              )}
 
               {/* Active 42-Card Deck Preset Selector */}
               <div className="bg-[#181517] border border-[#34D399]/35 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">

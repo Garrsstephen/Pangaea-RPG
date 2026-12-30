@@ -5,6 +5,74 @@ import {
   isSheetBackedStatusId,
   subscribeElementalVfxAtlas,
 } from '../utils/sprites/elementalVfxAtlas';
+import {
+  PixelPhysicalSubtypeIcon,
+  type PhysicalSubtypeIconId,
+} from './PixelUiIcons';
+
+export type PhysicalSubtypeId = PhysicalSubtypeIconId;
+
+export interface PhysicalSubtypeMeta {
+  id: PhysicalSubtypeId;
+  label: string;
+  accentHex: string;
+  scalingTag: 'ATK' | 'DEF';
+  linkedStatus: string;
+  description: string;
+}
+
+export const PHYSICAL_SUBTYPE_META: PhysicalSubtypeMeta[] = [
+  {
+    id: 'stab',
+    label: 'Stab / Pierce (Spear)',
+    accentHex: '#FDE68A',
+    scalingTag: 'ATK',
+    linkedStatus: 'Bleeding · 2×/3× Multi-Hit',
+    description: 'Piercing spears, daggers, and arrows (Yellow Sorbet) tied to 2×/3× Multi-Hit colored arrowheads.',
+  },
+  {
+    id: 'crush',
+    label: 'Crush (Hammer)',
+    accentHex: '#FDE68A',
+    scalingTag: 'ATK',
+    linkedStatus: 'Stun · AoE Pummel & Shockwave',
+    description: 'Heavy warhammers and maces (Yellow Sorbet) with downward pummel and shockwave AoE rings.',
+  },
+  {
+    id: 'slash',
+    label: 'Slash (Scimitar)',
+    accentHex: '#FDE68A',
+    scalingTag: 'ATK',
+    linkedStatus: 'Maimed · Exclusive Cleave',
+    description: 'Curved scimitar blades (Yellow Sorbet) with sweeping swipe arcs—exclusively owns Cleave skills.',
+  },
+  {
+    id: 'poison',
+    label: 'Poison (Lime Green)',
+    accentHex: '#84CC16',
+    scalingTag: 'ATK',
+    linkedStatus: 'Venom DoT',
+    description: 'Venomous fangs and toxic weapon arts (Lime Green #84CC16) scaling with ATK and stacking Venom DoTs.',
+  },
+  {
+    id: 'guard',
+    label: 'Guard',
+    accentHex: '#D4A24C',
+    scalingTag: 'DEF',
+    linkedStatus: 'Shielded',
+    description: 'Shielded martial postures and ironwall braces reinforced by Defense (DEF).',
+  },
+];
+
+export function PhysicalSubtypeSymbol({
+  subtype,
+  className = 'w-4 h-4 shrink-0',
+}: {
+  subtype: PhysicalSubtypeId;
+  className?: string;
+}) {
+  return <PixelPhysicalSubtypeIcon subtype={subtype} className={className} />;
+}
 
 export type UnifiedStatusSymbolId =
   | StatusEffectId
@@ -69,11 +137,11 @@ export function UnifiedStatusSymbol({
           />
           <path
             d="M12 10.2C14.1 12.3 15.1 14.4 15.1 16.4C15.1 18.4 13.7 20 12 20C10.3 20 8.9 18.4 8.9 16.4C8.9 14.4 10.2 12.3 12 10.2Z"
-            fill="#FACC15"
+            fill="#FDBA74"
           />
           <rect x="11" y="14.5" width="2" height="3" fill="#FFFBEB" />
           <rect x="17" y="4" width="2" height="2" fill="#F97316" />
-          <rect x="5" y="6" width="1.8" height="1.8" fill="#FACC15" />
+          <rect x="5" y="6" width="1.8" height="1.8" fill="#FDBA74" />
         </svg>
       );
     case 'bleeding':
@@ -94,8 +162,8 @@ export function UnifiedStatusSymbol({
       return (
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path d="M4 5L19 20M19 5L4 20" stroke={INK} strokeWidth="4.4" strokeLinecap="round" />
-          <path d="M4.5 5.5L18.5 19.5M18.5 5.5L4.5 19.5" stroke="#EF4444" strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="11.5" cy="12.5" r="2.2" fill="#FECACA" stroke={INK} strokeWidth="0.9" />
+          <path d="M4.5 5.5L18.5 19.5M18.5 5.5L4.5 19.5" stroke="#FDE68A" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="11.5" cy="12.5" r="2.2" fill="#EF4444" stroke={INK} strokeWidth="0.9" />
         </svg>
       );
     case 'venom':
@@ -103,15 +171,15 @@ export function UnifiedStatusSymbol({
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" style={PIXEL_STYLE} className={`${className} pixelated shrink-0`} aria-hidden="true">
           <path
             d="M9 3H15V6.5L18.8 13.5C19.8 15.4 19.3 20.5 16 20.5H8C4.7 20.5 4.2 15.4 5.2 13.5L9 6.5V3Z"
-            fill="#14532D"
+            fill="#3F6212"
             stroke={INK}
             strokeWidth="1.6"
             strokeLinejoin="round"
           />
-          <path d="M6.4 13.8H17.6C18.1 16.6 17.3 19.2 15.4 19.2H8.6C6.7 19.2 5.9 16.6 6.4 13.8Z" fill="#22C55E" />
-          <circle cx="9.8" cy="16.8" r="1.2" fill="#BBF7D0" />
-          <circle cx="14.2" cy="15.8" r="1.3" fill="#DCFCE7" />
-          <circle cx="12" cy="9.5" r="1.1" fill="#4ADE80" />
+          <path d="M6.4 13.8H17.6C18.1 16.6 17.3 19.2 15.4 19.2H8.6C6.7 19.2 5.9 16.6 6.4 13.8Z" fill="#84CC16" />
+          <circle cx="9.8" cy="16.8" r="1.2" fill="#BEF264" />
+          <circle cx="14.2" cy="15.8" r="1.3" fill="#ECFCCB" />
+          <circle cx="12" cy="9.5" r="1.1" fill="#A3E635" />
         </svg>
       );
     case 'stunned':

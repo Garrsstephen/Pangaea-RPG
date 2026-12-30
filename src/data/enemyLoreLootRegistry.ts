@@ -369,7 +369,7 @@ const WEAPON_ICONS: Record<CombatArchetypeKind, Record<'low' | 'mid' | 'high' | 
     low: ['item_basic_iron_scythe', 'item_std_crimson_scythe'],
     mid: ['item_adv_sanguine_scythe', 'item_adv_serpent_kukri'],
     high: ['item_leg_stygian_scythe', 'item_orn_harbinger_scythe'],
-    mythic: ['item_orn_harbinger_scythe', 'item_leg_stygian_scythe', 'item_orn_crimson_labrys'],
+    mythic: ['item_orn_harbinger_scythe', 'item_leg_stygian_scythe', 'item_talos_ichor_kris'],
   },
   mystic: {
     low: ['item_std_lapis_rod', 'item_std_bronze_cleaver', 'item_std_obsidian_macana'],
@@ -407,8 +407,8 @@ const OFFHAND_ICONS: Record<CombatArchetypeKind, Record<'low' | 'mid' | 'high' |
   blood: {
     low: ['item_basic_clay_tablet_focus', 'item_std_monsoon_tome'],
     mid: ['item_adv_soma_chalice', 'item_adv_astrologer_orb'],
-    high: ['item_orn_obsidian_heart_vessel', 'item_orn_oracle_pythia_censer'],
-    mythic: ['item_orn_obsidian_heart_vessel', 'item_apep_mirror_ra_barge', 'item_raid_pendragon_focus'],
+    high: ['item_adv_soma_chalice', 'item_orn_oracle_pythia_censer'],
+    mythic: ['item_orn_oracle_pythia_censer', 'item_apep_mirror_ra_barge', 'item_raid_pendragon_focus'],
   },
   mystic: {
     low: ['item_std_monsoon_tome', 'item_std_hoplon_rim'],
@@ -488,21 +488,16 @@ const FEET_ICONS: Record<'low' | 'mid' | 'high' | 'mythic', readonly SpriteKey[]
 
 const AMULET_TROPHY_ICONS: Record<'low' | 'mid' | 'high' | 'mythic', readonly SpriteKey[]> = {
   low: ['item_basic_clay_seal', 'item_basic_river_pebble', 'item_std_carnelian_beads', 'item_std_lapis_scarab'],
-  mid: ['item_adv_stepwell_astrolabe', 'item_std_lapis_scarab', 'item_raid_relic_t5', 'item_raid_relic_t6'],
+  mid: ['item_adv_stepwell_astrolabe', 'item_std_lapis_scarab', 'item_talos_ankle_seal'],
   high: [
     'item_leg_jade_seal_haojing',
     'item_orn_obsidian_heart_vessel',
-    'item_orn_crimson_bell_cauldrons',
     'item_talos_ankle_seal',
-    'item_raid_relic_t7',
-    'item_raid_relic_t8',
   ],
   mythic: [
-    'item_raid_relic_t9',
-    'item_raid_relic_t10',
     'item_orn_obsidian_heart_vessel',
     'item_leg_jade_seal_haojing',
-    'item_orn_crimson_bell_cauldrons',
+    'item_talos_ankle_seal',
   ],
 };
 
@@ -807,7 +802,7 @@ const ARMOR_NOUN_BY_SLOT: Record<Exclude<EquipmentSlot, 'Weapon' | 'Amulet'>, Re
     assassin: ['Parrying Katar', 'Shadow Lantern', 'Wraith Censer'],
     archer: ['Quiver', 'Barbed Quiver', 'Runed Quiver'],
     blood: ['Blood Chalice', 'Ichor Reliquary', 'Heart-Vessel'],
-    mystic: ['Astral Mirror', 'Sovereign Focus', 'Tome-Shield'],
+    mystic: ['Astral Mirror', 'Sovereign Focus', 'Astral Codex'],
   },
   Helmet: {
     bruiser: ['Greathelm', 'War-Casque', 'Horned Helm'],
@@ -860,8 +855,10 @@ function pickIconForSlot(
   arch: CombatArchetypeKind,
   band: 'low' | 'mid' | 'high' | 'mythic',
   seed: number,
-  weaponType?: LootItemTemplate['weaponType']
+  weaponType?: LootItemTemplate['weaponType'],
+  nounHint?: string
 ): SpriteKey {
+  const lower = (nounHint ?? '').toLowerCase();
   if (slot === 'Weapon') {
     if (weaponType === 'wand') {
       const wandKeys: readonly SpriteKey[] =
@@ -876,33 +873,103 @@ function pickIconForSlot(
     }
     if (weaponType === 'crossbow') {
       const xbKeys: readonly SpriteKey[] =
-        band === 'mythic'
+        band === 'mythic' || band === 'high'
           ? ['item_orn_astral_crossbow', 'item_leg_repeating_crossbow']
-          : band === 'high'
-            ? ['item_orn_astral_crossbow', 'item_leg_repeating_crossbow']
-            : band === 'mid'
-              ? ['item_adv_siege_arbalest', 'item_std_iron_crossbow']
-              : ['item_basic_light_crossbow', 'item_std_iron_crossbow'];
+          : band === 'mid'
+            ? ['item_adv_siege_arbalest', 'item_std_iron_crossbow']
+            : ['item_basic_light_crossbow', 'item_std_iron_crossbow'];
       return pickDet(xbKeys, seed);
     }
     if (weaponType === 'bow') {
       const bowKeys: readonly SpriteKey[] =
-        band === 'mythic'
+        band === 'mythic' || band === 'high'
           ? ['item_orn_astral_runebow', 'item_leg_shadow_warbow']
-          : band === 'high'
-            ? ['item_orn_astral_runebow', 'item_leg_shadow_warbow']
-            : band === 'mid'
-              ? ['item_adv_composite_bow', 'item_std_recurve_bow']
-              : ['item_basic_hunter_bow', 'item_std_recurve_bow'];
+          : band === 'mid'
+            ? ['item_adv_composite_bow', 'item_std_recurve_bow']
+            : ['item_basic_hunter_bow', 'item_std_recurve_bow'];
       return pickDet(bowKeys, seed);
+    }
+    if (lower.includes('scythe')) {
+      return band === 'low'
+        ? pickDet(['item_basic_iron_scythe', 'item_std_crimson_scythe'], seed)
+        : band === 'mid'
+          ? 'item_adv_sanguine_scythe'
+          : pickDet(['item_leg_stygian_scythe', 'item_orn_harbinger_scythe'], seed);
+    }
+    if (/\b(runestaff|greatstaff|staff|crook)\b/.test(lower)) {
+      return band === 'low'
+        ? 'item_greece_keraunos_staff'
+        : band === 'mid'
+          ? pickDet(['item_adv_agni_censer_staff', 'item_greece_keraunos_staff'], seed)
+          : pickDet(['item_leg_babylon_grimoire_staff', 'item_orn_brahmanda_scepter'], seed);
+    }
+    if (/\b(broadspear|halberd|glaive|spear)\b/.test(lower)) {
+      return band === 'low' || band === 'mid'
+        ? 'item_adv_vajra_spear'
+        : pickDet(['item_raid_leek_lance', 'item_weapon_firepike'], seed);
+    }
+    if (lower.includes('greataxe') || lower.includes('cleaver') || lower.includes('axe')) {
+      return band === 'low'
+        ? 'item_std_bronze_cleaver'
+        : band === 'mid'
+          ? 'item_leg_marduk_cleaver'
+          : pickDet(['item_orn_crimson_labrys', 'item_leg_marduk_cleaver'], seed);
+    }
+    if (lower.includes('maul')) return 'item_raid_royal_oak_club';
+    if (/\b(khopesh|runeblade|blade|sword)\b/.test(lower)) {
+      return band === 'low' ? 'item_basic_copper_khopesh' : 'item_greece_kopis';
+    }
+    if (/\b(twin fangs|fangs)\b/.test(lower)) {
+      return band === 'high' || band === 'mythic' ? 'item_apep_fangs_unlit_duat' : 'item_leg_xibalba_twin_fangs';
+    }
+    if (/\b(kris|athame|dirk|stiletto|kukri)\b/.test(lower)) {
+      return band === 'low'
+        ? 'item_basic_flint_dirk'
+        : band === 'mid'
+          ? 'item_adv_serpent_kukri'
+          : pickDet(['item_talos_ichor_kris', 'item_orn_tezcat_mirror_blade'], seed);
     }
     return pickDet(WEAPON_ICONS[arch][band], seed);
   }
-  if (slot === 'Off-Hand') return pickDet(OFFHAND_ICONS[arch][band], seed);
+  if (slot === 'Off-Hand') {
+    if (lower.includes('quiver')) {
+      return pickDet(OFFHAND_ICONS.archer[band], seed);
+    }
+    if (/\b(grimoire|codex|tome-shield|tome)\b/.test(lower)) {
+      return band === 'low'
+        ? 'item_basic_clay_tablet_focus'
+        : band === 'mid'
+          ? 'item_std_monsoon_tome'
+          : 'item_leg_feathered_encyclopaedia';
+    }
+    if (/\b(focus orb|yantra disc|astral mirror|sovereign focus|orb)\b/.test(lower)) {
+      return band === 'low' || band === 'mid'
+        ? 'item_adv_astrologer_orb'
+        : pickDet(['item_leg_veda_yantra_wheel', 'item_raid_pendragon_focus', 'item_apep_mirror_ra_barge'], seed);
+    }
+    if (/\b(katar)\b/.test(lower)) {
+      return band === 'low' ? 'item_std_parrying_katar' : 'item_leg_smoke_gauntlet';
+    }
+    if (/\b(bulwark|hoplon|targe|aegis|shield)\b/.test(lower)) {
+      return band === 'low'
+        ? pickDet(['item_basic_reed_buckler', 'item_std_hoplon_rim'], seed)
+        : band === 'mid'
+          ? pickDet(['item_adv_bullhorn_shield', 'item_rome_eagle_scutum', 'item_adv_obsidian_buckler'], seed)
+          : pickDet(['item_leg_phalanx_mirror', 'item_orn_caldera_tower', 'item_raid_iron_grate_bulwark'], seed);
+    }
+    if (/\b(chalice|censer|reliquary|vessel|lantern)\b/.test(lower)) {
+      return band === 'low' || band === 'mid' ? 'item_adv_soma_chalice' : 'item_orn_oracle_pythia_censer';
+    }
+    return pickDet(OFFHAND_ICONS[arch][band], seed);
+  }
   if (slot === 'Armor') return pickDet(ARMOR_ICONS[arch][band], seed);
   if (slot === 'Helmet') return pickDet(HELMET_ICONS[band], seed);
   if (slot === 'Legs') return pickDet(LEGS_ICONS[band], seed);
   if (slot === 'Feet') return pickDet(FEET_ICONS[band], seed);
+  if (lower.includes('astrolabe') || lower.includes('pendulum')) {
+    return band === 'high' || band === 'mythic' ? 'item_talos_ankle_seal' : 'item_adv_stepwell_astrolabe';
+  }
+  if (lower.includes('scarab') || lower.includes('heart')) return 'item_orn_obsidian_heart_vessel';
   return pickDet(AMULET_TROPHY_ICONS[band], seed);
 }
 
@@ -1226,7 +1293,7 @@ function buildEnemyLoreLootRegistry(): BuiltEnemyLoreLootRegistry {
         minTier: enemy.tier,
         allowedClasses: getClassesForArchetype(arch, enemy.isBoss || enemy.isRaid),
         realmAffinity: bMeta.realmAffinity,
-        icon: pickIconForSlot('Weapon', arch, normalBand, seed + 5, wepSpec.weaponType),
+        icon: pickIconForSlot('Weapon', arch, normalBand, seed + 5, wepSpec.weaponType, wepSpec.noun),
         lore: `Claimed from ${enemy.name} in ${bMeta.regionLabel}; ${bMeta.craftPhrase} and ${eMeta.powerPhrase}. ${loreExcerpt}`,
         baseStats: computeScaledStats('Weapon', arch, enemy.tier, normalRarity, false, wepSpec.handedness),
         sourceEnemyIds: [enemy.id],
@@ -1256,7 +1323,7 @@ function buildEnemyLoreLootRegistry(): BuiltEnemyLoreLootRegistry {
         minTier: enemy.tier,
         allowedClasses: getClassesForArchetype(arch, enemy.isBoss || enemy.isRaid),
         realmAffinity: bMeta.realmAffinity,
-        icon: pickIconForSlot(secSlot, arch, normalBand, seed + 13),
+        icon: pickIconForSlot(secSlot, arch, normalBand, seed + 13, undefined, secNoun),
         lore: `Salvaged ${secSlot.toLowerCase()} bearing the mark of ${enemy.name} (${bMeta.regionLabel}); ${bMeta.craftPhrase}. ${loreExcerpt}`,
         baseStats: computeScaledStats(secSlot, arch, enemy.tier, normalRarity, false),
         sourceEnemyIds: [enemy.id],
@@ -1290,7 +1357,7 @@ function buildEnemyLoreLootRegistry(): BuiltEnemyLoreLootRegistry {
         minTier: enemy.tier,
         allowedClasses: ALL_CLASSES,
         realmAffinity: bMeta.realmAffinity,
-        icon: pickIconForSlot('Amulet', arch, tierToIconBand(enemy.tier, false), seed + 19),
+        icon: pickIconForSlot('Amulet', arch, tierToIconBand(enemy.tier, false), seed + 19, undefined, trophyNoun),
         lore: `${enemy.isBoss || enemy.isRaid ? 'Boss Trophy Relic' : 'Folklore Keepsake'} recovered from ${enemy.name} in ${bMeta.regionLabel}; ${eMeta.powerPhrase}. ${loreExcerpt}`,
         baseStats: computeScaledStats('Amulet', arch, enemy.tier, trophyRarity, false),
         sourceEnemyIds: [enemy.id],
@@ -1340,7 +1407,7 @@ function buildEnemyLoreLootRegistry(): BuiltEnemyLoreLootRegistry {
         minTier: Math.max(enemy.tier, enemy.isRaid ? 5 : 1),
         allowedClasses: ALL_CLASSES,
         realmAffinity: bMeta.realmAffinity,
-        icon: pickIconForSlot('Weapon', arch, 'mythic', seed + 31, mythicWepSpec.weaponType),
+        icon: pickIconForSlot('Weapon', arch, 'mythic', seed + 31, mythicWepSpec.weaponType, mythicWepSpec.noun),
         lore: `Mythic relic bound exclusively to ${enemy.name} of ${bMeta.regionLabel}; ${bMeta.craftPhrase} and ${eMeta.powerPhrase}. ${loreExcerpt}`,
         baseStats: computeScaledStats('Weapon', arch, Math.max(enemy.tier, 5), 'Mythic', false, mythicWepSpec.handedness),
         sourceEnemyIds: [enemy.id],
@@ -1378,7 +1445,7 @@ function buildEnemyLoreLootRegistry(): BuiltEnemyLoreLootRegistry {
         minTier: Math.max(enemy.tier, enemy.isRaid ? 5 : 1),
         allowedClasses: ALL_CLASSES,
         realmAffinity: bMeta.realmAffinity,
-        icon: pickIconForSlot(relSlot, arch, 'mythic', seed + 47),
+        icon: pickIconForSlot(relSlot, arch, 'mythic', seed + 47, undefined, relNoun),
         lore: `Mythic heirloom wrested from ${enemy.name} in ${bMeta.regionLabel}; ${bMeta.craftPhrase}. ${loreExcerpt}`,
         baseStats: computeScaledStats(relSlot, arch, Math.max(enemy.tier, 5), 'Mythic', false),
         sourceEnemyIds: [enemy.id],
@@ -1428,7 +1495,14 @@ function buildEnemyLoreLootRegistry(): BuiltEnemyLoreLootRegistry {
         minTier: Math.max(8, enemy.tier),
         allowedClasses: ALL_CLASSES,
         realmAffinity: bMeta.realmAffinity,
-        icon: pickIconForSlot(ultraSlot, arch, 'mythic', seed + 73, ultraSlot === 'Weapon' ? wepSpec.weaponType : undefined),
+        icon: pickIconForSlot(
+          ultraSlot,
+          arch,
+          'mythic',
+          seed + 73,
+          ultraSlot === 'Weapon' ? wepSpec.weaponType : undefined,
+          ultraNoun
+        ),
         lore: `Ultra-Mythic apex relic forged from the defeat of ${enemy.name} (${enemy.title ?? bMeta.regionLabel}); ${bMeta.craftPhrase} and ${eMeta.powerPhrase}. ${loreExcerpt}`,
         baseStats: computeScaledStats(
           ultraSlot,

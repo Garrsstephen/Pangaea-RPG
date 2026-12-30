@@ -37,7 +37,7 @@ export function OverworldEventOverlay({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed top-[max(3.35rem,calc(env(safe-area-inset-top)+2.75rem))] sm:top-16 left-1/2 -translate-x-1/2 z-[64] max-w-[min(92vw,520px)] animate-fade-in"
+          className="pointer-events-none fixed top-[max(5.75rem,calc(env(safe-area-inset-top)+5.1rem))] sm:top-24 left-1/2 -translate-x-1/2 z-[64] max-w-[min(92vw,520px)] animate-fade-in"
         >
           <div
             className="relative px-4 py-2 rounded-[4px] bg-[#0B0F17]/95 border border-[#C89D4C]/85 shadow-[0_8px_28px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(245,213,142,0.18)] backdrop-blur-sm"
@@ -107,7 +107,7 @@ export function OverworldEventOverlay({
 
       {/* Brief Non-Blocking Event Arrival Telegraph (auto-fades; never shown on top of the active Threat HUD) */}
       {banner && !activeLiveEvent && (
-        <div className="pointer-events-none fixed top-[max(3.35rem,calc(env(safe-area-inset-top)+2.75rem))] sm:top-16 left-1/2 -translate-x-1/2 z-[62] w-[min(92vw,440px)] animate-fade-in">
+        <div className="pointer-events-none fixed top-[max(5.75rem,calc(env(safe-area-inset-top)+5.1rem))] sm:top-24 left-1/2 -translate-x-1/2 z-[62] w-[min(92vw,440px)] animate-fade-in">
           <div
             className="rounded-lg bg-[#090D16]/95 border border-[#C89D4C]/80 px-4 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-sm"
             style={{ borderColor: banner.accentHex }}
@@ -152,7 +152,7 @@ export function OverworldEventOverlay({
 
       {/* Zero-Menu Landmark & Event Completion Toast */}
       {microToast && !banner && (
-        <div className="pointer-events-none fixed bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-[56] w-[min(90vw,400px)]">
+        <div className="pointer-events-none fixed bottom-32 sm:bottom-28 left-1/2 -translate-x-1/2 z-[56] w-[min(90vw,400px)]">
           <div
             className="rounded-lg bg-[#090D16]/92 border px-3.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.75)] backdrop-blur-sm flex items-center gap-2.5"
             style={{ borderColor: `${microToast.accentHex}99` }}

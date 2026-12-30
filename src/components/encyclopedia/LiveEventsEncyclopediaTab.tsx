@@ -12,7 +12,10 @@ import {
   STATUS_EFFECT_CATALOG,
   getEnemyAffinities,
 } from '../../data/combatData';
-import { EQUIPMENT_LOOT_POOL } from '../../data/lootData';
+import {
+  EQUIPMENT_LOOT_POOL,
+  getEquipmentTooltipText,
+} from '../../data/lootData';
 import { PET_CATALOG } from '../../data/petData';
 import { PixelSprite } from '../PixelSprite';
 import type { SpriteKey } from '../../utils/pixelSprites';
@@ -430,6 +433,7 @@ export function LiveEventsEncyclopediaTab({ onJumpToCatalog }: LiveEventsEncyclo
             return (
               <div
                 key={rew.id}
+                title={weaponTpl ? getEquipmentTooltipText(weaponTpl) : undefined}
                 className="rounded-xl bg-[#131823] border border-white/12 p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
               >
                 <div className="space-y-2 min-w-0">

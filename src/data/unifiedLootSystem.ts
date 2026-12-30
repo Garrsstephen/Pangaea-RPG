@@ -6,7 +6,9 @@ import type {
   LootItemTemplate,
   LootRarity,
   RaidIntensity,
+  SpellCraftPartId,
 } from '../types/game';
+import { rollSpellCraftPartDrops } from './spellCraftingData';
 import {
   getSalvageMaterialsForBiome,
   rollRarityRollPct,
@@ -734,6 +736,9 @@ const RAID_BOSS_ID_SET = new Set<string>(Object.keys(RAID_BOSSES));
 
 export interface EncounterLootContext {
   enemyId: string;
+  entityId?: string;
+  packId?: string;
+  worldEventId?: string;
   enemyTier: number;
   isBoss: boolean;
   isRaid?: boolean;
@@ -766,16 +771,111 @@ export interface EncounterLootContext {
   now?: number;
 }
 
+export function isDynamicOverworldEventEntity(ctx: {
+  entityId?: string;
+  packId?: string;
+  worldEventId?: string;
+  seasonalEventId?: string;
+  isRimeTouched?: boolean;
+}): boolean {
+  if (ctx.seasonalEventId || ctx.isRimeTouched) return false;
+  if (ctx.entityId?.startsWith('live-ev-') || ctx.packId?.startsWith('live-event-')) {
+    return true;
+  }
+  if (ctx.worldEventId && !ctx.worldEventId.startsWith('we_')) {
+    return true;
+  }
+  return false;
+}
+
+export function isTrueEventEntity(ctx: {
+  enemyId: string;
+  entityId?: string;
+  packId?: string;
+  worldEventId?: string;
+  isRaid?: boolean;
+  isWorldEvent?: boolean;
+  isSeasonalEncounter?: boolean;
+  seasonalEventId?: string;
+  isRimeTouched?: boolean;
+}): boolean {
+  if (isDynamicOverworldEventEntity(ctx)) return false;
+  if (ctx.isRaid) return true;
+  if (
+    ctx.isSeasonalEncounter ||
+    Boolean(ctx.seasonalEventId) ||
+    Boolean(ctx.isRimeTouched) ||
+    Boolean(ctx.entityId?.startsWith('seasonal-')) ||
+    Boolean(ctx.entityId?.startsWith('midwinter-'))
+  ) {
+    return true;
+  }
+  if (ctx.isWorldEvent && (!ctx.worldEventId || ctx.worldEventId.startsWith('we_'))) {
+    return true;
+  }
+  return WORLD_EVENT_ENEMY_IDS.has(ctx.enemyId) || SEASONAL_BOSS_ENEMY_IDS.has(ctx.enemyId);
+}
+
+export function computeEncounterAetherMarks(ctx: {
+  enemyId: string;
+  entityId?: string;
+  packId?: string;
+  worldEventId?: string;
+  enemyTier: number;
+  isBoss?: boolean;
+  isRaid?: boolean;
+  isWorldEvent?: boolean;
+  isSeasonalEncounter?: boolean;
+  seasonalEventId?: string;
+  isRimeTouched?: boolean;
+  worldEventCurrencyReward?: number;
+  raidIntensity?: RaidIntensity;
+}): number {
+  if (isDynamicOverworldEventEntity(ctx)) return 0;
+
+  const isSeasonal = Boolean(
+    ctx.isSeasonalEncounter ||
+      ctx.seasonalEventId ||
+      ctx.isRimeTouched ||
+      ctx.entityId?.startsWith('seasonal-') ||
+      ctx.entityId?.startsWith('midwinter-')
+  );
+  if (isSeasonal) {
+    if (typeof ctx.worldEventCurrencyReward === 'number' && ctx.worldEventCurrencyReward > 0) {
+      return ctx.worldEventCurrencyReward;
+    }
+    return ctx.isBoss ? 16 : 4;
+  }
+
+  const isCelestialWorldEvent = Boolean(
+    ctx.isWorldEvent && (!ctx.worldEventId || ctx.worldEventId.startsWith('we_'))
+  );
+  if (isCelestialWorldEvent) {
+    return typeof ctx.worldEventCurrencyReward === 'number' && ctx.worldEventCurrencyReward > 0
+      ? ctx.worldEventCurrencyReward
+      : 25;
+  }
+
+  if (ctx.isRaid) {
+    return computeRaidWorldEventMarks(Math.max(5, ctx.enemyTier), ctx.raidIntensity ?? 'standard');
+  }
+
+  return 0;
+}
+
 export function classifyEnemyLootTier(ctx: EncounterLootContext): EnemyLootTier {
   if (ctx.tierOverride) return ctx.tierOverride;
 
   const override = ENEMY_LOOT_TABLE_OVERRIDES[ctx.enemyId];
-  const isEventContext = Boolean(
-    ctx.isWorldEvent ||
-      ctx.isSeasonalEncounter ||
-      ctx.seasonalEventId ||
-      ctx.isRimeTouched
-  );
+  const isDynamicOverworld = isDynamicOverworldEventEntity(ctx);
+  const isEventContext =
+    !isDynamicOverworld &&
+    Boolean(
+      ctx.isWorldEvent ||
+        ctx.isSeasonalEncounter ||
+        ctx.seasonalEventId ||
+        ctx.isRimeTouched
+    );
   const isEventRaid =
     Boolean(ctx.isRaid) &&
     (isEventContext ||
@@ -1215,6 +1315,8 @@ export interface UnifiedConsumableDrops {
   raidRunes?: number;
   /** Direct crafting / upgrade / essence materials rolled by the unified loot pipeline */
   craftingMaterials?: Partial<Record<SalvageMaterialId, number>>;
+  /** Scarce 5-part Spell & Skill Forging components dropped in the world */
+  spellCraftParts?: Partial<Record<SpellCraftPartId, number>>;
   /** Resolved unified loot tier label for display & logging */
   lootTier?: EnemyLootTier;
 }
@@ -1568,17 +1670,37 @@ export function resolveUnifiedEncounterLoot(
     craftingMaterials,
     rng
   );
+  const spellCraftParts = rollSpellCraftPartDrops({
+    enemyTier: ctx.enemyTier,
+    isBoss: Boolean(ctx.isBoss),
+    isRaid: Boolean(ctx.isRaid || ctx.isRealmBoss || tier === 'realm_boss_or_raid' || tier === 'event_raid'),
+    isWorldEvent: Boolean(ctx.isWorldEvent || tier === 'event_mob' || tier === 'event_boss'),
+    isDungeonEncounter: Boolean(ctx.isDungeonEncounter),
+    dungeonWave: ctx.dungeonWave,
+    isBossRuneSpawn: Boolean(ctx.isBossRuneSpawn),
+    rng,
+  });
+  if (Object.keys(spellCraftParts).length > 0) {
+    consumables.spellCraftParts = spellCraftParts;
+  }
 
-  // Resolve realm / raid / event tokens
-  const raidMarks =
-    tier === 'realm_boss_or_raid' || tier === 'event_raid'
-      ? computeRaidWorldEventMarks(Math.max(5, ctx.enemyTier), ctx.raidIntensity ?? 'standard')
-      : 0;
-  const worldEventMarks =
-    typeof ctx.worldEventCurrencyReward === 'number' && ctx.worldEventCurrencyReward > 0
-      ? ctx.worldEventCurrencyReward
-      : Math.max(tierCfg.defaultWorldEventMarks, raidMarks) +
-        (override?.bonusTokens?.worldEventMarks ?? 0);
+  const isDynamicOverworld = isDynamicOverworldEventEntity(ctx);
+  // Resolve realm / raid / event tokens (Aether Marks strictly for seasonal event mobs/bosses, celestial world events, and raids)
+  const worldEventMarks = computeEncounterAetherMarks({
+    enemyId: ctx.enemyId,
+    entityId: ctx.entityId,
+    packId: ctx.packId,
+    worldEventId: ctx.worldEventId,
+    enemyTier: ctx.enemyTier,
+    isBoss: ctx.isBoss,
+    isRaid: ctx.isRaid,
+    isWorldEvent: !isDynamicOverworld && Boolean(ctx.isWorldEvent),
+    isSeasonalEncounter: ctx.isSeasonalEncounter,
+    seasonalEventId: ctx.seasonalEventId,
+    isRimeTouched: ctx.isRimeTouched,
+    worldEventCurrencyReward: ctx.worldEventCurrencyReward,
+    raidIntensity: ctx.raidIntensity,
+  });
   const seasonalCurrency =
     (typeof ctx.seasonalCurrencyReward === 'number' ? ctx.seasonalCurrencyReward : 0) +
     (override?.bonusTokens?.seasonalCurrency ?? 0);
@@ -1587,7 +1709,7 @@ export function resolveUnifiedEncounterLoot(
 
   const preservesEventMobOnDefeat = Boolean(
     tierCfg.preservesEventMobOnDefeat ||
-      ctx.isWorldEvent ||
+      (!isDynamicOverworld && ctx.isWorldEvent) ||
       ctx.isSeasonalEncounter ||
       ctx.seasonalEventId ||
       ctx.isRimeTouched

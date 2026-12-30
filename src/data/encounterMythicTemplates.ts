@@ -73,7 +73,7 @@ export const ENCOUNTER_MYTHIC_TEMPLATES: LootItemTemplate[] = [
   // =========================================================================
   {
     templateId: 'mythic_ymir_vane_glacial_scepter',
-    name: 'Scepter of the Glacial Regent',
+    name: 'Staff of the Glacial Regent',
     slot: 'Weapon',
     weaponHandedness: 'two_handed',
     weaponType: 'quarterstaff',
@@ -574,7 +574,7 @@ export const ENCOUNTER_MYTHIC_TEMPLATES: LootItemTemplate[] = [
     isUltraMythic: false,
     minTier: 5,
     biome: 'uk',
-    icon: 'item_raid_royal_oak_club',
+    icon: 'item_talos_ichor_kris',
     lore: 'Venom-sheathed wyrmfang torn from the Lyminster Knucker’s sunken pool.',
     baseStats: { atk: 52, mag: 42, def: 24, spd: 22, crit: 20, hpBonus: 230, wardBonus: 165, resBonus: 12 },
     isRaidMythic: true,
